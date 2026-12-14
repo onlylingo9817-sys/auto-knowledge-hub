@@ -6,6 +6,8 @@
 
 [下载单文件 Demo](https://github.com/onlylingo9817-sys/auto-knowledge-hub/raw/refs/heads/main/知擎汽车知识库.html) · [产品与落地方案](产品与落地方案.md) · [审查记录](docs/review.md) · [开发说明](开发源码/README.md)
 
+**知识与培训联动改进**　[优化落地方案](docs/optimization-plan.md) · [逐项验收清单](docs/acceptance-checklist.md)　以 `06f3706` 为基线，列出已复现的问题、建议改法和发布前的验证步骤。
+
 ![知识库工作台](docs/workspace.jpg)
 
 ## 快速体验
