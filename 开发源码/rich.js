@@ -6,11 +6,11 @@ function richInit(){
  db.richV4=true
  const a=doc(102)
  if(a&&!a.blocks&&a.v=='3.0'&&!byId(102))a.blocks=[
- freshPage('<h3>附件有差异，先核对再交接</h3><p>请客户共同查看清单，说明缺项和下一步安排。<strong>完成复核后</strong>再确认交接。</p>','现场沟通','交付培训样例 · 第 1 页'),
- freshPage('<p>演练 T-02 · 记录附件版本与复核结果，使用脱敏工单编号。</p>','技术复核','交付培训样例 · 第 2 页','tech'),
- freshPage('<p>演练 C-02 · 与客户约定下一次回访时间，在回访记录内补充沟通结果。</p>','客服回访','交付培训样例 · 第 2 页','support'),
- freshPage('<blockquote>两人一组模拟缺件场景。请用一句话复述差异，并说出谁负责下一步。</blockquote>','情景练习','交付培训样例 · 第 3 页','student'),
- freshPage('<p>观察学员是否邀请客户共同确认，是否明确后续联系安排。</p>','讲评提示','交付培训样例 · 第 3 页','teacher')]
+  freshPage('<h3>附件有差异，先核对再交接</h3><p>请客户共同查看清单，说明缺项和下一步安排。<strong>完成复核后</strong>再确认交接。</p>','现场沟通','交付培训样例 · 第 1 页'),
+  freshPage('<p>演练 T-02 · 记录附件版本与复核结果，使用脱敏工单编号。</p>','技术复核','交付培训样例 · 第 2 页','tech'),
+  freshPage('<p>演练 C-02 · 与客户约定下一次回访时间，在回访记录内补充沟通结果。</p>','客服回访','交付培训样例 · 第 2 页','support'),
+  freshPage('<blockquote>两人一组模拟缺件场景。请用一句话复述差异，并说出谁负责下一步。</blockquote>','情景练习','交付培训样例 · 第 3 页','student'),
+  freshPage('<p>观察学员是否邀请客户共同确认，是否明确后续联系安排。</p>','讲评提示','交付培训样例 · 第 3 页','teacher')]
  save()
 }
 function sanitizeBody(html){
@@ -40,7 +40,7 @@ const richInvalid=a=>(a.blocks||[]).some(b=>conflicts(a,b))
 function richRead(a,mode='article',actor=whoAmI()){
  const blocks=(a?.blocks||[]).filter(b=>mode=='review'||(blockVisible(a,b,mode,actor)&&(mode!='teacher'||rulesOf(b).includes('teacher'))))
  if(!blocks.length)return ''
- const title=({review:'正文审核 · 含受限内容',teacher:'讲师专页',article:'补充阅读',course:'课程资料'})[mode]
+ const title=({review:'正文审核 · 含受限内容',teacher:'讲师专页',article:'正文内容',course:'课程资料'})[mode]
  const body=blocks.map(b=>`<div class="rblock">${row('<strong>'+esc(b.label||'正文')+'</strong>',rulesOf(b).length||mode=='review'?tag(ruleName(b),'purple'):'')}<div class="rtext">${sanitizeBody(b.html)}</div>${b.source&&mode=='review'?'<small>'+esc(b.source)+'</small>':''}</div>`).join('')
  return mode=='teacher'?'<details class="privateHandout"><summary>'+title+'</summary>'+body+'</details>':'<div class="rread"><h3>'+title+'</h3>'+body+'</div>'
 }
@@ -58,51 +58,111 @@ function blockChanges(old,a){
 const rbutton=(op,icon,label,cls='outline slim',value='')=>`<button type="button" class="${cls}" data-r="${op}" data-value="${esc(value)}" title="${esc(label)}" aria-label="${esc(label)}">${icon?ic(icon,16):''}${cls.includes('rtool')?'':esc(label)}</button>`
 const rselect=(id,data)=>`<select aria-label="${id}" id="${id}">${Object.entries(data).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`
 const rtools=spec=>spec.split(' ').map(t=>{if(t=='|')return '<i></i>';const [op,icon,s]=t.split(':');return rbutton(op,icon,s,'rtool')}).join('')
+
+/* ========== 上下连贯的多分节文档画布（点击任意章节卡片原地编辑，不再切换隐藏！） ========== */
 function richPanel(){
- return `<section class="panel writing"><div class="between wrap"><div class="row"><h3>图文正文</h3><span id="countPages"></span></div><div class="row">${rbutton('demo','panels-top-left','混排示例','link blueText')}${rbutton('audience','eye','身份预览')}${rtools('expand:maximize-2:专注模式')}</div></div>
- <div class="studio"><div class="chapters"><div class="between"><b>内容目录</b>${rtools('add:plus:添加空白章节')}</div><div id="pageList"></div><div class="rtbar">${rtools('up:arrow-up:上移 down:arrow-down:下移 clone:copy:复制本节 remove:trash-2:移除本节')}</div></div>
- <div class="manuscript"><div class="rmeta"><input id="pageName" aria-label="章节标题" maxlength="100" placeholder="填写章节标题（可选）"><span id="parentRule"></span>${ic('lock-keyhole',15)}${rselect('pageRule',accessLabels)}${rbutton('split','scissors','按段拆分','link blueText')}</div>
- <div class="rtbar editorbar">${rtools('undo:undo-2:撤销 redo:redo-2:重做 |')}${rselect('heading',{p:'正文',h1:'标题 1',h2:'标题 2',h3:'标题 3',h4:'标题 4'})}${rselect('fontSize',{'':'字号','12px':'12','14px':'14','16px':'16','18px':'18','22px':'22','28px':'28','36px':'36'})}${rtools('toggleBold:bold:粗体 toggleItalic:italic:斜体 toggleUnderline:underline:下划线 toggleStrike:strikethrough:删除线 toggleHighlight:highlighter:高亮')}<input id="rcolor" aria-label="文字颜色" type="color" title="文字颜色" value="#285ef5">${rtools('toggleSubscript:subscript:下标 toggleSuperscript:superscript:上标 clear:eraser:清除格式 | left:text-align-start:左对齐 center:text-align-center:居中 right:text-align-end:右对齐 toggleBulletList:list:项目列表 toggleOrderedList:list-ordered:编号列表 toggleTaskList:list-checks:任务列表 toggleBlockquote:quote:引用 toggleCodeBlock:square-code:代码块 setHorizontalRule:separator-horizontal:分隔线 | link:link-2:链接 unlink:unlink:取消链接 image:image-plus:插入图片 table:table-2:插入或编辑表格 source:code-xml:编辑HTML')}</div>
- <div id="paper"></div><div class="rfoot"><span id="origin"></span><span id="nwords"></span></div></div></div>
- <div class="rhelp" id="rhelp"></div></section>`
+ return `<div class="writing-flow">
+  <div class="panel sticky-toolbar">
+   <div class="rtbar editorbar">${rtools('undo:undo-2:撤销 redo:redo-2:重做 |')}${rselect('heading',{p:'正文',h1:'标题 1',h2:'标题 2',h3:'标题 3',h4:'标题 4'})}${rselect('fontSize',{'':'字号','12px':'12','14px':'14','16px':'16','18px':'18','22px':'22','28px':'28'})}${rtools('toggleBold:bold:粗体 toggleItalic:italic:斜体 toggleUnderline:underline:下划线 toggleStrike:strikethrough:删除线 toggleHighlight:highlighter:高亮')}<input id="rcolor" aria-label="文字颜色" type="color" title="文字颜色" value="#f35d13">${rtools('clear:eraser:清除格式 | left:text-align-start:左对齐 center:text-align-center:居中 right:text-align-end:右对齐 toggleBulletList:list:项目列表 toggleOrderedList:list-ordered:编号列表 toggleTaskList:list-checks:任务列表 toggleBlockquote:quote:引用 setHorizontalRule:separator-horizontal:分隔线 | link:link-2:链接 image:image-plus:插入图片 table:table-2:插入或编辑表格 source:code-xml:HTML源码')}</div>
+  </div>
+  <div id="secStream" class="sec-stream"></div>
+  <div class="between wrap"><div class="row">${rbutton('add','plus','添加新章节','outline')}${rbutton('demo','panels-top-left','插入混排示例','link subtle')}</div><span id="rhelp" class="rhelp" style="margin:0"></span></div>
+ </div>`
 }
+
 function richMount(){
- pages=structuredClone(view.data.blocks||[]);if(!pages.length)pages.push(freshPage())
- cursor=0;mountPage(0)
+ pages=structuredClone(view.data.blocks||[])
+ if(!pages.length)pages=buildTemplateBlocks(view.data)
+ cursor=0
+ renderSections(0,false)
 }
 function richSnapshot(){return pages.filter(pageContent).map(b=>({...b,html:sanitizeBody(b.html)}))}
-const nowPage=()=>pages[cursor]
+const nowPage=()=>pages[cursor]||pages[0]
+
 function refreshList(){
- const a={scope:$('#editor [name=scope]').value},b=nowPage()
- $('#countPages').innerHTML=tag(pages.length+' 节 · '+pages.filter(p=>rulesOf(p).length).length+' 节单独设限','blue')
- $('#pageList').innerHTML=pages.map((p,i)=>`<button type="button" class="${i==cursor?'chosen':''} ${conflicts(a,p)?'conflict':''}" data-r="pick" data-value="${i}"><span>${String(i+1).padStart(2,'0')}</span><div>${esc(p.label||'未命名章节')}<small>${conflicts(a,p)?'范围冲突':esc(ruleName(p))}</small></div></button>`).join('')
- $('#parentRule').textContent=b.parent?.length?b.parent.map(r=>accessLabels[r]).join(' ∩ ')+' ∩':''
- $('#rhelp').innerHTML=ic('shield-check',16)+'整篇 · '+scopeNames[a.scope]+'　'+(richInvalid({...a,blocks:pages})?'红色章节没有可见受众，请调整范围。':'默认按章节授权。混排时可按段拆分，子段继承原限制。图文正文不进入对外卡片或 AI。')
- $('#pageRule').options[0].textContent=b.parent?.length?'继承上级':'继承整篇'
- $('#origin').textContent=b.source||'支持粘贴图文、拖入图片，或从「导入资料」开始'
- if(b.proof)$('#origin').insertAdjacentHTML('beforeend',rbutton('proof','eye','核对原页','link blueText'))
+ const scopeEl=$('#editor [name=scope]')
+ const a={scope:scopeEl?scopeEl.value:'staff'}
+ if($('#countPages'))$('#countPages').innerHTML=tag(pages.length+' 节'+(pages.filter(p=>rulesOf(p).length).length?' · '+pages.filter(p=>rulesOf(p).length).length+' 节设限':''),'blue')
+ if($('#pageList'))$('#pageList').innerHTML=pages.map((p,i)=>`<button type="button" class="${i==cursor?'chosen':''} ${conflicts(a,p)?'conflict':''}" data-r="jumpSec" data-value="${i}"><span>${String(i+1).padStart(2,'0')}</span><div>${esc(p.label||'未命名章节')}<small>${conflicts(a,p)?'范围冲突':esc(ruleName(p))}</small></div></button>`).join('')
+ if($('#rhelp'))$('#rhelp').innerHTML=ic('shield-check',15)+(richInvalid({...a,blocks:pages})?'<span class="err">红色章节存在范围冲突，请调整本节可见范围</span>':'点击任意章节卡片直接编辑，每节底部可独立设置可见范围')
+ // Sync conflict badges on section cards
+ $$('.sec-card').forEach((card,i)=>{
+  const p=pages[i];if(!p)return
+  card.classList.toggle('conflict',conflicts(a,p))
+  card.classList.toggle('active-sec',i==cursor)
+ })
 }
+
+function renderSections(focusIdx=cursor,scroll=false){
+ rt?.destroy();rt=null
+ cursor=Math.max(0,Math.min(pages.length-1,focusIdx))
+ const stream=$('#secStream')
+ if(!stream)return
+ const scopeEl=$('#editor [name=scope]')
+ const a={scope:scopeEl?scopeEl.value:'staff'}
+ stream.innerHTML=pages.map((b,i)=>{
+  const isActive=i==cursor
+  const conflict=conflicts(a,b)
+  const optsHtml=Object.entries(accessLabels).map(([k,v])=>`<option value="${k}" ${b.access==k?'selected':''}>${k=='inherit'&&b.parent?.length?'继承上级':v}</option>`).join('')
+  return `<section class="panel sec-card ${isActive?'active-sec':''} ${conflict?'conflict':''}" id="sec-${i}" data-sec="${i}">
+   <div class="sec-head">
+    <span class="sec-num">${String(i+1).padStart(2,'0')}</span>
+    <input class="sec-title" data-sec-title="${i}" maxlength="100" value="${esc(b.label)}" placeholder="填写章节标题…">
+    <div class="sec-ops">
+     ${i>0?rbutton('secUp','arrow-up','上移','rtool',i):''}
+     ${i<pages.length-1?rbutton('secDown','arrow-down','下移','rtool',i):''}
+     ${rbutton('secSplit','scissors','按段拆分','rtool',i)}
+     ${rbutton('secClone','copy','复制本节','rtool',i)}
+     ${pages.length>1?rbutton('secRemove','trash-2','删除本节','rtool',i):''}
+    </div>
+   </div>
+   <div class="sec-body" data-sec-body="${i}">${isActive?'<div id="paper"></div>':`<div class="rtext sec-preview">${sanitizeBody(b.html)||'<p class="muted">点击此处编辑本节正文…</p>'}</div>`}</div>
+   <div class="sec-foot">
+    <div class="row" style="gap:6px">
+     ${ic('lock-keyhole',14)}
+     <span class="muted" style="font-size:12px">可见范围：</span>
+     ${b.parent?.length?`<small class="muted">${esc(b.parent.map(r=>accessLabels[r]).join(' ∩ '))} ∩</small>`:''}
+     <select class="sec-rule" data-sec-rule="${i}" aria-label="本节可见范围">${optsHtml}</select>
+     ${conflict?tag('范围冲突','red'):''}
+     ${b.proof?rbutton('secProof','eye','核对原页','link blueText',i):''}
+    </div>
+    <small class="muted" id="${isActive?'nwords':''}">${readPlain(b.html).replace(/\s/g,'').length} 字</small>
+   </div>
+  </section>`
+ }).join('')
+
+ const b=nowPage()
+ rt=new V.Editor({
+  element:$('#paper'),
+  content:sanitizeBody(b.html),
+  extensions:[
+   V.StarterKit.configure({link:{openOnClick:false,autolink:false,linkOnPaste:false},heading:{levels:[1,2,3,4]}}),
+   V.TextStyleKit,V.TableKit.configure({table:{resizable:true}}),
+   V.Image.configure({allowBase64:true}),V.TextAlign.configure({types:['heading','paragraph']}),
+   V.Highlight,V.Subscript,V.Superscript,V.TaskList,V.TaskItem.configure({nested:true})
+  ],
+  editorProps:{attributes:{class:'rtext',lang:'zh-CN'},transformPastedHTML:sanitizeBody,handlePaste(_,e){return dropImage(e.clipboardData)},handleDrop(_,e){return dropImage(e.dataTransfer)}},
+  onUpdate({editor}){dirty=true;b.html=editor.getHTML();toolState()},
+  onSelectionUpdate:toolState
+ })
+ toolState()
+ refreshList()
+ if(scroll){
+  const el=$('#sec-'+cursor)
+  if(el)el.scrollIntoView({behavior:'smooth',block:'center'})
+  setTimeout(()=>rt?.commands?.focus(),120)
+ }
+}
+
 function toolState(){
  if(!rt||rt.isDestroyed)return
- $('#nwords').textContent=rt.getText().replace(/\s/g,'').length+' 字'
+ if($('#nwords'))$('#nwords').textContent=rt.getText().replace(/\s/g,'').length+' 字'
  for(const e of $$('.editorbar button')){
   const op=e.dataset.r,n=op.replace(/^toggle([A-Z])/,(_,x)=>x.toLowerCase())
   e.classList.toggle('sel',op.startsWith('toggle')?rt.isActive(n):['left','right','center'].includes(op)?rt.isActive({textAlign:op}):op=='link'?rt.isActive('link'):op=='table'?rt.isActive('table'):false)
  }
- $('#heading').value=rt.isActive('heading')?'h'+rt.getAttributes('heading').level:'p'
- $('#fontSize').value=rt.getAttributes('textStyle').fontSize||''
-}
-function mountPage(i){
- rt?.destroy();rt=null;cursor=i
- const b=nowPage();$('#paper').scrollTop=0;$('#pageName').value=b.label;$('#pageRule').value=b.access;refreshList()
- $('#paper').replaceChildren()
- rt=new V.Editor({element:$('#paper'),content:sanitizeBody(b.html),extensions:[
- V.StarterKit.configure({link:{openOnClick:false,autolink:false,linkOnPaste:false},heading:{levels:[1,2,3,4]}}),V.TextStyleKit,V.TableKit.configure({table:{resizable:true}}),V.Image.configure({allowBase64:true}),V.TextAlign.configure({types:['heading','paragraph']}),V.Highlight,V.Subscript,V.Superscript,V.TaskList,V.TaskItem.configure({nested:true})],
- editorProps:{attributes:{class:'rtext',lang:'zh-CN'},transformPastedHTML:sanitizeBody,handlePaste(_,e){return dropImage(e.clipboardData)},handleDrop(_,e){return dropImage(e.dataTransfer)}},
- onUpdate({editor}){dirty=true;b.html=editor.getHTML();toolState()},onSelectionUpdate:toolState})
- toolState()
- const menu=$('#pageList'),el=$('#pageList .chosen')
- menu.scrollTop=el.offsetTop-menu.offsetTop-60;menu.scrollLeft=el.offsetLeft-menu.offsetLeft
+ if($('#heading'))$('#heading').value=rt.isActive('heading')?'h'+rt.getAttributes('heading').level:'p'
+ if($('#fontSize'))$('#fontSize').value=rt.getAttributes('textStyle').fontSize||''
 }
 function dropImage(d){
  if(!d?.files.length)return false
@@ -121,19 +181,44 @@ function audiencePreview(){
 
 function richAction(op,v){
  if(op=='start'){edit(null);if($('#editor'))openIngest();return}
- if(!rt)return
  if(op=='import')return openIngest()
- if(op=='demo'){
-  appendPages([freshPage('<h2>交付前如何确认资料？</h2><p>邀请客户共同核对交付清单，逐项确认资料是否齐全。</p><blockquote>发现差异时，先说明需要核对的事项，约定反馈时间。</blockquote>','共同核对','交付培训示例 · 1'),freshPage('<p>核对版本、记录差异，用模拟编号 T-12 完成复核。</p>','技术复核','交付培训示例 · 2','tech'),freshPage('<p>模拟回访 C-12，练习核实进度与约定下次联系时间。</p>','回访练习','交付培训示例 · 2','support'),freshPage('<p>讲评重点是沟通顺序和后续跟进。</p>','讲师提示','交付培训示例 · 3','teacher')]);return
- }
  if(op=='audience'){
-  openModal('身份预览 · 当前草稿',row(rselect('tryActor',Object.fromEntries(Object.entries(roles).map(([k,r])=>[k,r[0]]))),rselect('tryMode',{article:'知识详情',course:'被指派后的学习页',teacher:'讲师专页'}))+'<p class="muted">模拟岗位与使用场景。实际学习还需匹配课程版本、指派名单，讲师需有课程维护权。</p><div id="tryResult" class="sample"></div>',true)
+  openModal('身份预览 · 当前草稿',row(rselect('tryActor',Object.fromEntries(Object.entries(roles).map(([k,r])=>[k,r[0]]))),rselect('tryMode',{article:'知识详情',course:'学习页',teacher:'讲师专页'}))+'<div id="tryResult" class="sample spacing"></div>',true)
   $('#tryActor').value=whoAmI();audiencePreview();return
  }
- if(op=='expand'){$('.writing').classList.toggle('fullscreen');return}
- if(op=='pick')return mountPage(+v)
- const b=nowPage(),run=()=>{rt.view.focus();return rt.chain().focus()}
- if(op=='proof'&&b.proof)return openModal('核对 PDF 原页',`<p class="muted">${esc(b.source)} · 仅供编辑校对，原页缩略图不随文字段落下发。</p><div class="proof"><img alt="PDF 页面图像" src="${esc(b.proof)}"><div class="rtext">${sanitizeBody(b.html)}</div></div>`,true)
+ if(op=='jumpSec')return renderSections(+v,true)
+ if(op=='add'){pages.push(freshPage('','新章节'));dirty=true;return renderSections(pages.length-1,true)}
+ if(op=='demo'){
+  appendPages([freshPage('<h2>交付前如何确认资料？</h2><p>邀请客户共同核对交付清单，逐项确认资料是否齐全。</p>','共同核对','示例 · 1'),freshPage('<p>核对版本、记录差异，用模拟编号 T-12 完成复核。</p>','技术复核','示例 · 2','tech'),freshPage('<p>模拟回访 C-12，练习核实进度与约定下次联系时间。</p>','回访练习','示例 · 2','support')])
+  return
+ }
+ const idx=v!==''&&v!=null?+v:cursor
+ if(op=='secProof'&&pages[idx]?.proof){
+  const b=pages[idx]
+  return openModal('核对 PDF 原页',`<p class="muted">${esc(b.source)}</p><div class="proof"><img alt="PDF 页面图像" src="${esc(b.proof)}"><div class="rtext">${sanitizeBody(b.html)}</div></div>`,true)
+ }
+ if(op=='secUp'||op=='secDown'){
+  const dst=idx+(op=='secUp'?-1:1);if(!pages[dst])return
+  const [item]=pages.splice(idx,1);pages.splice(dst,0,item);dirty=true;return renderSections(dst,true)
+ }
+ if(op=='secClone'){
+  const b=pages[idx];pages.splice(idx+1,0,{...b,uid:crypto.randomUUID(),label:(b.label||'正文')+' 副本'});dirty=true;return renderSections(idx+1,true)
+ }
+ if(op=='secRemove'){
+  if(pageContent(pages[idx])&&!confirm('确认删除这一节？'))return
+  pages.splice(idx,1);if(!pages.length)pages=[freshPage()];dirty=true;return renderSections(Math.min(pages.length-1,idx),false)
+ }
+ if(op=='secSplit'){
+  const b=pages[idx]
+  const d=document.createElement('template');d.innerHTML=b.html
+  const a=[...d.content.children].map(n=>n.outerHTML).filter(h=>pageContent({html:h}))
+  if(a.length<2)return toast('请先用回车分成至少两段再拆分。')
+  if(!confirm('将本节拆成 '+a.length+' 段，每段继承当前可见范围？'))return
+  pages.splice(idx,1,...a.map((h,j)=>({...freshPage(h,(b.label||'正文')+' · '+(j+1),b.source),parent:rulesOf(b),scan:b.scan,proof:b.proof})))
+  dirty=true;return renderSections(idx,false)
+ }
+ if(!rt)return
+ const run=()=>{rt.view.focus();return rt.chain().focus()}
  if(op=='link')return openModal('插入或编辑链接',field('网页地址',input('rurl',rt.getAttributes('link').href||'','https://…'))+rbutton('setlink','check','确认','primary'))
  if(op=='setlink'){
   const href=$('[name=rurl]').value.trim();if(!/^https?:\/\/[^\s]+$/i.test(href))return toast('请填写完整的 http 或 https 地址')
@@ -148,45 +233,43 @@ function richAction(op,v){
   return openModal('表格编辑',row(...Object.entries({addColumnAfter:'插入列',addRowAfter:'插入行',deleteColumn:'删除列',deleteRow:'删除行',mergeOrSplit:'合并 / 拆分',toggleHeaderRow:'切换表头',deleteTable:'删除表格'}).map(([k,label])=>rbutton('tableCmd','',label,'outline',k))))
  }
  if(op=='tableCmd'){closeModal();if(!run()[v]().run())toast('请先选中要操作的单元格');return}
- if(op=='source')return openModal('编辑本节 HTML',field('保留常用图文、列表和表格，过滤脚本、嵌入页和远程图片',area('rhtml',rt.getHTML(),'',12))+rbutton('applyHtml','check','应用到本节','primary'),true)
+ if(op=='source')return openModal('编辑本节 HTML',field('保留常用图文、列表和表格',area('rhtml',rt.getHTML(),'',12))+rbutton('applyHtml','check','应用到本节','primary'),true)
  if(op=='applyHtml'){const s=sanitizeBody($('[name=rhtml]').value);closeModal();return rt.commands.setContent(s)}
  if(['left','center','right'].includes(op))return run().setTextAlign(op).run()
  if(/^(undo|redo|toggle\w+|setHorizontalRule)$/.test(op))return run()[op]().run()
- if(op=='split'){
-  const d=document.createElement('template');d.innerHTML=rt.getHTML()
-  const a=[...d.content.children].map(n=>n.outerHTML).filter(h=>pageContent({html:h}))
-  if(a.length<2)return toast('请先用回车分段。列表和表格会作为整体保留。')
-  if(!confirm('将本节拆成 '+a.length+' 段，每段继承当前限制。确认拆分？'))return
-  pages.splice(cursor,1,...a.map((h,j)=>({...freshPage(h,(b.label||'正文')+' · '+(j+1),b.source),parent:rulesOf(b),scan:b.scan,proof:b.proof})))
- }else if(op=='remove'){
-  if(pageContent(b)&&!confirm('确认移除本节？'))return
-  pages.splice(cursor,1);if(!pages.length)pages=[freshPage()];cursor=Math.min(pages.length-1,cursor)
- }else if(op=='clone'||op=='add'){pages.splice(++cursor,0,op=='clone'?{...b,uid:crypto.randomUUID(),label:(b.label||'正文')+' 副本'}:freshPage())}
- else if(op=='up'||op=='down'){
-  const dst=cursor+(op=='up'?-1:1);if(!pages[dst])return
-  pages.splice(cursor,1);pages.splice(dst,0,b);cursor=dst
- }else return
- dirty=true;mountPage(cursor)
 }
+
 document.addEventListener('mousedown',e=>{if(e.target.closest('.editorbar button'))e.preventDefault()})
 document.addEventListener('click',e=>{
  const el=e.target.closest('[data-r]')
- if(el&&isOwner())richAction(el.dataset.r,el.dataset.value)
+ if(el&&isOwner())return richAction(el.dataset.r,el.dataset.value)
+ // Click any non-active section body -> mount Tiptap editor right in place!
+ const body=e.target.closest('[data-sec-body]')
+ if(body&&isOwner()&&+body.dataset.secBody!==cursor){
+  renderSections(+body.dataset.secBody,false)
+  setTimeout(()=>rt?.commands?.focus(),20)
+ }
 })
-document.addEventListener('keydown',e=>{if(e.target.id=='pageName'&&e.key=='Enter'){e.preventDefault();rt.commands.focus()}})
 document.addEventListener('input',e=>{
- if(e.target.id=='pageName'){nowPage().label=e.target.value;refreshList()}
+ if(e.target.dataset.secTitle!=null){
+  const i=+e.target.dataset.secTitle
+  if(pages[i]){pages[i].label=e.target.value;dirty=true;refreshList()}
+ }
 })
 document.addEventListener('change',e=>{
- const {id,value:v}=e.target
- if(id=='pageRule'){nowPage().access=v;dirty=true;refreshList()}
+ const el=e.target,{id,value:v}=el
+ if(el.dataset.secRule!=null){
+  const i=+el.dataset.secRule
+  if(pages[i]){pages[i].access=v;dirty=true;refreshList()}
+  return
+ }
  if(id=='heading'){const cmd=rt.chain().focus();(v=='p'?cmd.setParagraph():cmd.setHeading({level:+v[1]})).run()}
  if(id=='fontSize'){const cmd=rt.chain().focus();(v?cmd.setFontSize(v):cmd.unsetFontSize()).run()}
  if(id=='rcolor')rt.chain().focus().setColor(v).run()
  if(['tryActor','tryMode'].includes(id))audiencePreview()
 })
 function appendPages(next){
- let pos=cursor+1
+ let pos=pages.length
  if(pages.length==1&&!pageContent(pages[0])&&!pages[0].label&&!rulesOf(pages[0]).length){pages=[];pos=0}
- pages.splice(pos,0,...next);dirty=true;mountPage(pos)
+ pages.splice(pos,0,...next);dirty=true;renderSections(pos,true)
 }

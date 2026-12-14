@@ -11,6 +11,27 @@ function trouble(){
  ${db.tasks.services?.length?section('已完成记录',db.tasks.services.slice(0,5).map(x=>`<p class="pre logitem">${esc(x)}</p>`).join('')):''}</div>
  <div class="column">${valid(a)?section('关联处理指引',steps(a)+btn('doc','查看完整依据','book-open','link blueText',x.id)):''}</div></div>`
 }
+
+function toggleSplitPhone(){
+ if(embedded)return
+ if(dirty)return toast('请先保存草稿再开启手机分屏')
+ splitPhone=!splitPhone
+ let dock=$('#splitDock')
+ if(!splitPhone){dock?.remove();render(true);return}
+ if(!dock){
+  dock=document.createElement('div');dock.id='splitDock'
+  dock.innerHTML=`<div class="splitbar"><b>📱 零售通手机端 · 实时联调</b><div class="row">${btn('refreshSplit','刷新','refresh-cw','soft slim')}${btn('splitPreview','','x','soft slim')}</div></div><div class="splitbody"><iframe title="手机分屏联调" name="zq-split"></iframe></div><div class="splitfoot">左侧 PC 改口径/发必签 → 右侧手机端秒级同步</div>`
+  document.body.append(dock)
+  dock.querySelector('iframe').srcdoc='<!doctype html>'+template
+ }
+ render(true)
+}
+function syncSplitFrame(){
+ if(!splitPhone||embedded)return
+ const fr=$('#splitDock iframe')
+ try{if(fr?.contentWindow?.putState)fr.contentWindow.putState(window.getState())}catch{}
+}
+
 function preview(mode){
  if(dirty)return toast('请先保存草稿，再预览其他终端')
  previewMode=mode
@@ -27,7 +48,7 @@ function preview(mode){
  document.body.style.overflow='hidden'
  $('#preview iframe').srcdoc='<!doctype html>'+template
 }
-window.startFrom=()=>JSON.parse(JSON.stringify({view,stack,conversation,ctx,homeTab}))
+window.startFrom=()=>JSON.parse(JSON.stringify({view:window.name=='zq-split'?{p:'home'}:view,stack:[],conversation,ctx,homeTab}))
 function endPreview(){
  if($('.publicframe')){$('#preview').innerHTML='';document.body.style.overflow='';return}
  const child=$('#preview iframe')?.contentWindow

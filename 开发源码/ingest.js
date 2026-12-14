@@ -2,7 +2,7 @@ let incoming=[],sessionNo=0
 const ingestButton=(k,t,icon='',cls='outline')=>`<button type="button" class="${cls}" data-import="${k}">${icon?ic(icon,17):''}${t}</button>`
 function openIngest(tab='file'){
  incoming=[];sessionNo++
- const file=`<label class="dropzone">${ic('cloud-upload',32)}<strong>点击选择文件，或拖到这里</strong><span>PDF · Word (.docx) · PowerPoint (.pptx) · HTML · Markdown · TXT · 图片</span><small>每次一个文件，最多 25 MB。文件在当前浏览器内解析。</small><input hidden type="file" id="uploadDoc" accept=".pdf,.docx,.pptx,.html,.htm,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.gif"></label>`
+ const file=`<label class="dropzone">${ic('cloud-upload',32)}<strong>点击选择文件，或拖到这里</strong><span>PDF · Word (.docx) · PowerPoint (.pptx) · CSV 批量 QA · HTML · Markdown · TXT · 图片</span><small>每次一个文件，最多 25 MB。CSV 支持按「标题,结论,对客话术,合规红线,检索别名」批量生成微知识 QA 草稿。</small><input hidden type="file" id="uploadDoc" accept=".pdf,.docx,.pptx,.csv,.tsv,.html,.htm,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.gif"></label><div class="row spacing">${ingestButton('sampleCsv','载入 CSV 批导 QA 样例','table-2','light')}</div>`
  const url=`<div class="field"><span>飞书云文档或知识库链接</span><input id="feishuLink" type="url" placeholder="https://xxx.feishu.cn/wiki/…"></div><p id="linkInfo" class="muted">支持 docx 和 wiki 中的新版文档。${location.protocol=='file:'?'本地文件模式可粘贴原文或选择导出文件，自动读取需启动配套连接器。':'自动读取使用本机连接器的飞书授权。'}</p>${row(ingestButton('load','读取飞书正文','cloud-upload','primary'),ingestButton('exported','选择导出文件','file-up'))}<input type="file" id="uploadDoc" hidden accept=".pdf,.docx,.pptx,.html,.htm,.txt,.md">`
  const paste=`<div class="between wrap spacing"><b>${tab=='link'?'或粘贴有权使用的原文':'粘贴资料'}</b>${rselect('pasteFormat',{rich:'保留排版',html:'HTML 源码',md:'Markdown',txt:'纯文本'})}</div><div id="pasteBox" contenteditable="true" class="rtext" data-placeholder="从网页、飞书或 Word 复制图文到这里"></div>${ingestButton('parse','解析粘贴内容','scan-text',tab=='link'?'outline':'primary')}`
  openModal('导入资料',`<div id="ingest">${row(...Object.entries({file:['上传文件','file-up'],link:['飞书链接','link-2'],paste:['粘贴 / HTML','code-xml']}).map(([k,[s,icon]])=>ingestButton(k,s,icon,k==tab?'chip selected':'chip')))}<div id="intake">${tab=='file'?file:(tab=='link'?url:'')+paste}</div><div id="intakeStatus" role="status"></div><div id="parsed"></div></div>`,true)
@@ -137,6 +137,7 @@ async function parseIngest(f,online=false){
  else if(kind=='docx'){const result=await V.mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()},{externalFileAccess:false});h=result.value;note='已转换 Word 正文。请复核浮动图形、表格和批注。'}
  else if(kind=='pptx'){out=slides(await f.arrayBuffer(),src);note='按演示文稿页序提取文字，跳过隐藏页，不含备注、动画和图片。纯图课件可导出 PDF 后解析。'}
  else if(['png','webp','jpg','jpeg','gif'].includes(kind)){h='<img src="'+await photoSrc(f)+'">';note='图片按静态图导入，可在下方补录正文。'}
+ else if(['csv','tsv'].includes(kind)){return parseCsvQueue(await f.text(),src,status)}
  else if(['txt','md','markdown','html','htm'].includes(kind)){
  const t=await f.text();h=kind=='txt'?plainBody(t):kind.startsWith('ht')?t:V.marked.parse(t)
  }else throw Error('暂不支持该类型，旧版 Office 文件请另存为 docx 或 pptx。')
@@ -162,7 +163,20 @@ document.addEventListener('change',e=>{if(e.target.closest('#choices'))updatePic
 document.addEventListener('click',e=>{
  if(e.target.matches('#choices img')){e.preventDefault();e.target.classList.toggle('zoom');return}
  const k=e.target.closest('[data-import]')?.dataset.import
- if(!k||!rt)return
+ if(!k)return
+ if(k=='sampleCsv')return parseCsvQueue('标题,核心结论,讲解参考,合规红线,AI检索别名\nYU7 后排放倒能放露营床垫吗？,后排座椅放倒后可形成较平整储物空间，具体床垫尺寸请结合实车实测确认，不承诺非官方配件适配。,YU7 后排支持放倒扩展空间，建议带常用露营装备到店实车体验尺寸。,严禁承诺非官方第三方露营床垫完全贴合或免改装使用。,YU7 露营 床垫 后排放倒 尺寸\n异地购车上牌补贴怎么算？,地方置换与消费补贴按开票地或上牌地最新政策窗口执行，须逐笔核对城市细则。,异地购车涉及开票地与上牌地政策差异，我先按您的落户城市为您核对当期条款。,严禁口头保证异地开票100%可领本地补贴。,异地购车 异地上牌 地补 补贴','批导QA样例.csv',s=>{$('#intakeStatus').textContent=s})
+ if(k=='commitCsv'){
+  const checked=[...$$('#choices input:checked')].map(x=>csvBatch[+x.value]).filter(Boolean)
+  if(!checked.length)return toast('请至少选择一条 QA')
+  const folder=$('#csvFolder').value,kp=$('#csvKp').value
+  const folderObj=flatFolders().find(f=>f.id==folder)
+  const d=folderObj?folderObj.d:0
+  checked.forEach(item=>{
+   db.review.unshift({id:db.next++,d,folder,granularity:'qa',type:'高频 QA',title:item.title,m:'通用',cars:['全车系'],positions:['零售顾问','DCC专员'],kps:kp?[kp]:[],area:'全国',customerType:'通用',srcType:'PDF/课件解析',internalOnly:false,v:'1.0',hits:0,tags:item.tags||item.title,answer:item.answer,steps:[],say:item.say,redline:item.redline,ref:'CSV 批量导入 · '+item.src,end:'',note:'CSV 批量导入微知识 QA',regionNotes:{},roleNotes:{},past:[],down:0,status:'草稿',authorRole:whoAmI(),date:today()})
+  })
+  save();closeModal();nav('manage',{tab:'草稿'},true);return toast('已批量生成 '+checked.length+' 条微知识 QA 草稿！')
+ }
+ if(!rt&&!['file','link','paste'].includes(k))return
  if(['file','link','paste'].includes(k))return openIngest(k)
  if(k=='exported')return $('#uploadDoc').click()
  if(k=='parse'||k=='load')return parseIngest(null,k=='load')
@@ -178,3 +192,25 @@ document.addEventListener('click',e=>{
  appendPages(selected);incoming=[];closeModal();toast('已导入 '+selected.length+' 节，请检查正文及可见范围')
  }
 })
+
+let csvBatch=[]
+function splitCsvRow(line,sep=','){
+ const res=[];let cur='',inQ=false
+ for(let i=0;i<line.length;i++){
+  const ch=line[i]
+  if(ch=='"'){if(inQ&&line[i+1]=='"'){cur+='"';i++}else inQ=!inQ}
+  else if(ch==sep&&!inQ){res.push(cur.trim());cur=''}
+  else cur+=ch
+ }
+ res.push(cur.trim());return res
+}
+function parseCsvQueue(text,src,status){
+ const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
+ if(lines.length<2)return status('CSV 至少需要包含表头与 1 行数据。')
+ const sep=lines[0].includes('\t')?'\t':','
+ const rows=lines.slice(1).map(l=>splitCsvRow(l,sep)).filter(r=>r[0]&&r[1]).map(r=>({title:r[0],answer:r[1],say:r[2]||'',redline:r[3]||'',tags:r[4]||r[0],src}))
+ if(!rows.length)return status('未能解析出有效 QA 行，请按「标题,核心结论,讲解参考,合规红线,AI检索别名」格式整理。')
+ csvBatch=rows;$('#intake').hidden=true
+ status('已解析 '+rows.length+' 条微知识 QA，勾选后可一键统一赋目录与知识点(KP)并批量进入草稿箱。')
+ $('#parsed').innerHTML=`<div class="between wrap spacing"><b>CSV 批量微知识 QA · ${rows.length} 条</b>${ingestButton('retry','重新选择','','link')}</div><div id="choices">${rows.map((r,i)=>`<label class="importItem"><input type="checkbox" value="${i}" checked><div><b>${esc(r.title)}</b> ${r.redline?tag('含红线','red'):''}<p>${esc(r.answer)}</p></div></label>`).join('')}</div><div class="between wrap spacing"><div class="row"><span>统一归属目录</span><select id="csvFolder">${folderOptions('prod-yu7')}</select><span>关联 KP</span><select id="csvKp"><option value="">暂不绑定</option>${db.kps.map(k=>`<option value="${k.id}">${k.id} · ${esc(k.name.slice(0,12))}</option>`).join('')}</select></div>${ingestButton('commitCsv','批量入草稿箱（'+rows.length+'）','check','primary')}</div>`
+}

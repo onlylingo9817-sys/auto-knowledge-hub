@@ -1,0 +1,582 @@
+/* ========== 知识点与备料(KP) · 六模式双栏穿梭选择器 · 学习项目与补训核销 · 人员与效果大盘 ========== */
+
+function kpAssets(id){
+ const docs=db.docs.filter(a=>canRead(a)&&effective(a)&&(a.kps||[]).includes(id))
+ const qa=docs.filter(a=>a.granularity=='qa')
+ const std=docs.filter(a=>a.granularity!='qa')
+ const qs=(db.diagQuestions||[]).filter(q=>q.kp==id||(q.kps||[]).includes(id))
+ const cls=db.classes.filter(c=>!c.retired&&(c.kp==id||(c.kps||[]).includes(id)||(doc(c.k)?.kps||[]).includes(id)))
+ const prjs=db.projects.filter(p=>(p.kps||[]).includes(id))
+ const drills=(db.drills||[]).filter(d=>(d.kps||[]).includes(id))
+ const alert=docs.some(a=>a.trainReviewPending)
+ const missing=[]
+ if(!docs.length)missing.push('缺知识')
+ if(!cls.length&&!prjs.length)missing.push('缺课程')
+ if(!qs.length)missing.push('缺考题')
+ if(!drills.length)missing.push('缺演练')
+ return {docs,qa,std,qs,cls,prjs,drills,alert,missing}
+}
+
+/* ---------- 1. 知识点与备料 (KP：知识 / 课程 / 题库 / 演练四维挂载) ---------- */
+function kpPage(){
+ const selId=view.kpId||db.kps[0]?.id
+ const kp=db.kps.find(k=>k.id==selId)||db.kps[0]
+ const kpTab=view.kpTab||'qa',kpQ=norm(view.kpQ||''),kpTreeQ=norm(view.kpTreeQ||'')
+ const st=kpAssets(kp.id)
+
+ const domains=[...new Set(db.kps.map(k=>k.domain))]
+ const leftList=`<div class="panel folder-tree">
+  <div class="between"><b style="white-space:nowrap">知识点目录 (${db.kps.length})</b>${isHQ()?btn('newKpModal','+ 新增','','link blueText'):''}</div>
+  <div class="tree-search">${ic('search',14)}<input type="text" data-k="kpTreeQ" value="${esc(view.kpTreeQ||'')}" placeholder="搜索 KP 编号或名称…"></div>
+  <div class="tree-scroll">${domains.map(dom=>{
+   const list=db.kps.filter(k=>k.domain==dom&&(!kpTreeQ||norm(k.id+k.name+k.domain).includes(kpTreeQ)))
+   if(!list.length)return ''
+   const open=!!kpTreeQ||!treeCollapsed['kp:'+dom]
+   return `<div class="tree-group"><button type="button" class="tree-parent" data-a="toggleTree" data-v="kp:${esc(dom)}"><span>${open?'▾ ':'▸ '}${esc(dom)}</span><em>${list.length}</em></button>${open?list.map(k=>{
+    const a=kpAssets(k.id)
+    return `<button type="button" class="tree-child kp-node ${k.id==kp.id?'chosen':''}" data-a="openKp" data-v="${k.id}"><div><span class="kp-code">${esc(k.id)}</span>${a.alert?'<span class="kp-alert">复核</span>':a.missing.length?'<span class="kp-alert">待补</span>':''}<div class="kp-name">${esc(k.name)}</div><small class="muted">${a.docs.length}知 · ${a.cls.length}课 · ${a.qs.length}题 · ${a.drills.length}演</small></div></button>`
+   }).join(''):''}</div>`
+  }).join('')||'<p class="muted" style="padding:12px;text-align:center">无匹配知识点</p>'}</div>
+ </div>`
+
+ const tabDefs=[
+  ['qa',`微知识 QA (${st.qa.length})`],
+  ['std',`标准知识 (${st.std.length})`],
+  ['course',`课程与项目 (${st.cls.length+st.prjs.length})`],
+  ['q',`关联题库 (${st.qs.length})`],
+  ['drill',`情景演练 (${st.drills.length})`]
+ ]
+
+ let tabContent=''
+ if(kpTab=='std'||kpTab=='qa'){
+  const src=kpTab=='qa'?st.qa:st.std
+  const filtered=src.filter(a=>!kpQ||norm(fullDocText(a)+'KB'+a.id).includes(kpQ))
+  const pg=paginate(filtered,'kpPg',10)
+  tabContent=(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="min-width:260px">标题与正文摘录</th><th style="width:130px">归属目录</th><th style="width:105px">车型</th><th style="width:72px">版本</th><th style="width:140px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(a=>{
+   const hit=view.kpQ?extractHitSnippet(a,view.kpQ):null
+   return `<tr><td><button type="button" class="link-title" data-a="doc" data-v="${a.id}">${view.kpQ?highlightText(a.title,view.kpQ):esc(a.title)}</button>${hit?`<div class="hit-snippet"><span class="hit-field">${esc(hit.field)}</span><span>${hit.html}</span></div>`:`<div class="muted" style="font-size:12px;margin-top:3px">KB-${a.id} · ${esc(a.answer.slice(0,55))}…</div>`}</td><td><small>${esc(folderShort(a.folder))}</small></td><td><small>${esc((a.cars||[a.m]).slice(0,2).join('/'))}</small></td><td><small>v${esc(a.v)}</small></td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${isOwner()?btn('unbindKpDoc','解绑','','link subtle',kp.id+':'+a.id):''}${btn('doc','查看','arrow-up-right','outline slim',a.id)}</div></td></tr>`
+  }).join('')}</tbody></table></div>${pg.barHtml}`:empty(kpTab=='qa'?'暂未挂载微知识 QA':'暂未挂载标准知识',isOwner()?row(btn('bindKpDocsModal','关联已有知识','link-2','light',kp.id),kpTab=='qa'?btn('newQaForKp','新建 QA','plus','primary',kp.id):''):''))
+ }else if(kpTab=='course'){
+  const rows=[
+   ...st.cls.map(c=>({kind:'场景课',id:c.id,pub:c.published!==false,title:c.title,meta:`KB-${c.k} v${c.v} · ${c.role} · ${c.questions.length}题 · 截止 ${c.due}`,act:'roster',v:c.id,label:'明细'})),
+   ...st.prjs.map(p=>({kind:'学习项目',id:p.id,pub:true,title:p.name,meta:`${p.status} · 目标：${p.goal.name}`,act:'go',v:'projects',label:'项目'}))
+  ].filter(r=>!kpQ||norm(r.title+r.meta).includes(kpQ))
+  const pg=paginate(rows,'kpPg',10)
+  tabContent=pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:92px">类型</th><th>名称与摘要</th><th style="width:92px">上架状态</th><th style="width:170px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td>${tag(r.kind,r.kind=='学习项目'?'blue':'teal')}</td><td><b>${esc(r.title)}</b><div class="muted" style="font-size:12px;margin-top:3px">${esc(r.meta)}</div></td><td>${r.kind=='场景课'?tag(r.pub?'已上架':'待上架',r.pub?'teal':'orange'):tag('运行中','blue')}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${r.kind=='场景课'&&isOwner()?btn('togglePubClass',r.pub?'下架':'上架','','link blueText',r.id):''}${btn(r.act,r.label,'arrow-up-right','outline slim',r.v)}</div></td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂未关联课程或学习项目',isOwner()?row(btn('bindKpCoursesModal','关联已有课程','link-2','light',kp.id),btn('buildCourse','新建课程','plus','primary',st.docs[0]?.id||'')):'')
+ }else if(kpTab=='q'){
+  const filtered=st.qs.filter(q=>!kpQ||norm(q.q+q.why+q.opts.join('')).includes(kpQ))
+  const pg=paginate(filtered,'kpPg',10)
+  tabContent=pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="min-width:260px">场景题干与解析</th><th style="width:185px">标准答案</th><th style="width:90px">依据</th><th style="width:130px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map((q,i)=>`<tr><td><b>${(pg.page-1)*pg.size+i+1}. ${esc(q.q)}</b><div class="muted" style="font-size:12px;margin-top:3px">解析：${esc(q.why)}</div></td><td><span class="tag teal">${'ABC'[q.ans]} · ${esc(q.opts[q.ans].slice(0,16))}</span></td><td>${btn('doc','KB-'+q.kb,'book-open','link blueText',q.kb)}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${isOwner()?btn('editDiagQ','编辑','','link blueText',kp.id+':'+q.id):''}${isOwner()?btn('unbindKpQ','解绑','','link subtle',kp.id+':'+q.id):''}</div></td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂未挂载考题',isOwner()?row(btn('bindKpQsModal','关联已有考题','link-2','light',kp.id),btn('newDiagQModal','新增考题','plus','primary',kp.id)):'')
+ }else{
+  const filtered=st.drills.filter(d=>!kpQ||norm(d.title+d.label+d.role+d.turns.map(t=>t[0]).join('')).includes(kpQ))
+  const pg=paginate(filtered,'kpPg',10)
+  tabContent=pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="min-width:250px">演练场景与客户原话</th><th style="width:95px">场景类型</th><th style="width:90px">上架状态</th><th style="width:190px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(d=>`<tr><td><b>${esc(d.title)}</b><div class="muted" style="font-size:12px;margin-top:3px">${esc(d.role)} · ${d.turns.length} 轮对话 · KB-${d.k}</div></td><td>${tag(d.label,'orange')}</td><td>${tag(d.published!==false?'已上架':'待上架',d.published!==false?'teal':'orange')}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${btn('startCoach','去演练','circle-play','light slim',d.id)}${isOwner()?btn('editDrillModal','编辑','','link blueText',kp.id+':'+d.id):''}${isOwner()?btn('unbindKpDrill','解绑','','link subtle',kp.id+':'+d.id):''}</div></td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂未挂载情景演练',isOwner()?row(btn('bindKpDrillsModal','关联已有演练','link-2','light',kp.id),btn('newDrillModal','新增演练','plus','primary',kp.id)):'')
+ }
+
+ const tabBarCta=isOwner()?(
+  kpTab=='qa'||kpTab=='std'?row(btn('bindKpDocsModal','关联知识','link-2','light slim',kp.id),kpTab=='qa'?btn('newQaForKp','新建 QA','plus','outline slim',kp.id):''):
+  kpTab=='course'?row(btn('bindKpCoursesModal','关联课程/项目','link-2','light slim',kp.id),btn('buildCourse','新建课程','plus','outline slim',st.docs[0]?.id||'')):
+  kpTab=='q'?row(btn('bindKpQsModal','关联已有考题','link-2','light slim',kp.id),btn('newDiagQModal','新增考题','plus','outline slim',kp.id)):
+  row(btn('bindKpDrillsModal','关联已有演练','link-2','light slim',kp.id),btn('newDrillModal','新增演练','plus','outline slim',kp.id))
+ ):''
+
+ const rightPane=`<div class="column" style="min-width:0">
+  <section class="panel"><div class="between wrap"><div><div class="row">${tag(kp.id,'purple')}${tag(kp.domain,'blue')}${st.alert?tag('源知识换版待复核','orange'):st.missing.length?tag('备料缺口 '+st.missing.length+' 项','orange'):tag('备料齐全 ✓','teal')}<h2 style="margin:0 4px">${esc(kp.name)}</h2></div><p class="muted" style="margin-top:6px">车型：${esc(kp.cars.join(' / '))} · 岗位：${esc(kp.positions.join('、'))} · 达标线：${kp.passScore} 分 · 归口：${esc(kp.owner)}</p>
+   <div class="kp-health-row">
+    <span class="kp-pill-stat ${st.docs.length?'ok':'miss'}">知识 ${st.docs.length}</span>
+    <span class="kp-pill-stat ${(st.cls.length+st.prjs.length)?'ok':'miss'}">课程/项目 ${st.cls.length+st.prjs.length}</span>
+    <span class="kp-pill-stat ${st.qs.length?'ok':'miss'}">题库 ${st.qs.length}</span>
+    <span class="kp-pill-stat ${st.drills.length?'ok':'miss'}">情景演练 ${st.drills.length}</span>
+   </div>
+  </div><div class="row">${btn('openDiag','本点诊断测','gauge','primary slim',kp.id)}${st.drills[0]?btn('startCoach','体验演练','messages-square','light slim',st.drills[0].id):''}</div></div>
+  ${st.alert?`<div class="warn" style="margin:12px 0 0">关联源知识发生换版或熔断，请复核下方题库与课程。${btn('go','去换版复核','arrow-right','link blueText','ticket')}</div>`:''}</section>
+  <section class="panel"><div class="between wrap" style="margin-bottom:12px"><div class="row">${tabDefs.map(([k,l])=>btn('kpTab',l,'','chip '+(kpTab==k?'selected':''),k)).join('')}</div><div class="row">${tabBarCta}<form class="inlineform" data-f="kpSearch">${input('q',view.kpQ||'','在当前页签内搜索')}<button aria-label="搜索">${ic('search')}</button></form></div></div>${tabContent}</section>
+ </div>`
+
+ return pageHead('知识点与备料','按知识点统一挂载知识、课程、题库与情景演练。',row(go('publish','上架发布队列','cloud-upload','outline'),isHQ()?btn('newKpModal','新增知识点','plus','primary'):''))+
+ `<div class="liblayout">${leftList}${rightPane}</div>`
+}
+
+/* ========== 通用六模式双栏穿梭关联选择器（搜索 + 筛选 + 分页 + 预览 + 右栏防重） ========== */
+let linkerState=null
+
+function openLinker(mode,targetId){
+ let title='',selected=new Set()
+ const kp=db.kps.find(k=>k.id==targetId)
+ if(mode=='kp_docs'){
+  title=`关联知识到 ${kp.id} · ${kp.name}`
+  live().filter(a=>(a.kps||[]).includes(targetId)).forEach(a=>selected.add(String(a.id)))
+ }else if(mode=='kp_courses'){
+  title=`关联课程与项目到 ${kp.id} · ${kp.name}`
+  db.classes.filter(c=>!c.retired&&(c.kp==targetId||(c.kps||[]).includes(targetId))).forEach(c=>selected.add('c:'+c.id))
+  db.projects.filter(p=>(p.kps||[]).includes(targetId)).forEach(p=>selected.add('p:'+p.id))
+ }else if(mode=='kp_questions'){
+  title=`关联题库到 ${kp.id} · ${kp.name}`
+  ;(db.diagQuestions||[]).filter(q=>q.kp==targetId||(q.kps||[]).includes(targetId)).forEach(q=>selected.add(q.id))
+ }else if(mode=='kp_drills'){
+  title=`关联情景演练到 ${kp.id} · ${kp.name}`
+  ;(db.drills||[]).filter(d=>(d.kps||[]).includes(targetId)).forEach(d=>selected.add(d.id))
+ }else if(mode=='doc_kps'){
+  const a=doc(targetId)
+  title=`管理知识点挂载 · KB-${a.id} ${a.title.slice(0,22)}`
+  ;(a.kps||[]).forEach(k=>selected.add(k))
+ }else if(mode=='edit_kps'){
+  const cur=getDraft()
+  title='为当前编辑文档绑定知识点'
+  ;(cur.kps||[]).forEach(k=>selected.add(k))
+ }
+ linkerState={mode,targetId,title,selected,q:'',filter:'全部',onlyUnbound:false,pg:1,previewId:null}
+ renderLinkerModal()
+}
+
+function linkerCandidates(){
+ const {mode,q,filter,onlyUnbound,selected}=linkerState
+ const nq=norm(q)
+ let all=[]
+ if(mode=='kp_docs'){
+  all=live().map(a=>{
+   const hit=q?extractHitSnippet(a,q):{field:'核心结论',html:esc((a.answer||'').slice(0,86))}
+   return {
+    id:String(a.id),title:a.title,badge:tplOf(a).badge,badgeColor:tplOf(a).color,
+    meta:`KB-${a.id} · ${folderShort(a.folder)} · ${(a.cars||[a.m]).slice(0,2).join('/')} · v${a.v}`,
+    filterKey:tplOf(a).badge,
+    searchText:fullDocText(a)+'KB'+a.id+folderName(a.folder),
+    snippetField:hit.field,snippetHtml:hit.html,
+    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(tplOf(a).badge,tplOf(a).color)}${tag(folderName(a.folder),'blue')}${scopeTag(a)}</div><h4>${esc(a.title)}</h4>${a.redline?`<div class="redline-mini">合规红线：${esc(a.redline)}</div>`:''}<p><b>核心结论：</b>${esc(a.answer)}</p>${(a.steps||[]).length?`<p><b>要点：</b>${esc(a.steps.slice(0,3).join(' / '))}</p>`:''}</div>`
+   }
+  })
+ }else if(mode=='kp_courses'){
+  const cls=db.classes.filter(c=>!c.retired).map(c=>{
+   const a=doc(c.k)
+   return {
+    id:'c:'+c.id,title:c.title,badge:'场景课',badgeColor:'teal',
+    meta:`KB-${c.k} v${c.v} · ${c.role} · ${c.questions.length} 题 · ${c.published===false?'待上架':'已上架'}`,
+    filterKey:'场景课',
+    searchText:c.title+c.role+(a?fullDocText(a):'')+c.questions.map(x=>x[0]).join(' '),
+    snippetField:'包含情景题',snippetHtml:highlightText(c.questions.map(x=>x[0]).join(' / ').slice(0,85),q),
+    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag('场景课','teal')}${tag(c.role,'blue')}${tag(c.published===false?'待上架':'已上架',c.published===false?'orange':'teal')}</div><h4>${esc(c.title)}</h4><p class="muted">依据：KB-${c.k} ${esc(a?.title||'')} (v${c.v}) · 截止 ${esc(c.due)}</p>${c.questions.map((x,i)=>`<p style="margin:4px 0">${i+1}. ${esc(x[0])}</p>`).join('')}</div>`
+   }
+  })
+  const prjs=db.projects.map(p=>({
+   id:'p:'+p.id,title:p.name,badge:'学习项目',badgeColor:'blue',
+   meta:`${p.id} · ${p.status} · ${p.positions.slice(0,2).join('、')}`,
+   filterKey:'学习项目',
+   searchText:p.name+p.id+p.goal.name+p.modules.join(' ')+p.positions.join(' '),
+   snippetField:'目标与模块',snippetHtml:highlightText(`${p.goal.name}（目标${p.goal.target}%）· ${p.modules.join(' / ')}`,q),
+   previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag('学习项目','blue')}${tag(p.status,'orange')}</div><h4>${esc(p.name)}</h4><p><b>目标：</b>${esc(p.goal.name)}（${p.goal.base}% → ${p.goal.target}%）</p><p><b>模块：</b>${esc(p.modules.join(' · '))}</p></div>`
+  }))
+  all=[...cls,...prjs]
+ }else if(mode=='kp_questions'){
+  all=(db.diagQuestions||[]).map(item=>{
+   const a=doc(item.kb)
+   return {
+    id:item.id,title:item.q,badge:item.kp||'未归属',badgeColor:'purple',
+    meta:`${item.id} · 依据 KB-${item.kb} · 答案 ${'ABC'[item.ans]}`,
+    filterKey:item.kp||'未归属',
+    searchText:item.id+item.q+item.why+item.opts.join(' ')+'KB'+item.kb,
+    snippetField:'答案与解析',snippetHtml:highlightText(`${'ABC'[item.ans]}：${item.opts[item.ans]} · ${item.why}`.slice(0,90),q),
+    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(item.id,'purple')}${a?tag('KB-'+a.id+' '+a.title.slice(0,18),'blue'):''}</div><h4>${esc(item.q)}</h4>${item.opts.map((o,i)=>`<p style="margin:3px 0">${i==item.ans?'<b>✓ ':'· '}${'ABC'[i]}. ${esc(o)}${i==item.ans?'</b>':''}</p>`).join('')}<p class="muted" style="margin-top:6px">解析：${esc(item.why)}</p></div>`
+   }
+  })
+ }else if(mode=='kp_drills'){
+  all=(db.drills||[]).map(d=>({
+   id:d.id,title:d.title,badge:d.label,badgeColor:'orange',
+   meta:`${d.id} · ${d.role} · ${d.turns.length} 轮对话 · KB-${d.k}`,
+   filterKey:d.label,
+   searchText:d.id+d.title+d.label+d.role+d.turns.map(t=>t[0]+' '+t[2]).join(' '),
+   snippetField:'第1轮客户原话',snippetHtml:highlightText(d.turns[0]?.[0]||'',q),
+   previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(d.label,'orange')}${tag(d.published!==false?'已上架':'待上架',d.published!==false?'teal':'orange')}</div><h4>${esc(d.title)}</h4><p class="muted">客户画像：${esc(d.role)} · 依据 KB-${d.k}</p>${d.turns.map((t,i)=>`<p style="margin:4px 0"><b>回合 ${i+1}：</b>“${esc(t[0])}”<br><span class="muted">必说点：${t[1].map(x=>esc(x[0])).join('、')}</span></p>`).join('')}</div>`
+  }))
+ }else{
+  all=db.kps.map(k=>{
+   const a=kpAssets(k.id)
+   return {
+    id:k.id,title:`${k.id} · ${k.name}`,badge:k.domain,badgeColor:'purple',
+    meta:`岗位：${k.positions.join('、')} · ${a.docs.length}知 / ${a.cls.length}课 / ${a.qs.length}题 / ${a.drills.length}演`,
+    filterKey:k.domain,
+    searchText:k.id+k.name+k.domain+k.positions.join(' ')+a.docs.map(d=>d.title).join(' '),
+    snippetField:'已挂知识',snippetHtml:a.docs.length?highlightText(a.docs.map(d=>d.title).join(' / ').slice(0,85),q):'<span class="muted">暂未挂载知识</span>',
+    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(k.id,'purple')}${tag(k.domain,'blue')}</div><h4>${esc(k.name)}</h4><p class="muted">适用车型：${esc(k.cars.join('/'))} · 达标线：${k.passScore} 分</p><div><b>已挂载 (${a.docs.length}知 · ${a.qs.length}题 · ${a.drills.length}演)：</b>${a.docs.slice(0,4).map(d=>`<p style="margin:3px 0">· KB-${d.id} ${esc(d.title)}</p>`).join('')||'<p class="muted">暂无</p>'}</div></div>`
+   }
+  })
+ }
+ const filterOpts=['全部',...new Set(all.map(x=>x.filterKey))]
+ const filtered=all.filter(x=>(filter=='全部'||x.filterKey==filter)&&(!onlyUnbound||!selected.has(x.id))&&(!nq||norm(x.title+x.searchText).includes(nq)))
+ return {all,filtered,filterOpts}
+}
+
+function renderLinkerModal(){
+ if(!linkerState)return
+ const {title,selected,q,filter,onlyUnbound,pg,previewId}=linkerState
+ const {all,filtered,filterOpts}=linkerCandidates()
+ const size=6,pages=Math.max(1,Math.ceil(filtered.length/size)),page=Math.min(pages,Math.max(1,pg))
+ linkerState.pg=page
+ const slice=filtered.slice((page-1)*size,page*size)
+ const selectedItems=all.filter(x=>selected.has(x.id))
+
+ const html=`<div class="linker-wrap">
+  <div class="linker-grid">
+   <div class="linker-left">
+    <div class="linker-bar">
+     <div class="tree-search" style="flex:1;margin:0">${ic('search',14)}<input id="lkSearch" type="text" value="${esc(q)}" placeholder="搜标题、正文或编号…"></div>
+     <select id="lkFilter" aria-label="分类筛选">${filterOpts.map(o=>`<option ${o==filter?'selected':''}>${esc(o)}</option>`).join('')}</select>
+     <label class="row" style="gap:5px;font-size:12px;white-space:nowrap"><input id="lkUnbound" type="checkbox" ${onlyUnbound?'checked':''}>只看未挂载</label>
+    </div>
+    <div class="linker-list">${slice.length?slice.map(x=>{
+     const isSel=selected.has(x.id),isPrev=previewId==x.id
+     return `<div class="lk-item ${isSel?'is-sel':''}">
+      <label class="lk-check"><input type="checkbox" data-lk-toggle="${esc(x.id)}" ${isSel?'checked':''}></label>
+      <div class="lk-info" data-lk-toggle="${esc(x.id)}">
+       <div class="row" style="gap:6px"><b>${q?highlightText(x.title,q):esc(x.title)}</b>${tag(x.badge,x.badgeColor)}${isSel?tag('已挂载 ✓','teal'):''}</div>
+       <small class="muted">${esc(x.meta)}</small>
+       <div class="hit-snippet" style="margin-top:4px"><span class="hit-field">${esc(x.snippetField)}</span><span>${x.snippetHtml}</span></div>
+      </div>
+      <button type="button" class="outline slim" data-lk-prev="${esc(x.id)}">${isPrev?'收起':'预览'}</button>
+     </div>${isPrev?x.previewHtml():''}`
+    }).join(''):'<div class="empty" style="padding:28px 10px"><b>没有匹配项</b><span>可调整搜索词或取消勾选“只看未挂载”</span></div>'}</div>
+    <div class="linker-pager"><small class="muted">共 ${filtered.length} 条 · 第 ${page}/${pages} 页</small><div class="row">${btn('lkPage','上一页','chevron-left','outline slim '+(page<=1?'disabled':''),Math.max(1,page-1))}${btn('lkPage','下一页','chevron-right','outline slim '+(page>=pages?'disabled':''),Math.min(pages,page+1))}</div></div>
+   </div>
+
+   <div class="linker-right">
+    <div class="between" style="margin-bottom:8px"><b>已挂载清单 (${selectedItems.length})</b></div>
+    <div class="linker-picked">${selectedItems.length?selectedItems.map(x=>`<div class="lk-picked-row"><div><b>${esc(x.title)}</b><small class="muted">${esc(x.badge)}</small></div><button type="button" data-lk-toggle="${esc(x.id)}" title="移除">×</button></div>`).join(''):'<p class="muted" style="font-size:12.5px;padding:12px 0">暂未挂载，请在左侧勾选添加。</p>'}</div>
+   </div>
+  </div>
+  <div class="between spacing" style="margin-bottom:0;padding-top:12px;border-top:1px solid var(--line)">
+   <small class="muted">已选 ${selectedItems.length} 项</small>
+   <div class="row">${btn('close','取消','','outline')}${btn('lkSave','保存绑定 ('+selectedItems.length+')','check','primary')}</div>
+  </div>
+ </div>`
+ openModal(title,html,true)
+ $('.modal')?.classList.add('xlwide')
+}
+
+function saveLinker(){
+ if(!linkerState)return
+ const {mode,targetId,selected}=linkerState
+ if(mode=='kp_docs'){
+  live().forEach(a=>{a.kps||=[];if(selected.has(String(a.id))){if(!a.kps.includes(targetId))a.kps.push(targetId)}else a.kps=a.kps.filter(x=>x!=targetId)})
+  save();toast('已更新知识关联，共 '+selected.size+' 条')
+ }else if(mode=='kp_courses'){
+  db.classes.filter(c=>!c.retired).forEach(c=>{
+   c.kps=c.kps||(c.kp?[c.kp]:[])
+   if(selected.has('c:'+c.id)){if(!c.kps.includes(targetId))c.kps.push(targetId);if(!c.kp)c.kp=targetId}
+   else{c.kps=c.kps.filter(x=>x!=targetId);if(c.kp==targetId)c.kp=c.kps[0]||''}
+  })
+  db.projects.forEach(p=>{p.kps||=[];if(selected.has('p:'+p.id)){if(!p.kps.includes(targetId))p.kps.push(targetId)}else p.kps=p.kps.filter(x=>x!=targetId)})
+  save();toast('已更新课程与项目关联，共 '+selected.size+' 项')
+ }else if(mode=='kp_questions'){
+  ;(db.diagQuestions||[]).forEach(q=>{
+   q.kps=q.kps||(q.kp?[q.kp]:[])
+   if(selected.has(q.id)){if(!q.kps.includes(targetId))q.kps.push(targetId);if(!q.kp)q.kp=targetId}
+   else{q.kps=q.kps.filter(x=>x!=targetId);if(q.kp==targetId)q.kp=q.kps[0]||''}
+  })
+  save();toast('已更新题库关联，共 '+selected.size+' 题')
+ }else if(mode=='kp_drills'){
+  ;(db.drills||[]).forEach(d=>{
+   d.kps||=[]
+   if(selected.has(d.id)){if(!d.kps.includes(targetId))d.kps.push(targetId)}
+   else d.kps=d.kps.filter(x=>x!=targetId)
+  })
+  save();toast('已更新情景演练关联，共 '+selected.size+' 个')
+ }else if(mode=='doc_kps'){
+  const a=doc(targetId)
+  if(a){a.kps=[...selected];save();toast('已更新知识点挂载（'+selected.size+' 个）')}
+ }else if(mode=='edit_kps'){
+  const cur=getDraft();cur.kps=[...selected];view.data=cur;dirty=true;toast('已绑定 '+selected.size+' 个知识点')
+ }
+ linkerState=null;closeModal();render(true)
+}
+
+function bindKpDocsModal(kpId){openLinker('kp_docs',kpId)}
+function bindKpCoursesModal(kpId){openLinker('kp_courses',kpId)}
+function bindKpQsModal(kpId){openLinker('kp_questions',kpId)}
+function bindKpDrillsModal(kpId){openLinker('kp_drills',kpId)}
+function pickDocKpModal(){openLinker('edit_kps',null)}
+function manageDocKpModal(docId){openLinker('doc_kps',docId)}
+
+function newKpModal(){
+ openModal('新增知识点',`<form data-f="addKp">${field('知识点名称 *',input('name','','例如：冬季用车续航与热泵保养口径'))}${field('所属能力域',select('domain',BASE_CATALOG.map(g=>g.name),'产品与车型'))}${field('达标分数线',input('passScore',String(db.cfg?.passScore||80),'','number'))}${field('归口部门',select('owner',teams,'产品营销部'))}<button class="primary full spacing">创建知识点</button></form>`)
+}
+function addKp(f){
+ if(!f.name.trim())return toast('请填写知识点名称')
+ const id='KP-X'+String(db.kps.length+1).padStart(2,'0')
+ db.kps.push({id,name:f.name.trim(),domain:f.domain,cars:['全车系'],positions:['零售顾问'],owner:f.owner,passScore:+f.passScore||80})
+ save();closeModal();nav('kp',{kpId:id},true);toast('已创建知识点 '+id)
+}
+
+function newDiagQModal(kpId,qid=''){
+ const docs=live(),existing=qid?db.diagQuestions.find(x=>x.id==qid):null
+ openModal(existing?'编辑考题 · '+existing.id:'新增考题 · '+kpId,`<form data-f="addDiagQ"><input type="hidden" name="kp" value="${esc(kpId||existing?.kp||db.kps[0]?.id)}"><input type="hidden" name="qid" value="${esc(qid)}">${field('关联依据知识',`<select name="kb">${docs.map(d=>`<option value="${d.id}" ${(existing?.kb||docs[0]?.id)==d.id?'selected':''}>KB-${d.id} · ${esc(d.title)}</option>`).join('')}</select>`)}${field('场景题干 *',area('q',existing?.q||'','例如：客户询问 20 寸轮毂续航时应如何回应？',2))}${field('选项 A *',input('o0',existing?.opts?.[0]||''))}${field('选项 B *',input('o1',existing?.opts?.[1]||''))}${field('选项 C *',input('o2',existing?.opts?.[2]||''))}${field('正确选项',select('ans',['A','B','C'],'ABC'[existing?.ans||0]))}${field('解析与依据 *',area('why',existing?.why||'','说明为什么选该项',2))}<button class="primary full spacing">${existing?'保存修改':'保存并挂入知识点'}</button></form>`,true)
+}
+function addDiagQ(f){
+ if(!f.q.trim()||!f.o0.trim()||!f.o1.trim()||!f.o2.trim())return toast('请填写完整题干和 3 个选项')
+ if(f.qid){
+  const q=db.diagQuestions.find(x=>x.id==f.qid)
+  if(q){q.kb=+f.kb;q.q=f.q.trim();q.opts=[f.o0.trim(),f.o1.trim(),f.o2.trim()];q.ans='ABC'.indexOf(f.ans);q.why=f.why.trim()||'请对照原文依据'}
+  save();closeModal();render(true);toast('已保存考题修改');return
+ }
+ db.diagQuestions.push({id:'DQ-'+(db.diagQuestions.length+1),kp:f.kp,kps:[f.kp],kb:+f.kb,q:f.q.trim(),opts:[f.o0.trim(),f.o1.trim(),f.o2.trim()],ans:'ABC'.indexOf(f.ans),why:f.why.trim()||'请对照原文依据'})
+ save();closeModal();render(true);toast('已新增考题并挂载至 '+f.kp)
+}
+
+function newDrillModal(kpId='',drillId=''){
+ const docs=live(),existing=drillId?drillById(drillId):null
+ const t1=existing?.turns?.[0]||['',[['','']],''],t2=existing?.turns?.[1]||['',[['','']],'']
+ const fmtPts=pts=>(pts||[]).map(([n,k])=>n+'='+k).join('\n')
+ openModal(existing?'编辑情景演练 · '+existing.id:'新增情景演练',`<form data-f="saveDrill"><input type="hidden" name="id" value="${esc(drillId)}"><input type="hidden" name="kp" value="${esc(kpId||existing?.kps?.[0]||db.kps[0]?.id)}"><div class="twocol">${field('演练标题 *',input('title',existing?.title||'','例如：冬季续航打折异议应对'))}${field('场景标签',select('label',['展厅销售','交付现场','服务咨询','试驾安全','商政政策'],existing?.label||'展厅销售'))}</div><div class="twocol">${field('客户画像 *',input('role',existing?.role||'','例如：北方首购 · 关注冬季通勤'))}${field('依据知识',`<select name="kb">${docs.map(d=>`<option value="${d.id}" ${(existing?.k||docs[0]?.id)==d.id?'selected':''}>KB-${d.id} · ${esc(d.title)}</option>`).join('')}</select>`)}</div>
+ <div class="subcard spacing"><h4>回合 1</h4>${field('客户原话 *',area('t1q',t1[0],'客户提出的问题或异议',2))}${field('必说点（每行：点名=关键词1,关键词2）*',area('t1p',fmtPts(t1[1]),'先问通勤环境=通勤,里程,地库,充电',2))}${field('示范口语 *',area('t1s',t1[2],'推荐的规范口语答复',2))}</div>
+ <div class="subcard spacing"><h4>回合 2（选填，留空则单回合演练）</h4>${field('客户追问',area('t2q',t2[0],'客户的进一步追问',2))}${field('必说点（每行：点名=关键词1,关键词2）',area('t2p',fmtPts(t2[1]),'不承诺固定折扣=不能,无法,受影响,工况',2))}${field('示范口语',area('t2s',t2[2],'推荐的收口答复',2))}</div>
+ <button class="primary full spacing">${existing?'保存演练':'创建并挂入知识点（默认待上架）'}</button></form>`,true)
+}
+function parseMustPts(text){
+ return String(text||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const [n,...r]=l.split(/[=＝:：]/);return [n.trim(),(r.join('=')||n).trim()]})
+}
+function saveDrill(f){
+ if(!f.title.trim()||!f.t1q.trim())return toast('请填写演练标题与第 1 轮客户原话')
+ const turns=[[f.t1q.trim(),parseMustPts(f.t1p).length?parseMustPts(f.t1p):[['核对前提','核对,确认,前提']],f.t1s.trim()||'请对照依据原文回应。']]
+ if(f.t2q.trim())turns.push([f.t2q.trim(),parseMustPts(f.t2p).length?parseMustPts(f.t2p):[['给出下一步','预约,核实,跟进']],f.t2s.trim()||'请按规范跟进处理。'])
+ db.drills||=[]
+ if(f.id){
+  const d=drillById(f.id)
+  if(d){d.title=f.title.trim();d.label=f.label;d.role=f.role.trim()||'门店客户';d.k=+f.kb;d.turns=turns}
+  save();closeModal();render(true);toast('已更新情景演练');return
+ }
+ const id='DR-'+String(db.drills.length+1).padStart(2,'0')
+ db.drills.unshift({id,k:+f.kb,kps:f.kp?[f.kp]:[],icon:'messages-square',label:f.label,title:f.title.trim(),role:f.role.trim()||'门店客户',published:false,featured:false,turns})
+ save();closeModal();render(true);toast('已创建情景演练 '+id+'（可前往上架发布）')
+}
+
+/* ---------- 2. 学习项目全流程（全部项目 / 报名审批与分班 / 补训核销 人×知识点） ---------- */
+function projectsPage(){
+ const sub=view.sub||'list'
+ const pendApps=db.enrollments.filter(e=>e.status=='待审批')
+ const openRem=(db.remedials||[]).filter(r=>!r.done)
+ const tabs=[
+  ['list',`全部项目 (${db.projects.length})`],
+  ['approve',`报名审批与分班 (${pendApps.length})`],
+  ['remedial',`补训核销 (${openRem.length})`]
+ ]
+ let body=''
+ if(sub=='list'){
+  const pq=norm(view.prjQ||'')
+  const list=db.projects.filter(p=>!pq||norm(p.name+p.id+p.goal.name+p.positions.join('')+(p.kps||[]).join('')).includes(pq))
+  const pg=paginate(list,'prjPg',10)
+  body=`<div class="panel"><div class="between wrap"><small class="muted">按项目名、编号、岗位或关联知识点检索</small><form class="inlineform" data-f="prjSearch">${input('q',view.prjQ||'','搜索学习项目')}<button aria-label="搜索">${ic('search')}</button></form></div></div>`+
+  (pg.slice.map(p=>{
+   const ens=db.enrollments.filter(e=>e.projId==p.id),grads=ens.filter(e=>e.grad).length,met=p.goal.current>=p.goal.target
+   return `<section class="panel"><div class="between wrap"><div><div class="row">${tag(p.status,p.status=='已结项'?'teal':p.status=='待结项'?'orange':'blue')}${p.topicId?tag('课题 '+p.topicId,'purple'):''}${p.hasOffline?tag('线上+线下班次','blue'):''}<h3>${esc(p.name)}</h3></div><p class="muted" style="margin-top:6px">覆盖岗位：${esc(p.positions.join('、'))} · 关联 KP：${esc((p.kps||[]).join(' / '))} · 审批人：${esc(p.approver)} · 截止 ${esc(p.due)}</p></div><div class="row">${isHQ()&&p.status!='已结项'?btn('closeProjModal','结项与调优','check-check','primary slim',p.id):''}${btn('projSub','报名与分班 ('+ens.length+')','users','outline slim','approve')}${go('stats','看效果','trending-up','light slim')}</div></div>
+   <div class="kpis spacing" style="grid-template-columns:repeat(4,1fr)">
+    <div class="subcard"><small class="muted">核心指标</small><b>${esc(p.goal.name)}</b></div>
+    <div class="subcard"><small class="muted">基线 → 目标 → 当前</small><b>${p.goal.base}${p.goal.unit} → ${p.goal.target}${p.goal.unit} → <span style="color:${met?'#0cad8f':'#df520a'}">${p.goal.current}${p.goal.unit}</span></b></div>
+    <div class="subcard"><small class="muted">参训 / 结业</small><b>${ens.length} 人报名 · ${grads} 人结业</b></div>
+    <div class="subcard"><small class="muted">学习模块</small><b>${esc(p.modules.join(' · '))}</b></div>
+   </div>
+   ${p.conclusion?`<div class="speech"><b>结项结论：</b>${esc(p.conclusion)}</div>`:''}
+   <details><summary>流转日志 (${p.log.length})</summary>${p.log.map(l=>`<p class="logitem">${esc(l)}</p>`).join('')}</details></section>`
+  }).join('')||empty('暂无匹配学习项目'))+pg.barHtml
+ }else if(sub=='approve'){
+  const enQ=norm(view.enQ||'')
+  const filteredEn=db.enrollments.filter(e=>!enQ||norm(e.name+e.pos+e.city+(db.projects.find(x=>x.id==e.projId)?.name||'')).includes(enQ))
+  const enPg=paginate(filteredEn,'enPg',10)
+  body=section('报名审批 · 分班发布 · 签到结业',`<div class="between wrap" style="margin-bottom:12px"><small class="muted">按姓名、岗位、城市或项目名称检索</small><form class="inlineform" data-f="enSearch">${input('q',view.enQ||'','搜索学员 / 城市 / 项目')}<button aria-label="搜索">${ic('search')}</button></form></div>`+(enPg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th>学员 / 岗位 / 城市</th><th>报名项目</th><th style="width:150px">分班 / 签到 / 成绩</th><th style="width:92px">状态</th><th style="width:165px;text-align:right">操作</th></tr></thead><tbody>${enPg.slice.map(e=>{
+   const p=db.projects.find(x=>x.id==e.projId)
+   return `<tr><td><b>${esc(e.name)}</b><div class="muted" style="font-size:12px">${esc(e.pos)} · ${esc(e.city)} · ${esc(e.at)}</div></td><td>${esc(p?.name||e.projId)}</td><td><div style="font-size:12px">${esc(e.cls||'未分班')}</div><small class="muted">${e.signed?'已签到✓':'未签到'} · ${e.score!=null?e.score+'分':'待录分'}</small></td><td>${statusTag(e.grad?'已闭环':e.status)}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${e.status=='待审批'&&canApproveEnroll()?row(btn('approveEnroll','通过','check','primary slim',e.id+'-ok'),btn('approveEnroll','候补','','outline slim',e.id+'-wait')):e.status=='已通过'&&!e.cls&&canApproveEnroll()?btn('assignClass','分班','calendar-days','light slim',e.id):e.status=='已通过'&&!e.grad&&canApproveEnroll()?btn('gradeEnroll','结业','award','primary slim',e.id):e.grad?tag('已结业','teal'):statusTag(e.status)}</div></td></tr>`
+  }).join('')}</tbody></table></div>${enPg.barHtml}`:empty('暂无匹配报名记录')))
+ }else{
+  const remAll=db.remedials||[],rf=view.remSrc||'全部',rst=view.remSt||'all',rq=norm(view.remQ||'')
+  const ingN=remAll.filter(r=>!r.done).length,doneN=remAll.filter(r=>r.done).length,ovN=remAll.filter(r=>!r.done&&r.due<today()).length
+  const filtered=remAll.filter(r=>{
+   const per=people[r.person]||['员工',''],kp=db.kps.find(k=>k.id==r.kp)
+   const stOk=rst=='all'||(rst=='done'?r.done:rst=='overdue'?!r.done&&r.due<today():!r.done)
+   return (rf=='全部'||r.src==rf)&&stOk&&(!rq||norm(per[0]+per[1]+r.kp+(kp?.name||'')+r.reason).includes(rq))
+  })
+  const pg=paginate(filtered,'remPg',10)
+  body=`<div class="kpis"><section class="panel"><div class="muted">进行中补训</div><h1>${ingN}</h1><small>按人 × 知识点追踪</small></section><section class="panel"><div class="muted">已核销关闭</div><h1 style="color:#0cad8f">${doneN}</h1><small>复测或实操达标自动关闭</small></section><section class="panel"><div class="muted">逾期需催办</div><h1 style="color:${ovN?'#d94342':'inherit'}">${ovN}</h1><small>超截止日未核销</small></section><section class="panel"><div class="muted">触发来源</div><h1>3 类</h1><small>换版重考 / 实操回炉 / 错题专项</small></section></div>`+
+  section('人 × 知识点统一补训核销',`<div class="between wrap" style="margin-bottom:12px"><div class="row"><select data-k="remSrc" aria-label="来源筛选">${['全部','错题专项','换版重考','实操回炉'].map(o=>`<option ${o==rf?'selected':''}>${o}</option>`).join('')}</select><select data-k="remSt" aria-label="状态筛选"><option value="all" ${rst=='all'?'selected':''}>全部状态</option><option value="open" ${rst=='open'?'selected':''}>进行中</option><option value="overdue" ${rst=='overdue'?'selected':''}>已逾期</option><option value="done" ${rst=='done'?'selected':''}>已核销</option></select></div><div class="row"><form class="inlineform" data-f="remSearch">${input('q',view.remQ||'','搜学员或知识点')}<button aria-label="搜索">${ic('search')}</button></form>${isOwner()||isManager()?btn('newRemModal','指派补训','plus','primary slim'):''}</div></div>`+(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:155px">学员 / 岗位</th><th style="min-width:210px">知识点与触发原因</th><th style="width:95px">来源</th><th style="width:100px">截止日</th><th style="width:90px">状态</th><th style="width:175px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(r=>{
+   const per=people[r.person]||['员工',''],kp=db.kps.find(k=>k.id==r.kp),ov=!r.done&&r.due<today()
+   return `<tr><td><button type="button" class="person-chip" data-a="openPerson" data-v="${r.person}">${esc(per[0])}</button><div class="muted" style="font-size:12px">${esc(per[1])} · ${esc(per[3]||'')}</div></td><td><div class="row" style="gap:6px">${tag(r.kp,'purple')}<b>${esc(kp?.name||r.kp)}</b></div><div class="muted" style="font-size:12px;margin-top:3px">${esc(r.reason)}</div></td><td>${tag(r.src,r.src=='换版重考'?'orange':r.src=='实操回炉'?'blue':'purple')}</td><td><small style="color:${ov?'#d94342':''}">${esc(r.due)}</small></td><td>${r.done?tag('已核销','teal'):ov?tag('已逾期','red'):tag('进行中','orange')}</td><td style="text-align:right">${r.done?`<small class="muted">${esc(r.doneAt)}</small>`:`<div class="row" style="justify-content:flex-end;gap:6px">${btn('verifyRem','核销','check','primary slim',r.id)}${btn('remindRem','催办','bell','outline slim',r.id)}</div>`}</td></tr>`
+  }).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂无匹配补训记录')))
+ }
+ return pageHead('学习项目','管理学习项目、报名审批分班与补训核销。',row(isHQ()?btn('newProjModal','新建学习项目','plus','primary'):''))+
+ `<div class="panel">${row(...tabs.map(([k,label])=>btn('projSub',label,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
+}
+
+function newRemModal(personIdx=''){
+ openModal('指派补训任务（人 × 知识点）',`<form data-f="addRem">${field('学员 *',`<select name="person">${people.map((p,i)=>`<option value="${i}" ${String(i)==String(personIdx)?'selected':''}>${esc(p[0])} · ${esc(p[1])} (${esc(p[2]||'')})</option>`).join('')}</select>`)}${field('关联知识点 *',`<select name="kp">${db.kps.map(k=>`<option value="${k.id}">${k.id} · ${esc(k.name)}</option>`).join('')}</select>`)}${field('触发来源',select('src',['错题专项','换版重考','实操回炉'],'错题专项'))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}${field('补训说明 *',area('reason','','说明需补学的口径或实操项',2))}<button class="primary full spacing">创建并下发补训</button></form>`)
+}
+function addRem(f){
+ db.remedials||=[]
+ const id='RM-'+String(db.remedials.length+1).padStart(2,'0')
+ db.remedials.unshift({id,person:+f.person,kp:f.kp,src:f.src,reason:f.reason.trim()||'定向巩固补训',due:f.due||today(),done:false,doneAt:''})
+ notify('补训任务 · '+people[+f.person][0]+' 需完成 '+f.kp,null,'learn')
+ save();closeModal();render(true);toast('已下发补训任务 '+id)
+}
+
+function newProjModal(seed={}){
+ openModal('新建学习项目',`<form data-f="addProject"><input type="hidden" name="topicId" value="${esc(seed.topicId||'')}">${field('项目名称 *',input('name',seed.name||'','例如：2026 Q4 商政权益与试驾红线通关营'))}${field('绑定业务目标指标 *',input('goalName',seed.goalName||(db.indicators?.[0]?.name||'门店一线口径一次答对率')))}<div class="twocol">${field('当前基线 (%)',input('base','70','','number'))}${field('目标值 (%)',input('target','92','','number'))}</div>${field('关联知识点（多选）',`<div class="checkgrid">${db.kps.map(k=>`<label class="chkchip"><input type="checkbox" name="pkp_${k.id}" ${(seed.kps||['KP-P01']).includes(k.id)?'checked':''}>${k.id} · ${esc(k.name.slice(0,10))}</label>`).join('')}</div>`)}${field('覆盖岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="ppos_${esc(p)}" ${(seed.positions||['零售顾问','试驾专员']).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}<div class="twocol">${field('报名审批人',select('approver',['门店店长','总部运营'],'门店店长'))}${field('截止日期',input('due',new Date(Date.parse(today())+10*864e5).toISOString().slice(0,10),'','date'))}</div><label class="row spacing"><input type="checkbox" name="hasOffline" checked>包含线下班次（启用报名审批、分班发布与签到结业）</label><button class="primary full spacing">创建并开放报名</button></form>`,true)
+}
+function addProject(f,formEl){
+ if(!f.name.trim())return toast('请填写项目名称')
+ const kps=db.kps.map(k=>k.id).filter(id=>formEl.querySelector(`input[name="pkp_${id}"]`)?.checked)
+ const positions=ALL_POS_NAMES.filter(p=>formEl.querySelector(`input[name="ppos_${p}"]`)?.checked)
+ const id='PRJ-'+String(db.projects.length+1).padStart(2,'0')
+ const base=+f.base||70,target=+f.target||92
+ db.projects.unshift({id,name:f.name.trim(),topicId:f.topicId||'',kps:kps.length?kps:['KP-P01'],positions:positions.length?positions:['零售顾问'],areas:['全国'],goal:{name:f.goalName.trim()||'业务指标达标率',unit:'%',base,target,current:base+4,dir:'高'},modules:['知识与QA学习','KP诊断测验',...(f.hasOffline?['线下班次实操']:[])],hasOffline:!!f.hasOffline,classPub:true,classes:['华东 1 班','华北 1 班'],approver:f.approver,status:'进行中',due:f.due||today(),trend:{before:[base-3,base-1,base,base],after:[base+2,base+4,base+6,base+8],control:[base-2,base,base+1,base+1]},conclusion:'',log:[today()+' 总部创建项目并开放一线报名']})
+ if(f.topicId){const tp=db.topicsPool.find(x=>x.id==f.topicId);if(tp){tp.flow='已采纳';tp.projectId=id}}
+ notify('新学习项目开放报名 · '+f.name.trim(),null,'learn')
+ save();closeModal();nav('projects',{sub:'list'},true);toast('学习项目 '+id+' 已发布')
+}
+
+function closeProjModal(pid){
+ const p=db.projects.find(x=>x.id==pid)
+ if(!p)return
+ openModal('项目结项与调优 · '+p.id,`<div class="summary"><b>${esc(p.name)}</b><p>目标指标：${esc(p.goal.name)}（基线 ${p.goal.base}% → 目标 ${p.goal.target}% → 当前 ${p.goal.current}%）</p></div><form data-f="closeProject"><input type="hidden" name="pid" value="${pid}">${field('结项决策 *',select('decision',['达标复制推广至全国','未达标 · 发起定向回炉补训','业务变更 · 终止归档'],p.goal.current>=p.goal.target?'达标复制推广至全国':'未达标 · 发起定向回炉补训'))}${field('复盘说明 *',area('note','','总结前后指标变化、高频错题与下一步动作',3))}<button class="primary full spacing">确认结项</button></form>`)
+}
+function closeProject(f){
+ const p=db.projects.find(x=>x.id==f.pid)
+ if(!p)return
+ p.status='已结项';p.conclusion=f.decision+' · '+(f.note.trim()||'已完成效果复盘')
+ p.log.unshift(today()+' 项目结项：'+p.conclusion)
+ if(f.decision.includes('回炉')){
+  const tpId='TP-'+String(db.topicsPool.length+1).padStart(2,'0')
+  db.topicsPool.unshift({id:tpId,title:'【回炉补训】'+p.name,src:'项目结项复盘回流',kp:p.kps[0]||'KP-P01',positions:p.positions,metric:p.goal.name+' 补齐至 '+p.goal.target+'%',priority:'高',flow:'待评估',projectId:'',note:f.note.trim()||'原项目部分指标未达标，回流课题池做定向补训。',date:today()})
+  toast('已结项，并生成回炉课题 '+tpId)
+ }else toast('项目已结项归档')
+ save();closeModal();render(true)
+}
+
+/* ---------- 3. 5 分钟诊断测 & 错题本逐题巩固 ---------- */
+function openDiagModal(kpFilter=''){
+ const maxN=db.cfg?.diagCount||5
+ const qs=kpFilter?db.diagQuestions.filter(q=>q.kp==kpFilter||(q.kps||[]).includes(kpFilter)):db.diagQuestions.slice(0,maxN)
+ if(!qs.length)return toast('该知识点暂无诊断题')
+ openModal('岗位诊断测（'+qs.length+' 题）',`<p class="muted">提交后自动刷新岗位就绪度，答错题目记入错题本并附示范话术。</p><form data-f="submitDiag"><input type="hidden" name="qids" value="${qs.map(q=>q.id).join(',')}">${qs.map((q,i)=>`<div class="question"><h4>${i+1}. ${tag(q.kp,'purple')} ${esc(q.q)}</h4>${q.opts.map((o,k)=>`<label class="choice"><input type="radio" name="dq_${q.id}" value="${k}">${esc(o)}</label>`).join('')}</div>`).join('')}<button class="primary full spacing">提交诊断测</button></form>`,true)
+}
+function submitDiag(f){
+ const ids=(f.qids||'').split(',').filter(Boolean)
+ const qs=ids.map(id=>db.diagQuestions.find(x=>x.id==id)).filter(Boolean)
+ if(qs.some(q=>f['dq_'+q.id]==null))return toast('请完成全部题目后再提交')
+ const byKp={}
+ db.mistakes[db.person]||=[]
+ let right=0
+ qs.forEach(q=>{
+  const ans=+f['dq_'+q.id],ok=ans===q.ans
+  if(ok)right++
+  byKp[q.kp]||={ok:0,tot:0};byKp[q.kp].tot++;if(ok)byKp[q.kp].ok++
+  if(!ok&&!db.mistakes[db.person].some(m=>m.qid==q.id&&!m.fixed)){
+   db.mistakes[db.person].unshift({qid:q.id,kp:q.kp,kb:q.kb,wrong:ans,at:today(),fixed:false})
+  }
+ })
+ db.readiness[db.person]||={scores:{},takenAt:today()}
+ Object.entries(byKp).forEach(([kp,st])=>{db.readiness[db.person].scores[kp]=Math.round(100*st.ok/st.tot)})
+ db.readiness[db.person].takenAt=today()
+ save();closeModal();nav('learn',{},true);toast(`诊断完成：答对 ${right}/${qs.length} 题，已刷新就绪度`)
+}
+
+function openMistakesModal(){
+ const list=(db.mistakes?.[db.person]||[]).filter(m=>!m.fixed)
+ if(!list.length)return toast('错题本已全部巩固清空')
+ openModal('错题本巩固',list.map(m=>{
+  const q=db.diagQuestions.find(x=>x.id==m.qid),a=doc(m.kb)
+  if(!q)return ''
+  return `<div class="subcard spacing"><div class="between">${tag(m.kp,'purple')}${btn('fixMistake','已掌握，移出错题本 ✓','check','light slim',m.qid)}</div><h4 class="spacing">${esc(q.q)}</h4><p><b>正确做法：</b>${esc(q.opts[q.ans])}</p><p class="muted">解析：${esc(q.why)}</p>${a?.say?`<div class="speech" style="margin:10px 0"><b>示范话术（KB-${a.id}）</b><p>${esc(a.say)}</p></div>`:''}</div>`
+ }).join(''),true)
+}
+
+/* ---------- 4. 人员与效果大盘（效果大盘 / 人员与就绪度 / 全员错题集） ---------- */
+function trendSvg(p){
+ const b=p.trend.before,a=p.trend.after,ctrl=p.trend.control
+ const exp=[...b,...a],cLine=[...b.slice(0,4),...ctrl]
+ const w=560,h=190,pl=38,pr=16,pt=18,pb=26
+ const all=[...exp,...cLine,p.goal.target]
+ const mn=Math.max(0,Math.floor(Math.min(...all)-5)),mx=Math.min(100,Math.ceil(Math.max(...all)+5))
+ const X=i=>pl+i*(w-pl-pr)/(exp.length-1),Y=v=>pt+(h-pt-pb)*(1-(v-mn)/(mx-mn||1))
+ const poly=(arr,color,dash='')=>`<polyline fill="none" stroke="${color}" stroke-width="2.5" ${dash?'stroke-dasharray="5 4"':''} points="${arr.map((v,i)=>X(i)+','+Y(v)).join(' ')}"/>`+arr.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="3.2" fill="${color}"/>`).join('')
+ const cutX=X(b.length-1)+14
+ return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;max-width:${w}px;height:auto">
+  ${[0,1,2,3].map(k=>{const v=Math.round(mn+(mx-mn)*k/3);return `<line x1="${pl}" x2="${w-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#edf1f7"/><text x="${pl-8}" y="${Y(v)+4}" font-size="11" fill="#8995a8" text-anchor="end">${v}%</text>`}).join('')}
+  <line x1="${pl}" x2="${w-pr}" y1="${Y(p.goal.target)}" y2="${Y(p.goal.target)}" stroke="#0cad8f" stroke-dasharray="3 3"/><text x="${w-pr}" y="${Y(p.goal.target)-5}" font-size="10" fill="#0cad8f" text-anchor="end">目标线 ${p.goal.target}%</text>
+  <line x1="${cutX}" x2="${cutX}" y1="${pt}" y2="${h-pb}" stroke="#ff6600" stroke-dasharray="4 3"/><text x="${cutX+4}" y="${pt+10}" font-size="11" fill="#ff6600">培训开始</text>
+  ${poly(cLine,'#9aa7bb',true)}${poly(exp,'#f35d13',false)}
+  ${exp.map((_,i)=>`<text x="${X(i)}" y="${h-6}" font-size="10" fill="#8995a8" text-anchor="middle">W${i+1}</text>`).join('')}
+ </svg><div class="row muted" style="font-size:12px"><span><b style="color:#f35d13">━</b> 参训门店（${p.goal.base}% → ${p.goal.current}%）</span><span><b style="color:#9aa7bb">┅</b> 对照组</span><span><b style="color:#0cad8f">┅</b> 目标线</span></div>`
+}
+
+function openPersonModal(idx){
+ const p=people[idx]
+ if(!p)return
+ const rdy=calcReadiness(idx)
+ const mis=(db.mistakes?.[idx]||[]).filter(m=>!m.fixed)
+ const ens=db.enrollments.filter(e=>e.person==idx)
+ const rems=(db.remedials||[]).filter(r=>r.person==idx)
+ openModal(`人员档案 · ${p[0]}（${p[1]}）`,
+  `<div class="between wrap spacing"><div><div class="row">${tag(p[1],'blue')}${tag(p[3]||'全国','gray')}<small class="muted">${esc(p[2]||'')} · 入职 ${p[4]||'-'} 天</small></div></div><div class="row">${btn('newRemForPerson','指派补训','plus','primary slim',idx)}${canCoachManage()?btn('asPerson','切换学员视角','arrow-right','outline slim',idx):''}</div></div>`+
+  `<div class="subcard spacing"><h4>各知识点就绪度（均值：${rdy.val!=null?rdy.val+' 分':'待诊断'}）</h4>${rdy.items.length?rdy.items.map(x=>`<div style="margin-top:8px"><div class="between"><span>${tag(x.kid,'purple')} ${esc(x.kp.name)}</span><b>${x.val} / ${x.kp.passScore} 分</b></div><div class="progress"><i style="width:${x.val}%;background:${x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'}"></i></div></div>`).join(''):'<p class="muted" style="margin-top:6px">尚未完成岗位诊断测</p>'}</div>`+
+  `<div class="twocol">`+
+  `<div class="subcard"><h4>未巩固错题 (${mis.length})</h4>${mis.length?mis.map(m=>{const q=db.diagQuestions.find(x=>x.id==m.qid);return `<p style="font-size:12.5px;margin-top:6px">${tag(m.kp,'red')} ${esc(q?.q||m.qid)}</p>`}).join(''):'<p class="muted" style="margin-top:6px">暂无未巩固错题</p>'}</div>`+
+  `<div class="subcard"><h4>参训项目与补训 (${ens.length+rems.length})</h4>${ens.map(e=>{const pr=db.projects.find(x=>x.id==e.projId);return `<p style="font-size:12.5px;margin-top:6px">${tag(e.grad?'已结业':e.status,'blue')} ${esc(pr?.name||e.projId)}</p>`}).join('')}${rems.map(r=>`<p style="font-size:12.5px;margin-top:6px">${tag(r.done?'已核销':'补训中',r.done?'teal':'orange')} ${esc(r.kp)} · ${esc(r.src)}</p>`).join('')||(!ens.length?'<p class="muted" style="margin-top:6px">暂无记录</p>':'')}</div>`+
+  `</div>`,true)
+}
+
+function statsPage(){
+ const sub=view.statSub||'effect'
+ const tabs=[['effect','效果大盘'],['people','人员与就绪度 ('+people.length+')'],['mistakes','全员错题集']]
+ let body=''
+ if(sub=='effect'){
+  const records=db.logs.filter(x=>!x.id||canRead(doc(x.id))),n=records.length,bad=records.filter(x=>!x.id&&!x.blocked)
+  const signRates=db.signoffs.map(s=>signProgress(s).rate)
+  const avgSign=signRates.length?Math.round(signRates.reduce((a,b)=>a+b,0)/signRates.length):100
+  const rdyVals=people.map((_,i)=>calcReadiness(i).val).filter(v=>v!=null)
+  const avgRdy=rdyVals.length?Math.round(rdyVals.reduce((a,b)=>a+b,0)/rdyVals.length):0
+  const grads=db.enrollments.filter(e=>e.grad).length
+  const kpis=[
+   ['有效知识 / 微QA',live().length+' 条','含 '+live().filter(a=>a.granularity=='qa').length+' 条 QA · 发布 '+db.stats.pub+' 次','library-big'],
+   ['AI 命中与拦截',n?Math.round(100-100*bad.length/n)+'%':'—',records.filter(x=>x.blocked).length+' 次拦截 · '+bad.length+' 条盲区','sparkles'],
+   ['定向必签率',avgSign+'%',db.signoffs.length+' 项必签 · '+db.signLogs.length+' 份回执','badge-check'],
+   ['全员平均就绪度',avgRdy?avgRdy+' 分':'—',grads+' / '+db.enrollments.length+' 项项目结业','gauge']
+  ]
+  const projFocus=db.projects.find(p=>p.id==view.statProj)||db.projects[0]
+  const countByCat=BASE_CATALOG.map(g=>({name:g.name,n:live().filter(a=>g.children.some(c=>c.id==a.folder)).length}))
+  const allMis=Object.values(db.mistakes||{}).flat().filter(m=>!m.fixed)
+  const misByKp=db.kps.map(k=>({k,n:allMis.filter(m=>m.kp==k.id).length})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n)
+  body=`<div class="kpis">${kpis.map(([t,num,s,ico],i)=>`<section class="panel"><div class="between">${t}<i class="tile ${palette[i]}">${ic(ico)}</i></div><h1>${num}</h1><small>${s}</small></section>`).join('')}</div>`+
+  `<div class="twocol">`+
+  (projFocus?section('培训前后业务指标走势',`<div class="between wrap spacing"><b>${esc(projFocus.name)}</b><select data-k="statProj">${db.projects.map(p=>`<option value="${p.id}" ${p.id==projFocus.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></div>${trendSvg(projFocus)}<div class="row spacing">${projFocus.status!='已结项'&&isHQ()?btn('closeProjModal','结项调优决策','check-check','primary slim',projFocus.id):tag(projFocus.conclusion||'已结项','teal')}${go('projects','查看全部项目','arrow-up-right','link blueText')}</div>`):'')+
+  section('知识分布与高频薄弱知识点',
+   countByCat.map((g,i)=>`<div class="bar row"><span>${esc(g.name)}</span><div class="progress ${palette[i]}"><i style="width:${g.n/Math.max(1,...countByCat.map(x=>x.n))*100}%"></i></div><b>${g.n}</b></div>`).join('')+
+   `<div class="divider"></div><h4>未巩固高频错题</h4>`+
+   (misByKp.length?misByKp.map(({k,n})=>`<div class="record"><div><b>${esc(k.id+' · '+k.name)}</b><small class="muted" style="display:block;margin-top:4px">${n} 人次未巩固</small></div>${isHQ()?btn('remedialForKp','发起回炉补训','refresh-cw','light slim',k.id):btn('openKp','查看知识点','arrow-up-right','outline slim',k.id)}</div>`).join(''):'<p class="muted">当前无聚集性错题。</p>'))+
+  `</div>`+
+  section('近期提问、拦截与盲区日志',n?records.slice(0,10).map(x=>`<div class="record">${row(tag(branchStatus(x),x.blocked?'red':x.id?'teal':branchStatus(x)=='未命中'?'orange':'blue'),esc(x.q))}${x.id?btn('doc','KB-'+x.id+' v'+x.v,'book-open','link blueText',x.id):x.blocked?tag('已拦截','red'):branchStatus(x)=='未命中'?btn('gap','登记盲区','plus','link blueText',x.q):btn('search','查看','arrow-up-right','link blueText',x.q)}</div>`).join(''):empty('暂无提问记录'))
+ }else if(sub=='people'){
+  const pq=norm(view.pplQ||''),pPos=view.pplPos||'全部',onlyCare=!!view.pplCare
+  const rows=people.map((p,idx)=>{
+   const rdy=calcReadiness(idx),mis=(db.mistakes?.[idx]||[]).filter(m=>!m.fixed).length,rem=(db.remedials||[]).filter(r=>r.person==idx&&!r.done).length
+   const care=(rdy.val!=null&&rdy.val<(db.cfg?.passScore||80))||mis>0||rem>0
+   return {idx,name:p[0],pos:p[1],store:p[2]||'-',city:p[3]||'-',hire:p[4]||0,rdy:rdy.val,mis,rem,care}
+  })
+  const careCnt=rows.filter(r=>r.care).length
+  const filtered=rows.filter(r=>(pPos=='全部'||r.pos==pPos)&&(!onlyCare||r.care)&&(!pq||norm(r.name+r.pos+r.store+r.city).includes(pq)))
+  const pg=paginate(filtered,'pplPg',10)
+  body=`<div class="kpis"><section class="panel"><div class="muted">全部人员</div><h1>${rows.length}</h1><small>覆盖 ${new Set(rows.map(r=>r.store)).size} 家门店/中心</small></section><section class="panel"><div class="muted">需重点关注</div><h1 style="color:#d94342">${careCnt}</h1><small>就绪度未达标 / 有错题 / 补训中</small></section><section class="panel"><div class="muted">已测平均分</div><h1>${Math.round(rows.filter(r=>r.rdy!=null).reduce((s,r)=>s+r.rdy,0)/Math.max(1,rows.filter(r=>r.rdy!=null).length))} 分</h1><small>达标线 ${db.cfg?.passScore||80} 分</small></section><section class="panel"><div class="muted">在训补学项</div><h1>${(db.remedials||[]).filter(r=>!r.done).length}</h1><small>按人 × KP 核销</small></section></div>`+
+  section('人员与岗位就绪度明细',`<div class="between wrap" style="margin-bottom:12px"><div class="row"><select data-k="pplPos" aria-label="岗位筛选"><option value="全部" ${pPos=='全部'?'selected':''}>全部岗位</option>${ALL_POS_NAMES.map(x=>`<option ${x==pPos?'selected':''}>${esc(x)}</option>`).join('')}</select>${btn('togglePplCare',onlyCare?'✓ 仅看需关注':'仅看需关注','','chip '+(onlyCare?'selected':''))}</div><form class="inlineform" data-f="pplSearch">${input('q',view.pplQ||'','搜姓名、门店或城市')}<button aria-label="搜索">${ic('search')}</button></form></div>`+(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th>姓名 / 岗位</th><th>门店与城市</th><th style="width:110px">就绪度</th><th style="width:105px">未巩固错题</th><th style="width:105px">待核销补训</th><th style="width:175px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td><button type="button" class="person-chip" data-a="openPerson" data-v="${r.idx}">${esc(r.name)}</button><div class="muted" style="font-size:12px">${esc(r.pos)} · 入职 ${r.hire} 天</div></td><td><div>${esc(r.store)}</div><small class="muted">${esc(r.city)}</small></td><td>${r.rdy!=null?tag(r.rdy+' 分',r.rdy>=(db.cfg?.passScore||80)?'teal':r.rdy>=65?'orange':'red'):tag('待诊断','gray')}</td><td>${r.mis?tag(r.mis+' 题','red'):'<span class="muted">0</span>'}</td><td>${r.rem?tag(r.rem+' 项','orange'):'<span class="muted">0</span>'}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${btn('openPerson','档案','eye','outline slim',r.idx)}${isOwner()||isManager()?btn('newRemForPerson','补训','plus','light slim',r.idx):''}</div></td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂无匹配人员')))
+ }else{
+  const mq=norm(view.misQ||'')
+  const allEntries=Object.entries(db.mistakes||{}).flatMap(([pIdx,list])=>list.map(m=>({...m,person:+pIdx})))
+  const agg=db.kps.map(k=>{
+   const items=allEntries.filter(m=>m.kp==k.id)
+   const open=items.filter(m=>!m.fixed)
+   const staffN=new Set(open.map(m=>m.person)).size
+   const qIds=[...new Set(open.map(m=>m.qid))]
+   return {k,total:items.length,openCnt:open.length,staffN,qIds}
+  }).filter(x=>x.total>0&&(!mq||norm(x.k.id+x.k.name).includes(mq))).sort((a,b)=>b.openCnt-a.openCnt)
+  const pg=paginate(agg,'misPg',10)
+  body=section('全员错题集（按知识点聚合）',`<div class="between wrap" style="margin-bottom:12px"><small class="muted">聚合全员诊断与测验错题，快速定位共性薄弱口径</small><form class="inlineform" data-f="misSearch">${input('q',view.misQ||'','搜索知识点编号或名称')}<button aria-label="搜索">${ic('search')}</button></form></div>`+(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="min-width:260px">知识点与高频错题</th><th style="width:95px">涉及人数</th><th style="width:95px">未巩固数</th><th style="width:95px">历史累计</th><th style="width:165px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(x=>{
+   const sampleQ=db.diagQuestions.find(q=>q.id==x.qIds[0])
+   return `<tr><td><div class="row" style="gap:6px">${tag(x.k.id,'purple')}<b>${esc(x.k.name)}</b></div>${sampleQ?`<div class="muted" style="font-size:12px;margin-top:4px">高频题：${esc(sampleQ.q)}</div>`:''}</td><td><b>${x.staffN}</b> 人</td><td>${x.openCnt?tag(x.openCnt+' 次','red'):tag('已清零','teal')}</td><td>${x.total} 次</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${btn('openKp','看题库','arrow-up-right','outline slim',x.k.id)}${isHQ()&&x.openCnt?btn('remedialForKp','发起回炉','refresh-cw','light slim',x.k.id):''}</div></td></tr>`
+  }).join('')}</tbody></table></div>${pg.barHtml}`:empty('当前暂无未巩固错题')))
+ }
+ return pageHead('人员与效果','追踪培训前后指标、人员就绪度与全员错题聚合。',row(go('topics','课题池','lightbulb','outline'),go('projects','学习项目','briefcase-business','primary')))+
+ `<div class="panel">${row(...tabs.map(([k,l])=>btn('statSub',l,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
+}
