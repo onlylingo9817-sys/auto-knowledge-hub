@@ -1,0 +1,35 @@
+{
+  "name": "mi-content",
+  "version": "1.0.0",
+  "description": "小米汽车知识库交互演示",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "npm run build && node --test tests/*.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
+  "dependencies": {
+    "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-highlight": "^3.35.2",
+    "@tiptap/extension-image": "^3.35.2",
+    "@tiptap/extension-list": "^3.35.2",
+    "@tiptap/extension-subscript": "^3.35.2",
+    "@tiptap/extension-superscript": "^3.35.2",
+    "@tiptap/extension-table": "^3.35.2",
+    "@tiptap/extension-text-align": "^3.35.2",
+    "@tiptap/extension-text-style": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
+    "dompurify": "^3.5.1",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "lucide-static": "^1.91.0",
+    "mammoth": "^1.13.1",
+    "marked": "^18.4.1",
+    "pdfjs-dist": "^5.4.624"
+  },
+  "private": true,
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}
