@@ -1,6 +1,6 @@
 // 四层权限 10 种演示身份：[显示名, 说明, 对应people索引, 权限层(L1/L2/L3/L4), 岗位名]
 const roles={
- hq:['总部运营','L1 总部治理 · 全局知识审核、对外发布与培训大盘',0,'L1','总部运营'],
+ hq:['总部运营','L1 总部治理 · 全局知识审核、对外发布与培训大盘',10,'L1','总部运营'],
  manager:['门店店长','L3 门店管理 · 晨会带教、陪练点评、入店辅导与报名审批（不可改总部口径）',6,'L3','门店店长'],
  sales:['零售顾问','L4 一线销售 · 展厅选车、异议话术与必签',0,'L4','零售顾问'],
  testdrive:['试驾专员','L4 一线试驾 · 试驾安全红线、车型体验与陪练',7,'L4','试驾专员'],
@@ -253,7 +253,7 @@ function purgeRoleView(){
  stack=[];conversation=[];more=false;homeTab=hotPage=0;view={p:'home'};document.body.style.overflow='';hideMatches()
 }
 
-function roleAt(i){return ['sales','delivery','service','sales','tech','support','manager','testdrive','dcc','parts'][i]||'sales'}
+function roleAt(i){return ['sales','delivery','service','sales','tech','support','manager','testdrive','dcc','parts','hq'][i]||'sales'}
 function personAllows(a,i){return !!a&&allows(scopeOf(a),roleAt(i))}
 function courseOwner(c){return !!c&&((canEdit(doc(c.k))&&allows(c.sourceScope||'staff'))||(isManager()&&!isRestricted(doc(c.k))))}
 function visibleTicket(t){

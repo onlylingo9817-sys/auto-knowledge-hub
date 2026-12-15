@@ -8,11 +8,12 @@ const people=[
  ['宋晨','门店店长','上海静安体验店','上海',420],
  ['陆远','试驾专员','上海静安体验店','上海',62],
  ['唐宁','DCC专员','成都太古里体验店','成都',115],
- ['方舟','备件专员','上海浦东服务中心','上海',260]
+ ['方舟','备件专员','上海浦东服务中心','上海',260],
+ ['总部演示账号','总部运营','总部运营中心','全国',365]
 ]
 const current=()=>people[db.person]||people[0]
 function initialOps(){
- return {person:0,classes:[
+ return {person:10,classes:[
   {id:1,k:101,kp:'KP-P01',kps:['KP-P01'],v:'2.1',published:true,featured:true,title:'展厅接待 · SU7 续航与选装怎么讲',role:'全员',due:'2026-12-18',questions:[
    ['客户说「SU7 Pro 能跑多远？」第一步怎么做？',['确认是第一代还是新一代，再核对轮胎','直接回答 902 km','按提车日期判断代际'],0,'同名配置跨代参数不同，先识别适用的参数表。'],
    ['客户选装了 20 英寸轮毂，能承诺 902 km 吗？',['可以，所有 Pro 都相同','不承诺，核对具体选装配置和工况','直接套用标准版参数'],1,'19 英寸钻石轮毂长续航胎有对应条件，标称续航也不等于实际里程。']],progress:{1:{read:true,attempts:[[1,1],[0,1]],passed:'2026-12-13'},2:{read:true,attempts:[[0,0]]}}},
@@ -27,8 +28,8 @@ function initialOps(){
 }
 const classOf=id=>db.classes.find(c=>c.id==id)
 const roleMatch=(role,pos)=>role=='全员'||pos==role||pos.includes(role)||role.includes(pos)
-const members=c=>people.map((x,i)=>i).filter(i=>personAllows(doc(c.k),i)&&(!c.roster||c.roster.includes(i))&&roleMatch(c.role,people[i][1]))
-const active=c=>c&&!c.retired&&allows(c.sourceScope||'staff')&&valid(doc(c.k))&&doc(c.k).v==c.v
+const members=c=>people.map((x,i)=>i).filter(i=>people[i][1]!=='总部运营'&&personAllows(doc(c.k),i)&&(!c.roster||c.roster.includes(i))&&roleMatch(c.role,people[i][1]))
+const active=c=>c&&!c.retired&&allows(c.sourceScope||'staff')&&valid(doc(c.k))&&verCompatible(doc(c.k),c.v)
 const student=(c,i=db.person)=>c.progress[i]||{attempts:[]}
 const mine=()=>db.classes.filter(canStudy)
 const pendingCourses=()=>mine().filter(c=>!student(c).passed)

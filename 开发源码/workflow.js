@@ -1,11 +1,12 @@
 // 同一份资格判断用于入口、深链和最终提交。
 let diagnostic=null
 const linkedKps=x=>x.kps??(x.kp?[x.kp]:[])
+const verCompatible=(a,v)=>!!a&&(v===a.v||(a.compatVersions||[]).includes(v))
 const assetCurrent=x=>{
  const a=doc(x?.kb??x?.k)
- return valid(a)&&x.v===a.v
+ return valid(a)&&verCompatible(a,x.v)
 }
-const canStudy=c=>active(c)&&c.published!==false&&members(c).includes(db.person)
+const canStudy=c=>active(c)&&c.published!==false&&(members(c).includes(db.person)||(isHQ()&&people[db.person]?.[1]==='总部运营'))
 const canPublishAsset=x=>!!x&&!x.retired&&assetCurrent(x)&&canEdit(doc(x.k))&&allows(x.sourceScope||'staff')
 function prepareAssets(){
  const seed=initial()
@@ -125,7 +126,7 @@ function recordPractice(c){
 }
 function questionFor(q,kp,person=db.person){
  return assetCurrent(q)&&personAllows(doc(q.kb),person)&&linkedKps(q).includes(kp)&&
-  db.kps.some(k=>k.id===kp&&k.positions.includes(people[person][1]))
+  db.kps.some(k=>k.id===kp&&(people[person][1]==='总部运营'||k.positions.includes(people[person][1])))
 }
 function diagnosticItems(filter){
  const pending=db.remedials.filter(r=>r.person===db.person&&!r.done&&r.src!=='实操回炉')

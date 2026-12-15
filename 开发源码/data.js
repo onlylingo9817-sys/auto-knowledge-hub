@@ -1,8 +1,9 @@
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s))
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const norm=s=>String(s).toLowerCase().replace(/[\s，？、？！。?！：·-]/g,'')
+const DEMO_MIN_DATE='2026-12-13'
 const day=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
-const today=()=>day()<'2026-12-13'?'2026-12-13':day()
+const today=()=>{if(window.__clockDate)return window.__clockDate;const d=day();return d<DEMO_MIN_DATE?DEMO_MIN_DATE:d}
 
 /* ========== 1. 多岗位、二级目录树、三层粒度、多维标签体系 ========== */
 const depts=['销售','交付','服务','总部']

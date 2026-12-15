@@ -80,7 +80,20 @@ function openTemplatePicker(){
  openModal('选择文档模板',`<p class="muted" style="margin-bottom:14px">按内容形态选择模板，将自动预置对应的章节结构。</p><div class="tplgrid">${TEMPLATE_LIST.map(t=>`<button type="button" class="panel tplcard" data-a="createWithTpl" data-v="${t.id}"><div class="between"><i class="tile ${t.color}">${ic(t.icon,20)}</i>${tag(t.badge,t.color)}</div><b>${esc(t.name)}</b><p>${esc(t.desc)}</p><div class="tpl-fields">${t.fields.map(f=>`<span>· ${esc(f.short||f.label)}</span>`).join('')}</div></button>`).join('')}</div>`,true)
 }
 
-function nextVer(a){const vs=String(a.v||'1.0').split('.');return vs[0]+'.'+(+(vs[1]||0)+1)}
+function nextVer(a,level='major'){
+ const parts=String(a?.v||'1.0').split('.').map(n=>+n||0)
+ if(level=='minor')return parts[0]+'.'+(parts[1]||0)+'.'+((parts[2]||0)+1)
+ return parts[0]+'.'+((parts[1]||0)+1)
+}
+function inferChangeLevel(old,a){
+ if(!old)return 'major'
+ if(scopeOf(old)!==scopeOf(a)||!!old.internalOnly!==!!a.internalOnly)return 'major'
+ const coreKeys=['title','answer','redline','steps','say','cars','positions','area','end']
+ const coreChanged=coreKeys.some(k=>JSON.stringify(old[k]??'')!==JSON.stringify(a[k]??''))
+ const normBlocks=docObj=>(docObj.blocks?.length?docObj.blocks:buildTemplateBlocks(docObj)).map(b=>[b.label||'',(b.html||'').trim(),rulesOf(b)])
+ const blocksChanged=JSON.stringify(normBlocks(old))!==JSON.stringify(normBlocks(a))
+ return (coreChanged||blocksChanged)?'major':'minor'
+}
 function edit(id,seed={}){
  const old=doc(id),draft=byId(id)
  if((old&&!canEdit(old))||(draft&&!canDraft(draft)))return toast('当前身份不能修订此内容')
@@ -94,7 +107,7 @@ function edit(id,seed={}){
   v:'1.0',hits:0,tags:'',steps:[],ref:'',answer:'',say:'',redline:'',end:'',note:'',
   tplData:{},reviewCycle:tplDef.reviewCycle,nextReviewAt:calcNextReview(today(),tplDef.reviewCycle),
   regionNotes:{},roleNotes:{},past:[],down:0,recalled:false,recallReason:'',
-  ...(old?{...old,tpl:old.tpl||inferTpl(old),tplData:structuredClone(old.tplData||{}),note:'',v:nextVer(old)}:{}),...seed
+  ...(old?{...old,tpl:old.tpl||inferTpl(old),tplData:structuredClone(old.tplData||{}),note:'',baseVer:old.v,v:old.v}:{}),...seed
  }
  nav('edit',{id:data.id,data})
 }
@@ -361,8 +374,12 @@ function previewArticle(a){
 function audit(id){
  if(!canDraft(byId(id))||byId(id).status!='待审核')return toast('当前没有可审核的稿件')
  const a=byId(id),old=doc(id)
+ const autoLevel=a.changeLevel||inferChangeLevel(old,a)
+ const majorVer=old?(a.v&&a.v!==old.v&&!a.baseVer?a.v:nextVer(old,'major')):'1.0'
+ const minorVer=old?nextVer(old,'minor'):'1.0'
  const changes=old?Object.entries({scope:'可见范围',folder:'归属目录',granularity:'知识粒度',title:'标题',type:'类型',answer:'核心结论',redline:'合规红线',steps:'操作步骤',say:'讲解参考',ref:'依据',tags:'检索别名',cars:'适用车型',positions:'适用岗位',kps:'关联KP',area:'地区',end:'有效期'}).filter(([k])=>String(old[k])!=String(a[k])).map(([k,t])=>`<div class="difference"><b>${t}</b><del>${esc(k=='scope'?scopeNames[scopeOf(old)]:k=='folder'?folderName(old.folder):Array.isArray(old[k])?old[k].join('、'):old[k]||'空')}</del><ins>${esc(k=='scope'?scopeNames[scopeOf(a)]:k=='folder'?folderName(a.folder):Array.isArray(a[k])?a[k].join('、'):a[k]||'空')}</ins></div>`).join(''):''
- openModal('审核发布 · KB-'+id,`<h3>${old?'版本变更　v'+old.v+' → v'+a.v:'新增知识 · v1.0'}</h3>${blockChanges(old,a)}${changes||'<p class="muted">请核对完整内容、合规红线与发布依据。</p>'}<div class="divider"></div>${previewArticle(a)}<div class="divider"></div><label class="row spacing"><input id="alsoTrain" type="checkbox">通过后${db.classes.some(c=>c.k==id&&!c.retired)?'复核关联课程并下发复训（保留旧成绩）':'转为场景必修课'}</label><label class="row spacing"><input id="alsoSign" type="checkbox" ${isHQ()&&!isRestricted(a)?'':'disabled'}>通过后立即发起「定向必签通知」触达目标岗位</label>${field('审核意见 · 退回时必填',area('opinion','','请说明需要调整的内容',2))}<label class="row spacing"><input type="checkbox" id="verified">已人工核对来源依据、合规红线、分段权限与对客表述</label>${row(btn('reject','退回修改','undo-2','outline',id),btn('publish','通过并发布','check','primary',id))}`,true)
+ const levelBox=old?`<div class="subcard spacing"><b>变更影响级别</b><div class="row spacing" style="margin-bottom:4px"><label class="chkchip"><input type="radio" name="changeLevel" value="major" ${autoLevel=='major'?'checked':''}>核心改版（v${esc(old.v)} → v${esc(majorVer)} · 停用旧外卡并触发关联资产复核）</label><label class="chkchip"><input type="radio" name="changeLevel" value="minor" ${autoLevel=='minor'?'checked':''}>轻量修订（v${esc(old.v)} → v${esc(minorVer)} · 兼容旧版，不暂停关联题库/课程/必签）</label></div></div>`:''
+ openModal('审核发布 · KB-'+id,`<h3>${old?'版本变更　v'+old.v+' → v'+(autoLevel=='minor'?minorVer:majorVer):'新增知识 · v1.0'}</h3>${levelBox}${blockChanges(old,a)}${changes||'<p class="muted">请核对完整内容、合规红线与发布依据。</p>'}<div class="divider"></div>${previewArticle(a)}<div class="divider"></div><label class="row spacing"><input id="alsoTrain" type="checkbox">通过后${db.classes.some(c=>c.k==id&&!c.retired)?'复核关联课程并下发复训（保留旧成绩）':'转为场景必修课'}</label><label class="row spacing"><input id="alsoSign" type="checkbox" ${isHQ()&&!isRestricted(a)?'':'disabled'}>通过后立即发起「定向必签通知」触达目标岗位</label>${field('审核意见 · 退回时必填',area('opinion','','请说明需要调整的内容',2))}<label class="row spacing"><input type="checkbox" id="verified">已人工核对来源依据、合规红线、分段权限与对客表述</label>${row(btn('reject','退回修改','undo-2','outline',id),btn('publish','通过并发布','check','primary',id))}`,true)
 }
 
 async function decide(id,ok){
@@ -371,25 +388,31 @@ async function decide(id,ok){
  if(!ok&&!opinion)return toast('请填写退回意见')
  if(ok&&!$('#verified').checked)return toast('请先勾选审核确认')
  if(ok&&a.end&&a.end<today())return toast('内容已过期，请退回修改')
+ const level=old?($('.modal input[name=changeLevel]:checked')?.value||inferChangeLevel(old,a)):'major'
+ const isMinor=!!old&&level==='minor'
+ const nextV=!old?'1.0':isMinor?nextVer(old,'minor'):(a.v&&a.v!==old.v&&!a.baseVer?a.v:nextVer(old,'major'))
  const rollback=structuredClone(db)
  if(!ok){a.status='已退回';a.reason=opinion;recordNotice('知识已退回 · '+a.title,null,'manage')}
  else{
-  const past=old?[{...old,past:[]},...old.past]:[]
-  if(old?.released)recordSecurityEvent('来源换版 · 原对外卡片停用',old)
-  const published={...a,released:null,hits:old?.hits||0,down:0,date:today(),opinion,past,status:'已发布',trainReviewPending:!!old}
-  delete published.ticket
+  const past=old?[{...old,past:[]},...old.past].slice(0,10):[]
+  const keepRelease=isMinor&&old?.released&&!isRestricted(a)&&!a.internalOnly?{...old.released,v:nextV}:null
+  if(old?.released&&!keepRelease)recordSecurityEvent('来源换版 · 原对外卡片停用',old)
+  if(isMinor)recordSecurityEvent('轻量修订发布 · v'+old.v+' → v'+nextV+'（兼容旧版）',a)
+  const compatVersions=isMinor?[...new Set([...(old.compatVersions||[]),old.v])]:[]
+  const published={...a,v:nextV,compatVersions,released:keepRelease,hits:old?.hits||0,down:0,date:today(),opinion,past,status:'已发布',trainReviewPending:isMinor?!!old.trainReviewPending:!!old}
+  delete published.ticket;delete published.baseVer;delete published.changeLevel
   db.docs=[published,...db.docs.filter(x=>x.id!=id)]
   db.review=db.review.filter(x=>x.id!=id);db.stats.pub++
   if(a.ticket){const t=db.tickets.find(x=>x.id==a.ticket);if(t){
    const individual=['服务跟进','交付异常'].includes(t.kind)
-   t.state=individual?'处理中':'已解决';t.response='已发布《'+a.title+'》v'+a.v+(individual?'，请单独确认客户处理结果。':'');t.related=a.id;recordNotice('反馈 #'+a.ticket+(individual?' 关联知识已发布，待确认个案':' 已解决'),a.id)
+   t.state=individual?'处理中':'已解决';t.response='已发布《'+a.title+'》v'+nextV+(individual?'，请单独确认客户处理结果。':'');t.related=a.id;recordNotice('反馈 #'+a.ticket+(individual?' 关联知识已发布，待确认个案':' 已解决'),a.id)
   }}
-  recordNotice('已发布 · '+a.title+' v'+a.v,a.id)
+  recordNotice('已发布 · '+a.title+' v'+nextV,a.id)
  }
  const link=ok&&$('#alsoTrain')?.checked
  const doSign=ok&&$('#alsoSign')?.checked
  const affected=db.classes.filter(c=>c.k==id&&!c.retired)
- if(ok&&affected.length)recordNotice('知识已更新，'+affected.length+' 门课程需复核（保留旧成绩）',null,'ticket')
+ if(ok&&!isMinor&&affected.length)recordNotice('知识已更新，'+affected.length+' 门课程需复核（保留旧成绩）',null,'ticket')
  if(!await persistReview(rollback))return
  closeModal();render(true)
  if(doSign&&link&&canEdit(doc(id))){
@@ -398,7 +421,7 @@ async function decide(id,ok){
  }
  if(doSign)return openSignCreateModal(+id)
  if(link&&canEdit(doc(id)))return buildCourse(+id,affected[0]?.id)
- toast(ok?'已发布，全端搜索与 AI 即刻生效':'已退回，作者可继续修改')
+ toast(ok?(isMinor?'轻量修订已发布（下游题库/课程/外卡保持有效）':'已发布，全端搜索与 AI 即刻生效'):'已退回，作者可继续修改')
 }
 
 function versions(id){

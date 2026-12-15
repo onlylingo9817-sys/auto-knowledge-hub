@@ -410,7 +410,7 @@ function projectsPage(){
  }else if(sub=='calendar'){
   const weeks=calWeeks()
   const limit=(db.cfg&&db.cfg.limit)||10
-  const stores=[...new Set(people.map(x=>x[2]).filter(Boolean))]
+  const stores=[...new Set(people.filter(x=>x[1]!=='总部运营').map(x=>x[2]).filter(Boolean))]
   const rows=stores.map((st,si)=>{
    const cnt=db.enrollments.filter(e=>people[e.person]&&people[e.person][2]==st).length
    return {st,vals:weeks.map((w,wi)=>{
@@ -442,7 +442,7 @@ function projectsPage(){
 }
 
 function newRemModal(personIdx=''){
- openModal('指派补训任务（人 × 知识点）',`<form data-f="addRem">${field('学员 *',`<select name="person">${people.map((p,i)=>`<option value="${i}" ${String(i)==String(personIdx)?'selected':''}>${esc(p[0])} · ${esc(p[1])} (${esc(p[2]||'')})</option>`).join('')}</select>`)}${field('关联知识点 *',`<select name="kp">${db.kps.map(k=>`<option value="${k.id}">${k.id} · ${esc(k.name)}</option>`).join('')}</select>`)}${field('触发来源',select('src',['错题专项','换版重考','实操回炉'],'错题专项'))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}${field('补训说明 *',area('reason','','说明需补学的口径或实操项',2))}<button class="primary full spacing">创建并下发补训</button></form>`)
+ openModal('指派补训任务（人 × 知识点）',`<form data-f="addRem">${field('学员 *',`<select name="person">${people.map((p,i)=>p[1]==='总部运营'?'':`<option value="${i}" ${String(i)==String(personIdx)?'selected':''}>${esc(p[0])} · ${esc(p[1])} (${esc(p[2]||'')})</option>`).join('')}</select>`)}${field('关联知识点 *',`<select name="kp">${db.kps.map(k=>`<option value="${k.id}">${k.id} · ${esc(k.name)}</option>`).join('')}</select>`)}${field('触发来源',select('src',['错题专项','换版重考','实操回炉'],'错题专项'))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}${field('补训说明 *',area('reason','','说明需补学的口径或实操项',2))}<button class="primary full spacing">创建并下发补训</button></form>`)
 }
 function addRem(f){
  if(!canCoachManage()||!people[+f.person]||!db.kps.some(k=>k.id===f.kp&&k.positions.includes(people[+f.person][1])))return toast('请核对学员和适用岗位')
@@ -545,13 +545,14 @@ function openPersonModal(idx){
 
 function statsPage(){
  const sub=view.statSub||'effect'
- const tabs=[['effect','效果大盘'],['people','人员与就绪度 ('+people.length+')'],['mistakes','全员错题集']]
+ const staffList=people.map((p,idx)=>({p,idx})).filter(({p})=>p[1]!=='总部运营')
+ const tabs=[['effect','效果大盘'],['people','人员与就绪度 ('+staffList.length+')'],['mistakes','全员错题集']]
  let body=''
  if(sub=='effect'){
   const records=db.logs.filter(x=>!x.id||canRead(doc(x.id))),n=records.length,bad=records.filter(x=>!x.id&&!x.blocked)
   const signRates=db.signoffs.map(s=>signProgress(s).rate)
   const avgSign=signRates.length?Math.round(signRates.reduce((a,b)=>a+b,0)/signRates.length):100
-  const rdyVals=people.map((_,i)=>calcReadiness(i).val).filter(v=>v!=null)
+  const rdyVals=staffList.map(({idx})=>calcReadiness(idx).val).filter(v=>v!=null)
   const avgRdy=rdyVals.length?Math.round(rdyVals.reduce((a,b)=>a+b,0)/rdyVals.length):0
   const grads=db.enrollments.filter(e=>e.grad).length
   const kpis=[
@@ -575,7 +576,7 @@ function statsPage(){
   section('近期提问、拦截与盲区日志',n?records.slice(0,10).map(x=>`<div class="record">${row(tag(branchStatus(x),x.blocked?'red':x.id?'teal':branchStatus(x)=='未命中'?'orange':'blue'),esc(x.q))}${x.id?btn('doc','KB-'+x.id+' v'+x.v,'book-open','link blueText',x.id):x.blocked?tag('已拦截','red'):branchStatus(x)=='未命中'?btn('gap','登记盲区','plus','link blueText',x.q):btn('search','查看','arrow-up-right','link blueText',x.q)}</div>`).join(''):empty('暂无提问记录'))
  }else if(sub=='people'){
   const pq=norm(view.pplQ||''),pPos=view.pplPos||'全部',onlyCare=!!view.pplCare
-  const rows=people.map((p,idx)=>{
+  const rows=staffList.map(({p,idx})=>{
    const rdy=calcReadiness(idx),mis=(db.mistakes?.[idx]||[]).filter(m=>!m.fixed).length,rem=(db.remedials||[]).filter(r=>r.person==idx&&!r.done).length
    const care=(rdy.val!=null&&rdy.val<(db.cfg?.passScore||80))||mis>0||rem>0
    return {idx,name:p[0],pos:p[1],store:p[2]||'-',city:p[3]||'-',hire:p[4]||0,rdy:rdy.val,mis,rem,care}

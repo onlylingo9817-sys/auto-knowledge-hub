@@ -1,8 +1,8 @@
 /* ========== 定向必签通知闭环 + 统一待维护工作台与课题池 ========== */
 
 function signSource(a){return valid(a)&&!isRestricted(a)}
-function signCurrent(s){return !!s&&signSource(doc(s.kbId))&&doc(s.kbId).v===s.v}
-function signTarget(s){return signCurrent(s)&&s.positions.includes(current()[1])}
+function signCurrent(s){return !!s&&signSource(doc(s.kbId))&&verCompatible(doc(s.kbId),s.v)}
+function signTarget(s){return signCurrent(s)&&(current()[1]==='总部运营'?(isHQ()||s.positions.includes(myPosName())):s.positions.includes(current()[1]))}
 function myPendingSignoffs(){
  return db.signoffs.filter(s=>signTarget(s)&&!db.signLogs.some(l=>l.signId===s.id&&l.person===db.person))
 }

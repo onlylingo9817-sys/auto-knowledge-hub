@@ -26,16 +26,18 @@ function receiveWorkspace(next){
  if(switched){purgeRoleView();render();return}
  refreshSharedView()
 }
+// 声明式页面有效性校验表：各业务页面自声明依赖数据是否仍有效，避免特例分支散落
+const pageValidators={
+ course:()=>canStudy(classOf(view.id)),
+ coach:()=>{const s=db.sessions?.[view.session],d=drillById(view.drillId);return !!s&&!!d&&verCompatible(doc(d.k),s.v)&&availableCase(d)},
+ check:()=>valid(doc(102))&&(!view.practice||canStudy(classOf(view.practice))),
+ search:()=>!view.ans?.id||(valid(doc(view.ans.id))&&verCompatible(doc(view.ans.id),view.ans.v)),
+ ai:()=>!conversation.some(x=>x.id&&(!valid(doc(x.id))||!verCompatible(doc(x.id),x.v)))
+}
 function refreshSharedView(){
  // 保留正在填写的表单，提交时会重新核对当前版本。
- if(view.p==='course'&&!canStudy(classOf(view.id))){render(true);return}
- if(view.p==='coach'){
-  const session=db.sessions?.[view.session],drill=drillById(view.drillId)
-  if(!session||!drill||session.v!==drill.v||!availableCase(drill)){render(true);return}
- }
- if(view.p==='check'&&(!valid(doc(102))||view.practice&&!canStudy(classOf(view.practice)))){render(true);return}
- if(view.p==='search'&&view.ans?.id&&(!valid(doc(view.ans.id))||doc(view.ans.id).v!==view.ans.v)){render(true);return}
- if(view.p==='ai'&&conversation.some(x=>x.id&&(!valid(doc(x.id))||doc(x.id).v!==x.v))){render(true);return}
+ const checkPage=pageValidators[view.p]
+ if(checkPage&&!checkPage()){render(true);return}
  if(modal?.title?.startsWith('必签新政')&&!db.signoffs.some(s=>modal.title.includes(s.id)&&signCurrent(s))){closeModal();toast('必签依据已变更，请重新打开任务')}
  if(dirty||modal){
   const banner=$('.signbanner')

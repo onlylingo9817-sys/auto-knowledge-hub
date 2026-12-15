@@ -32,22 +32,38 @@ function check(name, run) {
   })
 }
 
-check('对照 A · 10 种身份的可见菜单页面能渲染', async p => {
-  const n = await p.evaluate(() => {
-    let count = 0
+const BASE_WORK_PAGES = ['home','ai','lib','models','work','learn','coach']
+const EXPECTED_ROLE_PAGES = {
+  hq: [...BASE_WORK_PAGES,'manage','review','signoff','access','ticket','trainHome','topics','kp','publish','projects','training','stats','config'],
+  manager: [...BASE_WORK_PAGES,'signoff','access','ticket','trainHome','topics','kp','projects','training','stats'],
+  tech: [...BASE_WORK_PAGES,'manage','review','signoff','access','ticket','trainHome','topics','kp','publish','projects','training','stats'],
+  support: [...BASE_WORK_PAGES,'manage','review','signoff','access','ticket','trainHome','topics','kp','publish','projects','training','stats'],
+  sales: [...BASE_WORK_PAGES,'access'],
+  testdrive: [...BASE_WORK_PAGES,'access'],
+  dcc: [...BASE_WORK_PAGES,'access'],
+  delivery: [...BASE_WORK_PAGES,'access'],
+  service: [...BASE_WORK_PAGES,'access'],
+  parts: [...BASE_WORK_PAGES,'access']
+}
+
+check('对照 A · 10 种身份权限矩阵精确匹配期望并可渲染（防越权）', async p => {
+  const actual = await p.evaluate(() => {
+    const out = {}
     for(const role of Object.keys(roles)){
       nav('home')
       switchActor(role)
+      out[role] = []
       for(const m of TOP_MODULES) for(const [pg] of m.items) if(maySeePage(pg)){
         nav(pg)
         if(view.p !== pg || !$('main')?.innerText.trim()) throw new Error(role + ' / ' + pg)
-        count++
+        out[role].push(pg)
       }
     }
-    return count
+    return out
   })
-  console.log('  '+n + ' 个角色与页面组合')
-  assert.ok(n > 0)
+  assert.deepEqual(actual, EXPECTED_ROLE_PAGES)
+  const total = Object.values(actual).reduce((s,a)=>s+a.length, 0)
+  console.log('  '+total + ' 个角色与页面组合精确匹配独立期望矩阵')
 })
 
 check('对照 B · 检索高亮能显示正文命中，并按分节范围过滤', async p => {
@@ -550,4 +566,72 @@ check('R06 / R07 / R12 · 分屏课程下架与必签撤回后立即清除旧内
  await p.evaluate(()=>confirmRecall({id:122,reason:'分屏回归验证'}))
  await phone.locator('.modal').waitFor({state:'detached'})
  assert.equal(await phone.getByText('必签依据已变更，请重新打开任务').count(),1)
+})
+
+check('V01 · 轻量修订 (Minor) 不触发课程/考题/演练/对外卡片级联雪崩',async(p,click)=>{
+ await p.evaluate(()=>edit(101))
+ assert.equal(await p.evaluate(()=>getDraft().v),'2.1')
+ await p.evaluate(()=>{
+  $('#newSimQ').value='新版SU7选车怎么挑'
+  $('[data-a=addSimilarQ]').click()
+ })
+ await click('preflight')
+ await click('submit')
+ await click('audit','101')
+ assert.equal(await p.locator('.modal input[name=changeLevel]:checked').inputValue(),'minor')
+ await p.check('#verified')
+ await click('publish','101')
+ const fact=await p.evaluate(()=>[
+  doc(101).v,
+  (doc(101).compatVersions||[]).includes('2.1'),
+  !!release(doc(101)),
+  !!doc(101).trainReviewPending,
+  active(classOf(1)),
+  assetCurrent(db.diagQuestions.find(q=>q.id==='DQ-1')),
+  assetCurrent(drillById('DR-01'))
+ ])
+ assert.deepEqual(fact,['2.1.1',true,true,false,true,true,true])
+})
+
+check('V02 · 核心改版 (Major) 递增版本并触发关联资产待复核与外卡停用',async(p,click)=>{
+ await p.evaluate(()=>{edit(101);$('#editor [name=answer]').value='新一代 SU7 核心口径已更新（Major 验证）'})
+ await click('preflight')
+ await click('submit')
+ await click('audit','101')
+ assert.equal(await p.locator('.modal input[name=changeLevel]:checked').inputValue(),'major')
+ await p.check('#verified')
+ await click('publish','101')
+ const fact=await p.evaluate(()=>[
+  doc(101).v,
+  (doc(101).compatVersions||[]).length,
+  !!release(doc(101)),
+  !!doc(101).trainReviewPending,
+  active(classOf(1)),
+  assetCurrent(db.diagQuestions.find(q=>q.id==='DQ-1')),
+  assetCurrent(drillById('DR-01'))
+ ])
+ assert.deepEqual(fact,['2.2',0,false,true,false,false,false])
+})
+
+check('A01 · 总部运营与零售顾问陈晓的学员档案彻底隔离',async(p,click)=>{
+ const beforeSales=await p.evaluate(()=>structuredClone(db.readiness[0]))
+ await p.evaluate(()=>{nav('learn');openDiagModal('KP-P01')})
+ await p.evaluate(()=>{
+  const f=$('[data-f=submitDiag]')
+  for(const id of f.elements.qids.value.split(',')){
+   const q=db.diagQuestions.find(x=>x.id===id)
+   f.elements['dq_'+id].value=String(q.ans)
+  }
+  f.requestSubmit()
+ })
+ const after=await p.evaluate(()=>({
+  hqPerson:db.person,
+  hqPos:current()[1],
+  hqScore:db.readiness[db.person]?.scores?.['KP-P01'],
+  salesReadiness:db.readiness[0]
+ }))
+ assert.equal(after.hqPerson,10)
+ assert.equal(after.hqPos,'总部运营')
+ assert.equal(after.hqScore,100)
+ assert.deepEqual(after.salesReadiness,beforeSales)
 })
