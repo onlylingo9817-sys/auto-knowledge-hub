@@ -38,7 +38,7 @@ const blockVisible=(a,b,mode,actor)=>allows(scopeOf(a),actor)&&rulesOf(b).every(
 const conflicts=(a,b)=>!Object.keys(roles).some(r=>['course','teacher'].some(m=>blockVisible(a,b,m,r)))
 const richInvalid=a=>(a.blocks||[]).some(b=>conflicts(a,b))
 function richRead(a,mode='article',actor=whoAmI()){
- const blocks=(a?.blocks||[]).filter(b=>mode=='review'||(blockVisible(a,b,mode,actor)&&(mode!='teacher'||rulesOf(b).includes('teacher'))))
+ const blocks=(a?.blocks||[]).filter(b=>mode=='review'||(b.kind!=='steps'&&blockVisible(a,b,mode,actor)&&(mode!='teacher'||rulesOf(b).includes('teacher'))))
  if(!blocks.length)return ''
  const title=({review:'正文审核 · 含受限内容',teacher:'讲师专页',article:'正文内容',course:'课程资料'})[mode]
  const body=blocks.map(b=>`<div class="rblock">${row('<strong>'+esc(b.label||'正文')+'</strong>',rulesOf(b).length||mode=='review'?tag(ruleName(b),'purple'):'')}<div class="rtext">${sanitizeBody(b.html)}</div>${b.source&&mode=='review'?'<small>'+esc(b.source)+'</small>':''}</div>`).join('')
@@ -73,8 +73,36 @@ function richPanel(){
 function richMount(){
  pages=structuredClone(view.data.blocks||[])
  if(!pages.length)pages=buildTemplateBlocks(view.data)
+ if(tplOf(view.data).id==='sop'){
+  const step=pages.find(b=>b.kind==='steps'||b.label==='标准操作步骤')
+  if(step){
+   if(!step.kind&&view.data.steps?.length&&JSON.stringify(readSteps([{...step,kind:'steps'}]))!==JSON.stringify(view.data.steps)){
+    const original=view.data.steps.join('\n'),body=contentText(step.html)
+    if(!confirm('发现两份步骤，请选择使用正文步骤。取消则使用原步骤。\n正文：'+body+'\n原步骤：'+original)&&!rulesOf(step).length)step.html=buildTemplateBlocks(view.data)[1].html
+   }
+   step.kind='steps'
+  }
+  else pages.push(buildTemplateBlocks(view.data)[1])
+ }
  cursor=0
  renderSections(0,false)
+}
+function contentText(html){
+ const node=document.createElement('template')
+ node.innerHTML=sanitizeBody(html)
+ node.content.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h=>h.remove())
+ return node.content.textContent.trim()
+}
+function readSteps(blocks){
+ return blocks.filter(b=>b.kind==='steps'&&!rulesOf(b).length).flatMap(b=>{
+  const node=document.createElement('template')
+  node.innerHTML=sanitizeBody(b.html)
+  return Array.from(node.content.querySelectorAll('li,p'),el=>{
+   if(el.parentElement?.closest('li'))return ''
+   const label=el.querySelector('strong')?.textContent.trim(),text=el.textContent.trim()
+   return label&&text.startsWith(label+'：')?label+'｜'+text.slice(label.length+1):text
+  }).filter(Boolean)
+ })
 }
 function richSnapshot(){return pages.filter(pageContent).map(b=>({...b,html:sanitizeBody(b.html)}))}
 const nowPage=()=>pages[cursor]||pages[0]
@@ -214,7 +242,7 @@ function richAction(op,v){
   const a=[...d.content.children].map(n=>n.outerHTML).filter(h=>pageContent({html:h}))
   if(a.length<2)return toast('请先用回车分成至少两段再拆分。')
   if(!confirm('将本节拆成 '+a.length+' 段，每段继承当前可见范围？'))return
-  pages.splice(idx,1,...a.map((h,j)=>({...freshPage(h,(b.label||'正文')+' · '+(j+1),b.source),parent:rulesOf(b),scan:b.scan,proof:b.proof})))
+  pages.splice(idx,1,...a.map((h,j)=>({...freshPage(h,(b.label||'正文')+' · '+(j+1),b.source),kind:b.kind,parent:rulesOf(b),scan:b.scan,proof:b.proof})))
   dirty=true;return renderSections(idx,false)
  }
  if(!rt)return

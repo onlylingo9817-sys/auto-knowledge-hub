@@ -17,7 +17,7 @@ function badgeFor(p){
  if(p=='review')return db.review.filter(a=>canDraft(a)&&a.status=='待审核').length
  if(p=='ticket')return db.tickets.filter(t=>visibleTicket(t)&&t.state!='已解决').length+db.docs.filter(a=>canEdit(a)&&a.trainReviewPending).length
  if(p=='topics')return (db.topicsPool||[]).filter(t=>t.flow=='待评估').length
- if(p=='publish')return db.classes.filter(c=>!c.retired&&c.published===false).length+(db.drills||[]).filter(d=>!d.published).length
+ if(p=='publish')return [...db.classes,...db.drills].filter(x=>canPublishAsset(x)&&x.published===false).length
  if(p=='projects')return db.enrollments.filter(e=>e.status=='待审批').length+(db.remedials||[]).filter(r=>!r.done).length
  if(p=='signoff')return myPendingSignoffs().length
  return 0

@@ -52,7 +52,7 @@ const maySeePage=p=>{
  if(['plan','config'].includes(p))return isHQ()
  return true
 }
-const noticeVisible=n=>(!n.actor||n.actor==whoAmI())&&(!n.id||canRead(doc(n.id)))&&(!n.page||maySeePage(n.page))&&(!n.course||active(classOf(n.course))&&members(classOf(n.course)).includes(db.person)&&n.person===db.person)
+const noticeVisible=n=>(n.recipient!=null?n.recipient===db.person:!n.actor||n.actor==whoAmI())&&(!n.id||canRead(doc(n.id)))&&(!n.page||maySeePage(n.page))&&(!n.course||canStudy(classOf(n.course))&&n.person===db.person)
 const scopeTag=a=>a.recalled?tag('已熔断下架','red'):isExpired(a)?tag('已过期','red'):release(a)?tag('对外卡片已发布','teal'):a.internalOnly?tag('仅内部锁定','orange'):tag('对内 · '+scopeNames[scopeOf(a)],isRestricted(a)?'purple':'gray')
 const scopePick=a=>{
  const list=isHQ()?Object.keys(scopeNames):[whoAmI(),'joint']
@@ -124,12 +124,15 @@ function roleDialog(){
 }
 function switchActor(role){
  if(!roles[role]||!allowLeave())return
- db.privateState||={}
- db.privateState[whoAmI()]={fav:db.fav,recent:db.recent,likes:db.likes,person:db.person}
- db.actor=role
- Object.assign(db,db.privateState[role]||{fav:[],recent:[],likes:[],person:roles[role][2]})
- db.focus=-1;ctx.m='全部车型';ctx.area='全国';dirty=false;homeTab=0;conversation=[];stack=[];save()
- nav(maySeePage(view.p)?view.p:'home',{},true);toast('已切换为：'+roles[role][0]+'（'+roles[role][3]+'）')
+ return commitWorkflow(()=>{
+  db.privateState||={}
+  db.privateState[whoAmI()]={fav:db.fav,recent:db.recent,likes:db.likes,person:db.person}
+  db.actor=role
+  Object.assign(db,db.privateState[role]||{fav:[],recent:[],likes:[],person:roles[role][2]})
+  db.focus=-1
+ },()=>{
+  purgeRoleView();nav('home',{},true);toast('已切换为：'+roles[role][0]+'（'+roles[role][3]+'）')
+ })
 }
 function securityEvent(label,a){recordSecurityEvent(label,a);save()}
 function recordSecurityEvent(label,a){db.securityLog.unshift({role:whoAmI(),id:a?.id||0,date:today(),label})}
@@ -144,10 +147,11 @@ function confirmRecall(f){
  const a=doc(f.id),reason=(f.reason||'').trim()
  if(!a||!canEdit(a))return toast('无权操作')
  if(!reason)return toast('请填写熔断下架原因')
- a.recalled=true;a.recallReason=reason;a.released=null;a.trainReviewPending=true
- securityEvent('紧急熔断下架 · '+reason,a)
- db.notices.unshift({text:'🚨 紧急撤回警示：《'+a.title+'》已熔断下架（'+reason+'），严禁继续对外引用',id:null,page:'lib'})
- save();closeModal();render(true);toast('已完成紧急熔断下架，全端已启动禁言拦截')
+ return commitWorkflow(()=>{
+  a.recalled=true;a.recallReason=reason;a.released=null;a.trainReviewPending=true
+  recordSecurityEvent('紧急熔断下架 · '+reason,a)
+  db.notices.unshift({text:'紧急撤回警示 · 《'+a.title+'》已熔断下架（'+reason+'），严禁继续对外引用',id:a.id,page:'lib'})
+ },()=>{closeModal();render(true);toast('已撤回，关联内容暂停使用')})
 }
 
 /* ========== 可见范围 + 岗位×地区透视矩阵 ========== */
@@ -242,6 +246,10 @@ function audienceFor(a){
  return card?`<div class="speech"><div class="between"><b>已审对客卡片</b>${btn('customer','对客展示','expand','link blueText',a.id)}</div><p>${esc(card.body)}</p>${btn('copy','复制已审话术','copy','link blueText',card.body)}</div>`:`<div class="warn">${isRestricted(a)?'此资料仅限指定岗位，严禁转为对外卡片。':a.internalOnly?'🔒 已锁定为内部执行规范，禁止对客复制或导出。':'仅供内部查阅，暂无当前版本的已审对外卡片。'} ${isHQ()&&!isRestricted(a)&&!a.internalOnly?btn('publicEdit','制作对外卡片','plus','link blueText',a.id):''}</div>`
 }
 function purgeRoleView(){
+ closeModal();rt?.destroy();rt=null;pages=[];dirty=false
+ bulkSelected.clear();incoming=[];csvBatch=[];sessionNo++
+ diagnostic=null;legacyPreview=null;ctx.m='全部车型';ctx.area='全国'
+ $('#app').replaceChildren()
  stack=[];conversation=[];more=false;homeTab=hotPage=0;view={p:'home'};document.body.style.overflow='';hideMatches()
 }
 
@@ -259,7 +267,8 @@ function guardAction(act,id,t){
  if(['buildCourse','renewCourse','remind','roster','showSlide','trainFeedback'].includes(act)&&!(isOwner()||isManager()))return false
  if(['reject','audit','publish'].includes(act)&&!canDraft(byId(id)))return false
  if(['resolve','resolved','accept','convert','convertNew','convertOld'].includes(act)&&(!t||!visibleTicket(t)))return false
- if(['course','readCourse','practice'].includes(act)&&(!active(classOf(id))||!members(classOf(id)).includes(db.person)))return false
+ if(['course','readCourse','practice'].includes(act)&&!canStudy(classOf(id)))return false
+ if(act=='remind'&&(!active(classOf(id))||classOf(id).published===false))return false
  if(['remind','roster','renewCourse'].includes(act)&&!courseOwner(classOf(id)))return false
  if(act=='json'&&(!isHQ()||isRestricted(doc(id))))return false
  return true

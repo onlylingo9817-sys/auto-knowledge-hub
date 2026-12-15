@@ -6,7 +6,7 @@ function matchDrillKeys(text,keys){
  const list=Array.isArray(keys)?keys:String(keys||'').split(/[,，、|]/).map(s=>s.trim()).filter(Boolean)
  return list.some(k=>k&&nt.includes(norm(k)))
 }
-function availableCase(s){const a=doc(s?.k);return !!s&&valid(a)}
+function availableCase(s){return !!s&&s.published!==false&&assetCurrent(s)&&personAllows(doc(s.k),db.person)}
 function coachCard(s){
  const a=doc(s.k),ready=availableCase(s),draft=db.sessions?.[db.person+'-'+s.id]
  return `<section class="panel"><div class="between"><i class="tile ${palette[Math.abs(allDrills().indexOf(s))%palette.length]}">${ic(s.icon||'messages-square',23)}</i><div class="row" style="gap:5px">${tag(s.label,'orange')}${(s.kps||[]).map(k=>tag(k,'purple')).join('')}${s.featured?tag('推荐','blue'):''}</div></div><h3 class="spacing" style="margin-bottom:6px">${esc(s.title)}</h3><p class="muted">${esc(s.role)}</p><p class="muted">${s.turns.length} 轮对话 · KB-${s.k} v${esc(a?.v||'-')}</p>${ready?btn('startCoach',draft?.answers?.length?'继续演练':'开始演练','circle-play','light full spacing',s.id):'<p class="warn">来源变更，演练脚本待复核</p>'}</section>`
@@ -18,9 +18,9 @@ function coachHistory(teacher=false){
 }
 function coachingPage(){
  const id=view.session,did=view.drillId,s=drillById(did),r=db.sessions?.[id]
- if(!s||!r||r.person!=db.person||!availableCase(s)){
+ if(!s||!r||r.person!=db.person||r.v!==s.v||!availableCase(s)){
   const q=norm(view.drQ||''),kpF=view.drKp||'全部'
-  const list=allDrills().filter(d=>(d.published!==false||isOwner()||isManager())&&(kpF=='全部'||(d.kps||[]).includes(kpF))&&(!q||norm(d.title+d.label+d.role+(d.kps||[]).join('')).includes(q)))
+  const list=allDrills().filter(d=>availableCase(d)&&(kpF=='全部'||(d.kps||[]).includes(kpF))&&(!q||norm(d.title+d.label+d.role+(d.kps||[]).join('')).includes(q)))
   return pageHead('情景演练','按真实客户异议进行多轮口语对练。',row(learnerControl(),isOwner()?btn('newDrillModal','新增演练','plus','primary'):''))+
   `<div class="panel"><div class="between wrap"><div class="row"><select data-k="drKp" aria-label="按知识点筛选"><option value="全部" ${kpF=='全部'?'selected':''}>全部知识点</option>${db.kps.map(k=>`<option value="${k.id}" ${kpF==k.id?'selected':''}>${k.id} · ${esc(k.name)}</option>`).join('')}</select></div><form class="inlineform" data-f="drSearch">${input('q',view.drQ||'','搜索演练标题或场景')}<button aria-label="搜索">${ic('search')}</button></form></div></div>`+
   (list.length?`<div class="catalog">${list.map(coachCard).join('')}</div>`:empty('暂无匹配的情景演练'))+
@@ -35,12 +35,12 @@ function startCoach(did){
  const s=drillById(did)||allDrills()[+did]
  if(!s||!availableCase(s))return toast('演练脚本关联知识不可用或待复核')
  const id=db.person+'-'+s.id
- db.sessions||={};db.sessions[id]||={drillId:s.id,person:db.person,v:doc(s.k).v,answers:[]};save()
+ db.sessions||={};if(db.sessions[id]?.v!==s.v)delete db.sessions[id];db.sessions[id]||={drillId:s.id,person:db.person,v:doc(s.k).v,answers:[]};save()
  nav('coach',{drillId:s.id,session:id})
 }
 function submitCoach(f){
  const r=db.sessions[view.session],s=drillById(r?.drillId),message=f.message.trim()
- if(!r||!s||r.person!=db.person||!availableCase(s))return toast('演练条件已变化，请返回演练库')
+ if(!r||!s||r.person!=db.person||r.v!==s.v||!availableCase(s))return toast('演练条件已变化，请返回演练库')
  if(message.length<4)return toast('请填写本轮答复，至少 4 个字')
  if(/1[3-9]\d{9}/.test(message))return toast('请删除可能的客户联系方式')
  r.answers.push(message)
@@ -50,6 +50,7 @@ function submitCoach(f){
 function recordCoach(id,teacher){
  const r=coaching().find(x=>x.id==id),s=drillById(r?.drillId)||allDrills()[r?.i]
  if(!r||!s)return toast('演练记录不存在')
+ if(!availableCase(s)||s.v!==r.v)return openModal('历史演练',tag('依据已变化，仅保留历史成绩')+'<p>'+esc(r.date)+' · v'+esc(r.v)+'</p>')
  const notes=s.turns.map(([q,points,example],i)=>{
   const text=r.answers[i]||''
   return `<div class="divider"></div><h4>第 ${i+1} 轮 · ${esc(q)}</h4><p class="pre spacing">${esc(text)}</p>${row(...points.map(([t,keys])=>{const ok=matchDrillKeys(text,keys);return tag((ok?'已提及 · ':'待补充 · ')+t,ok?'teal':'orange')}))}<div class="summary"><b>示范口语</b><p>${esc(example)}</p></div>`

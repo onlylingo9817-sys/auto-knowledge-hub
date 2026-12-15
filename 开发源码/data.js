@@ -115,16 +115,16 @@ function buildTemplateBlocks(a){
  const p=s=>s?`<p>${esc(s)}</p>`:'<p></p>'
  if(tpl.id=='trouble'){
   return [
-   freshPage(`<h3>现象与背景</h3>${p(td.symptom||a.answer)}<h3>适用软硬件环境</h3>${p(td.env||'请注明适用车型、车机版本与 App 版本')}`,'事件背景与环境',a.ref||'KCS排查模板'),
-   freshPage(`<h3>排查步骤与临时规避</h3>${p(td.workaround)}${stepHtml||'<p>请按排查优先级分步填写处理动作…</p>'}`,'排查与临时规避',a.ref||'KCS排查模板'),
-   freshPage(`<h3>对外解释与客户口语</h3>${p(a.say||'请填写可直接向客户说明的规范答复…')}`,'对外段落',a.ref||'KCS排查模板'),
-   freshPage(`<h3>已知原因 (Root Cause)</h3>${p(td.cause||'待补充内部技术原因')}<h3>升级转单边界</h3>${p(td.escalation||'说明何时转单及需采集的脱敏信息')}`,'内部根因与升级',a.ref||'KCS排查模板','tech')
+   freshPage(`<h3>现象与背景</h3>${p(td.symptom||a.answer)}<h3>适用软硬件环境</h3>${p(td.env)}`,'事件背景与环境',a.ref||'KCS排查模板'),
+   freshPage(`<h3>排查步骤与临时规避</h3>${p(td.workaround)}${stepHtml||''}`,'排查与临时规避',a.ref||'KCS排查模板'),
+   freshPage(`<h3>对外解释与客户口语</h3>${p(a.say)}`,'对外段落',a.ref||'KCS排查模板'),
+   freshPage(`<h3>已知原因 (Root Cause)</h3>${p(td.cause)}<h3>升级转单边界</h3>${p(td.escalation)}`,'内部根因与升级',a.ref||'KCS排查模板',a.scope==='support'?'support':a.scope==='joint'?'inherit':'tech')
   ]
  }
  if(tpl.id=='sop'){
   return [
    freshPage(`<h3>流程目标与前置条件</h3>${p(a.answer)}${p(td.prereq)}`,'前置条件与准备',a.ref||'SOP模板'),
-   freshPage(`<h3>标准执行步骤</h3>${stepHtml||'<ol><li>核对信息并确认前提条件</li><li>按标准流程逐步执行</li></ol>'}`,'标准操作步骤',a.ref||'SOP模板'),
+   {...freshPage(stepHtml||'<p></p>','标准操作步骤',a.ref||'SOP模板'),kind:'steps'},
    freshPage(`<h3>完成验收标准</h3>${p(td.verify)}<h3>异常阻断与处理</h3>${p(td.exception)}`,'验收与异常阻断',a.ref||'SOP模板')
   ]
  }
@@ -136,19 +136,19 @@ function buildTemplateBlocks(a){
  }
  if(tpl.id=='script'){
   return [
-   freshPage(`<h3>典型客户异议原话</h3><blockquote>${p(td.objection||'“请填写客户常问的典型异议原话…”')}</blockquote><h3>底层应对思路</h3>${p(td.strategy||a.answer)}`,'客户异议与应对思路',a.ref||'话术卡模板'),
-   freshPage(`<h3>推荐对客金句</h3>${p(a.say||'请填写推荐直接回复客户的自然口语…')}<h3>推荐下一步动作</h3>${p(td.nextAction)}`,'对外话术与下一步',a.ref||'话术卡模板')
+   freshPage(`<h3>典型客户异议原话</h3><blockquote>${p(td.objection)}</blockquote><h3>底层应对思路</h3>${p(td.strategy||a.answer)}`,'客户异议与应对思路',a.ref||'话术卡模板'),
+   freshPage(`<h3>推荐对客金句</h3>${p(a.say)}<h3>推荐下一步动作</h3>${p(td.nextAction)}`,'对外话术与下一步',a.ref||'话术卡模板')
   ]
  }
  if(tpl.id=='qa'){
   return [
    freshPage(`<h3>直接回答与对客口径</h3>${p(a.answer)}${a.say?`<blockquote>${p(a.say)}</blockquote>`:''}`,'核心回答与对客段落',a.ref||'QA快答模板'),
-   freshPage(`<h3>适用前提与边界条件</h3>${p(td.condition||'请注明适用车型、选装或时间边界，避免误用。')}${a.redline?`<p><strong>合规红线：</strong>${esc(a.redline)}</p>`:''}`,'适用边界与红线',a.ref||'QA快答模板')
+   freshPage(`<h3>适用前提与边界条件</h3>${p(td.condition)}${a.redline?`<p><strong>合规红线：</strong>${esc(a.redline)}</p>`:''}`,'适用边界与红线',a.ref||'QA快答模板')
   ]
  }
  return [
   freshPage(`${td.batch?`<p><strong>资料批次：</strong>${esc(td.batch)}</p>`:''}<h3>核心产品说明</h3>${p(a.answer)}${p(td.highlights)}${stepHtml}`,'产品参数与说明',a.ref||'产品/课件模板'),
-  freshPage(`<h3>对客讲解参考</h3>${p(a.say||'可在此补充配图、表格或直接从上方「导入资料」解析 PDF/Word/PPTX 课件。')}`,'对外讲解段落',a.ref||'产品/课件模板')
+  freshPage(`<h3>对客讲解参考</h3>${p(a.say)}`,'对外讲解段落',a.ref||'产品/课件模板')
  ]
 }
 
@@ -468,23 +468,23 @@ function initial(){
  }
 }
 
-const key='mi.auto.fusion.202612.v7'
+const primaryKey='mi.auto.fusion.202612.v7',copyKey=primaryKey+'.from-v2',workspaceChoice=primaryKey+'.selected'
+let key=primaryKey,hasPrimary=false
 const embedded=window!==window.top && (window.name==='zq-preview'||window.name==='zq-split')
-let db,local=true
-try{db=embedded?parent.getState():JSON.parse(localStorage.getItem(key))}catch{local=false}
+let db,local=true,storageError=false
+try{
+ if(embedded)db=parent.getState()
+ else{
+  hasPrimary=localStorage.getItem(primaryKey)!==null
+  if(localStorage.getItem(workspaceChoice)===copyKey)key=copyKey
+  db=JSON.parse(localStorage.getItem(key))
+  if((hasPrimary||key===copyKey)&&!db?.largeKB&&!Array.isArray(db?.docs))throw Error()
+ }
+}catch{local=false;storageError=true}
 db=db||initial()
 window.getState=()=>JSON.parse(JSON.stringify(db))
-window.putState=data=>{
- const prior=db
- db=data
- if(prior.actor!==data.actor){
-  purgeRoleView();render();document.body.style.overflow='hidden'
- }
- const result=save()
- if(result===true)return true
- const finish=ok=>{if(!ok&&db===data)db=prior;return ok}
- return result===false?finish(false):result.then(finish)
-}
+// 子窗口只接收快照，业务写入交由父窗口统一持久化。
+window.putState=receiveWorkspace
 let largeStore=false,openingDB,pendingSave=0
 function kbStore(){
  if(!openingDB)openingDB=new Promise((resolve,reject)=>{
@@ -496,27 +496,33 @@ function kbStore(){
  return openingDB
 }
 async function writeLarge(snapshot){
+ const alreadyLarge=localStorage.getItem(key)===JSON.stringify({largeKB:true})
  const store=await kbStore()
  await new Promise((resolve,reject)=>{
   const t=store.transaction('workspace','readwrite')
   t.objectStore('workspace').put(snapshot,key)
   t.oncomplete=()=>resolve();t.onabort=()=>reject(t.error)
  })
- localStorage.setItem(key,JSON.stringify({largeKB:true}))
+ if(!alreadyLarge)localStorage.setItem(key,JSON.stringify({largeKB:true}))
 }
 function save(){
  try{
-  if(embedded)return parent.putState(window.getState())
+  if(embedded)return parent.acceptWorkspace(window.getState(),window)
+  db.revision=(db.revision||0)+1
   const snapshot=JSON.stringify(db)
   if(!largeStore){
-   try{localStorage.setItem(key,snapshot);return true}catch{largeStore=true}
+   try{localStorage.setItem(key,snapshot);local=true;return true}catch{largeStore=true}
   }
   pendingSave++
-  return writeLarge(snapshot).then(()=>true).catch(()=>{local=false;return false}).finally(()=>pendingSave--)
+  return writeLarge(snapshot).then(()=>local=true).catch(()=>{local=false;return false}).finally(()=>{
+   pendingSave--
+   if(local&&!savingReview&&!savingWorkflow)syncSplitFrame()
+  })
  }catch{local=false;return false}
 }
 window.addEventListener('beforeunload',e=>{if(pendingSave){e.preventDefault();e.returnValue=true}})
 async function startApp(callback){
+ if(storageError){$('#app').textContent='无法读取工作区，原数据已保留。请检查浏览器存储。';return}
  if(db.largeKB){
   largeStore=true
   try{
@@ -528,7 +534,7 @@ async function startApp(callback){
    if(!db?.docs)throw Error()
   }catch{$('#app').textContent='浏览器未能读取本地资料，请确认浏览器存储可用后刷新。本次未覆盖原有进度。';return}
  }
- callback()
+ prepareAssets();callback()
 }
 
 const doc=id=>db.docs.find(a=>a.id==id),valid=a=>canRead(a)&&effective(a),live=()=>db.docs.filter(valid),byId=id=>db.review.find(a=>a.id==id)

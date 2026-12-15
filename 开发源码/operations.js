@@ -72,7 +72,7 @@ function task(){
 }
 function checklist(){
  const a=doc(102),training=view.practice,c=classOf(training)
- if(training&&(!active(c)||!members(c).includes(db.person)))return empty('训练依据或学员发生变化','返回学习中心查看最新任务。',go('learn','我的学习','','primary'))
+ if(training&&!canStudy(c))return empty('训练依据或学员发生变化','返回学习中心查看最新任务。',go('learn','我的学习','','primary'))
  const t=task()
  if(!t)return empty('没有当前任务','',go('work','查看交接单','','primary'))
  const title=training?'模拟交付 · 培训专用':'DEL-'+t.id+' · '+t.city
@@ -98,10 +98,13 @@ function saveBlock(f){
  save();closeModal();render(true)
 }
 function finishDelivery(){
- const t=task(),a=doc(102)
+ const t=task(),a=doc(102),c=classOf(view.practice)
+ if(!t||t.closed)return toast('任务已结束或不存在')
+ if(view.practice&&(!canStudy(c)||!c.practice||!student(c).exam))return toast('请重新检查课程与考试进度')
  if(t.block)return toast('仍有未处理的异常，无法完成')
  if(!valid(a)||t.v!=a.v||t.done.length!=a.steps.length)return toast('请完成全部核验项目')
- t.closed=today();t.snapshot=[...a.steps];t.state='已交付';t.events.push('全部项目确认完成')
- if(view.practice){student(classOf(view.practice)).passed=today();save();nav('course',{id:view.practice},true);toast('实操通过，学习档案已更新')}
- else{notify('DEL-'+t.id+' 已完成交付',null,'work');render(true);toast('演示交付完成')}
+ const finish=()=>{t.closed=today();t.snapshot=[...a.steps];t.state='已交付';t.events.push('全部项目确认完成')}
+ if(view.practice)return commitWorkflow(()=>{finish();student(c).passed=today();recordPractice(c)},()=>{nav('course',{id:view.practice},true);toast('实操通过，学习档案已更新')})
+ finish()
+ notify('DEL-'+t.id+' 已完成交付',null,'work');render(true);toast('演示交付完成')
 }

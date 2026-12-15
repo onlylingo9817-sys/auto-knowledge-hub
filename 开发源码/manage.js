@@ -244,11 +244,12 @@ function getDraft(){
  const m=cars.includes('全车系')||!cars.length?'通用':cars[0]
  const reviewCycle=+(raw.reviewCycle||view.data.reviewCycle||tpl.reviewCycle||90)
  const blocks=richSnapshot()
- const firstPlain=blocks.filter(b=>rulesOf(b).length==0).map(b=>readPlain(b.html)).join(' ').trim()
- const answer=(raw.answer||'').trim()||firstPlain.slice(0,140)
+ const firstPlain=blocks.filter(b=>rulesOf(b).length==0).map(b=>contentText(b.html)).join(' ').trim()
+ const answer=(raw.answer||'').trim()||(tpl.id==='sop'?'':firstPlain.slice(0,140))
  const simQs=view.data.similarQs?.length?view.data.similarQs:(raw.tags?raw.tags.split(/\s+/).filter(Boolean):[])
  return {
   ...view.data,
+  steps:tpl.id==='sop'?readSteps(blocks):view.data.steps||[],
   tpl:tpl.id,
   granularity:tpl.granularity,
   title:(raw.title||'').trim(),
@@ -293,7 +294,7 @@ function maskPiiInForm(){
 function extractSummaryFromPublic(){
  const pubBlocks=(pages||[]).filter(b=>rulesOf(b).length==0&&pageContent(b))
  if(!pubBlocks.length)return toast('请先在图文正文区添加非受限公开章节，受限章节严禁自动提炼')
- const txt=pubBlocks.map(b=>readPlain(b.html)).join('\n')
+ const txt=pubBlocks.map(b=>contentText(b.html)).join('\n')
  const firstLine=txt.split(/[。\n]/).map(x=>x.trim()).find(x=>x.length>8)||txt.slice(0,80)
  const f=$('#editor').elements
  if(!f.answer.value.trim())f.answer.value=firstLine+'。'
@@ -318,7 +319,9 @@ function preflight(){
  for(const [n,k] of Object.entries({title:'标题',answer:'一句话结论',ref:'权威依据'})){
   if(!a[n]?.length){$('#editor [name='+n+']')?.focus();return toast('请填写'+k)}
  }
- if(!a.blocks?.length)return toast('请先在正文区填写至少一节内容')
+ if(a.tpl==='sop'&&a.blocks.some(b=>b.kind==='steps'&&/<(table|img|pre|blockquote|hr)\b/i.test(b.html)))return toast('步骤节请用列表或普通段落，图表和引用可另建章节')
+ if(a.tpl==='sop'&&(!a.steps.length||a.blocks.some(b=>b.kind==='steps'&&rulesOf(b).length)))return toast('请填写对本文读者可见的标准操作步骤')
+ if(!a.blocks?.some(b=>contentText(b.html)||/<(img|table)\b/i.test(b.html)))return toast('请先在正文区填写至少一节内容')
  if(!isHQ()&&!mixedEditorAllowed(a))return toast('包含其他岗位专属内容，请调整分段范围后再提审')
  if(richInvalid(a))return toast('有内容与整篇范围冲突，请调整标红的章节')
  if(a.end&&a.end<today())return toast('失效日期不能早于今天')
@@ -359,7 +362,7 @@ function audit(id){
  if(!canDraft(byId(id))||byId(id).status!='待审核')return toast('当前没有可审核的稿件')
  const a=byId(id),old=doc(id)
  const changes=old?Object.entries({scope:'可见范围',folder:'归属目录',granularity:'知识粒度',title:'标题',type:'类型',answer:'核心结论',redline:'合规红线',steps:'操作步骤',say:'讲解参考',ref:'依据',tags:'检索别名',cars:'适用车型',positions:'适用岗位',kps:'关联KP',area:'地区',end:'有效期'}).filter(([k])=>String(old[k])!=String(a[k])).map(([k,t])=>`<div class="difference"><b>${t}</b><del>${esc(k=='scope'?scopeNames[scopeOf(old)]:k=='folder'?folderName(old.folder):Array.isArray(old[k])?old[k].join('、'):old[k]||'空')}</del><ins>${esc(k=='scope'?scopeNames[scopeOf(a)]:k=='folder'?folderName(a.folder):Array.isArray(a[k])?a[k].join('、'):a[k]||'空')}</ins></div>`).join(''):''
- openModal('审核发布 · KB-'+id,`<h3>${old?'版本变更　v'+old.v+' → v'+a.v:'新增知识 · v1.0'}</h3>${blockChanges(old,a)}${changes||'<p class="muted">请核对完整内容、合规红线与发布依据。</p>'}<div class="divider"></div>${previewArticle(a)}<div class="divider"></div><label class="row spacing"><input id="alsoTrain" type="checkbox">通过后${db.classes.some(c=>c.k==id&&!c.retired)?'复核关联课程并下发复训（保留旧成绩）':'转为场景必修课'}</label><label class="row spacing"><input id="alsoSign" type="checkbox">通过后立即发起「定向必签通知」触达目标岗位</label>${field('审核意见 · 退回时必填',area('opinion','','请说明需要调整的内容',2))}<label class="row spacing"><input type="checkbox" id="verified">已人工核对来源依据、合规红线、分段权限与对客表述</label>${row(btn('reject','退回修改','undo-2','outline',id),btn('publish','通过并发布','check','primary',id))}`,true)
+ openModal('审核发布 · KB-'+id,`<h3>${old?'版本变更　v'+old.v+' → v'+a.v:'新增知识 · v1.0'}</h3>${blockChanges(old,a)}${changes||'<p class="muted">请核对完整内容、合规红线与发布依据。</p>'}<div class="divider"></div>${previewArticle(a)}<div class="divider"></div><label class="row spacing"><input id="alsoTrain" type="checkbox">通过后${db.classes.some(c=>c.k==id&&!c.retired)?'复核关联课程并下发复训（保留旧成绩）':'转为场景必修课'}</label><label class="row spacing"><input id="alsoSign" type="checkbox" ${isHQ()&&!isRestricted(a)?'':'disabled'}>通过后立即发起「定向必签通知」触达目标岗位</label>${field('审核意见 · 退回时必填',area('opinion','','请说明需要调整的内容',2))}<label class="row spacing"><input type="checkbox" id="verified">已人工核对来源依据、合规红线、分段权限与对客表述</label>${row(btn('reject','退回修改','undo-2','outline',id),btn('publish','通过并发布','check','primary',id))}`,true)
 }
 
 async function decide(id,ok){
@@ -389,6 +392,10 @@ async function decide(id,ok){
  if(ok&&affected.length)recordNotice('知识已更新，'+affected.length+' 门课程需复核（保留旧成绩）',null,'ticket')
  if(!await persistReview(rollback))return
  closeModal();render(true)
+ if(doSign&&link&&canEdit(doc(id))){
+  return openModal('发布成功 · 后续任务',row(btn('openSignCreate','发起定向必签','badge-check','primary',id),
+   affected.length?btn('renewCourse','复核关联课程','refresh-cw','outline',affected[0].id):btn('buildCourse','新建课程','plus','outline',id))+'<p class="muted">课程可在反馈与到期中复核，必签可由知识详情发起。</p>')
+ }
  if(doSign)return openSignCreateModal(+id)
  if(link&&canEdit(doc(id)))return buildCourse(+id,affected[0]?.id)
  toast(ok?'已发布，全端搜索与 AI 即刻生效':'已退回，作者可继续修改')

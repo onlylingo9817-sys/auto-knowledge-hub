@@ -30,7 +30,7 @@ const roleMatch=(role,pos)=>role=='全员'||pos==role||pos.includes(role)||role.
 const members=c=>people.map((x,i)=>i).filter(i=>personAllows(doc(c.k),i)&&(!c.roster||c.roster.includes(i))&&roleMatch(c.role,people[i][1]))
 const active=c=>c&&!c.retired&&allows(c.sourceScope||'staff')&&valid(doc(c.k))&&doc(c.k).v==c.v
 const student=(c,i=db.person)=>c.progress[i]||{attempts:[]}
-const mine=()=>db.classes.filter(c=>active(c)&&c.published!==false&&members(c).includes(db.person))
+const mine=()=>db.classes.filter(canStudy)
 const pendingCourses=()=>mine().filter(c=>!student(c).passed)
 const learningStatus=p=>p.passed?tag('已通过','teal'):p.exam?tag('待实操','purple'):p.attempts.length?tag('待重练','orange'):p.read?tag('学习中','blue'):tag('待学习')
 const learnerControl=()=>!(isHQ()||isManager())?tag(current()[0]+' · '+current()[1],'blue'):pick('person',people.map(x=>x[0]+' · '+x[1]),current()[0]+' · '+current()[1],'切换演示学员')
@@ -61,12 +61,14 @@ function learning(){
  }).join(''):empty('尚未进行岗位诊断测','5 分钟按当前岗位与车系抽题，生成个人薄弱项提升清单',btn('openDiag','立即诊断测','gauge','primary')),btn('openDiag','重新诊断','refresh-cw','link blueText'))+
  section('📕 我的错题本与金牌话术',myMistakes.length?myMistakes.map(m=>{
   const dq=db.diagQuestions.find(x=>x.id==m.qid),a=doc(m.kb)
+  if(!dq||!questionFor(dq,m.kp)||dq.kb!==m.kb)return tag("依据待复核")
   return `<div class="record"><div><div class="row">${tag(m.kp,'purple')}${tag('未巩固','red')}<b>${esc(dq?.q||'知识点错题')}</b></div>${a?.say?`<p class="tipinline">💬 金牌话术：${esc(a.say)}</p>`:''}</div><div class="row">${btn('openMistakes','重练巩固','check','light slim')}${a?btn('doc','查原文','book-open','link blueText',a.id):''}</div></div>`
  }).join(''):empty('错题本已清空 🎉','继续保持！诊断测或测验中答错的题目会自动沉淀于此'),myMistakes.length?btn('openMistakes','一键逐题巩固','circle-play','link blueText'):'')+
  `</div>`+
+ pendingRemedials()+
  section('📋 我的学习项目（报名 / 签到 / 结业）',myProjs.length?myProjs.map(p=>{
   const en=db.enrollments.find(e=>e.projId==p.id&&e.person==db.person)
-  return `<div class="record"><div><div class="row">${en?statusTag(en.grad?'已闭环':en.status):tag('开放报名','blue')}<b>${esc(p.name)}</b>${p.hasOffline?tag('含线下班次','purple'):''}</div><p class="muted">业务目标：${esc(p.goal.name)}（目标 ${p.goal.target}${p.goal.unit}） · 截止 ${esc(p.due)}${en?.cls?' · 分班：'+esc(en.cls):''}${en?.score!=null?' · 成绩 '+en.score+' 分':''}</p></div><div class="row">${!en?btn('enrollProj','一键报名','plus','primary',p.id):en.status=='已通过'&&p.hasOffline&&!en.signed?btn('signInProj','线下班次签到','map-pin','primary',en.id):en.grad?tag('已结业 ✓','teal'):tag(en.status=='待审批'?'等待店长/总部审批':'已签到，待录成绩','blue')}</div></div>`
+  return `<div class="record"><div><div class="row">${en?statusTag(en.grad?'已闭环':en.status):tag('开放报名','blue')}<b>${esc(p.name)}</b>${p.hasOffline?tag('含线下班次','purple'):''}</div><p class="muted">业务目标：${esc(p.goal.name)}（目标 ${p.goal.target}${p.goal.unit}） · 截止 ${esc(p.due)}${en?.cls?' · 分班：'+esc(en.cls):''}${en?.score!=null?' · 成绩 '+en.score+' 分':''}</p></div><div class="row">${learnerEnrollment(en,p)}</div></div>`
  }).join(''):empty('当前岗位暂无进行中的学习项目'))+
  section('📚 我的场景必修课',mine().map(c=>{const p=student(c);return `<div class="record"><div>${row(learningStatus(p),'<b>'+esc(c.title)+'</b>',c.kp?tag(c.kp,'purple'):'')}<p>${c.role} · ${c.questions.length} 道题${c.practice?' + 模拟交付实操':''} · KB-${c.k} v${c.v} · ${c.due} 截止 ${!p.passed&&today()>c.due?tag('已逾期','red'):''}</p></div>${btn('course',p.passed?'复习':p.exam?'去实操':p.attempts.length?'错题重练':'开始学习','book-open','light',c.id)}</div>`}).join('')||empty('暂无必修课'))+
  section('🎓 学习档案（换版旧成绩永久留档）',db.classes.filter(c=>canRead(doc(c.k))&&allows(c.sourceScope||'staff')&&members(c).includes(db.person)&&(c.progress[db.person]?.passed||!active(c)&&c.progress[db.person])).map(c=>`<div class="record"><div><b>${esc(c.title)} · v${c.v}</b><p>${student(c).attempts.length} 次作答 · ${student(c).passed||'未通过'}</p></div>${active(c)?tag('当前有效','teal'):tag('历史版本留档')}</div>`).join('')||'<p class="muted">完成的课程与历史版本成绩会永久保存在这里，知识换版不会清空。</p>')
@@ -74,22 +76,26 @@ function learning(){
 
 function coursePage(){
  const c=classOf(view.id)
- if(!active(c)||!members(c).includes(db.person))return empty('当前学员或知识版本已变化','请返回学习中心查看最新任务。',go('learn','我的学习','','primary'))
+ if(!canStudy(c))return empty('当前学员或知识版本已变化','请返回学习中心查看最新任务。',go('learn','我的学习','','primary'))
  const a=doc(c.k),p=student(c),last=p.attempts.at(-1),score=last?.filter((x,j)=>x==c.questions[j][2]).length||0
  const brief=section('01　阅读依据',`<h2>${esc(a.title)}</h2>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线</b><p>${esc(a.redline)}</p></div>`:''}<div class="summary">${esc(a.answer)}</div>${steps(a)}${richRead(a,'course',roleAt(db.person))}${c.material?`<div class="privateHandout">${row(ic('shield-check'),'<b>限定讲义</b>',tag('仅本期指派学员','purple'))}<p class="pre">${esc(c.material)}</p><small>${current().join(' · ')}　·　仅供培训，不得外传</small></div>`:''}${row(btn('doc','查看完整原文','book-open','outline',a.id),!p.read?btn('readCourse','已读，开始答题','check','primary',c.id):tag('已读','teal'))}`)
  const test=section('02　场景判断',!p.read?'<p class="muted">请先读完知识依据，确认已读后解锁题目。</p>':`<form data-f="quiz">${c.questions.map(([title,opts,right,why],j)=>`<div class="question"><h4>${j+1}. ${esc(title)}</h4>${opts.map((o,k)=>`<label class="choice ${last&&last[j]==k?(k==right?'correct':'incorrect'):''}"><input type="radio" name="q${j}" value="${k}" ${p.exam||last?.[j]==right?'disabled':''} ${last?.[j]==k?'checked':''}>${esc(o)}</label>`).join('')}${last?`<p class="explain">${last[j]==right?'回答正确':'上次选择有误'} · ${esc(why)}</p>`:''}</div>`).join('')}${!p.exam?`<button class="primary">${last?'重新提交错题':'提交答案'}</button>`:tag('已全部答对','teal')}</form>`)
  return pageHead(esc(c.title),`${current().join(' · ')}　/　KB-${c.k} v${c.v}　/　${c.due} 截止`,learningStatus(p))+
- `<div class="split"><div class="column">${brief}${test}${c.practice?section('03　交付实操',`<p>在独立训练单内完成验车、处理附件异常并勾选清单。不会影响真实业务单。</p>${p.exam&&!p.passed?btn('practice','打开训练清单','clipboard-check','primary spacing',c.id):tag(p.passed?'实操已通过':'答题全对后解锁',p.passed?'teal':'gray')}`):''}</div><div class="column">${section('本次要求',`<p>${c.questions.length} 道场景题全部正确${c.practice?'，并独立完成一次模拟交付':''}。答错可查原文并重试，保留首次作答。</p><div class="divider"></div>${last?'<h3>最近成绩　'+score+' / '+c.questions.length+'</h3><p>已提交 '+p.attempts.length+' 次</p>':''}${p.passed?'<div class="speech">已于 '+p.passed+' 通过</div>':''}${row(go('learn','学习记录','award','light'),btn('fb','反馈内容','message-square-plus','outline',c.k))}`)}</div></div>`
+ `<div class="split"><div class="column">${brief}${test}${c.practice?section('03　交付实操',`<p>在独立训练单内完成验车、处理附件异常并勾选清单。不会影响真实业务单。</p>${p.exam&&(!p.passed||practiceTasks(c).length)?btn('practice','打开训练清单','clipboard-check','primary spacing',c.id):tag(p.passed?'实操已通过':'答题全对后解锁',p.passed?'teal':'gray')}`):''}</div><div class="column">${section('本次要求',`<p>${c.questions.length} 道场景题全部正确${c.practice?'，并独立完成一次模拟交付':''}。答错可查原文并重试，保留首次作答。</p><div class="divider"></div>${last?'<h3>最近成绩　'+score+' / '+c.questions.length+'</h3><p>已提交 '+p.attempts.length+' 次</p>':''}${p.passed?'<div class="speech">已于 '+p.passed+' 通过</div>':''}${row(go('learn','学习记录','award','light'),btn('fb','反馈内容','message-square-plus','outline',c.k))}`)}</div></div>`
 }
 
 function quiz(f){
+ if(!canStudy(classOf(view.id))||!student(classOf(view.id)).read)return toast("课程或学员已变化")
  const c=classOf(view.id),p=student(c),last=p.attempts.at(-1)||[]
  const result=c.questions.map((q,i)=>last[i]===q[2]?last[i]:f['q'+i]==null?-1:+f['q'+i])
  if(result.includes(-1))return toast('还有题目没有作答')
- p.attempts.push(result);p.exam=result.every((v,i)=>v==c.questions[i][2])
- if(p.exam&&!c.practice)p.passed=today()
- save();render(true);toast(!p.exam?'请查看解析，重新回答错题':p.passed?'课程已通过，学习记录已更新':'答题通过，请继续完成实操')
- if(p.exam&&c.practice)$('[data-a="practice"]')?.scrollIntoView({block:'center'})
+ return commitWorkflow(()=>{
+  p.attempts.push(result);p.exam=result.every((v,i)=>v==c.questions[i][2])
+  if(p.exam&&!c.practice)p.passed=today()
+ },()=>{
+  render(true);toast(!p.exam?'请查看解析，重新回答错题':p.passed?'课程已通过，学习记录已更新':'答题通过，请继续完成实操')
+  if(p.exam&&c.practice)$('[data-a="practice"]')?.scrollIntoView({block:'center'})
+ })
 }
 
 function training(){
@@ -103,7 +109,7 @@ function training(){
   const pg=paginate(filt,'trPg',10)
   body=(pending.length?section('来源已变更 · 待复核课程',pending.map(c=>`<div class="record"><div><b>${esc(c.title)}</b><p>引用 KB-${c.k} v${c.v} · ${valid(doc(c.k))?'现为 v'+doc(c.k).v:'来源已停用'}，历史成绩已保留。</p></div>${valid(doc(c.k))&&isOwner()?btn('renewCourse','复核并复训','refresh-cw','light',c.id):go('manage','查看来源','','outline')}</div>`).join('')):'')+
   section('场景课程与 10 分钟晨会带教',`<div class="between wrap" style="margin-bottom:12px"><small class="muted">支持一键投屏晨会、名单错题统计与上架状态切换</small><form class="inlineform" data-f="trSearch">${input('q',view.trQ||'','搜索课程名称或岗位')}<button aria-label="搜索">${ic('search')}</button></form></div>`+(pg.slice.length?pg.slice.map(c=>{let peopleIds=members(c),ok=peopleIds.filter(i=>student(c,i).passed).length
-   return `<div class="record"><div><div class="row"><b>${esc(c.title)}</b>${tag(c.published===false?'待上架':'已上架',c.published===false?'orange':'teal')}${tag(c.role,'blue')}${c.kp?tag(c.kp,'purple'):''}${c.practice?tag('含实操','purple'):''}</div><p>KB-${c.k} v${c.v} · ${c.due} 截止 · ${ok}/${peopleIds.length} 已通过</p><div class="progress"><i style="width:${100*ok/Math.max(1,peopleIds.length)}%"></i></div></div>${row(btn('showSlide','晨会带教','circle-play','light slim',c.id+'-0'),btn('roster','名单与错题','chart-column-big','outline slim',c.id),ok<peopleIds.length?btn('remind','提醒未完成','bell','outline slim',c.id):peopleIds.length?tag('全员完成','teal'):tag('已收回','gray'))}</div>`}).join('')+pg.barHtml:empty('暂无匹配课程')))
+   return `<div class="record"><div><div class="row"><b>${esc(c.title)}</b>${tag(c.published===false?'待上架':'已上架',c.published===false?'orange':'teal')}${tag(c.role,'blue')}${c.kp?tag(c.kp,'purple'):''}${c.practice?tag('含实操','purple'):''}</div><p>KB-${c.k} v${c.v} · ${c.due} 截止 · ${ok}/${peopleIds.length} 已通过</p><div class="progress"><i style="width:${100*ok/Math.max(1,peopleIds.length)}%"></i></div></div>${row(c.published===false?'':btn('showSlide','晨会带教','circle-play','light slim',c.id+'-0'),btn('roster','名单与错题','chart-column-big','outline slim',c.id),c.published===false?tag('待上架'):ok<peopleIds.length?btn('remind','提醒未完成','bell','outline slim',c.id):peopleIds.length?tag('全员完成','teal'):tag('已收回','gray'))}</div>`}).join('')+pg.barHtml:empty('暂无匹配课程')))
  }else if(sub=='store'){
   const filt=db.storeCoaching.filter(s=>!q||norm(s.store+s.target+s.obs+s.action+s.kp).includes(q))
   const pg=paginate(filt,'trPg',10)
@@ -141,7 +147,7 @@ function buildCourse(k,renew){
  const prev=classOf(renew),a=doc(k)||live().find(canEdit)
  if(!valid(a)||!canEdit(a))return toast('请先选择可维护的有效知识')
  const qs=prev?.questions||[['',['','',''],0,'']]
- openModal(prev?'复核新版并重新指派':'从知识创建场景必修课',`<form data-f="makeCourse"><input type="hidden" name="renew" value="${renew||''}">${field('知识依据',`<select name="k" data-k="courseDoc">${(prev?[a]:live().filter(canEdit)).map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} · v${d.v}</option>`).join('')}</select>`)}<div class="summary" id="sampleSource">${esc(a.answer)}<p>${esc((a.steps||[]).join('　'))}</p></div>${field('课程名称',input('title',prev?.title||a.title))}<div class="twocol">${field('指派岗位',select('role',['全员',...ALL_POS_NAMES],prev?.role||(a.scope=='tech'?'技术专员':a.scope=='support'?'客服专员':a.positions?.[0]||'全员')))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}</div>
+ openModal(prev?'复核新版并重新指派':'从知识创建场景必修课',`<form data-f="makeCourse"><input type="hidden" name="renew" value="${renew||''}">${field('知识依据',`<select name="k" data-k="courseDoc">${(prev?[a]:live().filter(canEdit)).map(d=>`<option data-version="${esc(d.v)}" value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} · v${d.v}</option>`).join('')}</select>`)}<div class="summary" id="sampleSource">${esc(a.answer)}<p>${esc((a.steps||[]).join('　'))}</p></div>${field('课程名称',input('title',prev?.title||a.title))}<div class="twocol">${field('指派岗位',select('role',['全员',...ALL_POS_NAMES],prev?.role||(a.scope=='tech'?'技术专员':a.scope=='support'?'客服专员':a.positions?.[0]||'全员')))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}</div>
  <div class="field"><span>关联知识点（可多选）</span><div class="checkgrid">${db.kps.map(kp=>{const sel=(prev?.kps||(prev?.kp?[prev.kp]:a.kps||[])).includes(kp.id);return `<label class="chkchip"><input type="checkbox" name="ckp_${esc(kp.id)}" ${sel?'checked':''}>${esc(kp.id)} · ${esc(kp.name)}</label>`}).join('')}</div></div>
  <div id="courseRoster">${rosterFields(a,prev)}</div>${qs.map(([title,o,ans,why],j)=>`<div class="divider"></div>${field('情境题 '+(j+1),input('title'+j,title,'填写一个门店常见问题'))}${o.map((s,i)=>field('选项 '+'ABC'[i],input('o'+j+i,s))).join('')}${field('正确选项',select('right'+j,['A','B','C'],'ABC'[ans]))}${field('解析与依据',area('why'+j,why,'为什么这样处理？',2))}`).join('')}
  <label class="row spacing"><input type="checkbox" name="verified">已人工核对新版本、合规红线、题目和对客口径</label><button class="primary full">${prev?'留档旧成绩并下发新版复训':'发布并指派'}</button></form>`,true)
@@ -152,14 +158,15 @@ function makeCourse(f){
  const questions=(old?.questions||[1]).map((_,i)=>[f['title'+i].trim(),[0,1,2].map(j=>f['o'+i+j].trim()),'ABC'.indexOf(f['right'+i]),f['why'+i].trim()])
  if(questions.some(([q,o,k,w])=>!q||!w||o.includes('')||new Set(o).size!=3))return toast('请完整填写题目、不同的选项和解析')
  if(!f.verified)return toast('请先核对课程并勾选确认')
- if(!canEdit(a))return toast('当前身份无法指派该来源')
+ if(!canEdit(a)||$('.modal select[name=k]')?.selectedOptions[0]?.dataset.version!==a.v||old&&old.k!==a.id)return toast('请重新核对来源权限和版本')
  const roster=people.map((_,i)=>i).filter(i=>f['allow'+i]&&personAllows(a,i)&&roleMatch(f.role,people[i][1]))
  if(!roster.length)return toast('没有匹配所选岗位及知识范围的学员')
- if(old)old.retired=true
- a.trainReviewPending=false
  const kps=db.kps.map(kp=>kp.id).filter(id=>f['ckp_'+id])
- const c={id:db.classes.length+1,k:a.id,kp:kps[0]||a.kps?.[0]||old?.kp||'',kps:kps.length?kps:(a.kps||[]),v:a.v,published:false,featured:false,material:f.material.trim(),instructor:f.instructor.trim(),roster,sourceScope:scopeOf(a),title:f.title.trim(),role:f.role,due:f.due,questions,practice:!!old?.practice,progress:{}}
- db.classes.unshift(c);notify('新课程已定稿待上架 · '+c.title,null,'publish');nav('publish');toast('课程已定稿，请在「上架发布」确认上架')
+ const c={id:Math.max(0,...db.classes.map(c=>c.id))+1,k:a.id,kp:kps[0]||'',kps,v:a.v,published:false,featured:false,material:f.material.trim(),instructor:f.instructor.trim(),roster,sourceScope:scopeOf(a),title:f.title.trim(),role:f.role,due:f.due,questions,practice:!!old?.practice,progress:{}}
+ return commitWorkflow(()=>{
+  if(old)old.retired=true
+  db.classes.unshift(c);recordNotice('新课程已定稿待上架 · '+c.title,null,'publish')
+ },()=>{nav('publish');toast('课程已定稿，请在「上架发布」确认上架')})
 }
 function learnLinks(a){
  const c=mine().find(x=>x.k==a.id)
@@ -176,7 +183,7 @@ function learningWidget(){
 /* ========== 升级版：10 分钟门店晨会带教（先藏答案 + 匿名举手投票 + 60 秒对练 + 不记分） ========== */
 function huddle(cid,j=0,reveal=false){
  const c=classOf(cid)
- if(!active(c))return toast('课程版本待复核')
+ if(!active(c)||c.published===false||!courseOwner(c))return toast('课程未上架或版本待复核')
  const [q,o,k,why]=c.questions[j],a=doc(c.k)
  const vk=cid+'-'+j
  db.huddleVotes||={};db.huddleVotes[vk]||=[0,0,0]

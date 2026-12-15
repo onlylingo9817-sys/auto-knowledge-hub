@@ -1,12 +1,10 @@
 /* ========== 定向必签通知闭环 + 统一待维护工作台与课题池 ========== */
 
+function signSource(a){return valid(a)&&!isRestricted(a)}
+function signCurrent(s){return !!s&&signSource(doc(s.kbId))&&doc(s.kbId).v===s.v}
+function signTarget(s){return signCurrent(s)&&s.positions.includes(current()[1])}
 function myPendingSignoffs(){
- const pos=myPosName(),person=db.person
- return (db.signoffs||[]).filter(s=>
-  (s.positions.includes(pos)||isHQ())&&
-  !db.signLogs.some(l=>l.signId==s.id&&l.person==person)&&
-  valid(doc(s.kbId))
- )
+ return db.signoffs.filter(s=>signTarget(s)&&!db.signLogs.some(l=>l.signId===s.id&&l.person===db.person))
 }
 
 function signoffBannerHtml(){
@@ -25,48 +23,62 @@ function signProgress(s){
 
 function openSignRead(id){
  const s=db.signoffs.find(x=>x.id==id),a=doc(s?.kbId)
- if(!s||!a)return toast('该必签任务已关闭')
+ if(!signCurrent(s)||(!signTarget(s)&&!maySeePage('signoff')))return toast('来源已变更或任务不可用')
  const signed=db.signLogs.some(l=>l.signId==s.id&&l.person==db.person)
  const cityTip=ctx.area!='全国'&&a.regionNotes?.[ctx.area]?`<div class="tipinline">📍 ${esc(ctx.area)}贴士：${esc(a.regionNotes[ctx.area])}</div>`:''
  const roleTip=a.roleNotes?.[myPosName()]?`<div class="tipinline">👤 ${esc(myPosName())}提示：${esc(a.roleNotes[myPosName()])}</div>`:''
- openModal('必签新政 · '+s.id,`<h3>${esc(s.title)}</h3><div class="muted spacing">关联知识 KB-${a.id} v${esc(a.v)} · 截止 ${esc(s.due)} · 当前身份：${people[db.person].join(' · ')}</div><div class="summary"><b>核心要求</b><p>${esc(s.summary||a.answer)}</p></div>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线（必读）</b><p>${esc(a.redline)}</p></div>`:''}${cityTip}${roleTip}${btn('doc','查看知识原文','book-open','link blueText',a.id)}<div class="divider"></div>${signed?tag('✓ 你已完成签收','teal'):row(btn('confirmSign','确认已阅读并掌握口径','check-check','primary',s.id),btn('close','稍后再签','','outline'))}`,true)
+ openModal('必签新政 · '+s.id,`<h3>${esc(s.title)}</h3><div class="muted spacing">关联知识 KB-${a.id} v${esc(a.v)} · 截止 ${esc(s.due)} · 当前身份：${people[db.person].join(' · ')}</div><div class="summary"><b>核心要求</b><p>${esc(s.summary||a.answer)}</p></div>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线（必读）</b><p>${esc(a.redline)}</p></div>`:''}${cityTip}${roleTip}${btn('doc','查看知识原文','book-open','link blueText',a.id)}<div class="divider"></div>${!signTarget(s)||isHQ()||isManager()&&db.person!==roles.manager[2]?tag('当前仅预览，请切换为本人身份签收'):signed?tag('✓ 你已完成签收','teal'):row(btn('confirmSign','确认已阅读并掌握口径','check-check','primary',s.id),btn('close','稍后再签','','outline'))}`,true)
 }
 
 function confirmSign(id){
- const s=db.signoffs.find(x=>x.id==id)
- if(!s)return
- if(!db.signLogs.some(l=>l.signId==id&&l.person==db.person)){
-  db.signLogs.unshift({signId:id,person:db.person,name:people[db.person][0],pos:people[db.person][1],at:today()})
-  save()
+ const s=db.signoffs.find(x=>x.id===id)
+ if(!signTarget(s)||isHQ()||isManager()&&db.person!==roles.manager[2])return toast('任务或知识版本已变更，无法签收')
+ if(db.signLogs.some(l=>l.signId===id&&l.person===db.person))return toast('已签收')
+ return commitWorkflow(()=>{
+  db.signLogs.unshift({signId:id,v:s.v,person:db.person,name:current()[0],pos:current()[1],at:today()})
+ },()=>{closeModal();render(true);toast('签收成功，已同步签收看板')})
+}
+
+function changeSignSource(select){
+ const form=select.form,a=doc(select.value)
+ const changed=[...form.querySelectorAll('input[name^="sp_"],input[name=title],textarea')].some(el=>
+  el.type==='checkbox'?el.checked!==el.defaultChecked:el.value!==el.defaultValue)
+ if(!signSource(a)||changed&&!confirm('更换来源将重新填写标题、摘要和目标岗位。继续吗？')){
+  select.value=form.dataset.source;return
  }
- closeModal();render(true);toast('签收成功！已同步回传至总部与门店签收看板')
+ const due=form.elements.due.value
+ openSignCreateModal(a.id)
+ $('[data-f=createSignoff]').elements.due.value=due
 }
 
 function openSignCreateModal(kbId=''){
- const list=live().filter(a=>!isRestricted(a))
- const a=doc(kbId)||list[0]
+ if(!isHQ())return toast('仅总部可下发全员范围的必签')
+ const list=live().filter(signSource)
+ const a=kbId?list.find(d=>d.id==kbId):list[0]
  if(!a)return toast('暂无可发起必签的有效知识')
- openModal('发起定向必签通知（轻量强触达）',`<form data-f="createSignoff">${field('关联有效知识',`<select name="kbId">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('必签通知标题 *',input('title','【必签】'+a.title))}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" ${(a.positions||[]).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 *',area('summary',a.answer,'提炼一线必须记住的要点与红线',3))}<button class="primary full spacing">立即下发定向必签</button></form>`,true)
+ openModal('发起定向必签通知（轻量强触达）',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('必签通知标题 *',input('title','【必签】'+a.title))}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" ${(a.positions||[]).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 *',area('summary',a.answer,'提炼一线必须记住的要点与红线',3))}<button class="primary full spacing">立即下发定向必签</button></form>`,true)
 }
 
 function createSignoff(f,formEl){
  const a=doc(f.kbId)
  const positions=ALL_POS_NAMES.filter(p=>formEl.querySelector(`input[name="sp_${p}"]`)?.checked)
- if(!a||!f.title.trim()||!positions.length)return toast('请完善必签标题并至少选择一个岗位')
+ if(!isHQ()||!signSource(a)||formEl.dataset.source!==f.kbId||a.v!==formEl.dataset.version)return toast('来源已变更，请重新选择')
+ if(!f.title.trim()||!positions.length||!f.summary.trim()||!f.due||f.due<today())return toast('请填写标题、摘要、有效截止日期并选择目标岗位')
  const id='SG-'+String(db.signoffs.length+1).padStart(2,'0')
- db.signoffs.unshift({id,kbId:a.id,title:f.title.trim(),positions,areas:['全国'],due:f.due||today(),summary:f.summary.trim(),createdAt:today()})
- notify('新必签通知 · '+f.title.trim(),a.id,'signoff')
- closeModal();nav('signoff');toast('已下发定向必签，目标岗位工作台已置顶提醒')
+ return commitWorkflow(()=>{
+  db.signoffs.unshift({id,kbId:a.id,v:a.v,title:f.title.trim(),positions,areas:['全国'],due:f.due,summary:f.summary.trim(),createdAt:today()})
+  people.forEach((p,i)=>{if(positions.includes(p[1]))db.notices.unshift({text:'新必签通知 · '+f.title.trim(),recipient:i,signId:id,id:a.id,page:'learn'})})
+ },()=>{closeModal();nav('signoff');toast('已下发定向必签')})
 }
 
 function signoffPage(){
  const pend=myPendingSignoffs()
- return pageHead('定向必签','下发重要政策与红线必签，跟踪各岗位签收进度。',row(btn('openSignCreate','发起必签','plus','primary')))+
+ return pageHead('定向必签','下发重要政策与红线必签，跟踪各岗位签收进度。',isHQ()?btn('openSignCreate','发起必签','plus','primary'):'')+
  (pend.length?section('我的待签收任务 '+tag(pend.length+' 项待签','orange'),pend.map(s=>`<div class="record"><div><b>${esc(s.title)}</b><p class="muted">KB-${s.kbId} · 截止 ${esc(s.due)}</p></div>${btn('openSignRead','阅读并签收','check','primary',s.id)}</div>`).join('')):'')+
  section('全部必签任务与签收回执',db.signoffs.map(s=>{
   const pg=signProgress(s),a=doc(s.kbId)
   const logs=db.signLogs.filter(l=>l.signId==s.id)
-  return `<div class="record"><div><div class="row">${tag(pg.rate+'% 已签',pg.rate>=80?'teal':'orange')}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已签</p><div class="progress"><i style="width:${pg.rate}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无签收记录'}</p></div><div class="row">${btn('openSignRead','预览/签收','eye','outline',s.id)}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${isOwner()&&pg.done.length<pg.targets.length?btn('signToProject','未签转速通训','briefcase-business','light',s.id):''}</div></div>`
+  return `<div class="record"><div><div class="row">${tag(pg.rate+'% 已签',pg.rate>=80?'teal':'orange')}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已签</p><div class="progress"><i style="width:${pg.rate}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无签收记录'}</p></div><div class="row">${signCurrent(s)?btn('openSignRead','预览/签收','eye','outline',s.id):tag('旧版已停签')}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${isOwner()&&pg.done.length<pg.targets.length?btn('signToProject','未签转速通训','briefcase-business','light',s.id):''}</div></div>`
  }).join('')||empty('暂无必签任务'))
 }
 
@@ -92,7 +104,7 @@ function tickets(){
   body=section('知识换版待复核',reviewDocs.length?reviewDocs.map(a=>{
    const affKp=(a.kps||[]).join('、')||'未绑定'
    const affCls=db.classes.filter(c=>c.k==a.id&&!c.retired)
-   return `<div class="record"><div><div class="row">${tag('换版待复核','orange')}<b>${esc(a.title)} · v${esc(a.v)}</b></div><p class="muted">关联知识点：${esc(affKp)} · 关联课程：${affCls.length} 门</p></div><div class="row">${btn('clearReviewFlag','确认一致 ✓','check','outline slim',a.id)}${affCls.length?btn('renewCourse','复核并复训','refresh-cw','primary slim',affCls[0].id):btn('buildCourse','发起速通训','book-marked','light slim',a.id)}</div></div>`
+   return `<div class="record"><div><div class="row">${tag('换版待复核','orange')}<b>${esc(a.title)} · v${esc(a.v)}</b></div><p class="muted">关联知识点：${esc(affKp)} · 关联课程：${affCls.length} 门</p></div><div class="row">${reviewActions(a)}</div></div>`
   }).join(''):empty('暂无待复核的换版知识'))
  }
  return pageHead('反馈与到期','处理一线搜问盲区、内容纠错、临期与换版复核。',row(go('topics','培训课题池','lightbulb','outline'),btn('fb','提交反馈','plus','outline'),isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','primary'):''))+

@@ -29,7 +29,7 @@ function readableSegments(a){
  if(a.answer)segs.push({field:'核心结论',text:a.answer})
  if(a.redline)segs.push({field:'合规红线',text:a.redline})
  if(a.steps?.length)segs.push({field:'操作步骤',text:a.steps.map(s=>s.replace('｜','：')).join('；')})
- const visBlocks=(a.blocks||[]).filter(b=>blockVisible(a,b,'article',whoAmI()))
+ const visBlocks=(a.blocks||[]).filter(b=>b.kind!=='steps'&&blockVisible(a,b,'article',whoAmI()))
  visBlocks.forEach(b=>{const txt=readPlain(b.html);if(txt)segs.push({field:'正文 · '+(b.label||'章节'),text:txt})})
  const td=a.tplData||{},tpl=tplOf(a)
  tpl.fields.forEach(f=>{if(td[f.k]&&(!f.internal||isOwner()||isManager()))segs.push({field:f.short||f.label,text:td[f.k]})})
@@ -139,12 +139,9 @@ function highlightText(text,q){
  if(!raw||raw.length<2)return safe
  const tokens=raw.split(/\s+/).filter(x=>x.length>=2)
  const keys=[...new Set([raw,...tokens])].sort((a,b)=>b.length-a.length)
- let out=safe
- for(const k of keys.slice(0,5)){
-  const re=new RegExp(esc(k).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig')
-  out=out.replace(re,m=>`<mark class="hit-hl"><strong>${m}</strong></mark>`)
- }
- return out
+ const pattern=keys.slice(0,5).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')
+ return String(text||'').split(new RegExp('('+pattern+')','ig')).map((part,i)=>
+  i%2?`<mark class="hit-hl"><strong>${esc(part)}</strong></mark>`:esc(part)).join('')
 }
 
 function resolveAnswer(q,scope={},from){
@@ -157,7 +154,7 @@ function resolveAnswer(q,scope={},from){
  }
  const blocked=/(底价|价格|售价|多少钱|报价|事故|自燃|起火|冒烟|受伤|刹车|制动故障|高压|报警灯|保费|贷款利率|法律|能索赔|保修期|质保|赔偿|验证码是多少|身份证号|电话是多少|什么时候提车|几天提车)/.test(q)
  if(blocked)return {q,reason:'这类问题需要专员核实最新业务信息或车辆状况，请通过官方渠道确认。当前演示无法查询具体订单、报价或判断故障。',manual:true}
- if(/yu7gt|yu7入门|yu7长续航版|[a-z]\d/.test(s.replace(/su7(?!\d)|yu7(?!gt|入门|长续航版|\d)|ota|cltc|iphone/g,''))&&!/ota/.test(s))return {q,reason:'当前资料没有覆盖该车型或配置，不能套用相近车型的答案。'}
+ if(/yu7gt|yu7入门|yu7长续航版|[a-z]\d/.test(s.replace(/20(?:英)?寸/g,'').replace(/su7(?!\d)|yu7(?!gt|入门|长续航版|\d)|ota|cltc|iphone/g,''))&&!/ota/.test(s))return {q,reason:'当前资料没有覆盖该车型或配置，不能套用相近车型的答案。'}
  const hits=parseSeries(s,scope)
  const comparing=/车型对比|车型比较|怎么选|区别|对比|比较|差异|哪个好|不同|相比|和.*比/.test(s)
  const region=AREAS.slice(1).find(x=>s.includes(x))
@@ -173,22 +170,27 @@ function resolveAnswer(q,scope={},from){
  }
  const org=/(单位|企业|公司|他人|委托|代办)/.test(s)&&/(提车|交车|交付)/.test(s)
  const pool=scored(q,{...scope,m:resolved||'全部车型',area:region||scope.area})
+ const eligible=id=>pool.find(x=>x.a.id===id)?.a
  const candidate=pool.find(({a})=>!org||/(单位|企业|公司|委托|他人|代办)/.test(a.title))
  let a=candidate?.n>=10?candidate.a:null
  const mode=/(话术|发给|怎么说|怎么讲|回复|对客)/.test(q)?'say':/(步骤|展开|详细|具体流程|下一步|具体怎么|操作方法)/.test(q)?'steps':'answer'
  const exact=pool.find(x=>norm(x.a.title)==s)
  if(exact)a=exact.a
- else if(follow&&valid(from)&&!hits.length&&!org&&!region)a=from
+ else if(/20(?:英)?寸/.test(s)){
+  if(!resolved)return {q,clarify:true,reason:'请先明确车型和代际，再核对轮毂选装组合。'}
+  a=eligible(126)
+  if(!a)return {q,reason:'该车型暂无适用的 20 英寸轮毂依据，请核对对应版本配置表。'}
+ }
+ else if(follow&&valid(from)&&doc(from.id)?.v===from.v&&!hits.length&&!org&&!region&&scored('',scope).some(x=>x.a.id===from.id))a=doc(from.id)
  else if(org&&!a)return {q,reason:'当前没有适用的单位或委托提车资料清单，请交付专员核对实际要求，勿套用个人流程。'}
- else if(/20寸|20英寸/.test(s)&&doc(126)&&valid(doc(126))){a=doc(126)}
  else if(/(\d{2}寸|\d{2}英寸|轮毂)/.test(s)&&spec&&!/19英寸钻石轮毂长续航胎/.test(s))return {q,reason:'当前资料未覆盖这个轮毂和轮胎组合，请在对应配置表核实后答复。'}
  else if(resolved&&(spec||/^(小米)?(第一代|新一代|新款|老款)?(su7|yu7)$/.test(s))){
-  a=doc([101,112,113,119][models.indexOf(resolved)])
+  a=eligible([101,112,113,119][models.indexOf(resolved)])
   if(/(天窗|颜色|按摩|屏幕|扬声器|尺寸|扭矩|轴距|车长|车宽|马力|天幕|冰箱|内饰|零百|充电时间|充电倍率|容量|电池|露营|床垫)/.test(s))a=null
  }
  else if(!org&&!exact){
   const match=[[/(辅助驾驶|自动驾驶|智驾|小米had)/,122],[/(试驾.*(红线|安全|驾照|剐蹭))/,127],[/(备件|调拨|三包|索赔)/,128],[/(ota|系统更新|车机升级|没收到推送)/,103],[/(手机钥匙|数字钥匙|蓝牙钥匙|nfc|绑定车辆)/,106],[/(权益|退订|锁单|改配|下订|地补|国补)/,104],[/(澎湃|手机互联|米家|carplay|人车家|座舱|超级小爱)/,120],[/试驾/,117],[/交付流程|交车流程|验车|提车流程|交付清单/,102],[/远程控车|车控/,110],[/首保|保养/,115],[/冬天|冬季续航|低温/,108],[/家充|充电桩/,107],[/交付时间|交付延期|改约/,114]].find(x=>x[0].test(s))
-  if(match)a=doc(match[1])
+  if(match)a=eligible(match[1])
   else if((hits.length||/su7/.test(s))&&[101,112,113,119].includes(a?.id))a=null
  }
  if(!valid(a)||/^(销售|服务|总部|交付)(专区)?$/.test(s))return {q,reason:'暂无充分的有效依据（已记录为一线搜问盲区线索）。你可以补充条件，或一键上报总部补录知识。'}
@@ -209,8 +211,9 @@ function logAnswer(ans){
 }
 function ask(q,follow=false){
  if(!q.trim())return toast('请输入问题')
- const prev=follow?doc(conversation.at(-1)?.id):null
  const last=conversation.at(-1)
+ const prev=follow?doc(last?.id):null
+ if(prev&&(!valid(prev)||last.v!==prev.v))return toast('原引用已变更，请重新检索')
  if(follow&&last?.clarify&&!/su7/i.test(q)&&/^(老款|第一代|新款|新一代|二代|初代)[呢？?]*$/.test(q.trim())){
   const m=/老款|第一代|初代/.test(q)?models[3]:models[0]
   q=last.q.replace(/su7/ig,m)
@@ -308,8 +311,10 @@ function library(){
 
  let contentBody=''
  if(sr){
+  const cited=hitList.findIndex(x=>x.a.id===view.ans?.id&&x.a.v===view.ans.v)
+  view.citedPage=cited<0?null:Math.floor(cited/(+view.srPgSize||10))+1
   const srPg=paginate(hitList,'srPg',10)
-  contentBody=blockedBannerHtml(q)+searchTools+(useAi?answerBox(view.ans,true):'')+`<section class="panel lib"><div class="between listbar" style="margin-top:0;border-top:0"><b>相关知识原文 <small>共 ${hitList.length} 条</small></b>${pick('sort',['相关度','最新发布','最多浏览'],sort,'排序')}</div>${searchOrigCards(srPg.slice,q)}${srPg.barHtml}</section>`
+  contentBody=blockedBannerHtml(q)+searchTools+(useAi?(!view.ans?.id||cited>=0?answerBox(view.ans,true):'<p>原引用已更新或不在当前筛选范围，请重新检索。</p>'):'')+`<section class="panel lib"><div class="between listbar" style="margin-top:0;border-top:0"><b>相关知识原文 <small>共 ${hitList.length} 条</small></b>${pick('sort',['相关度','最新发布','最多浏览'],sort,'排序')}</div>${searchOrigCards(srPg.slice,q)}${srPg.barHtml}</section>`
  }else if(libMode=='wiki'){
   const wikiId=view.wikiId&&valid(doc(view.wikiId))?view.wikiId:(items[0]?.id||live()[0]?.id)
   const curDoc=doc(wikiId)
@@ -401,7 +406,7 @@ function articleBodyHtml(a,inlineWiki=false){
  ${activeCity!='全国'&&a.regionNotes?.[activeCity]?`<div class="tipinline"><b>${esc(activeCity)}专属贴士：</b>${esc(a.regionNotes[activeCity])}</div>`:regionKeys.length?regionKeys.map(c=>`<div class="tipinline"><b>${esc(c)}：</b>${esc(a.regionNotes[c])}</div>`).join(''):'<p class="muted">全国统一执行口径，暂无特定城市差异贴士。</p>'}
  ${roleKeys.length?roleKeys.map(r=>`<div class="tipinline"><b>👤 ${esc(r)}专属提示：</b>${esc(a.roleNotes[r])}</div>`).join(''):''}</section>
  ${inlineWiki?kpPanelHtml+`<div class="spacing">${learnLinks(a)}</div>`:''}
- <div class="row articlebar">${btn('helpful',db.likes.includes(a.id)?'已标记有用':'👍 有帮助','thumbs-up',db.likes.includes(a.id)?'light':'outline',a.id)}${btn('dislike','👎 没帮助','thumbs-down',(db.dislikes||[]).includes(a.id)?'danger':'outline',a.id)}${btn('fb','纠错 / 合规举报','triangle-alert','outline',a.id)}${btn('consult','基于本文追问','sparkles','primary',a.id)}${(isHQ()||isManager())?btn('openSignCreate','发起定向必签','badge-check','light',a.id):''}</div></article>`
+ <div class="row articlebar">${btn('helpful',db.likes.includes(a.id)?'已标记有用':'👍 有帮助','thumbs-up',db.likes.includes(a.id)?'light':'outline',a.id)}${btn('dislike','👎 没帮助','thumbs-down',(db.dislikes||[]).includes(a.id)?'danger':'outline',a.id)}${btn('fb','纠错 / 合规举报','triangle-alert','outline',a.id)}${btn('consult','基于本文追问','sparkles','primary',a.id)}${isHQ()&&signSource(a)?btn('openSignCreate','发起定向必签','badge-check','light',a.id):''}</div></article>`
 }
 
 function article(){

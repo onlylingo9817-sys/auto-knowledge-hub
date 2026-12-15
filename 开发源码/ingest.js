@@ -1,6 +1,7 @@
 let incoming=[],sessionNo=0
 const ingestButton=(k,t,icon='',cls='outline')=>`<button type="button" class="${cls}" data-import="${k}">${icon?ic(icon,17):''}${t}</button>`
 function openIngest(tab='file'){
+ csvBatch=[]
  incoming=[];sessionNo++
  const file=`<label class="dropzone">${ic('cloud-upload',32)}<strong>点击选择文件，或拖到这里</strong><span>PDF · Word (.docx) · PowerPoint (.pptx) · CSV 批量 QA · HTML · Markdown · TXT · 图片</span><small>每次一个文件，最多 25 MB。CSV 支持按「标题,结论,对客话术,合规红线,检索别名」批量生成微知识 QA 草稿。</small><input hidden type="file" id="uploadDoc" accept=".pdf,.docx,.pptx,.csv,.tsv,.html,.htm,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.gif"></label><div class="row spacing">${ingestButton('sampleCsv','载入 CSV 批导 QA 样例','table-2','light')}</div>`
  const url=`<div class="field"><span>飞书云文档或知识库链接</span><input id="feishuLink" type="url" placeholder="https://xxx.feishu.cn/wiki/…"></div><p id="linkInfo" class="muted">支持 docx 和 wiki 中的新版文档。${location.protocol=='file:'?'本地文件模式可粘贴原文或选择导出文件，自动读取需启动配套连接器。':'自动读取使用本机连接器的飞书授权。'}</p>${row(ingestButton('load','读取飞书正文','cloud-upload','primary'),ingestButton('exported','选择导出文件','file-up'))}<input type="file" id="uploadDoc" hidden accept=".pdf,.docx,.pptx,.html,.htm,.txt,.md">`
@@ -158,7 +159,7 @@ async function parseIngest(f,online=false){
  updatePicked()
  }catch(e){if(check())status(e.name=='PasswordException'?'文件已加密，请提供可读取的副本。':e.message||'解析失败，请检查文件。')}
 }
-function updatePicked(){const n=$$('#choices input:checked').length,btn=$('[data-import=commit]');btn.disabled=!n;btn.textContent='导入所选（'+n+'）'}
+function updatePicked(){const n=$$('#choices input:checked').length,btn=$('[data-import=commitCsv],[data-import=commit]');if(!btn)return;btn.disabled=!n;btn.textContent='导入所选（'+n+'）'}
 document.addEventListener('change',e=>{if(e.target.closest('#choices'))updatePicked()})
 document.addEventListener('click',e=>{
  if(e.target.matches('#choices img')){e.preventDefault();e.target.classList.toggle('zoom');return}
@@ -171,10 +172,9 @@ document.addEventListener('click',e=>{
   const folder=$('#csvFolder').value,kp=$('#csvKp').value
   const folderObj=flatFolders().find(f=>f.id==folder)
   const d=folderObj?folderObj.d:0
-  checked.forEach(item=>{
+  return commitWorkflow(()=>checked.forEach(item=>{
    db.review.unshift({id:db.next++,d,folder,granularity:'qa',type:'高频 QA',title:item.title,m:'通用',cars:['全车系'],positions:['零售顾问','DCC专员'],kps:kp?[kp]:[],area:'全国',customerType:'通用',srcType:'PDF/课件解析',internalOnly:false,v:'1.0',hits:0,tags:item.tags||item.title,answer:item.answer,steps:[],say:item.say,redline:item.redline,ref:'CSV 批量导入 · '+item.src,end:'',note:'CSV 批量导入微知识 QA',regionNotes:{},roleNotes:{},past:[],down:0,status:'草稿',authorRole:whoAmI(),date:today()})
-  })
-  save();closeModal();nav('manage',{tab:'草稿'},true);return toast('已批量生成 '+checked.length+' 条微知识 QA 草稿！')
+  }),()=>{csvBatch=[];closeModal();nav('manage',{tab:'草稿'},true);toast('已批量生成 '+checked.length+' 条微知识 QA 草稿！')})
  }
  if(!rt&&!['file','link','paste'].includes(k))return
  if(['file','link','paste'].includes(k))return openIngest(k)

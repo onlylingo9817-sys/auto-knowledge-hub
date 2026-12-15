@@ -29,7 +29,7 @@ function toggleSplitPhone(){
 function syncSplitFrame(){
  if(!splitPhone||embedded)return
  const fr=$('#splitDock iframe')
- try{if(fr?.contentWindow?.putState)fr.contentWindow.putState(window.getState())}catch{}
+ if(fr?.contentWindow?.putState&&!savingWorkflow&&!pendingSave)fr.contentWindow.putState(window.getState())
 }
 
 function preview(mode){
@@ -48,7 +48,7 @@ function preview(mode){
  document.body.style.overflow='hidden'
  $('#preview iframe').srcdoc='<!doctype html>'+template
 }
-window.startFrom=()=>JSON.parse(JSON.stringify({view:window.name=='zq-split'?{p:'home'}:view,stack:[],conversation,ctx,homeTab}))
+window.startFrom=(frameName)=>JSON.parse(JSON.stringify({view:frameName=='zq-split'?{p:'home'}:view,stack:[],conversation,ctx,homeTab}))
 function endPreview(){
  if($('.publicframe')){$('#preview').innerHTML='';document.body.style.overflow='';return}
  const child=$('#preview iframe')?.contentWindow

@@ -4,21 +4,21 @@
 function trainHomePage(){
  const sub=view.thSub||'work'
  const pendTopics=(db.topicsPool||[]).filter(t=>t.flow=='待评估')
- const unpubCls=db.classes.filter(c=>!c.retired&&c.published===false)
- const unpubDr=(db.drills||[]).filter(d=>!d.published)
+ const unpubCls=db.classes.filter(c=>canPublishAsset(c)&&c.published===false)
+ const unpubDr=(db.drills||[]).filter(d=>canPublishAsset(d)&&!d.published)
  const pendApps=db.enrollments.filter(e=>e.status=='待审批')
  const openRem=(db.remedials||[]).filter(r=>!r.done)
  const ovRem=openRem.filter(r=>r.due<today())
  const waitClose=db.projects.filter(p=>p.status=='待结项')
  const gapKps=db.kps.filter(k=>kpAssets(k.id).missing.length>0)
- const pubCnt=db.classes.filter(c=>!c.retired&&c.published!==false).length+(db.drills||[]).filter(d=>d.published!==false).length
+ const pubCnt=db.classes.filter(c=>canPublishAsset(c)&&c.published!==false).length+(db.drills||[]).filter(d=>canPublishAsset(d)&&d.published!==false).length
 
  const chainNodes=[
   ['01 发现问题','课题池',`${(db.topicsPool||[]).length} 个`,`${pendTopics.length} 待评估`,'topics'],
   ['02 知识备料','知识点与备料',`${db.kps.length} 点`,`${gapKps.length} 个有缺口`,'kp'],
-  ['03 定稿上架','上架发布',`${pubCnt} 已上架`,`${unpubCls.length+unpubDr.length} 待上架`,'publish'],
+  ...(maySeePage('publish')?[[ '03 定稿上架','上架发布',`${pubCnt} 已上架`,`${unpubCls.length+unpubDr.length} 待上架`,'publish']]:[]),
   ['04 组织实施','学习项目',`${db.projects.length} 项目`,`${pendApps.length} 待审 · ${openRem.length} 补训`,'projects'],
-  ['05 门店落地','入店辅导与晨会',`${db.storeCoaching.length} 辅导`,`${db.classes.filter(c=>!c.retired).length} 门场景课`,'training'],
+  ['05 门店落地','入店辅导与晨会',`${db.storeCoaching.length} 辅导`,`${db.classes.filter(c=>courseOwner(c)&&active(c)).length} 门场景课`,'training'],
   ['06 效果闭环','人员与效果',`${db.projects.filter(p=>p.status=='已结项').length} 已结项`,`${waitClose.length} 待结项`,'stats']
  ]
 
@@ -82,8 +82,8 @@ function viewTopicModal(id){
 function publishPage(){
  const tab=view.pubTab||'wait',q=norm(view.pubQ||''),kpF=view.pubKp||'全部'
  const items=[
-  ...db.classes.filter(c=>!c.retired).map(c=>({kind:'场景课',key:'c:'+c.id,id:c.id,title:c.title,kps:c.kps||(c.kp?[c.kp]:[]),role:c.role,meta:`KB-${c.k} v${c.v} · ${c.questions.length} 题 · 截止 ${c.due}`,published:c.published!==false,featured:!!c.featured})),
-  ...(db.drills||[]).map(d=>({kind:'情景演练',key:'d:'+d.id,id:d.id,title:d.title,kps:d.kps||[],role:d.label,meta:`${d.id} · ${d.turns.length} 轮对话 · KB-${d.k}`,published:d.published!==false,featured:!!d.featured}))
+  ...db.classes.filter(c=>canPublishAsset(c)).map(c=>({kind:'场景课',key:'c:'+c.id,id:c.id,title:c.title,kps:c.kps||(c.kp?[c.kp]:[]),role:c.role,meta:`KB-${c.k} v${c.v} · ${c.questions.length} 题 · 截止 ${c.due}`,published:c.published!==false,featured:!!c.featured})),
+  ...(db.drills||[]).filter(canPublishAsset).map(d=>({kind:'情景演练',key:'d:'+d.id,id:d.id,title:d.title,kps:d.kps||[],role:d.label,meta:`${d.id} · ${d.turns.length} 轮对话 · KB-${d.k}`,published:d.published!==false,featured:!!d.featured}))
  ]
  const counts={
   wait:items.filter(x=>!x.published).length,
@@ -117,7 +117,7 @@ function configPage(){
   section('评估指标库',`<div class="tblwrap"><table class="cms-table"><thead><tr><th>指标名称与口径</th><th style="width:75px">目标</th><th style="width:85px;text-align:right">状态</th></tr></thead><tbody>${(db.indicators||[]).map(ind=>`<tr><td><b>${esc(ind.name)}</b><div class="muted" style="font-size:12px">${esc(ind.src)} · ${esc(ind.formula)}</div></td><td>${ind.target}%</td><td style="text-align:right">${btn('toggleIndicator',ind.on?'已启用':'已停用','',(ind.on?'light':'outline')+' slim',ind.id)}</td></tr>`).join('')}</tbody></table></div>`,btn('newIndicatorModal','新增指标','plus','outline slim'))+
   `</div>`
  }else{
-  body=section('本地存储与演示数据',`<p>当前数据存储于本地浏览器（共 ${db.docs.length} 条知识、${db.kps.length} 个知识点、${db.classes.length} 门课程、${(db.drills||[]).length} 个演练、${db.projects.length} 个学习项目）。</p><div class="row spacing">${btn('reset','恢复初始演示数据','rotate-ccw','danger')}</div>`)
+  body=workspacePanel()+section('本地存储与演示数据',`<p>当前数据存储于本地浏览器（共 ${db.docs.length} 条知识、${db.kps.length} 个知识点、${db.classes.length} 门课程、${(db.drills||[]).length} 个演练、${db.projects.length} 个学习项目）。</p><div class="row spacing">${btn('reset','恢复初始演示数据','rotate-ccw','danger')}</div>`)
  }
  return pageHead('配置中心','维护目录结构、考核阈值与业务评估指标库。')+
  `<div class="panel">${row(...tabs.map(([k,l])=>btn('cfgSub',l,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
