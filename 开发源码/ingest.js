@@ -1,6 +1,7 @@
-let incoming=[],sessionNo=0
+let incoming=[],sessionNo=0,ingestTarget='body'
 const ingestButton=(k,t,icon='',cls='outline')=>`<button type="button" class="${cls}" data-import="${k}">${icon?ic(icon,17):''}${t}</button>`
-function openIngest(tab='file'){
+function openIngest(tab='file',target='body'){
+ ingestTarget=target||'body'
  csvBatch=[]
  incoming=[];sessionNo++
  const file=`<label class="dropzone">${ic('cloud-upload',32)}<strong>点击选择文件，或拖到这里</strong><span>PDF · Word (.docx) · PowerPoint (.pptx) · CSV 批量 QA · HTML · Markdown · TXT · 图片</span><small>每次一个文件，最多 25 MB。CSV 支持按「标题,结论,对客话术,合规红线,检索别名」批量生成微知识 QA 草稿。</small><input hidden type="file" id="uploadDoc" accept=".pdf,.docx,.pptx,.csv,.tsv,.html,.htm,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.gif"></label><div class="row spacing">${ingestButton('sampleCsv','载入 CSV 批导 QA 样例','table-2','light')}</div>`
@@ -177,7 +178,7 @@ document.addEventListener('click',e=>{
   }),()=>{csvBatch=[];closeModal();nav('manage',{tab:'草稿'},true);toast('已批量生成 '+checked.length+' 条微知识 QA 草稿！')})
  }
  if(!rt&&!['file','link','paste'].includes(k))return
- if(['file','link','paste'].includes(k))return openIngest(k)
+ if(['file','link','paste'].includes(k))return openIngest(k,ingestTarget)
  if(k=='exported')return $('#uploadDoc').click()
  if(k=='parse'||k=='load')return parseIngest(null,k=='load')
  if(k=='retry'){sessionNo++;$('#parsed').innerHTML='';$('#intakeStatus').textContent='';$('#intake').hidden=false;if($('#uploadDoc'))$('#uploadDoc').value='';return}
@@ -186,11 +187,31 @@ document.addEventListener('click',e=>{
  const selected=$$('#choices input:checked').map(x=>{const {thumb,...b}=incoming[+x.value];return {...b,proof:thumb&&!b.scan?thumb:undefined,access:$('#batchRule').value}})
  const {src,title}=$('#parsed').dataset,fields=$('#editor').elements
  if(!selected.length)return
- if(!fields.title.value&&selected.every(b=>b.access=='inherit')&&src!='粘贴资料'&&!src.startsWith('https://'))fields.title.value=title
- if(!fields.ref.value)fields.ref.value=src.startsWith('https://')?'飞书文档 · 见分节来源':selected.every(b=>b.access=='inherit')?src:'内部课件 · 见分节来源'
- if(!fields.note.value)fields.note.value='导入并整理 '+selected.length+' 节图文资料'
- if(view.data&&selected.some(b=>b.proof))view.data.fileMeta={name:src,pages:selected.length}
- appendPages(selected);incoming=[];closeModal();toast('已导入 '+selected.length+' 节，可点击下方「✨ AI 一键补齐」生成结论与标签')
+ if(fields.title&&!fields.title.value&&selected.every(b=>b.access=='inherit')&&src!='粘贴资料'&&!src.startsWith('https://'))fields.title.value=title
+ if(fields.ref&&!fields.ref.value)fields.ref.value=src.startsWith('https://')?'飞书文档 · 见分节来源':selected.every(b=>b.access=='inherit')?src:'内部课件 · 见分节来源'
+ if(view.data&&!view.data.note)view.data.note='导入并整理 '+selected.length+' 节图文资料'
+ if(ingestTarget==='source'&&view.data){
+  const cur=getDraft()
+  cur.sources=[...(cur.sources||[]),{
+   id:'src-'+Date.now().toString(36),kind:'file',name:src||title||'附件资料',
+   pages:selected.length,expanded:true,access:'inherit',aiEnabled:true,
+   items:selected.map(b=>({label:b.label,html:b.html,proof:b.proof,scan:b.scan,access:b.access||'inherit',aiEnabled:true}))
+  }]
+  cur.fileMeta={name:src,pages:selected.length}
+  view.data=cur;dirty=true;incoming=[];ingestTarget='body';closeModal();render(true)
+  return toast('已挂载文件素材「'+src+'」（'+selected.length+' 页），可点右上角「✨ AI 一键补齐」')
+ }
+ if(view.data&&selected.some(b=>b.proof)){
+  view.data.fileMeta={name:src,pages:selected.length}
+  view.data.sources=view.data.sources||[]
+  if(!view.data.sources.some(s=>s.kind=='file'&&s.name==src)){
+   view.data.sources.push({
+    id:'src-'+Date.now().toString(36),kind:'file',name:src,pages:selected.length,expanded:false,access:'inherit',aiEnabled:true,
+    items:selected.map(b=>({label:b.label,html:b.html,proof:b.proof,scan:b.scan,access:b.access||'inherit',aiEnabled:true}))
+   })
+  }
+ }
+ appendPages(selected);incoming=[];ingestTarget='body';closeModal();toast('已导入 '+selected.length+' 节，可点击右上角「✨ AI 一键补齐」生成摘要与标签')
  }
 })
 

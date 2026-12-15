@@ -392,7 +392,7 @@ function initial(){
   {id:'KP-T01',name:'试驾安全核验与辅助驾驶答复红线',domain:'销售与商政',cars:['全车系'],positions:['试驾专员','零售顾问','服务顾问'],owner:'产品营销部',passScore:90},
   {id:'KP-D01',name:'新车交付六步验车与异常处理阻断',domain:'交付与上牌',cars:['全车系'],positions:['交付专员','门店店长'],owner:'交付运营部',passScore:85},
   {id:'KP-D02',name:'App 数字钥匙开通与家充报装指引',domain:'交付与上牌',cars:['全车系'],positions:['交付专员','服务顾问','客服专员'],owner:'交付运营部',passScore:80},
-  {id:'KP-A01',name:'OTA 推送、座舱互联与远程控车排查',domain:'售后与备件',cars:['全车系'],positions:['服务顾问','客服专员','技术专员'],owner:'服务支持部',passScore:80},
+  {id:'KP-A01',name:'OTA 推送、座舱互联与远程控车排查',domain:'售后与备件',cars:['全车系'],positions:['服务顾问','客服专员'],owner:'服务支持部',passScore:80},
   {id:'KP-B01',name:'备件加急调拨与三包索赔协同',domain:'售后与备件',cars:['全车系'],positions:['备件专员','服务顾问'],owner:'服务支持部',passScore:80},
   {id:'KP-O01',name:'门店晨会带教与知识纠错治理',domain:'运营与合规',cars:['全车系'],positions:['门店店长'],owner:'总部运营部',passScore:80}
  ]

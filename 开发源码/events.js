@@ -189,29 +189,89 @@ function handle(act,v){
  case 'serviceTicket':return feedback(view.p=='trouble'?issues[view.issue||0].id:'',v,'服务跟进')
  case 'doneIssue':(db.tasks.services||=[]).unshift(v);view.answers=[];save();toast('服务记录已保存');break
 
- /* 创作台 & 审核流增强 */
+ /* 创作台 & 审核流增强（v3 极简三栏平铺 + 多源混排 + 动态 KP + 统一预览） */
  case 'pickTemplate':return openTemplatePicker()
- case 'createWithCarrier':{
+ case 'createWithSource':{
   closeModal()
-  const tplId=v=='file'||v=='html'?'manual':'policy'
-  const t=TEMPLATES[tplId]||TEMPLATES.manual
-  return edit(null,{carrier:v,tpl:t.id,granularity:t.granularity,type:t.type,reviewCycle:t.reviewCycle,blocks:v=='doc'?buildTemplateBlocks({tpl:t.id}):[freshPage('<p></p>','正文内容')]})
+  const t=TEMPLATES.manual
+  edit(null,{tpl:t.id,granularity:t.granularity,type:t.type,reviewCycle:t.reviewCycle,blocks:[freshPage('<p></p>','正文内容')]})
+  if(v==='file')return openIngest('file','source')
+  return addSourceCard(v)
  }
- case 'switchCarrier':{
-  const cur=getDraft();cur.carrier=v;if(v=='html'&&!cur.htmlRaw)cur.htmlRaw=blocksToUnifiedHtml(pages);view.data=cur;dirty=true;break
+ case 'toggleEdOutline':{
+  view.data=getDraft();view.edOutlineOpen=view.edOutlineOpen===false;break
  }
- case 'edTab':{
-  const cur=getDraft();view.data=cur;view.edTab=v;break
+ case 'toggleEdMore':{
+  view.data=getDraft();view.moreMenu=!view.moreMenu;break
  }
+ case 'openUnifiedPreview':return openUnifiedPreview('read')
+ case 'pvTab':{pvState.tab=v;return renderUnifiedPreviewModal()}
+ case 'pvProofIdx':{pvState.proofIdx=+v;return renderUnifiedPreviewModal()}
+ case 'runPvProbe':return runUnifiedProbe()
+ case 'probeAddSimQ':{
+  const cur=view.data||getDraft()
+  cur.similarQs=[...new Set([...(cur.similarQs||[]),v])]
+  cur.tags=cur.similarQs.join(' ')
+  view.data=cur;dirty=true
+  pvState.probeRes=`<div class="probe-hit"><b>✓ 已将「${esc(v)}」添加至搜索相似问</b><p style="margin:4px 0 0;font-size:12.5px">再次搜索该口语问法即可直接命中本知识。</p></div>`
+  renderUnifiedPreviewModal();toast('已添加到搜索相似问');return
+ }
+ case 'addSourceCard':return addSourceCard(v)
+ case 'loadSourceSample':return loadSourceSample(v)
+ case 'sourceToggle':{
+  const cur=getDraft()
+  const s=(cur.sources||[]).find(x=>x.id===v)
+  if(s)s.expanded=!s.expanded
+  view.data=cur;break
+ }
+ case 'sourceRemove':{
+  const cur=getDraft()
+  cur.sources=(cur.sources||[]).filter(x=>x.id!==v)
+  view.data=cur;dirty=true;toast('已移除关联素材');break
+ }
+ case 'sourceSyncFeishu':return syncFeishuSource(v)
+ case 'sourceUnlinkFeishu':return unlinkFeishuToBody(v)
+ case 'sourceHtmlSub':{
+  const [sid,sub]=v.split(':')
+  const cur=getDraft()
+  const s=(cur.sources||[]).find(x=>x.id===sid)
+  if(s)s.sub=sub
+  view.data=cur;break
+ }
+ case 'sourceHtmlApply':{
+  const cur=getDraft()
+  const s=(cur.sources||[]).find(x=>x.id===v)
+  if(s){s.htmlRaw=$(`[data-src-html="${v}"]`)?.value||s.htmlRaw||'';s.sub='preview'}
+  view.data=cur;dirty=true;toast('HTML 沙箱预览与检索文本已更新');break
+ }
+ case 'sourceProof':{
+  const [sid,pi]=v.split(':')
+  const s=(view.data?.sources||[]).find(x=>x.id===sid)
+  const it=s?.items?.[+pi]
+  if(it?.proof)return openModal('核对原页 · '+it.label,`<div class="proof"><img alt="原页图像" src="${esc(it.proof)}"><div class="rtext">${sanitizeBody(it.html||'')}</div></div>`,true)
+  return
+ }
+ case 'toggleRedlineBox':{view.data=getDraft();view.showRedline=!view.showRedline;break}
+ case 'toggleSayBox':{view.data=getDraft();view.showSay=!view.showSay;break}
+ case 'addCityTip':{
+  const city=$('#newTipCity')?.value,tip=($('#newTipText')?.value||'').trim()
+  if(!tip)return toast('请先输入该城市的差异贴士说明')
+  const cur=getDraft()
+  cur.regionNotes={...(cur.regionNotes||{}),[city]:tip}
+  view.data=cur;dirty=true;toast('已添加「'+city+'」城市贴士');break
+ }
+ case 'delCityTip':{
+  const cur=getDraft()
+  if(cur.regionNotes)delete cur.regionNotes[v]
+  view.data=cur;dirty=true;break
+ }
+ case 'fixKpRemoveConflict':return fixKpRemoveConflict()
+ case 'fixKpRestorePos':return fixKpRestorePos()
  case 'aiAutofillAll':return aiAutofillAll()
- case 'loadCarrierSample':return loadCarrierSample(v)
- case 'syncFeishuNow':return syncFeishuNow()
- case 'htmlSubView':{const cur=getDraft();cur.htmlSub=v;view.data=cur;break}
- case 'applyHtmlCarrier':return applyHtmlCarrier()
- case 'runProbe':return runRetrievalProbe()
- case 'createWithTpl':{const t=TEMPLATES[v]||TEMPLATES.manual;closeModal();return edit(null,{carrier:'doc',tpl:t.id,granularity:t.granularity,type:t.type,reviewCycle:t.reviewCycle,blocks:buildTemplateBlocks({tpl:t.id})})}
+ case 'createWithTpl':{const t=TEMPLATES[v]||TEMPLATES.manual;closeModal();return edit(null,{tpl:t.id,granularity:t.granularity,type:t.type,reviewCycle:t.reviewCycle,blocks:buildTemplateBlocks({tpl:t.id})})}
  case 'applyTplSkeleton':{
   const cur=getDraft()
+  view.moreMenu=false
   if(pages.some(pageContent)&&!confirm('将当前正文替换为「'+tplOf(cur).name+'」标准分节骨架？（建议先保存草稿）'))return
   cur.blocks=buildTemplateBlocks(cur);view.data=cur;dirty=true;render(true);toast('已套用「'+tplOf(cur).name+'」标准正文分节骨架');return
  }
@@ -224,9 +284,9 @@ function handle(act,v){
   const cur=getDraft();cur.similarQs=(cur.similarQs||[]).filter((_,i)=>i!=id);cur.tags=cur.similarQs.join(' ');view.data=cur;dirty=true;break
  }
  case 'autoSimilarQ':{
-  const cur=getDraft(),st=aiPublicStats()
+  const cur=getDraft(),st=aiPublicStats(cur)
   if(!st.ready&&!(cur.title||'').trim()){
-   toast('请先在左侧输入标题或正文内容，AI 才能基于正文推荐贴合的客户相似问')
+   toast('请先在中间画布输入标题或正文内容，AI 才能基于正文推荐贴合的客户相似问')
    $('#paper .ProseMirror')?.focus()
    return
   }
@@ -388,6 +448,7 @@ document.addEventListener('click',event=>{
   return
  }
  if(!event.target.closest('.cas-wrap'))$$('.cas-pop').forEach(p=>p.hidden=true)
+ if(view.moreMenu&&!event.target.closest('.ed3-more-pop,[data-a="toggleEdMore"]')){view.moreMenu=false;$('.ed3-more-pop')?.remove()}
  if(linkerState){
   const pv=event.target.closest('[data-lk-prev]')
   if(pv){const id=pv.dataset.lkPrev;linkerState.previewId=linkerState.previewId==id?null:id;renderLinkerModal();return}
@@ -505,12 +566,31 @@ function refreshCascadeTrigger(cid){
 }
 document.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,v=el.value
+ if(el.id==='pvActor'){pvState.actor=v;return renderUnifiedPreviewModal()}
+ if(el.id==='pvShowHidden'){pvState.showHidden=el.checked;return renderUnifiedPreviewModal()}
+ if(el.id==='pvProbeActor'){pvState.probeActor=v;pvState.probeQ=$('#pvProbeQ')?.value||'';return runUnifiedProbe()}
+ if(el.dataset.srcAi){
+  const cur=getDraft(),s=(cur.sources||[]).find(x=>x.id===el.dataset.srcAi)
+  if(s)s.aiEnabled=el.checked
+  view.data=cur;dirty=true;updateEditorAiWidgets();return
+ }
+ if(el.dataset.srcPerm){
+  const cur=getDraft(),s=(cur.sources||[]).find(x=>x.id===el.dataset.srcPerm)
+  if(s)s.access=v
+  view.data=cur;dirty=true;render(true);return
+ }
+ if(el.dataset.srcItemPerm){
+  const [sid,pi]=el.dataset.srcItemPerm.split(':')
+  const cur=getDraft(),s=(cur.sources||[]).find(x=>x.id===sid)
+  if(s?.items?.[+pi])s.items[+pi].access=v
+  view.data=cur;dirty=true;render(true);return
+ }
  if(el.dataset.casAll){
   const [cid,gid]=el.dataset.casAll.split(':'),pop=$('#cas_'+cid)
   pop?.querySelectorAll(`input[data-cas-item="${cid}:${gid}"]`).forEach(box=>{box.checked=el.checked})
   refreshCascadeTrigger(cid)
   if(cid=='pfPos'&&pfDraft){pfDraft.positions=[...pop.querySelectorAll('input[data-cas-item]:checked')].map(x=>x.value);render(true)}
-  if(cid=='edCars'||cid=='edPos')dirty=true
+  if(cid=='edCars'||cid=='edPos'){dirty=true;if(cid=='edPos')refreshKpDynamicBox()}
   return
  }
  if(el.dataset.casItem){
@@ -521,7 +601,7 @@ document.addEventListener('change',e=>{
   }
   refreshCascadeTrigger(cid)
   if(cid=='pfPos'&&pfDraft){pfDraft.positions=[...pop.querySelectorAll('input[data-cas-item]:checked')].map(x=>x.value);render(true)}
-  if(cid=='edCars'||cid=='edPos')dirty=true
+  if(cid=='edCars'||cid=='edPos'){dirty=true;if(cid=='edPos')refreshKpDynamicBox()}
   return
  }
  if(pfDraft){
@@ -540,11 +620,23 @@ document.addEventListener('change',e=>{
  }
  if(!k)return
  if(k=='signSource')return changeSignSource(el)
- if(k=='scope'){refreshList();$('#scopeTip').textContent=scopeTip(v);return}
+ if(k=='aclTier'){
+  const parsed=parseAclValue(v)
+  const f=$('#editor')
+  if(f){
+   const sc=f.querySelector('input[name="scope"]'),io=f.querySelector('input[name="internalOnly"]')
+   if(sc)sc.value=parsed.scope
+   if(io)io.value=parsed.internalOnly?'1':''
+  }
+  if($('#scopeTip'))$('#scopeTip').textContent=aclTip(v)
+  $('#sayZone')?.classList.toggle('is-hidden',v!=='staff_pub')
+  dirty=true;refreshList();return
+ }
+ if(k=='scope'){refreshList();if($('#scopeTip'))$('#scopeTip').textContent=scopeTip(v);return}
  if(k=='switchTplSelect'){
   const t=TEMPLATES[v]||TEMPLATES.manual
   const cur=getDraft();cur.tpl=t.id;cur.granularity=t.granularity;cur.type=t.type;cur.reviewCycle=t.reviewCycle
-  view.data=cur;dirty=true;render(true);toast('已切换模板为「'+t.badge+'」，可点右侧目录「套用模板骨架」生成标准分节');return
+  view.data=cur;dirty=true;render(true);toast('已切换模板为「'+t.badge+'」，可在右上「···」套用标准骨架');return
  }
  if(k=='editCar'){
   const form=$('#editor')

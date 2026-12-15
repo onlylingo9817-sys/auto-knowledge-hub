@@ -638,11 +638,12 @@ check('A01 · 总部运营与零售顾问陈晓的学员档案彻底隔离',asyn
  assert.deepEqual(after.salesReadiness,beforeSales)
 })
 
-check('U02 · 统一单框编辑器自动识别标题并支持标题维度控权',async p=>{
+check('U02 · 统一单框编辑器自动识别标题并支持悬浮锁 Popover 标题维度控权',async p=>{
  await p.evaluate(()=>edit(101))
  const headCount=await p.locator('#pageList .toc-sec-item').count()
  assert.ok(headCount>=2)
- await p.selectOption('#pageList [data-sec-rule="1"]','tech')
+ await p.locator('#pageList [data-sec-pop-open="1"]').click({force:true})
+ await p.locator('#secPermPop [data-sec-pick="1:tech"]').click()
  const fact=await p.evaluate(()=>[
   pages[1].access,
   $('#headBadges .head-badge-pill[data-value="1"]')?.getAttribute('data-sec-badge')
@@ -673,16 +674,20 @@ check('U04 · 员工 5 维双圈能力雷达在人员大盘、个人档案与我
  assert.ok(await p.locator('.radar-box svg polygon').count()>=5)
 })
 
-check('U05 · AI-Native 多载体顺流编辑：空白因果提示、四载体切换、AI 一键补齐防泄密与模拟搜问测试',async(p,click)=>{
+check('U05 · Editor v3 多源混排 + 6 档唯一密级 + AI 防受限泄密 + 统一大屏预览与前置鉴权搜问',async(p,click)=>{
  await click('pickTemplate')
- await click('createWithTpl','policy')
- // 1. 空白正文阶段 AI 条必须给出明确因果引导
- assert.match(await p.locator('#aiEngineBar').innerText(),/等待正文内容/)
- // 2. 切换文件保真载体并载入 PDF 示例（含 2 节公开 + 1 节仅技术受限）
- await click('switchCarrier','file')
- await click('loadCarrierSample','file')
- assert.match(await p.locator('#aiEngineBar').innerText(),/已隔离 1 节受限章节/)
- // 3. 一键 AI 补齐 6 项，并验证绝不泄露受限章节正文
+ await click('createWithTpl','manual')
+ // 1. 唯一 6 档密级开关联动对客话术区
+ assert.equal(await p.locator('#sayZone.is-hidden').count(),0)
+ await p.selectOption('[name=aclTier]','staff_int')
+ assert.equal(await p.locator('#sayZone.is-hidden').count(),1)
+ await p.selectOption('[name=aclTier]','staff_pub')
+ assert.equal(await p.locator('#sayZone.is-hidden').count(),0)
+ // 2. 同篇混挂 PDF + 飞书 + HTML 三种异构素材不互斥
+ await p.evaluate(()=>{loadSourceSample('file');loadSourceSample('feishu');loadSourceSample('html')})
+ assert.equal(await p.locator('.src-card').count(),3)
+ assert.equal(await p.locator('iframe.html-sandbox').count(),1)
+ // 3. AI 一键补齐基于公开正文+公开素材，严格隔离技术受限页
  await click('aiAutofillAll')
  const filled=await p.evaluate(()=>({
   answer:$('#editor [name=answer]').value,
@@ -695,18 +700,56 @@ check('U05 · AI-Native 多载体顺流编辑：空白因果提示、四载体�
  assert.ok(!filled.answer.includes('低温标定参数'))
  assert.ok(filled.redline.includes('严禁'))
  assert.ok(filled.cars.includes('新一代 SU7')&&filled.cars.includes('YU7'))
- assert.ok(filled.positions.includes('零售顾问'))
  assert.ok(filled.simLen>=3)
- // 4. 切换右侧 AI 检索 Tab，检查切片鉴权标签与模拟搜问测试
- await click('edTab','ai')
- assert.match(await p.locator('#ragChunksBox').innerText(),/仅技术/)
- await p.fill('#probeQ','热泵空调')
- await click('runProbe')
- assert.match(await p.locator('#probeResult').innerText(),/命中/)
- // 5. 验证飞书云同步与 HTML 沙箱预览载体切换正常
- await click('switchCarrier','feishu')
- assert.match(await p.locator('.carrier-banner').innerText(),/飞书云文档活链接同步/)
- await click('switchCarrier','html')
- await click('loadCarrierSample','html')
- assert.equal(await p.locator('iframe.html-sandbox').count(),1)
+ // 4. 统一预览随时直达（无需填完必填项），含受限占位框与 AI 搜问前置鉴权
+ await click('openUnifiedPreview')
+ await p.selectOption('#pvActor','sales')
+ assert.match(await p.locator('.modal').innerText(),/仅技术.*已隐藏/)
+ await click('pvTab','probe')
+ await p.selectOption('#pvProbeActor','sales')
+ await p.fill('#pvProbeQ','低温标定参数')
+ await click('runPvProbe')
+ assert.match(await p.locator('#pvProbeBox').innerText(),/权限隔离|已拦截/)
+ await p.fill('#pvProbeQ','奇怪的口语新问法')
+ await click('runPvProbe')
+ await p.locator('[data-a=probeAddSimQ]').click()
+ assert.ok(await p.evaluate(()=>view.data.similarQs.includes('奇怪的口语新问法')))
+})
+
+check('U06 · 电子发票 AI 防 OCR 直灌 & 推荐岗位→知识点 6 态动态联动与冲突硬拦截',async(p,click)=>{
+ // 1. 电子发票体裁路由：自然语言摘要 + 脱敏隐藏票号 + 不误抓“不得涂改”成红线
+ await p.evaluate(()=>{edit(null,{tpl:'manual',blocks:[freshPage('<p></p>','正文内容')]});loadSourceSample('invoice')})
+ await click('aiAutofillAll')
+ const inv=await p.evaluate(()=>({
+  answer:$('#editor [name=answer]').value,
+  redline:getDraft().redline,
+  hint:view.data.aiHint
+ }))
+ assert.match(inv.answer,/电子发票.*归档件/)
+ assert.ok(inv.answer.includes('****'))
+ assert.ok(!inv.answer.includes('销售方信息统一社会信用代码'))
+ assert.equal(inv.redline,'')
+ assert.match(inv.hint,/电子发票/)
+ // 2. 推荐岗位→KP 6 态联动：切到仅技术专员进入 S1；绑 KP-P01 后去零售切交付进入 S5 冲突并硬拦截提审
+ await p.evaluate(()=>{
+  view.data=getDraft()
+  view.data.title='岗位联动冲突校验测试文档'
+  view.data.ref='测试规范'
+  view.data.positions=['技术专员']
+  view.data.kps=[]
+  render(true)
+ })
+ assert.match(await p.locator('#kpDynamicBox').innerText(),/暂未启用通用知识点体系/)
+ await p.evaluate(()=>{
+  view.data.positions=['交付专员']
+  view.data.kps=['KP-P01']
+  render(true)
+ })
+ assert.match(await p.locator('#kpDynamicBox').innerText(),/岗位与知识点冲突/)
+ await click('preflight')
+ assert.equal(await p.locator('.modal').count(),0)
+ await click('fixKpRemoveConflict')
+ assert.deepEqual(await p.evaluate(()=>view.data.kps),[])
+ await click('preflight')
+ assert.equal(await p.locator('.modal').count(),1)
 })

@@ -59,20 +59,19 @@ const rbutton=(op,icon,label,cls='outline slim',value='')=>`<button type="button
 const rselect=(id,data)=>`<select aria-label="${id}" id="${id}">${Object.entries(data).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`
 const rtools=spec=>spec.split(' ').map(t=>{if(t=='|')return '<i></i>';const [op,icon,s]=t.split(':');return rbutton(op,icon,s,'rtool')}).join('')
 
-/* ========== 统一单框连贯富文本画布（自动识别 H1/H2 标题生成目录，直接在标题维度控权） ========== */
+/* ========== 统一单框连贯富文本画布（自动识别 H1/H2 标题生成左栏目录，按需弹出标题权限） ========== */
 function richPanel(){
  return `<div class="writing-flow">
   <section class="panel unified-editor-wrap">
    <div class="sticky-toolbar-inner">
     <div class="rtbar editorbar">${rtools('undo:undo-2:撤销 redo:redo-2:重做 |')}${rselect('heading',{p:'正文',h1:'标题 1',h2:'标题 2（分节）',h3:'标题 3',h4:'标题 4'})}${rselect('fontSize',{'':'字号','12px':'12','14px':'14','16px':'16','18px':'18','22px':'22'})}${rtools('toggleBold:bold:粗体 toggleItalic:italic:斜体 toggleUnderline:underline:下划线 toggleHighlight:highlighter:高亮')}<input id="rcolor" aria-label="文字颜色" type="color" title="文字颜色" value="#f35d13">${rtools('clear:eraser:清除格式 | toggleBulletList:list:项目列表 toggleOrderedList:list-ordered:编号列表 toggleTaskList:list-checks:任务列表 toggleBlockquote:quote:引用 | link:link-2:链接 image:image-plus:插入图片 table:table-2:插入或编辑表格 source:code-xml:HTML源码')}</div>
-    <div id="activeHeadBar" class="heading-perm-bar"></div>
    </div>
    <div class="unified-paper-shell">
     <div id="paper" class="unified-paper"></div>
     <div id="headBadges" class="head-badges-layer"></div>
    </div>
    <div class="rfoot unified-foot">
-    <div class="row" style="gap:8px">${rbutton('add','plus','插入标题 (H2)','outline slim')}${rbutton('secSplit','scissors','按段拆分','outline slim')}${rbutton('demo','panels-top-left','插入示例','link subtle')}</div>
+    <div class="row" style="gap:8px">${rbutton('add','plus','插入标题 (H2)','outline slim')}${rbutton('secSplit','scissors','按段拆分','outline slim')}</div>
     <div class="row" style="gap:10px"><span id="rhelp" class="rhelp" style="margin:0"></span><small class="muted" id="nwords">0 字</small></div>
    </div>
   </section>
@@ -174,6 +173,33 @@ function detectCursorSection(){
  return Math.min(Math.max(0,found),Math.max(0,pages.length-1))
 }
 
+function closeSecPermPop(){$('#secPermPop')?.remove()}
+function openSecPermPop(idx,anchorEl){
+ closeSecPermPop()
+ const p=pages[idx]
+ if(!p||!anchorEl)return
+ const pop=document.createElement('div')
+ pop.id='secPermPop'
+ pop.className='sec-perm-pop'
+ const scopeEl=$('#editor [name=scope]')
+ const a={scope:scopeEl?scopeEl.value:'staff'}
+ pop.innerHTML=`<div class="sec-perm-pop-hd"><b>${esc((p.label||'未命名标题').slice(0,16))}</b><small class="muted">局部章节权限</small></div>`+
+  Object.entries(accessLabels).map(([k,v])=>{
+   const label=k=='inherit'&&p.parent?.length?'继承上级':v
+   const active=p.access==k
+   const willConf=conflicts(a,{...p,access:k})
+   return `<button type="button" class="sec-perm-opt ${active?'on':''}" data-sec-pick="${idx}:${k}"><span>${esc(label)}${willConf?' <em class="err">(与整篇冲突)</em>':''}</span>${active?ic('check',14):''}</button>`
+  }).join('')+
+  (p.proof?`<div class="sec-perm-pop-ft"><button type="button" class="link blueText" data-r="secProof" data-value="${idx}">${ic('eye',13)}核对 PDF 原页</button></div>`:'')
+ document.body.append(pop)
+ const rect=anchorEl.getBoundingClientRect()
+ const pw=206,ph=pop.offsetHeight||230
+ let left=rect.right+6
+ if(left+pw>innerWidth-12)left=Math.max(12,rect.left-pw-6)
+ let top=Math.min(innerHeight-ph-12,Math.max(12,rect.top-8))
+ pop.style.left=left+'px';pop.style.top=top+'px'
+}
+
 function decorateHeadings(){
  const pm=$('#paper .ProseMirror'),layer=$('#headBadges')
  if(!pm||!layer)return
@@ -186,36 +212,23 @@ function decorateHeadings(){
   const hasRule=rulesOf(p).length>0,isConf=conflicts(a,p)
   if(!hasRule&&!isConf)return ''
   const top=Math.max(4,h.offsetTop+3)
-  return `<button type="button" class="head-badge-pill ${isConf?'is-conf':''}" style="top:${top}px" data-r="jumpSec" data-value="${i}" data-sec-badge="${esc(isConf?'范围冲突':ruleName(p))}">🔒 ${esc(isConf?'范围冲突':ruleName(p))}</button>`
+  return `<button type="button" class="head-badge-pill ${isConf?'is-conf':''}" style="top:${top}px" data-sec-pop-open="${i}" data-value="${i}" data-sec-badge="${esc(isConf?'范围冲突':ruleName(p))}" title="点击调整本节可见范围">🔒 ${esc(isConf?'范围冲突':ruleName(p))}</button>`
  }).join('')
-}
-
-function renderActiveHeadBar(){
- const bar=$('#activeHeadBar')
- if(!bar)return
- const b=nowPage()
- if(!b){bar.innerHTML='';return}
- const scopeEl=$('#editor [name=scope]')
- const a={scope:scopeEl?scopeEl.value:'staff'}
- const isConf=conflicts(a,b)
- const optsHtml=Object.entries(accessLabels).map(([k,v])=>`<option value="${k}" ${b.access==k?'selected':''}>${k=='inherit'&&b.parent?.length?'继承上级':v}</option>`).join('')
- bar.innerHTML=`<div class="row" style="gap:8px;flex:1;min-width:0"><span class="sec-num">${String(cursor+1).padStart(2,'0')}</span><b class="active-head-title" title="${esc(b.label||'未命名标题')}">${esc(b.label||'未命名标题')}</b>${b.parent?.length?`<small class="muted">${esc(b.parent.map(r=>accessLabels[r]).join(' ∩ '))} ∩</small>`:''}</div><div class="row" style="gap:6px">${ic('lock-keyhole',14)}<span class="muted" style="font-size:12px">本标题权限</span><select class="sec-rule" data-sec-rule="${cursor}" aria-label="当前标题可见范围">${optsHtml}</select>${isConf?tag('范围冲突','red'):''}${b.proof?rbutton('secProof','eye','核对原页','link blueText',cursor):''}</div>`
 }
 
 function refreshList(){
  const scopeEl=$('#editor [name=scope]')
  const a={scope:scopeEl?scopeEl.value:'staff'}
- if($('#countPages'))$('#countPages').innerHTML=tag(pages.length+' 个标题'+(pages.filter(p=>rulesOf(p).length).length?' · '+pages.filter(p=>rulesOf(p).length).length+' 处设限':''),'blue')
+ const restrictedCnt=pages.filter(p=>rulesOf(p).length).length
+ if($('#countPages'))$('#countPages').innerHTML=`<small class="muted">${pages.length} 节${restrictedCnt?' · '+restrictedCnt+' 设限':''}</small>`
  if($('#pageList'))$('#pageList').innerHTML=pages.map((p,i)=>{
   const isConf=conflicts(a,p),hasRule=rulesOf(p).length>0
-  const optsHtml=Object.entries(accessLabels).map(([k,v])=>`<option value="${k}" ${p.access==k?'selected':''}>${k=='inherit'&&p.parent?.length?'继承上级':v}</option>`).join('')
-  return `<div class="toc-sec-item ${i==cursor?'chosen':''} ${isConf?'conflict':''}">
-   <button type="button" class="toc-sec-btn" data-r="jumpSec" data-value="${i}"><span>${String(i+1).padStart(2,'0')}</span><b>${esc(p.label||'未命名标题')}</b></button>
-   <div class="toc-sec-perm">${ic('lock-keyhole',12)}<select class="toc-rule-sel ${hasRule?'is-set':''}" data-sec-rule="${i}" aria-label="标题 ${i+1} 权限">${optsHtml}</select>${isConf?'<span class="toc-conf">冲突</span>':''}</div>
+  return `<div class="toc-sec-item ${i==cursor?'chosen':''} ${isConf?'conflict':''} ${hasRule?'has-rule':''}">
+   <button type="button" class="toc-sec-btn" data-r="jumpSec" data-value="${i}"><span>${String(i+1).padStart(2,'0')}</span><b title="${esc(p.label||'未命名标题')}">${esc(p.label||'未命名标题')}</b></button>
+   <button type="button" class="toc-lock-btn ${hasRule?'is-set':''} ${isConf?'is-conf':''}" data-sec-pop-open="${i}" title="${hasRule?'当前：'+esc(ruleName(p))+'（点击修改）':'设置本节局部权限'}" aria-label="设置第 ${i+1} 节权限">${ic('lock-keyhole',12)}${hasRule?`<span>${esc(isConf?'冲突':ruleName(p))}</span>`:''}</button>
   </div>`
  }).join('')
- if($('#rhelp'))$('#rhelp').innerHTML=ic('shield-check',15)+(richInvalid({...a,blocks:pages})?'<span class="err">标红标题存在范围冲突，请在标题权限中调整</span>':'输入 H1/H2 标题自动生成目录，可按标题独立设置可见范围')
- renderActiveHeadBar()
+ if($('#rhelp'))$('#rhelp').innerHTML=richInvalid({...a,blocks:pages})?`<span class="err">${ic('triangle-alert',14)} 有标题与整篇密级冲突，请点右侧锁标调整</span>`:''
  decorateHeadings()
  if(typeof updateEditorAiWidgets==='function')updateEditorAiWidgets()
 }
@@ -354,6 +367,19 @@ function richAction(op,v){
 
 document.addEventListener('mousedown',e=>{if(e.target.closest('.editorbar button'))e.preventDefault()})
 document.addEventListener('click',e=>{
+ const pick=e.target.closest('[data-sec-pick]')
+ if(pick){
+  const [idx,rule]=pick.dataset.secPick.split(':')
+  if(pages[+idx]){pages[+idx].access=rule;dirty=true;refreshList()}
+  closeSecPermPop();return
+ }
+ const openPop=e.target.closest('[data-sec-pop-open]')
+ if(openPop&&isOwner()){
+  e.stopPropagation()
+  openSecPermPop(+openPop.dataset.secPopOpen,openPop)
+  return
+ }
+ if(!e.target.closest('#secPermPop'))closeSecPermPop()
  const el=e.target.closest('[data-r]')
  if(el&&isOwner())return richAction(el.dataset.r,el.dataset.value)
 })

@@ -54,12 +54,38 @@ const maySeePage=p=>{
 }
 const noticeVisible=n=>(n.recipient!=null?n.recipient===db.person:!n.actor||n.actor==whoAmI())&&(!n.id||canRead(doc(n.id)))&&(!n.page||maySeePage(n.page))&&(!n.course||canStudy(classOf(n.course))&&n.person===db.person)
 const scopeTag=a=>a.recalled?tag('已熔断下架','red'):isExpired(a)?tag('已过期','red'):release(a)?tag('对外卡片已发布','teal'):a.internalOnly?tag('仅内部锁定','orange'):tag('对内 · '+scopeNames[scopeOf(a)],isRestricted(a)?'purple':'gray')
+const ACL_TIERS=[
+ {v:'staff_pub',scope:'staff',internalOnly:false,label:'全员可读 · 允许转对客',short:'全员 · 可对客',tip:'全体内部员工可见；发布后可由总部二次编写并审核对外客户卡片。'},
+ {v:'staff_int',scope:'staff',internalOnly:true,label:'全员可读 · 仅内部严禁对客',short:'全员 · 仅内部',tip:'全体员工可读，已锁定为内部执行规范，禁止转为对外卡片或对客复制。'},
+ {v:'manager',scope:'manager',internalOnly:true,label:'管理专享 · 仅店长与总部',short:'仅店长与总部',tip:'仅门店店长与总部运营可见（晨会带教/管理口径），不对一线普通员工公开。'},
+ {v:'tech',scope:'tech',internalOnly:true,label:'技术专享 · 仅技术专员',short:'仅技术',tip:'仅技术专员可读，总部与客服默认不可见，严禁外流与普通培训。'},
+ {v:'support',scope:'support',internalOnly:true,label:'客服专享 · 仅客服专员',short:'仅客服',tip:'仅客服专员可读，总部与技术默认不可见，严禁外流与普通培训。'},
+ {v:'joint',scope:'joint',internalOnly:true,label:'联合专享 · 技术与客服',short:'技术与客服',tip:'技术专员与客服专员联合可读，总部默认不可见，严禁对外发布。'}
+]
+function aclValueOf(a){
+ const sc=scopeOf(a)
+ if(sc==='staff')return a?.internalOnly?'staff_int':'staff_pub'
+ return ACL_TIERS.some(t=>t.v===sc)?sc:'staff_pub'
+}
+function parseAclValue(v){
+ const found=ACL_TIERS.find(t=>t.v===v)
+ if(found)return {scope:found.scope,internalOnly:found.internalOnly}
+ if(v==='staff')return {scope:'staff',internalOnly:false}
+ if(Object.hasOwn(scopeNames,v))return {scope:v,internalOnly:v!=='staff'}
+ return {scope:'staff',internalOnly:false}
+}
+function aclTip(v){
+ const found=ACL_TIERS.find(t=>t.v===v)
+ return found?found.tip:scopeTip(v)
+}
 const scopePick=a=>{
- const list=isHQ()?Object.keys(scopeNames):[whoAmI(),'joint']
- return `<div class="field"><span>内部正文可见范围</span><select name="scope" data-k="scope">${list.map(k=>`<option value="${k}" ${scopeOf(a)==k?'selected':''}>对内 · ${scopeNames[k]}</option>`).join('')}</select></div><div id="scopeTip" class="muted spacing">${scopeTip(isHQ()?scopeOf(a):isRestricted(a)?a.scope:whoAmI())}</div>`
+ const allowed=isHQ()?ACL_TIERS:ACL_TIERS.filter(t=>t.v===whoAmI()||t.v==='joint')
+ const cur=allowed.some(t=>t.v===aclValueOf(a))?aclValueOf(a):allowed[0].v
+ const parsed=parseAclValue(cur)
+ return `<div class="field"><span>密级与可见范围</span><select name="aclTier" data-k="aclTier">${allowed.map(t=>`<option value="${t.v}" ${cur===t.v?'selected':''}>${t.label}</option>`).join('')}</select><input type="hidden" name="scope" value="${parsed.scope}"><input type="hidden" name="internalOnly" value="${parsed.internalOnly?'1':''}"></div><div id="scopeTip" class="muted" style="font-size:11.5px;margin-top:4px;line-height:1.45">${aclTip(cur)}</div>`
 }
 function scopeTip(k){
- if(k=='staff')return '默认仅对内。对外内容须在发布后单独编写和复核，换版后旧卡自动停用。'
+ if(k=='staff')return '全体内部员工可见；发布后可由总部二次编写并审核对外客户卡片。'
  if(k=='manager')return '仅门店店长与总部可见（用于晨会带教、运营红线或管理口径），不对一线普通员工公开。'
  return '仅匹配专业岗位可读。禁止进入对客展示、对外导出和普通培训。总部不自动获得专业资料阅读权。'
 }
@@ -96,7 +122,7 @@ function accessInit(){
   tplData:{symptom:'需跨组复测或分级回访的复杂内部个案。',env:'内部测试/回访记录系统（脱敏）',cause:'待复测验证。',workaround:'先记录脱敏摘要并约定下次回复时间。',escalation:'按技术与客服联合复盘流程流转。'},
   srcType:'总部直发',customerType:'通用',internalOnly:true,regionNotes:{},roleNotes:{},past:[],hits:0,down:0,recalled:false,recallReason:''
  })
- add(123,'tech','技术排查记录与版本复现模板','版本复现 专项复测 星云复测','先建立脱敏复现记录，保留出现条件、复现频率和版本差异。',['建立基线｜记录演示设备的系统版本与复现前提。','记录现象｜分开描述预期表现与实际表现，不填写真实设备标识。','技术回看｜复测完成后形成可公开的结论草案，另行复核。'],'技术支持组','ops-spec',['技术专员'],['KP-A01'])
+ add(123,'tech','技术排查记录与版本复现模板','版本复现 专项复测 星云复测','先建立脱敏复现记录，保留出现条件、复现频率和版本差异。',['建立基线｜记录演示设备的系统版本与复现前提。','记录现象｜分开描述预期表现与实际表现，不填写真实设备标识。','技术回看｜复测完成后形成可公开的结论草案，另行复核。'],'技术支持组','ops-spec',['技术专员'],[])
  add(124,'support','客服回访分级与内部会商记录','回访分级 客服会商 回访演练','先核实客户诉求，区分一般咨询和需会商的个案，保留下一次回复时间。',['记录诉求｜使用脱敏摘要，省略真实客户信息。','内部会商｜需要跨团队跟进时先明确核实人，再记录联系安排。','回复确认｜对客回复仅使用单独发布的材料。'],'客户支持组','ops-spec',['客服专员'],['KP-A01'])
  add(125,'joint','技术与客服联合复盘模板','联合复盘 联合会诊','客服整理脱敏诉求，技术补充复测结论。两组共同确认可对外表述的边界。',['问题归类｜区分个案与共性问题。','联合核对｜核对事件摘要、软件版本和待确认条件。'],'技术与客户支持组','ops-spec',['技术专员','客服专员'],['KP-A01'])
  for(const [id,title] of [[101,'新一代 SU7 Pro 的标称续航怎么看？'],[112,'YU7 到店体验可以关注哪些空间？'],[113,'SU7 Ultra 需要核对哪些选装？'],[117,'在哪里预约试驾？'],[103,'为什么还没收到 OTA 升级通知？'],[120,'怎样确认手机互联支持情况？'],[122,'辅助驾驶能代替驾驶员吗？'],[126,'选装 20 英寸轮毂后续航怎么看？']]){

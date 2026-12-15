@@ -189,15 +189,20 @@ function linkerCandidates(){
    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(d.label,'orange')}${tag(d.published!==false?'已上架':'待上架',d.published!==false?'teal':'orange')}</div><h4>${esc(d.title)}</h4><p class="muted">客户画像：${esc(d.role)} · 依据 KB-${d.k}</p>${d.turns.map((t,i)=>`<p style="margin:4px 0"><b>回合 ${i+1}：</b>“${esc(t[0])}”<br><span class="muted">必说点：${t[1].map(x=>esc(x[0])).join('、')}</span></p>`).join('')}</div>`
   }))
  }else{
-  all=db.kps.map(k=>{
+  const edPos=mode=='edit_kps'?getEditorPositionsLive():null
+  const validSet=edPos?new Set(db.kps.filter(k=>(k.positions||[]).some(p=>edPos.includes(p))).map(k=>k.id)):null
+  const pool=mode=='edit_kps'&&validSet?db.kps.filter(k=>validSet.has(k.id)||selected.has(k.id)):db.kps
+  all=pool.map(k=>{
    const a=kpAssets(k.id)
+   const isConf=mode=='edit_kps'&&validSet&&!validSet.has(k.id)
+   const sysName=typeof kpSystemOf==='function'?kpSystemOf(k):k.domain
    return {
-    id:k.id,title:`${k.id} · ${k.name}`,badge:k.domain,badgeColor:'purple',
-    meta:`岗位：${k.positions.join('、')} · ${a.docs.length}知 / ${a.cls.length}课 / ${a.qs.length}题 / ${a.drills.length}演`,
-    filterKey:k.domain,
-    searchText:k.id+k.name+k.domain+k.positions.join(' ')+a.docs.map(d=>d.title).join(' '),
+    id:k.id,title:`${k.id} · ${k.name}`,badge:isConf?'⚠ 与当前岗位冲突':sysName,badgeColor:isConf?'red':'purple',
+    meta:`适用岗位：${k.positions.join('、')} · ${a.docs.length}知 / ${a.cls.length}课 / ${a.qs.length}题 / ${a.drills.length}演`,
+    filterKey:isConf?'冲突项':sysName,
+    searchText:k.id+k.name+k.domain+sysName+k.positions.join(' ')+a.docs.map(d=>d.title).join(' '),
     snippetField:'已挂知识',snippetHtml:a.docs.length?highlightText(a.docs.map(d=>d.title).join(' / ').slice(0,85),q):'<span class="muted">暂未挂载知识</span>',
-    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(k.id,'purple')}${tag(k.domain,'blue')}</div><h4>${esc(k.name)}</h4><p class="muted">适用车型：${esc(k.cars.join('/'))} · 达标线：${k.passScore} 分</p><div><b>已挂载 (${a.docs.length}知 · ${a.qs.length}题 · ${a.drills.length}演)：</b>${a.docs.slice(0,4).map(d=>`<p style="margin:3px 0">· KB-${d.id} ${esc(d.title)}</p>`).join('')||'<p class="muted">暂无</p>'}</div></div>`
+    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(k.id,'purple')}${tag(sysName,'blue')}${isConf?tag('与当前所选岗位不匹配，请取消勾选','red'):''}</div><h4>${esc(k.name)}</h4><p class="muted">适用岗位：${esc(k.positions.join('、'))} · 适用车型：${esc(k.cars.join('/'))}</p><div><b>已挂载 (${a.docs.length}知 · ${a.qs.length}题 · ${a.drills.length}演)：</b>${a.docs.slice(0,4).map(d=>`<p style="margin:3px 0">· KB-${d.id} ${esc(d.title)}</p>`).join('')||'<p class="muted">暂无</p>'}</div></div>`
    }
   })
  }
@@ -293,7 +298,11 @@ function bindKpDocsModal(kpId){openLinker('kp_docs',kpId)}
 function bindKpCoursesModal(kpId){openLinker('kp_courses',kpId)}
 function bindKpQsModal(kpId){openLinker('kp_questions',kpId)}
 function bindKpDrillsModal(kpId){openLinker('kp_drills',kpId)}
-function pickDocKpModal(){openLinker('edit_kps',null)}
+function pickDocKpModal(){
+ const pos=typeof getEditorPositionsLive==='function'?getEditorPositionsLive():(view.data?.positions||[])
+ if(!pos.length)return toast('请先选择「推荐适用岗位」，再动态匹配对应知识点')
+ openLinker('edit_kps',null)
+}
 function manageDocKpModal(docId){openLinker('doc_kps',docId)}
 
 function newKpModal(){
