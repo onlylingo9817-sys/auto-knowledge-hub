@@ -143,7 +143,7 @@ test('PDF 指定页面和 HTML 导入后可再编辑，保存与重新打开保�
   await p.fill('#pasteBox','<h1>示例</h1><p>交付资料</p><img src="https://example.org/picture.png">')
   await p.click('[data-import=parse]')
   await p.click('[data-import=commit]')
-  await p.locator('.ProseMirror').click()
+  await p.locator('#pageList .toc-sec-btn').last().click()
   await p.keyboard.insertText('修订')
   await p.click('[data-a=draft]')
   await p.reload()

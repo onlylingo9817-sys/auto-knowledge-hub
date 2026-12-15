@@ -46,7 +46,7 @@ function desk(){
   return `<div class="record"><div><div class="row">${statusTag(a.status)}${tag(GRANULARITIES[a.granularity||'standard'].short,GRANULARITIES[a.granularity||'standard'].color)}${scopeTag(a)}<b>${esc(a.title||'未命名知识')}</b></div><div class="muted">KB-${a.id} · v${esc(a.v)} · ${esc(folderName(a.folder))} · ${esc(a.type)} · ${esc(a.date)}${a.end?' · 有效至 '+a.end:''}</div>${a.recalled?'<p class="err">🚨 熔断原因 · '+esc(a.recallReason)+'</p>':''}${!liveDoc&&a.note?'<p>修订说明 · '+esc(a.note)+'</p>':''}${!liveDoc&&a.reason?'<p class="err">退回意见 · '+esc(a.reason)+'</p>':''}</div><div class="row">${pending?btn('audit','审核','circle-check','light',a.id):liveDoc?row(btn('versions','版本','','link subtle',a.id),isExpiring(a)||isExpired(a)?btn('renew30','续期30天','calendar-clock','light slim',a.id):'',valid(a)?btn('recall','熔断','','link err',a.id):'',valid(a)?btn('archive','归档','','link subtle',a.id):'',btn('edit',byId(a.id)?'查看修订':a.archived||a.recalled?'恢复修订':'修订','pencil-line','outline',a.id)):btn('edit','继续编辑','pencil-line','outline',a.id)}</div></div>`}).join(''):empty('没有符合条件的内容','可以切换状态或清空搜索关键字。')
 
  const rightMain=`<section class="panel" style="min-width:0"><div class="filters">${filterBar(audit?['待审核','已退回']:['全部','草稿','待审核','已退回','已发布','已过期','已熔断','已归档'],byFolder,tab)}<div class="row">${btn('mgLayout','','table-2','mini '+(layout=='table'?'selected':''),'table','表格视图')}${btn('mgLayout','','list','mini '+(layout=='card'?'selected':''),'card','卡片视图')}</div></div>
- <div class="toolbar-sub"><div class="row"><select aria-label="按模板筛选" data-k="tplFilter"><option value="全部模板" ${(view.tplFilter||'全部模板')=='全部模板'?'selected':''}>全部模板</option>${TEMPLATE_LIST.map(t=>`<option value="${t.id}" ${view.tplFilter==t.id?'selected':''}>${t.badge}</option>`).join('')}</select><select aria-label="按粒度筛选" data-k="gran"><option value="全部粒度" ${gran=='全部粒度'?'selected':''}>全部粒度</option>${Object.entries(GRANULARITIES).map(([k,v])=>`<option value="${k}" ${gran==k?'selected':''}>${v.short}</option>`).join('')}</select>${pick('m',['全部车型',...models],m,'按车型筛选')}${pick('pos',['全部岗位',...ALL_POS_NAMES],pos,'按岗位筛选')}</div><form class="inlineform" data-f="words">${input('q',words,'搜标题 / 正文内容 / 编号')}<button aria-label="筛选">${ic('search')}</button></form></div>
+ <div class="toolbar-sub"><div class="row"><select aria-label="按模板筛选" data-k="tplFilter"><option value="全部模板" ${(view.tplFilter||'全部模板')=='全部模板'?'selected':''}>全部模板</option>${TEMPLATE_LIST.map(t=>`<option value="${t.id}" ${view.tplFilter==t.id?'selected':''}>${t.badge}</option>`).join('')}</select><select aria-label="按粒度筛选" data-k="gran"><option value="全部粒度" ${gran=='全部粒度'?'selected':''}>全部粒度</option>${Object.entries(GRANULARITIES).map(([k,v])=>`<option value="${k}" ${gran==k?'selected':''}>${v.short}</option>`).join('')}</select>${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}</div><form class="inlineform" data-f="words">${input('q',words,'搜标题 / 正文内容 / 编号')}<button aria-label="筛选">${ic('search')}</button></form></div>
  ${bulkBar}${layout=='table'?tableView:cardView}${pg.barHtml}</section>`
 
  const treePane=audit?'':catalogTreePanel({selected:folder,docsPool:allItems,canCreateFolder:true,mode:'list'})
@@ -170,11 +170,11 @@ function editor(){
     </div>
     <div class="kbs-tagrow">
      <span class="kbs-taglbl">* 适用车型</span>
-     <div class="checkgrid" style="margin:0">${CAR_OPTIONS.map(c=>`<label class="chkchip"><input type="checkbox" name="car_${esc(c)}" data-k="editCar" value="${esc(c)}" ${cars.includes(c)?'checked':''}>${esc(c)}</label>`).join('')}</div>
+     <div style="flex:1;min-width:220px">${cascadePickerHtml('edCars',CAR_TREE,cars,'car_','选择适用车型（支持多级分组）…','editCar')}</div>
     </div>
     <div class="kbs-tagrow">
      <span class="kbs-taglbl">* 适用岗位</span>
-     <div class="checkgrid" style="margin:0">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="pos_${esc(p)}" ${pos.includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>
+     <div style="flex:1;min-width:220px">${cascadePickerHtml('edPos',POS_TREE,pos,'pos_','选择适用岗位（支持按岗群多选）…','editPos')}</div>
     </div>
     <div class="kbs-tagrow">
      <span class="kbs-taglbl">关联知识点</span>
@@ -196,12 +196,12 @@ function editor(){
 
   <!-- 右侧 28% 极简 3 张卡：目录 / 相似问 / 知识配置 -->
   <div class="kbs-side">
-   <!-- 1. 章节锚点目录卡（点击平滑滚动定位） -->
+   <!-- 1. 自动识别标题目录与标题级权限控制卡 -->
    <section class="panel kbs-card">
-    <div class="between"><b>📑 目录</b><div class="row" style="gap:6px"><span id="countPages"></span>${rbutton('add','plus','加一节','link blueText')}</div></div>
+    <div class="between"><b>📑 目录与标题权限</b><div class="row" style="gap:6px"><span id="countPages"></span>${rbutton('add','plus','加标题','link blueText')}</div></div>
     <div id="pageList" style="margin:10px 0"></div>
     <div class="between" style="border-top:1px solid var(--line);padding-top:8px">
-     <small class="muted">点击目录定位章节</small>
+     <small class="muted">按 H1/H2 自动识别，可按标题设权</small>
      ${btn('applyTplSkeleton','套用模板骨架','panels-top-left','link blueText')}
     </div>
    </section>

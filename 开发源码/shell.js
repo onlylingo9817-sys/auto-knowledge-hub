@@ -6,10 +6,37 @@ const go=(p,label=names[p],icon='',cls='')=>btn('go',label,icon,cls,p)
 const tag=(s,c='gray')=>`<span class="tag ${c}">${esc(s)}</span>`
 const opts=(list,v)=>list.map(k=>`<option ${k==v?'selected':''}>${esc(k)}</option>`).join('')
 const pick=(name,list,value,label=name)=>`<select aria-label="${label}" data-k="${name}">${opts(list,value)}</select>`
+const pickTree=(name,tree,value,allLabel,label=name)=>`<select aria-label="${esc(label)}" data-k="${name}"><option value="${esc(allLabel)}" ${value==allLabel?'selected':''}>${esc(allLabel)}</option>${tree.filter(g=>g.id!=='all').map(g=>`<optgroup label="${esc(g.name)}">${g.items.map(it=>`<option value="${esc(it.v)}" ${value==it.v?'selected':''}>${esc(it.label)}</option>`).join('')}</optgroup>`).join('')}</select>`
 const empty=(title,sub='',action='')=>`<div class="empty">${ic('inbox',35)}<b>${title}</b><span>${sub}</span>${action}</div>`
 const row=(...things)=>`<div class="row">${things.join('')}</div>`
 const section=(title,content,more='',cls='')=>`<section class="panel ${cls}"><div class="sectionhead"><h3>${title}</h3>${more}</div>${content}</section>`
 const pageHead=(t,sub,cta='')=>`<div class="pagehead"><div><h1>${t}</h1><div class="muted">${sub}</div></div>${cta}</div>`
+
+// 通用多级分组级联多选器（支持搜索、一级分组全选、二级勾选、已选标签药丸）
+function cascadePickerHtml(id,tree,selected,namePrefix,placeholder='请选择…',dataK=''){
+ const sel=new Set(selected||[])
+ const allItems=tree.flatMap(g=>g.items)
+ const pills=[...sel].map(v=>{
+  const item=allItems.find(x=>x.v===v)
+  return `<span class="cas-pill">${esc(item?item.label:v)}<button type="button" data-cas-rm="${esc(id)}:${esc(v)}" title="移除">×</button></span>`
+ }).join('')
+ return `<div class="cas-wrap" data-cas-id="${esc(id)}">
+  <div class="cas-trigger" data-cas-toggle="${esc(id)}" tabindex="0">
+   <div class="cas-pills">${pills||`<span class="muted">${esc(placeholder)}</span>`}</div>
+   <span class="cas-caret">${sel.size?`<em>${sel.size}</em>`:''}${ic('chevron-down',15)}</span>
+  </div>
+  <div class="cas-pop" id="cas_${esc(id)}" hidden>
+   <div class="cas-search">${ic('search',14)}<input type="text" data-cas-q="${esc(id)}" placeholder="搜索分类或名称…"></div>
+   <div class="cas-groups">${tree.map(g=>{
+    const gAll=g.items.every(x=>sel.has(x.v))
+    return `<div class="cas-grp" data-cas-grp="${esc(g.id)}">
+     <label class="cas-grp-head"><input type="checkbox" data-cas-all="${esc(id)}:${esc(g.id)}" ${gAll?'checked':''}><b>${esc(g.name)}</b><small>${g.items.length}</small></label>
+     <div class="cas-items">${g.items.map(it=>`<label class="cas-item" data-cas-label="${esc(g.name+' '+it.label+' '+it.v)}"><input type="checkbox" name="${esc(namePrefix+it.v)}" value="${esc(it.v)}" ${dataK?'data-k="'+esc(dataK)+'"':''} data-cas-item="${esc(id)}:${esc(g.id)}" ${sel.has(it.v)?'checked':''}><span>${esc(it.label)}</span></label>`).join('')}</div>
+    </div>`
+   }).join('')}</div>
+  </div>
+ </div>`
+}
 const brand=`<div class="brand"><svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true"><rect x="0" y="0" width="36" height="36" rx="10.5" fill="#ff6600"/><path fill="white" d="M6.8 11.5h10q5.7 0 5.7 5.7v7.4h-3.6V17q0-2.2-2.5-2.2h-6v9.8H6.8zm6.1 5.8h3.5v7.3h-3.5zM25 11.5h3.7v13.1H25z"/></svg><b>知擎知识与培训</b></div>`
 
 function badgeFor(p){
@@ -46,7 +73,7 @@ function side(){
  const curModId=moduleOfPage(view.p)
  const curMod=TOP_MODULES.find(m=>m.id==curModId)||TOP_MODULES[0]
  const visMods=visibleTopModules()
- let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',compare:'models',check:'work',trouble:'lib',course:'learn',edit:'manage'})[view.p]||view.p
+ let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',compare:'models',check:'work',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects'})[view.p]||view.p
  const visItems=curMod.items.filter(([p])=>maySeePage(p))
  const mobileSwitch=visMods.length>1?`<div class="side-mod-switch">${visMods.map(m=>btn('switchModule',m.label,m.icon,m.id==curModId?'active':'',m.id)).join('')}</div>`:''
  return `<aside>${brand}${mobileSwitch}<div class="side-scroll"><div class="navgroup"><small>${curMod.label}</small>${visItems.map(([p,icon])=>{const n=badgeFor(p);return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,names[p])}).join('')}</div></div><div class="side-bottom side-pair">${isHQ()?btn('go','<span>方案</span>','book-open-text',view.p=='plan'?'active':'','plan','方案说明'):''}${btn('go','<span>指南</span>','circle-question-mark',view.p=='guide'?'active':'','guide','演示指南')}</div><div class="profile" data-a="roleDialog" title="切换岗位身份"><span class="avatar">${roles[whoAmI()][0][0]}</span><div><b>${roles[whoAmI()][0]}</b><small>${roles[whoAmI()][3]} · 切换身份</small></div>${ic('chevrons-up-down',15)}</div></aside>`
@@ -62,7 +89,7 @@ function header(){
 
 function footnav(){return `<nav class="footnav">${[['home','house','工作台'],['lib','library-big','知识'],['ai','sparkles','AI 搜问'],['learn','book-marked','学习'],['more','menu','更多']].map(([p,i,n])=>btn(p=='more'?'menu':'go',n,i,view.p==p?'current':'',p)).join('')}</nav>`}
 
-const renderers={home,access:accessPage,coach:coachingPage,work,learn:learning,training,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,compare,check:checklist,trouble,manage:desk,review:desk,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,projects:projectsPage,signoff:signoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,config:configPage}
+const renderers={home,access:accessPage,coach:coachingPage,work,learn:learning,training,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,config:configPage}
 
 function render(keep=false){
  if(typeof rt!=='undefined'&&rt){rt.destroy();rt=null}

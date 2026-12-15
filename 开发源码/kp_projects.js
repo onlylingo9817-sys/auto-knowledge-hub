@@ -457,9 +457,7 @@ function addRem(f){
  },()=>{closeModal();render(true);toast('已下发补训任务 '+id)})
 }
 
-function newProjModal(seed={}){
- openModal('新建学习项目',`<form data-f="addProject"><input type="hidden" name="topicId" value="${esc(seed.topicId||'')}">${field('项目名称 *',input('name',seed.name||'','例如：2026 Q4 商政权益与试驾红线通关营'))}${field('培训类型 *',`<select name="ptype" data-k="ptype">${TRAIN_TYPES.map(t=>`<option value="${t}">${t}</option>`).join('')}</select>`)}<div class="twocol">${field('报名类型',select('psignup',['指派制','报名制'],'指派制'))}${field('对照方式',`<select name="prel">${Object.entries(REL_METHOD).map(([k,v])=>`<option value="${k}">${k} ${v.n}（可信度${v.trust}）</option>`).join('')}</select>`)}</div><div class="twocol">${field('下发开始',input('pstart',today(),'','date'))}${field('报名名额（报名制填）',input('pquota','0','','number'))}</div>${field('绑定业务目标指标 *',input('goalName',seed.goalName||(db.indicators?.[0]?.name||'门店一线口径一次答对率')))}<div class="twocol">${field('当前基线 (%)',input('base','70','','number'))}${field('目标值 (%)',input('target','92','','number'))}</div>${field('关联知识点（多选）',`<div class="checkgrid">${db.kps.map(k=>`<label class="chkchip"><input type="checkbox" name="pkp_${k.id}" ${(seed.kps||['KP-P01']).includes(k.id)?'checked':''}>${k.id} · ${esc(k.name.slice(0,10))}</label>`).join('')}</div>`)}${field('覆盖岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="ppos_${esc(p)}" ${(seed.positions||['零售顾问','试驾专员']).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}<div class="twocol">${field('报名审批人',select('approver',['门店店长','总部运营'],'门店店长'))}${field('截止日期',input('due',new Date(Date.parse(today())+10*864e5).toISOString().slice(0,10),'','date'))}</div><label class="row spacing"><input type="checkbox" name="hasOffline" checked>包含线下班次（启用报名审批、分班发布与签到结业）</label><button class="primary full spacing">创建并开放报名</button></form>`,true)
-}
+function newProjModal(seed={}){return openProjectForm(seed)}
 function addProject(f,formEl){
  if(!f.name.trim())return toast('请填写项目名称')
  const kps=db.kps.map(k=>k.id).filter(id=>formEl.querySelector(`input[name="pkp_${id}"]`)?.checked)
@@ -527,15 +525,64 @@ function trendSvg(p){
  </svg><div class="row muted" style="font-size:12px"><span><b style="color:#f35d13">━</b> 参训门店（${p.goal.base}% → ${p.goal.current}%）</span><span><b style="color:#9aa7bb">┅</b> 对照组</span><span><b style="color:#0cad8f">┅</b> 目标线</span></div>`
 }
 
+/* ---------- 4. 员工 5 维双圈能力雷达图 + 人员与效果大盘 ---------- */
+function evalDimsOf(){return db.evalDims?.length?db.evalDims:DEFAULT_EVAL_DIMS}
+function personRadarItems(idx){
+ const dims=evalDimsOf()
+ const scores=db.readiness?.[idx]?.scores||{}
+ const field=db.fieldScores?.[idx]||{}
+ const rdyVal=calcReadiness(idx).val
+ return dims.map(d=>{
+  const kpVals=d.kps.map(k=>scores[k]).filter(v=>v!=null)
+  const outer=kpVals.length?Math.round(kpVals.reduce((a,b)=>a+b,0)/kpVals.length):(rdyVal!=null?rdyVal:Math.max(60,(field[d.dk]||74)+6))
+  const inner=field[d.dk]!=null?Math.round(field[d.dk]):Math.max(55,outer-6)
+  const gap=outer-inner>=15
+  return {dk:d.dk,label:d.name,weight:d.weight,val:outer,innerVal:inner,target:d.target||76,gap}
+ })
+}
+function groupRadarItems(indices){
+ const dims=evalDimsOf()
+ const all=indices.map(personRadarItems)
+ return dims.map((d,i)=>{
+  const outAvg=all.length?Math.round(all.reduce((s,r)=>s+r[i].val,0)/all.length):0
+  const inAvg=all.length?Math.round(all.reduce((s,r)=>s+r[i].innerVal,0)/all.length):0
+  return {dk:d.dk,label:d.name,weight:d.weight,val:outAvg,innerVal:inAvg,target:d.target||76,gap:outAvg-inAvg>=15}
+ })
+}
+function renderDualRadarSvg(items,opt={}){
+ const n=items.length,W=opt.w||300,H=opt.h||260,cx=W/2,cy=H/2+4,R=opt.r||86
+ if(!n)return '<p class="muted">暂无评价维度</p>'
+ const pt=(i,v)=>{const a=-Math.PI/2+i*2*Math.PI/n,rr=R*Math.max(0,Math.min(100,v))/100;return [+(cx+rr*Math.cos(a)).toFixed(1),+(cy+rr*Math.sin(a)).toFixed(1)]}
+ const grid=[25,50,75,100].map(g=>`<polygon points="${items.map((_,i)=>pt(i,g).join(',')).join(' ')}" fill="none" stroke="#e9edf4" stroke-width="1"/>`).join('')
+ const axes=items.map((_,i)=>{const p=pt(i,100);return `<line x1="${cx}" y1="${cy}" x2="${p[0]}" y2="${p[1]}" stroke="#e9edf4"/>`}).join('')
+ const tgt=`<polygon points="${items.map((it,i)=>pt(i,it.target).join(',')).join(' ')}" fill="none" stroke="#98a2b3" stroke-width="1.3" stroke-dasharray="4 3"/>`
+ const outer=`<polygon points="${items.map((it,i)=>pt(i,it.val).join(',')).join(' ')}" fill="rgba(43,111,224,.12)" stroke="#2b6fe0" stroke-width="1.8"/>`
+ const inner=`<polygon points="${items.map((it,i)=>pt(i,it.innerVal).join(',')).join(' ')}" fill="rgba(243,93,19,.22)" stroke="#f35d13" stroke-width="2.2"/>`
+ const dots=items.map((it,i)=>{
+  const a=-Math.PI/2+i*2*Math.PI/n,cos=Math.cos(a)
+  const p=pt(i,it.innerVal),lp=pt(i,116)
+  const anchor=cos>0.25?'start':cos<-0.25?'end':'middle'
+  return `<circle cx="${p[0]}" cy="${p[1]}" r="${it.gap?4.3:3.2}" fill="${it.gap?'#d94342':'#f35d13'}"/><text x="${lp[0]}" y="${lp[1]}" font-size="11.5" fill="${it.gap?'#c8323a':'#4f5e75'}" font-weight="${it.gap?'700':'500'}" text-anchor="${anchor}" dominant-baseline="middle">${esc(it.label)}</text>`
+ }).join('')
+ return `<div class="radar-box"><svg viewBox="-30 -10 ${W+60} ${H+20}" style="width:100%;max-width:${W+16}px;height:auto">${grid}${axes}${tgt}${outer}${inner}${dots}</svg><div class="radar-legend"><span><i style="background:#2b6fe0"></i>学/考掌握度（蓝外圈）</span><span><i style="background:#f35d13"></i>实战开口分（橙内圈）</span><span><i style="background:#98a2b3"></i>全城标尺（虚线）</span></div></div>`
+}
+function dimScoreTableHtml(items){
+ return `<div class="tblwrap"><table class="cms-table radar-tbl"><thead><tr><th>能力维度</th><th style="width:54px">权重</th><th style="width:56px">学/考</th><th style="width:56px">实战</th><th style="width:54px">标尺</th><th style="width:82px">诊断</th></tr></thead><tbody>${items.map(it=>`<tr><td><b>${esc(it.label)}</b></td><td><small class="muted">${it.weight}%</small></td><td><b style="color:#2b6fe0">${it.val}</b></td><td><b style="color:${it.gap?'#d94342':'#f35d13'}">${it.innerVal}</b></td><td><small class="muted">${it.target}</small></td><td>${it.gap?tag('凹角预警','red'):it.innerVal>=it.target?tag('达标','teal'):tag('待提升','orange')}</td></tr>`).join('')}</tbody></table></div>`
+}
+
 function openPersonModal(idx){
  const p=people[idx]
  if(!p)return
  const rdy=calcReadiness(idx)
+ const radar=personRadarItems(idx)
+ const concave=radar.filter(x=>x.gap)
+ const capScore=Math.round(radar.reduce((s,x)=>s+x.innerVal*x.weight,0)/Math.max(1,radar.reduce((s,x)=>s+x.weight,0)))
  const mis=(db.mistakes?.[idx]||[]).filter(m=>!m.fixed)
  const ens=db.enrollments.filter(e=>e.person==idx)
  const rems=(db.remedials||[]).filter(r=>r.person==idx)
  openModal(`人员档案 · ${p[0]}（${p[1]}）`,
-  `<div class="between wrap spacing"><div><div class="row">${tag(p[1],'blue')}${tag(p[3]||'全国','gray')}<small class="muted">${esc(p[2]||'')} · 入职 ${p[4]||'-'} 天</small></div></div><div class="row">${btn('newRemForPerson','指派补训','plus','primary slim',idx)}${canCoachManage()?btn('asPerson','切换学员视角','arrow-right','outline slim',idx):''}</div></div>`+
+  `<div class="between wrap spacing"><div><div class="row">${tag(p[1],'blue')}${tag(p[3]||'全国','gray')}${tag('实战综合 '+capScore+' 分',capScore>=75?'teal':'orange')}<small class="muted">${esc(p[2]||'')} · 入职 ${p[4]||'-'} 天</small></div></div><div class="row">${btn('newRemForPerson','指派补训','plus','primary slim',idx)}${canCoachManage()?btn('asPerson','切换学员视角','arrow-right','outline slim',idx):''}</div></div>`+
+  `<div class="subcard spacing"><h4>5 维双圈能力雷达与各维度评分</h4><div class="radar-grid spacing" style="margin-bottom:0">${renderDualRadarSvg(radar,{w:270,h:238,r:82})}${dimScoreTableHtml(radar)}</div>${concave.length?`<div class="warn" style="margin-top:10px">凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论学考已达标但现场实战偏低（差 ≥15 分），建议安排情景演练或入店带教。</div>`:''}</div>`+
   `<div class="subcard spacing"><h4>各知识点就绪度（均值：${rdy.val!=null?rdy.val+' 分':'待诊断'}）</h4>${rdy.items.length?rdy.items.map(x=>`<div style="margin-top:8px"><div class="between"><span>${tag(x.kid,'purple')} ${esc(x.kp.name)}</span><b>${x.val} / ${x.kp.passScore} 分</b></div><div class="progress"><i style="width:${x.val}%;background:${x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'}"></i></div></div>`).join(''):'<p class="muted" style="margin-top:6px">尚未完成岗位诊断测</p>'}</div>`+
   `<div class="twocol">`+
   `<div class="subcard"><h4>未巩固错题 (${mis.length})</h4>${mis.length?mis.map(m=>{const q=db.diagQuestions.find(x=>x.id==m.qid);return `<p style="font-size:12.5px;margin-top:6px">${tag(m.kp,'red')} ${esc(q?.q||m.qid)}</p>`}).join(''):'<p class="muted" style="margin-top:6px">暂无未巩固错题</p>'}</div>`+
@@ -584,8 +631,10 @@ function statsPage(){
   const careCnt=rows.filter(r=>r.care).length
   const filtered=rows.filter(r=>(pPos=='全部'||r.pos==pPos)&&(!onlyCare||r.care)&&(!pq||norm(r.name+r.pos+r.store+r.city).includes(pq)))
   const pg=paginate(filtered,'pplPg',10)
+  const grpRadar=groupRadarItems(filtered.map(r=>r.idx))
   body=`<div class="kpis"><section class="panel"><div class="muted">全部人员</div><h1>${rows.length}</h1><small>覆盖 ${new Set(rows.map(r=>r.store)).size} 家门店/中心</small></section><section class="panel"><div class="muted">需重点关注</div><h1 style="color:#d94342">${careCnt}</h1><small>就绪度未达标 / 有错题 / 补训中</small></section><section class="panel"><div class="muted">已测平均分</div><h1>${Math.round(rows.filter(r=>r.rdy!=null).reduce((s,r)=>s+r.rdy,0)/Math.max(1,rows.filter(r=>r.rdy!=null).length))} 分</h1><small>达标线 ${db.cfg?.passScore||80} 分</small></section><section class="panel"><div class="muted">在训补学项</div><h1>${(db.remedials||[]).filter(r=>!r.done).length}</h1><small>按人 × KP 核销</small></section></div>`+
-  section('人员与岗位就绪度明细',`<div class="between wrap" style="margin-bottom:12px"><div class="row"><select data-k="pplPos" aria-label="岗位筛选"><option value="全部" ${pPos=='全部'?'selected':''}>全部岗位</option>${ALL_POS_NAMES.map(x=>`<option ${x==pPos?'selected':''}>${esc(x)}</option>`).join('')}</select>${btn('togglePplCare',onlyCare?'✓ 仅看需关注':'仅看需关注','','chip '+(onlyCare?'selected':''))}</div><form class="inlineform" data-f="pplSearch">${input('q',view.pplQ||'','搜姓名、门店或城市')}<button aria-label="搜索">${ic('search')}</button></form></div>`+(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th>姓名 / 岗位</th><th>门店与城市</th><th style="width:110px">就绪度</th><th style="width:105px">未巩固错题</th><th style="width:105px">待核销补训</th><th style="width:175px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td><button type="button" class="person-chip" data-a="openPerson" data-v="${r.idx}">${esc(r.name)}</button><div class="muted" style="font-size:12px">${esc(r.pos)} · 入职 ${r.hire} 天</div></td><td><div>${esc(r.store)}</div><small class="muted">${esc(r.city)}</small></td><td>${r.rdy!=null?tag(r.rdy+' 分',r.rdy>=(db.cfg?.passScore||80)?'teal':r.rdy>=65?'orange':'red'):tag('待诊断','gray')}</td><td>${r.mis?tag(r.mis+' 题','red'):'<span class="muted">0</span>'}</td><td>${r.rem?tag(r.rem+' 项','orange'):'<span class="muted">0</span>'}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${btn('openPerson','档案','eye','outline slim',r.idx)}${isOwner()||isManager()?btn('newRemForPerson','补训','plus','light slim',r.idx):''}</div></td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂无匹配人员')))
+  section('群体 5 维双圈能力雷达与维度评分',`<div class="radar-grid">${renderDualRadarSvg(grpRadar,{w:300,h:255,r:88})}${dimScoreTableHtml(grpRadar)}</div>`,isHQ()?btn('goCfgDims','调整维度权重','settings-2','link blueText'):'')+
+  section('人员与岗位就绪度明细',`<div class="between wrap" style="margin-bottom:12px"><div class="row">${pickTree('pplPos',POS_TREE,pPos,'全部岗位','按岗位筛选')}${btn('togglePplCare',onlyCare?'✓ 仅看需关注':'仅看需关注','','chip '+(onlyCare?'selected':''))}</div><form class="inlineform" data-f="pplSearch">${input('q',view.pplQ||'','搜姓名、门店或城市')}<button aria-label="搜索">${ic('search')}</button></form></div>`+(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th>姓名 / 岗位</th><th>门店与城市</th><th style="width:110px">就绪度</th><th style="width:105px">未巩固错题</th><th style="width:105px">待核销补训</th><th style="width:175px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td><button type="button" class="person-chip" data-a="openPerson" data-v="${r.idx}">${esc(r.name)}</button><div class="muted" style="font-size:12px">${esc(r.pos)} · 入职 ${r.hire} 天</div></td><td><div>${esc(r.store)}</div><small class="muted">${esc(r.city)}</small></td><td>${r.rdy!=null?tag(r.rdy+' 分',r.rdy>=(db.cfg?.passScore||80)?'teal':r.rdy>=65?'orange':'red'):tag('待诊断','gray')}</td><td>${r.mis?tag(r.mis+' 题','red'):'<span class="muted">0</span>'}</td><td>${r.rem?tag(r.rem+' 项','orange'):'<span class="muted">0</span>'}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${btn('openPerson','档案与雷达','eye','outline slim',r.idx)}${isOwner()||isManager()?btn('newRemForPerson','补训','plus','light slim',r.idx):''}</div></td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂无匹配人员')))
  }else{
   const mq=norm(view.misQ||'')
   const allEntries=Object.entries(db.mistakes||{}).flatMap(([pIdx,list])=>list.map(m=>({...m,person:+pIdx})))

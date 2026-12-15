@@ -50,11 +50,13 @@ function calcReadiness(personIdx=db.person){
 function learning(){
  const count=mine().length,pending=pendingCourses().length
  const rdy=calcReadiness(db.person)
+ const radar=personRadarItems(db.person),concave=radar.filter(x=>x.gap)
  const myMistakes=(db.mistakes?.[db.person]||[]).filter(m=>!m.fixed)
  const myProjs=(db.projects||[]).filter(p=>p.status!='已结项'&&(p.positions.includes(current()[1])||isHQ()))
- return pageHead('我的学习','查看待学课程、岗位诊断、错题本与学习项目。',row(learnerControl(),btn('openDiag','岗位诊断测','gauge','light'),go('coach','接待陪练','messages-square','primary')))+
+ return pageHead('我的学习','查看双圈能力雷达、岗位诊断、错题本、补训与必修课程。',row(learnerControl(),btn('openDiag','岗位诊断测','gauge','light'),go('coach','情景演练','messages-square','primary')))+
  signoffBannerHtml()+
- `<div class="zonebanner z1"><div><h1>${current()[0]}（${current()[1]}）· ${rdy.val!=null?'岗位就绪度 '+rdy.val+' 分':'待完成首次诊断测'}</h1><p>${pending?'还有 '+pending+' 门必修课待完成，':''}${myMistakes.length?'错题本有 '+myMistakes.length+' 道题待巩固。':'当前必修与错题状态良好！'}</p><div class="row">${pending?btn('course','继续必修课','circle-play','primary',pendingCourses()[0].id):btn('openDiag','开始诊断测','gauge','primary')}${myMistakes.length?btn('openMistakes','巩固错题本 ('+myMistakes.length+')','book-open','outline'):''}${canCoachManage()?go('training','培训与晨会管理','chart-column-big','outline'):''}</div></div>${art(0)}</div>`+
+ `<div class="zonebanner z1"><div><h1>${current()[0]}（${current()[1]}）· ${rdy.val!=null?'岗位就绪度 '+rdy.val+' 分':'待完成首次诊断测'}</h1><p>${pending?'还有 '+pending+' 门必修课待完成，':''}${myMistakes.length?'错题本有 '+myMistakes.length+' 道题待巩固。':'当前必修与错题状态良好！'}</p><div class="row">${pending?btn('course','继续必修课','circle-play','primary',pendingCourses()[0].id):btn('openDiag','开始诊断测','gauge','primary')}${myMistakes.length?btn('openMistakes','巩固错题本 ('+myMistakes.length+')','book-open','outline'):''}${canCoachManage()?go('training','入店辅导与晨会','chart-column-big','outline'):''}</div></div>${art(0)}</div>`+
+ section('我的 5 维双圈能力雷达与各维度评分',`<div class="radar-grid">${renderDualRadarSvg(radar,{w:285,h:248,r:84})}${dimScoreTableHtml(radar)}</div>`+(concave.length?`<div class="warn" style="margin-top:10px">凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论已过关但实战开口得分偏低，建议立即开展情景演练。${go('coach','去情景演练 →','','link blueText')}</div>`:''))+
  `<div class="twocol">`+
  section('🎯 岗位就绪度与提升清单',rdy.items.length?rdy.items.map(x=>{
   const st=x.pass?tag('已过关','teal'):x.val>=65?tag('接近达标','orange'):tag('待提升','red')

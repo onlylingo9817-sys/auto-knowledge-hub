@@ -290,6 +290,17 @@ function handle(act,v){
  case 'toggleIndicator':{const ind=(db.indicators||[]).find(x=>x.id==v);if(ind){ind.on=!ind.on;save();toast(ind.on?'已启用指标':'已停用指标')};break}
  case 'newIndicatorModal':return newIndicatorModal()
  case 'newTypeModal':return newTypeModal()
+ case 'goCfgDims':return nav('config',{cfgSub:'dims'})
+ case 'pfJump':$('#pf_'+v)?.scrollIntoView({behavior:'smooth',block:'start'});return
+ case 'pfType':applyPfType(v);break
+ case 'pfSub':applyPfType(pfDraft.type,v);break
+ case 'pfPlus':if(pfDraft){const step=pfDraft.goalDir=='低'?-Number(v):Number(v);pfDraft.goalTarget=Math.max(0,Math.min(100,+(Number(pfDraft.goalBase||70)+step).toFixed(1)))};break
+ case 'pfTile':{const [mi,ni]=v.split(':').map(Number);const n=pfDraft.modules[mi].nodes[ni];if(n.rel=='无'){const sp=NODE_KINDS.find(x=>x.k==n.k);n.rel=n.k=='signup'?'线下班次培训':(sp?.subs?.[1]||'有')}pfDraft.openTile=(pfDraft.openTile&&pfDraft.openTile[0]==mi&&pfDraft.openTile[1]==ni)?null:[mi,ni];pfDraft.modDirty=true;break}
+ case 'pfNodeRel':{const [mi,ni,...r]=v.split(':'),rel=r.join(':');pfDraft.modules[+mi].nodes[+ni].rel=rel;pfDraft.modDirty=true;break}
+ case 'pfResetMod':if(pfDraft){pfDraft.modDirty=false;pfDraft.modules=defaultModulesForType(pfDraft.type,pfDraft.sub);pfDraft.openTile=null;toast('已恢复该类型推荐模块')};break
+ case 'pfAddMod':if(pfDraft){pfDraft.modules.push({...defaultModulesForType(pfDraft.type,pfDraft.sub)[0],name:'学习模块 '+(pfDraft.modules.length+1)});pfDraft.modDirty=true};break
+ case 'pfDelMod':if(pfDraft&&pfDraft.modules.length>1){pfDraft.modules.splice(+v,1);pfDraft.openTile=null;pfDraft.modDirty=true};break
+ case 'submitProjectForm':return submitProjectForm()
  case 'statSub':view.statSub=v;break
  case 'openPerson':return openPersonModal(+v)
  case 'togglePplCare':view.pplCare=!view.pplCare;view.pplPg=1;break
@@ -335,6 +346,23 @@ function handle(act,v){
 }
 
 document.addEventListener('click',event=>{
+ const casRm=event.target.closest('[data-cas-rm]')
+ if(casRm){
+  event.stopPropagation()
+  const [cid,val]=casRm.dataset.casRm.split(':')
+  const pop=$('#cas_'+cid)
+  const box=pop?.querySelector(`input[data-cas-item][value="${CSS.escape(val)}"]`)
+  if(box){box.checked=false;box.dispatchEvent(new Event('change',{bubbles:true}))}
+  return
+ }
+ const casTg=event.target.closest('[data-cas-toggle]')
+ if(casTg){
+  const cid=casTg.dataset.casToggle,pop=$('#cas_'+cid)
+  $$('.cas-pop').forEach(p=>{if(p!==pop)p.hidden=true})
+  if(pop){pop.hidden=!pop.hidden;if(!pop.hidden)pop.querySelector('input[type=text]')?.focus()}
+  return
+ }
+ if(!event.target.closest('.cas-wrap'))$$('.cas-pop').forEach(p=>p.hidden=true)
  if(linkerState){
   const pv=event.target.closest('[data-lk-prev]')
   if(pv){const id=pv.dataset.lkPrev;linkerState.previewId=linkerState.previewId==id?null:id;renderLinkerModal();return}
@@ -373,7 +401,12 @@ document.addEventListener('submit',e=>{
  if(f=='addRem')return addRem(x)
  if(f=='addIndicator')return addIndicator(x)
  if(f=='addTrainType')return addTrainType(x)
- if(f=='saveCfg'){if(!isHQ()||!Number.isInteger(+x.diagCount)||+x.diagCount<1||+x.passScore<1||+x.passScore>100)return toast('请填写正整数题量及 1 至 100 分的达标线');db.cfg.passScore=+x.passScore||80;db.cfg.expWarn=+x.expWarn||14;db.cfg.diagCount=+x.diagCount||5;save();render(true);return toast('配置已保存')}
+ if(f=='saveEvalDims'){
+  if(!isHQ())return toast('仅总部运营可修改评价维度')
+  db.evalDims=evalDimsOf().map(d=>({...d,weight:Math.max(0,+x['wt_'+d.dk]||d.weight),target:Math.max(0,Math.min(100,+x['tg_'+d.dk]||d.target))}))
+  save();render(true);return toast('能力评价维度配置已保存')
+ }
+ if(f=='saveCfg'){if(!isHQ()||!Number.isInteger(+x.diagCount)||+x.diagCount<1||+x.passScore<1||+x.passScore>100)return toast('请填写正整数题量及 1 至 100 分的达标线');db.cfg.passScore=+x.passScore||80;db.cfg.expWarn=+x.expWarn||14;db.cfg.diagCount=+x.diagCount||5;if(x.limit)db.cfg.limit=+x.limit||10;save();render(true);return toast('配置已保存')}
  if(f=='createSignoff')return createSignoff(x,e.target)
  if(f=='addTopic')return addTopic(x)
  if(f=='addKp')return addKp(x)
@@ -402,6 +435,22 @@ document.addEventListener('submit',e=>{
  }
 })
 document.addEventListener('input',e=>{
+ if(e.target.dataset.casQ){
+  const cid=e.target.dataset.casQ,q=norm(e.target.value),pop=$('#cas_'+cid)
+  pop?.querySelectorAll('.cas-grp').forEach(g=>{
+   let any=false
+   g.querySelectorAll('.cas-item').forEach(it=>{const hit=!q||norm(it.dataset.casLabel||'').includes(q);it.hidden=!hit;if(hit)any=true})
+   g.hidden=!any
+  })
+  return
+ }
+ if(pfDraft&&e.target.dataset.pf&&['INPUT','TEXTAREA'].includes(e.target.tagName)&&e.target.type!=='checkbox'&&e.target.type!=='radio'){
+  pfDraft[e.target.dataset.pf]=e.target.value;return
+ }
+ if(pfDraft&&e.target.dataset.pfModname!=null){pfDraft.modules[+e.target.dataset.pfModname].name=e.target.value;pfDraft.modDirty=true;return}
+ if(pfDraft&&e.target.dataset.pfNode&&['INPUT','TEXTAREA'].includes(e.target.tagName)&&e.target.type!=='checkbox'){
+  const [mi,ni,prop]=e.target.dataset.pfNode.split(':');pfDraft.modules[+mi].nodes[+ni][prop]=e.target.value;pfDraft.modDirty=true;return
+ }
  if(e.target.id=='lkSearch'&&linkerState){
   const pos=e.target.selectionStart
   linkerState.q=e.target.value;linkerState.pg=1;renderLinkerModal()
@@ -416,8 +465,49 @@ document.addEventListener('input',e=>{
   const next=$(`[data-k="${k}"]`);if(next){next.focus();next.setSelectionRange(pos,pos)}
  }
 })
+function refreshCascadeTrigger(cid){
+ const wrap=document.querySelector(`.cas-wrap[data-cas-id="${cid}"]`),pop=$('#cas_'+cid)
+ if(!wrap||!pop)return
+ const checked=[...pop.querySelectorAll('input[data-cas-item]:checked')]
+ pop.querySelectorAll('input[data-cas-all]').forEach(gBox=>{
+  const gid=gBox.dataset.casAll.split(':')[1]
+  const all=[...pop.querySelectorAll(`input[data-cas-item="${cid}:${gid}"]`)]
+  gBox.checked=all.length>0&&all.every(x=>x.checked)
+ })
+ const pillsEl=wrap.querySelector('.cas-pills'),caretEl=wrap.querySelector('.cas-caret')
+ if(pillsEl)pillsEl.innerHTML=checked.length?checked.map(x=>`<span class="cas-pill">${esc(x.closest('label')?.querySelector('span')?.textContent||x.value)}<button type="button" data-cas-rm="${esc(cid)}:${esc(x.value)}" title="移除">×</button></span>`).join(''):'<span class="muted">请选择…</span>'
+ if(caretEl)caretEl.innerHTML=(checked.length?`<em>${checked.length}</em>`:'')+ic('chevron-down',15)
+}
 document.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,v=el.value
+ if(el.dataset.casAll){
+  const [cid,gid]=el.dataset.casAll.split(':'),pop=$('#cas_'+cid)
+  pop?.querySelectorAll(`input[data-cas-item="${cid}:${gid}"]`).forEach(box=>{box.checked=el.checked})
+  refreshCascadeTrigger(cid)
+  if(cid=='pfPos'&&pfDraft){pfDraft.positions=[...pop.querySelectorAll('input[data-cas-item]:checked')].map(x=>x.value);render(true)}
+  if(cid=='edCars'||cid=='edPos')dirty=true
+  return
+ }
+ if(el.dataset.casItem){
+  const [cid]=el.dataset.casItem.split(':'),pop=$('#cas_'+cid)
+  if(cid=='edCars'){
+   if(v=='全车系'&&el.checked)pop.querySelectorAll('input[data-cas-item]').forEach(b=>{if(b.value!='全车系')b.checked=false})
+   else if(v!='全车系'&&el.checked){const allB=pop.querySelector('input[data-cas-item][value="全车系"]');if(allB)allB.checked=false}
+  }
+  refreshCascadeTrigger(cid)
+  if(cid=='pfPos'&&pfDraft){pfDraft.positions=[...pop.querySelectorAll('input[data-cas-item]:checked')].map(x=>x.value);render(true)}
+  if(cid=='edCars'||cid=='edPos')dirty=true
+  return
+ }
+ if(pfDraft){
+  if(el.dataset.pfTopic){const tp=(db.topicsPool||[]).find(x=>x.id==v);pfDraft.topicId=v;if(tp){pfDraft.name=tp.title;pfDraft.kps=[tp.kp];pfDraft.positions=[...tp.positions];pfDraft.goalMain=tp.metric.split(/\s+/)[0]||pfDraft.goalMain};render(true);return}
+  if(el.dataset.pf){pfDraft[el.dataset.pf]=el.type==='checkbox'?el.checked:el.dataset.pf=='finishType'?+v:v;if(el.tagName==='SELECT'||el.type==='checkbox'||el.type==='radio'||el.type==='date')render(true);return}
+  if(el.dataset.pfReg){const r=el.dataset.pfReg;pfDraft.regions=el.checked?[...new Set([...pfDraft.regions,r])]:pfDraft.regions.filter(x=>x!=r);render(true);return}
+  if(el.dataset.pfAux){const a=el.dataset.pfAux;pfDraft.goalAux=el.checked?[...new Set([...pfDraft.goalAux,a])]:pfDraft.goalAux.filter(x=>x!=a);render(true);return}
+  if(el.dataset.pfKp){const kid=el.dataset.pfKp;pfDraft.kps=el.checked?[...new Set([...pfDraft.kps,kid])]:pfDraft.kps.filter(x=>x!=kid);render(true);return}
+  if(el.dataset.pfGray!=null){pfDraft.grayOn=el.dataset.pfGray=='1';render(true);return}
+  if(el.dataset.pfNode){const [mi,ni,prop]=el.dataset.pfNode.split(':');pfDraft.modules[+mi].nodes[+ni][prop]=el.type==='checkbox'?el.checked:v;pfDraft.modDirty=true;if(el.tagName==='SELECT'||el.type==='checkbox')render(true);return}
+ }
  if(linkerState){
   if(el.dataset.lkToggle){const id=el.dataset.lkToggle;if(el.checked)linkerState.selected.add(id);else linkerState.selected.delete(id);renderLinkerModal();return}
   if(el.id=='lkFilter'){linkerState.filter=v;linkerState.pg=1;renderLinkerModal();return}

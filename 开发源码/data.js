@@ -11,7 +11,13 @@ const teams=['产品营销部','交付运营部','服务支持部','总部运营
 const zones=['卖点话术 · 政策权益','交付流程 · 验车清单','用车指导 · 售后备件','运营规范 · 治理复训']
 const models=['新一代 SU7','YU7','SU7 Ultra','第一代 SU7'],modelName=m=>m
 const CAR_OPTIONS=['全车系','新一代 SU7','YU7','SU7 Ultra','第一代 SU7']
+const CAR_TREE=[
+ {id:'all',name:'通用范围',items:[{v:'全车系',label:'全车系通用'}]},
+ {id:'sedan',name:'轿车系列',items:[{v:'新一代 SU7',label:'新一代 SU7'},{v:'第一代 SU7',label:'第一代 SU7（历史款）'},{v:'SU7 Ultra',label:'SU7 Ultra（性能版）'}]},
+ {id:'suv',name:'SUV 系列',items:[{v:'YU7',label:'小米 YU7'}]}
+]
 const AREAS=['全国','上海','杭州','北京','深圳','广州','成都','西安']
+const REGION_LIST=['华东','华北','华南','西南','西北']
 const CUSTOMER_TYPES=['通用','个人本人','委托代办','单位企业']
 const SRC_TYPES=['总部直发','政策同步','飞书导入','PDF/课件解析','客服KBS同步','一线盲区沉淀']
 
@@ -28,6 +34,19 @@ const POSITIONS=[
  {k:'manager',name:'门店店长',dept:3,group:'门店管理'}
 ]
 const ALL_POS_NAMES=POSITIONS.map(p=>p.name)
+const POS_TREE=[
+ {id:'front',name:'一线执行',items:POSITIONS.filter(p=>p.group=='一线执行').map(p=>({v:p.name,label:p.name}))},
+ {id:'expert',name:'专业维护',items:POSITIONS.filter(p=>p.group=='专业维护').map(p=>({v:p.name,label:p.name}))},
+ {id:'mgr',name:'门店管理',items:POSITIONS.filter(p=>p.group=='门店管理').map(p=>({v:p.name,label:p.name}))}
+]
+// V6 员工能力 5 大评价维度（蓝外圈=学/考掌握度，橙内圈=实战开口/行为得分，灰虚线=全城标尺）
+const DEFAULT_EVAL_DIMS=[
+ {dk:'d1',name:'场景化讲车',weight:16,target:76,kps:['KP-P01','KP-P02']},
+ {dk:'d2',name:'客户探需',weight:16,target:74,kps:['KP-P01','KP-S01']},
+ {dk:'d3',name:'顾虑应对',weight:20,target:75,kps:['KP-S01','KP-A01','KP-B01']},
+ {dk:'d4',name:'邀约与推进',weight:24,target:78,kps:['KP-T01','KP-D01']},
+ {dk:'d5',name:'合规与执行',weight:24,target:82,kps:['KP-T01','KP-D02','KP-O01']}
+]
 
 // 三层知识粒度：微知识 QA / 标准知识 / 资料课件
 const GRANULARITIES={
@@ -493,8 +512,22 @@ function initial(){
   {id:'IND-04',name:'AI 搜问盲区率',src:'知识库检索日志',cat:'lrn',formula:'未命中提问 ÷ 总提问数',dir:'低',target:8,on:true}
  ]
 
+ const evalDims=structuredClone(DEFAULT_EVAL_DIMS)
+ const fieldScores={
+  0:{d1:58,d2:64,d3:56,d4:79,d5:88},
+  1:{d1:82,d2:78,d3:80,d4:92,d5:90},
+  2:{d1:74,d2:70,d3:62,d4:76,d5:84},
+  3:{d1:62,d2:60,d3:58,d4:64,d5:75},
+  4:{d1:78,d2:72,d3:85,d4:74,d5:88},
+  5:{d1:76,d2:80,d3:84,d4:75,d5:86},
+  6:{d1:88,d2:86,d3:85,d4:90,d5:94},
+  7:{d1:76,d2:74,d3:72,d4:82,d5:68},
+  8:{d1:72,d2:81,d3:76,d4:78,d5:80},
+  9:{d1:70,d2:68,d3:64,d4:72,d5:82}
+ }
+
  return {
-  docs,review,tickets,kps,topicsPool,signoffs,signLogs,projects,enrollments,storeCoaching,diagQuestions,readiness,mistakes,drills,remedials,indicators,
+  docs,review,tickets,kps,topicsPool,signoffs,signLogs,projects,enrollments,storeCoaching,diagQuestions,readiness,mistakes,drills,remedials,indicators,evalDims,fieldScores,
   customFolders:[],
   huddleVotes:{},
   fav:[102,108,112,127],
@@ -593,10 +626,10 @@ const popular=['SU7 Pro 续航是多少？','新一代 SU7 选装 20寸轮毂续
 const names={
  access:'可见范围',coach:'情景演练',work:'业务交接',learn:'我的学习',course:'场景训练',
  training:'入店辅导与晨会',home:'工作台',ai:'AI 搜问',lib:'知识中心',models:'车型库',fav:'我的收藏',
- manage:'内容管理',review:'审核发布',ticket:'反馈与到期',stats:'人员与效果',plan:'方案说明',
+ manage:'内容管理',review:'审核发布',catalogCfg:'目录与标签',ticket:'反馈与到期',stats:'人员与效果',plan:'方案说明',
  detail:'知识详情',edit:'编辑知识',compare:'车型对比',check:'交付清单',trouble:'服务排查',
  zone:'业务专区',recent:'最近浏览',inbox:'消息中心',guide:'演示指南',search:'搜索结果',
- kp:'知识点与备料',projects:'学习项目',signoff:'定向必签',
+ kp:'知识点与备料',projects:'学习项目',projectForm:'新建学习项目',signoff:'定向必签',
  trainHome:'培训工作台',topics:'课题池',publish:'上架发布',config:'配置中心'
 }
 
@@ -605,13 +638,13 @@ const TOP_MODULES=[
  {id:'workhub',label:'工作台',icon:'layout-dashboard',home:'home',
   items:[['home','layout-dashboard'],['ai','sparkles'],['lib','library-big'],['models','car-front'],['work','clipboard-check'],['learn','book-marked'],['coach','messages-square']]},
  {id:'gov',label:'知识治理',icon:'shield-check',home:'manage',
-  items:[['manage','files'],['review','circle-check-big'],['signoff','badge-check'],['access','shield-check'],['ticket','inbox']]},
+  items:[['manage','files'],['review','circle-check-big'],['catalogCfg','list-tree'],['signoff','badge-check'],['access','shield-check'],['ticket','inbox']]},
  {id:'train',label:'培训',icon:'award',home:'trainHome',
   items:[['trainHome','compass'],['topics','lightbulb'],['kp','network'],['publish','cloud-upload'],['projects','briefcase-business'],['training','award'],['stats','chart-no-axes-combined'],['config','settings-2']]}
 ]
 
 function moduleOfPage(p){
- const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',compare:'models',check:'work',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage'})[p]||p
+ const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',compare:'models',check:'work',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects'})[p]||p
  for(const m of TOP_MODULES){if(m.items.some(([k])=>k==mapped))return m.id}
  return 'workhub'
 }

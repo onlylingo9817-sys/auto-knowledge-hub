@@ -34,7 +34,7 @@ function check(name, run) {
 
 const BASE_WORK_PAGES = ['home','ai','lib','models','work','learn','coach']
 const EXPECTED_ROLE_PAGES = {
-  hq: [...BASE_WORK_PAGES,'manage','review','signoff','access','ticket','trainHome','topics','kp','publish','projects','training','stats','config'],
+  hq: [...BASE_WORK_PAGES,'manage','review','catalogCfg','signoff','access','ticket','trainHome','topics','kp','publish','projects','training','stats','config'],
   manager: [...BASE_WORK_PAGES,'signoff','access','ticket','trainHome','topics','kp','projects','training','stats'],
   tech: [...BASE_WORK_PAGES,'manage','review','signoff','access','ticket','trainHome','topics','kp','publish','projects','training','stats'],
   support: [...BASE_WORK_PAGES,'manage','review','signoff','access','ticket','trainHome','topics','kp','publish','projects','training','stats'],
@@ -133,8 +133,10 @@ check('R05 · 修订并发布 SOP 后，不应同时显示已替换的旧步骤�
     edit(111)
     return doc(111).steps[0].split('｜')[1]
   })
-  await p.click('[data-sec-body="1"]')
-  await p.locator('.ProseMirror').fill('先核验工单，再分类转派给当日审核人。')
+  await p.evaluate(() => {
+    const html = rt.getHTML().replace(/<ol>[\s\S]*?<\/ol>/, '<p>先核验工单，再分类转派给当日审核人。</p>')
+    rt.commands.setContent(html)
+  })
   await click('preflight')
   await click('submit')
   await click('audit',111)
@@ -634,4 +636,39 @@ check('A01 · 总部运营与零售顾问陈晓的学员档案彻底隔离',asyn
  assert.equal(after.hqPos,'总部运营')
  assert.equal(after.hqScore,100)
  assert.deepEqual(after.salesReadiness,beforeSales)
+})
+
+check('U02 · 统一单框编辑器自动识别标题并支持标题维度控权',async p=>{
+ await p.evaluate(()=>edit(101))
+ const headCount=await p.locator('#pageList .toc-sec-item').count()
+ assert.ok(headCount>=2)
+ await p.selectOption('#pageList [data-sec-rule="1"]','tech')
+ const fact=await p.evaluate(()=>[
+  pages[1].access,
+  $('#headBadges .head-badge-pill[data-value="1"]')?.getAttribute('data-sec-badge')
+ ])
+ assert.deepEqual(fact,['tech','仅技术'])
+})
+
+check('U03 · 独立全页新建学习项目（含类型联动与线下报名分班）可发布落地',async(p,click)=>{
+ await p.evaluate(()=>openProjectForm())
+ assert.equal(await p.evaluate(()=>view.p),'projectForm')
+ await click('pfType','新人训')
+ await p.fill('[name=pf_name]','2026 冬季新人认证全页测试营')
+ await click('submitProjectForm')
+ const created=await p.evaluate(()=>db.projects[0])
+ assert.equal(created.name,'2026 冬季新人认证全页测试营')
+ assert.equal(created.type,'新人训')
+ assert.equal(created.hasOffline,true)
+ assert.equal(created.signup,'报名制')
+})
+
+check('U04 · 员工 5 维双圈能力雷达在人员大盘、个人档案与我的学习正常渲染',async(p,click)=>{
+ await p.evaluate(()=>nav('stats',{statSub:'people'}))
+ assert.ok(await p.locator('.radar-box svg polygon').count()>=5)
+ await click('openPerson','0')
+ assert.ok(await p.locator('.modal .radar-box svg polygon').count()>=5)
+ await p.locator('.modal [data-a=close]').click()
+ await p.evaluate(()=>{switchActor('sales');nav('learn')})
+ assert.ok(await p.locator('.radar-box svg polygon').count()>=5)
 })

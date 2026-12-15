@@ -49,7 +49,7 @@ const maySeePage=p=>{
  if(['manage','review','edit','publish'].includes(p))return isOwner()
  if(['kp','projects','signoff','training','trainHome','topics'].includes(p))return isOwner()||isManager()
  if(['stats','ticket'].includes(p))return isHQ()||isManager()||isExpert()
- if(['plan','config'].includes(p))return isHQ()
+ if(['plan','config','catalogCfg','projectForm'].includes(p))return isHQ()
  return true
 }
 const noticeVisible=n=>(n.recipient!=null?n.recipient===db.person:!n.actor||n.actor==whoAmI())&&(!n.id||canRead(doc(n.id)))&&(!n.page||maySeePage(n.page))&&(!n.course||canStudy(classOf(n.course))&&n.person===db.person)

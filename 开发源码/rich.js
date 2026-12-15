@@ -59,15 +59,70 @@ const rbutton=(op,icon,label,cls='outline slim',value='')=>`<button type="button
 const rselect=(id,data)=>`<select aria-label="${id}" id="${id}">${Object.entries(data).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`
 const rtools=spec=>spec.split(' ').map(t=>{if(t=='|')return '<i></i>';const [op,icon,s]=t.split(':');return rbutton(op,icon,s,'rtool')}).join('')
 
-/* ========== 上下连贯的多分节文档画布（点击任意章节卡片原地编辑，不再切换隐藏！） ========== */
+/* ========== 统一单框连贯富文本画布（自动识别 H1/H2 标题生成目录，直接在标题维度控权） ========== */
 function richPanel(){
  return `<div class="writing-flow">
-  <div class="panel sticky-toolbar">
-   <div class="rtbar editorbar">${rtools('undo:undo-2:撤销 redo:redo-2:重做 |')}${rselect('heading',{p:'正文',h1:'标题 1',h2:'标题 2',h3:'标题 3',h4:'标题 4'})}${rselect('fontSize',{'':'字号','12px':'12','14px':'14','16px':'16','18px':'18','22px':'22','28px':'28'})}${rtools('toggleBold:bold:粗体 toggleItalic:italic:斜体 toggleUnderline:underline:下划线 toggleStrike:strikethrough:删除线 toggleHighlight:highlighter:高亮')}<input id="rcolor" aria-label="文字颜色" type="color" title="文字颜色" value="#f35d13">${rtools('clear:eraser:清除格式 | left:text-align-start:左对齐 center:text-align-center:居中 right:text-align-end:右对齐 toggleBulletList:list:项目列表 toggleOrderedList:list-ordered:编号列表 toggleTaskList:list-checks:任务列表 toggleBlockquote:quote:引用 setHorizontalRule:separator-horizontal:分隔线 | link:link-2:链接 image:image-plus:插入图片 table:table-2:插入或编辑表格 source:code-xml:HTML源码')}</div>
-  </div>
-  <div id="secStream" class="sec-stream"></div>
-  <div class="between wrap"><div class="row">${rbutton('add','plus','添加新章节','outline')}${rbutton('demo','panels-top-left','插入混排示例','link subtle')}</div><span id="rhelp" class="rhelp" style="margin:0"></span></div>
+  <section class="panel unified-editor-wrap">
+   <div class="sticky-toolbar-inner">
+    <div class="rtbar editorbar">${rtools('undo:undo-2:撤销 redo:redo-2:重做 |')}${rselect('heading',{p:'正文',h1:'标题 1',h2:'标题 2（分节）',h3:'标题 3',h4:'标题 4'})}${rselect('fontSize',{'':'字号','12px':'12','14px':'14','16px':'16','18px':'18','22px':'22','28px':'28'})}${rtools('toggleBold:bold:粗体 toggleItalic:italic:斜体 toggleUnderline:underline:下划线 toggleStrike:strikethrough:删除线 toggleHighlight:highlighter:高亮')}<input id="rcolor" aria-label="文字颜色" type="color" title="文字颜色" value="#f35d13">${rtools('clear:eraser:清除格式 | left:text-align-start:左对齐 center:text-align-center:居中 right:text-align-end:右对齐 toggleBulletList:list:项目列表 toggleOrderedList:list-ordered:编号列表 toggleTaskList:list-checks:任务列表 toggleBlockquote:quote:引用 setHorizontalRule:separator-horizontal:分隔线 | link:link-2:链接 image:image-plus:插入图片 table:table-2:插入或编辑表格 source:code-xml:HTML源码')}</div>
+    <div id="activeHeadBar" class="heading-perm-bar"></div>
+   </div>
+   <div class="unified-paper-shell">
+    <div id="paper" class="unified-paper"></div>
+    <div id="headBadges" class="head-badges-layer"></div>
+   </div>
+   <div class="rfoot unified-foot">
+    <div class="row" style="gap:8px">${rbutton('add','plus','插入标题分节 (H2)','outline slim')}${rbutton('secSplit','scissors','按段拆分当前节','outline slim')}${rbutton('demo','panels-top-left','插入混排示例','link subtle')}</div>
+    <div class="row" style="gap:10px"><span id="rhelp" class="rhelp" style="margin:0"></span><small class="muted" id="nwords">0 字</small></div>
+   </div>
+  </section>
  </div>`
+}
+
+function blocksToUnifiedHtml(list){
+ return list.map(b=>{
+  const tmp=document.createElement('template');tmp.innerHTML=sanitizeBody(b.html||'')
+  const first=tmp.content.firstElementChild
+  const titleText=(b.label||'').trim()
+  if(first&&/^H[12]$/.test(first.tagName)&&first.textContent.trim()===titleText)first.remove()
+  tmp.content.querySelectorAll('h1,h2').forEach(h=>{const h3=document.createElement('h3');h3.innerHTML=h.innerHTML;h.replaceWith(h3)})
+  const body=tmp.innerHTML
+  const title=titleText?`<h2>${esc(titleText)}</h2>`:''
+  return title+(body||'<p></p>')
+ }).join('')
+}
+
+function parseUnifiedToPages(html,prevPages){
+ const tmp=document.createElement('template')
+ tmp.innerHTML=sanitizeBody(html)
+ const rawSecs=[]
+ let cur=null
+ for(const node of Array.from(tmp.content.children)){
+  if(/^H[12]$/.test(node.tagName)){
+   if(cur)rawSecs.push(cur)
+   cur={label:node.textContent.trim()||'未命名标题',nodes:[]}
+  }else{
+   if(!cur)cur={label:prevPages[0]?.label||'正文内容',nodes:[]}
+   cur.nodes.push(node.outerHTML)
+  }
+ }
+ if(cur)rawSecs.push(cur)
+ if(!rawSecs.length)rawSecs.push({label:prevPages[0]?.label||'正文内容',nodes:['<p></p>']})
+ const used=new Set()
+ return rawSecs.map((sec,idx)=>{
+  let matchIdx=-1
+  // 1) Prefer same index when label matches or section count unchanged
+  if(prevPages[idx]&&!used.has(idx)&&(prevPages[idx].label===sec.label||rawSecs.length===prevPages.length))matchIdx=idx
+  // 2) Otherwise match by exact label
+  if(matchIdx<0)matchIdx=prevPages.findIndex((p,i)=>!used.has(i)&&p.label&&p.label===sec.label)
+  // 3) Fallback to same index if unused
+  if(matchIdx<0&&prevPages[idx]&&!used.has(idx))matchIdx=idx
+  const prev=matchIdx>=0?(used.add(matchIdx),prevPages[matchIdx]):null
+  const base=prev?{...prev}:freshPage('',sec.label)
+  base.label=sec.label
+  base.html=sec.nodes.join('')||'<p></p>'
+  return base
+ })
 }
 
 function richMount(){
@@ -85,8 +140,9 @@ function richMount(){
   else pages.push(buildTemplateBlocks(view.data)[1])
  }
  cursor=0
- renderSections(0,false)
+ mountUnifiedEditor(0,false)
 }
+
 function contentText(html){
  const node=document.createElement('template')
  node.innerHTML=sanitizeBody(html)
@@ -107,62 +163,90 @@ function readSteps(blocks){
 function richSnapshot(){return pages.filter(pageContent).map(b=>({...b,html:sanitizeBody(b.html)}))}
 const nowPage=()=>pages[cursor]||pages[0]
 
+function detectCursorSection(){
+ if(!rt||rt.isDestroyed)return cursor
+ const pos=rt.state.selection.from
+ let idx=-1,found=0
+ rt.state.doc.forEach((node,offset)=>{
+  if(node.type.name==='heading'&&node.attrs.level<=2)idx++
+  if(offset<=pos)found=Math.max(0,idx)
+ })
+ return Math.min(Math.max(0,found),Math.max(0,pages.length-1))
+}
+
+function decorateHeadings(){
+ const pm=$('#paper .ProseMirror'),layer=$('#headBadges')
+ if(!pm||!layer)return
+ const scopeEl=$('#editor [name=scope]')
+ const a={scope:scopeEl?scopeEl.value:'staff'}
+ const heads=Array.from(pm.children).filter(el=>/^H[12]$/.test(el.tagName))
+ layer.innerHTML=heads.map((h,i)=>{
+  const p=pages[i]
+  if(!p)return ''
+  const hasRule=rulesOf(p).length>0,isConf=conflicts(a,p)
+  if(!hasRule&&!isConf)return ''
+  const top=Math.max(4,h.offsetTop+3)
+  return `<button type="button" class="head-badge-pill ${isConf?'is-conf':''}" style="top:${top}px" data-r="jumpSec" data-value="${i}" data-sec-badge="${esc(isConf?'范围冲突':ruleName(p))}">🔒 ${esc(isConf?'范围冲突':ruleName(p))}</button>`
+ }).join('')
+}
+
+function renderActiveHeadBar(){
+ const bar=$('#activeHeadBar')
+ if(!bar)return
+ const b=nowPage()
+ if(!b){bar.innerHTML='';return}
+ const scopeEl=$('#editor [name=scope]')
+ const a={scope:scopeEl?scopeEl.value:'staff'}
+ const isConf=conflicts(a,b)
+ const optsHtml=Object.entries(accessLabels).map(([k,v])=>`<option value="${k}" ${b.access==k?'selected':''}>${k=='inherit'&&b.parent?.length?'继承上级':v}</option>`).join('')
+ bar.innerHTML=`<div class="row" style="gap:8px;flex:1;min-width:0"><span class="sec-num">${String(cursor+1).padStart(2,'0')}</span><b class="active-head-title" title="${esc(b.label||'未命名标题')}">${esc(b.label||'未命名标题')}</b>${b.parent?.length?`<small class="muted">${esc(b.parent.map(r=>accessLabels[r]).join(' ∩ '))} ∩</small>`:''}</div><div class="row" style="gap:6px">${ic('lock-keyhole',14)}<span class="muted" style="font-size:12px">本标题权限</span><select class="sec-rule" data-sec-rule="${cursor}" aria-label="当前标题可见范围">${optsHtml}</select>${isConf?tag('范围冲突','red'):''}${b.proof?rbutton('secProof','eye','核对原页','link blueText',cursor):''}</div>`
+}
+
 function refreshList(){
  const scopeEl=$('#editor [name=scope]')
  const a={scope:scopeEl?scopeEl.value:'staff'}
- if($('#countPages'))$('#countPages').innerHTML=tag(pages.length+' 节'+(pages.filter(p=>rulesOf(p).length).length?' · '+pages.filter(p=>rulesOf(p).length).length+' 节设限':''),'blue')
- if($('#pageList'))$('#pageList').innerHTML=pages.map((p,i)=>`<button type="button" class="${i==cursor?'chosen':''} ${conflicts(a,p)?'conflict':''}" data-r="jumpSec" data-value="${i}"><span>${String(i+1).padStart(2,'0')}</span><div>${esc(p.label||'未命名章节')}<small>${conflicts(a,p)?'范围冲突':esc(ruleName(p))}</small></div></button>`).join('')
- if($('#rhelp'))$('#rhelp').innerHTML=ic('shield-check',15)+(richInvalid({...a,blocks:pages})?'<span class="err">红色章节存在范围冲突，请调整本节可见范围</span>':'点击任意章节卡片直接编辑，每节底部可独立设置可见范围')
- // Sync conflict badges on section cards
- $$('.sec-card').forEach((card,i)=>{
-  const p=pages[i];if(!p)return
-  card.classList.toggle('conflict',conflicts(a,p))
-  card.classList.toggle('active-sec',i==cursor)
- })
+ if($('#countPages'))$('#countPages').innerHTML=tag(pages.length+' 个标题'+(pages.filter(p=>rulesOf(p).length).length?' · '+pages.filter(p=>rulesOf(p).length).length+' 处设限':''),'blue')
+ if($('#pageList'))$('#pageList').innerHTML=pages.map((p,i)=>{
+  const isConf=conflicts(a,p),hasRule=rulesOf(p).length>0
+  const optsHtml=Object.entries(accessLabels).map(([k,v])=>`<option value="${k}" ${p.access==k?'selected':''}>${k=='inherit'&&p.parent?.length?'继承上级':v}</option>`).join('')
+  return `<div class="toc-sec-item ${i==cursor?'chosen':''} ${isConf?'conflict':''}">
+   <button type="button" class="toc-sec-btn" data-r="jumpSec" data-value="${i}"><span>${String(i+1).padStart(2,'0')}</span><b>${esc(p.label||'未命名标题')}</b></button>
+   <div class="toc-sec-perm">${ic('lock-keyhole',12)}<select class="toc-rule-sel ${hasRule?'is-set':''}" data-sec-rule="${i}" aria-label="标题 ${i+1} 权限">${optsHtml}</select>${isConf?'<span class="toc-conf">冲突</span>':''}</div>
+  </div>`
+ }).join('')
+ if($('#rhelp'))$('#rhelp').innerHTML=ic('shield-check',15)+(richInvalid({...a,blocks:pages})?'<span class="err">标红标题存在范围冲突，请在标题权限中调整</span>':'输入 H1/H2 标题自动生成目录，可按标题独立设置可见范围')
+ renderActiveHeadBar()
+ decorateHeadings()
 }
 
-function renderSections(focusIdx=cursor,scroll=false){
+function focusSectionInEditor(idx,scroll=true){
+ cursor=Math.max(0,Math.min(pages.length-1,idx))
+ if(!rt||rt.isDestroyed)return
+ let hCount=0,targetPos=1
+ rt.state.doc.forEach((node,offset)=>{
+  if(node.type.name==='heading'&&node.attrs.level<=2){
+   if(hCount===cursor)targetPos=offset+node.nodeSize+1
+   hCount++
+  }
+ })
+ const clamped=Math.min(Math.max(1,targetPos),rt.state.doc.content.size)
+ refreshList()
+ rt.commands.setTextSelection(clamped)
+ if(scroll){
+  const heads=Array.from($('#paper .ProseMirror')?.children||[]).filter(el=>/^H[12]$/.test(el.tagName))
+  heads[cursor]?.scrollIntoView({behavior:'auto',block:'nearest'})
+  rt.view.focus()
+ }
+}
+
+function mountUnifiedEditor(focusIdx=0,scroll=false){
  rt?.destroy();rt=null
  cursor=Math.max(0,Math.min(pages.length-1,focusIdx))
- const stream=$('#secStream')
- if(!stream)return
- const scopeEl=$('#editor [name=scope]')
- const a={scope:scopeEl?scopeEl.value:'staff'}
- stream.innerHTML=pages.map((b,i)=>{
-  const isActive=i==cursor
-  const conflict=conflicts(a,b)
-  const optsHtml=Object.entries(accessLabels).map(([k,v])=>`<option value="${k}" ${b.access==k?'selected':''}>${k=='inherit'&&b.parent?.length?'继承上级':v}</option>`).join('')
-  return `<section class="panel sec-card ${isActive?'active-sec':''} ${conflict?'conflict':''}" id="sec-${i}" data-sec="${i}">
-   <div class="sec-head">
-    <span class="sec-num">${String(i+1).padStart(2,'0')}</span>
-    <input class="sec-title" data-sec-title="${i}" maxlength="100" value="${esc(b.label)}" placeholder="填写章节标题…">
-    <div class="sec-ops">
-     ${i>0?rbutton('secUp','arrow-up','上移','rtool',i):''}
-     ${i<pages.length-1?rbutton('secDown','arrow-down','下移','rtool',i):''}
-     ${rbutton('secSplit','scissors','按段拆分','rtool',i)}
-     ${rbutton('secClone','copy','复制本节','rtool',i)}
-     ${pages.length>1?rbutton('secRemove','trash-2','删除本节','rtool',i):''}
-    </div>
-   </div>
-   <div class="sec-body" data-sec-body="${i}">${isActive?'<div id="paper"></div>':`<div class="rtext sec-preview">${sanitizeBody(b.html)||'<p class="muted">点击此处编辑本节正文…</p>'}</div>`}</div>
-   <div class="sec-foot">
-    <div class="row" style="gap:6px">
-     ${ic('lock-keyhole',14)}
-     <span class="muted" style="font-size:12px">可见范围：</span>
-     ${b.parent?.length?`<small class="muted">${esc(b.parent.map(r=>accessLabels[r]).join(' ∩ '))} ∩</small>`:''}
-     <select class="sec-rule" data-sec-rule="${i}" aria-label="本节可见范围">${optsHtml}</select>
-     ${conflict?tag('范围冲突','red'):''}
-     ${b.proof?rbutton('secProof','eye','核对原页','link blueText',i):''}
-    </div>
-    <small class="muted" id="${isActive?'nwords':''}">${readPlain(b.html).replace(/\s/g,'').length} 字</small>
-   </div>
-  </section>`
- }).join('')
-
- const b=nowPage()
+ const paper=$('#paper')
+ if(!paper)return
  rt=new V.Editor({
-  element:$('#paper'),
-  content:sanitizeBody(b.html),
+  element:paper,
+  content:blocksToUnifiedHtml(pages),
   extensions:[
    V.StarterKit.configure({link:{openOnClick:false,autolink:false,linkOnPaste:false},heading:{levels:[1,2,3,4]}}),
    V.TextStyleKit,V.TableKit.configure({table:{resizable:true}}),
@@ -170,16 +254,22 @@ function renderSections(focusIdx=cursor,scroll=false){
    V.Highlight,V.Subscript,V.Superscript,V.TaskList,V.TaskItem.configure({nested:true})
   ],
   editorProps:{attributes:{class:'rtext',lang:'zh-CN'},transformPastedHTML:sanitizeBody,handlePaste(_,e){return dropImage(e.clipboardData)},handleDrop(_,e){return dropImage(e.dataTransfer)}},
-  onUpdate({editor}){dirty=true;b.html=editor.getHTML();toolState()},
-  onSelectionUpdate:toolState
+  onUpdate({editor}){
+   dirty=true
+   pages=parseUnifiedToPages(editor.getHTML(),pages)
+   cursor=detectCursorSection()
+   toolState()
+   refreshList()
+  },
+  onSelectionUpdate(){
+   const next=detectCursorSection()
+   if(next!==cursor){cursor=next;refreshList()}
+   toolState()
+  }
  })
  toolState()
  refreshList()
- if(scroll){
-  const el=$('#sec-'+cursor)
-  if(el)el.scrollIntoView({behavior:'smooth',block:'center'})
-  setTimeout(()=>rt?.commands?.focus(),120)
- }
+ if(scroll)focusSectionInEditor(cursor,true)
 }
 
 function toolState(){
@@ -214,10 +304,14 @@ function richAction(op,v){
   openModal('身份预览 · 当前草稿',row(rselect('tryActor',Object.fromEntries(Object.entries(roles).map(([k,r])=>[k,r[0]]))),rselect('tryMode',{article:'知识详情',course:'学习页',teacher:'讲师专页'}))+'<div id="tryResult" class="sample spacing"></div>',true)
   $('#tryActor').value=whoAmI();audiencePreview();return
  }
- if(op=='jumpSec')return renderSections(+v,true)
- if(op=='add'){pages.push(freshPage('','新章节'));dirty=true;return renderSections(pages.length-1,true)}
+ if(op=='jumpSec')return focusSectionInEditor(+v,true)
+ if(op=='add'){
+  pages.push(freshPage('<p></p>','新标题分节'))
+  dirty=true
+  return mountUnifiedEditor(pages.length-1,true)
+ }
  if(op=='demo'){
-  appendPages([freshPage('<h2>交付前如何确认资料？</h2><p>邀请客户共同核对交付清单，逐项确认资料是否齐全。</p>','共同核对','示例 · 1'),freshPage('<p>核对版本、记录差异，用模拟编号 T-12 完成复核。</p>','技术复核','示例 · 2','tech'),freshPage('<p>模拟回访 C-12，练习核实进度与约定下次联系时间。</p>','回访练习','示例 · 2','support')])
+  appendPages([freshPage('<p>邀请客户共同核对交付清单，逐项确认资料是否齐全。</p>','共同核对','示例 · 1'),freshPage('<p>核对版本、记录差异，用模拟编号 T-12 完成复核。</p>','技术复核','示例 · 2','tech'),freshPage('<p>模拟回访 C-12，练习核实进度与约定下次联系时间。</p>','回访练习','示例 · 2','support')])
   return
  }
  const idx=v!==''&&v!=null?+v:cursor
@@ -225,25 +319,15 @@ function richAction(op,v){
   const b=pages[idx]
   return openModal('核对 PDF 原页',`<p class="muted">${esc(b.source)}</p><div class="proof"><img alt="PDF 页面图像" src="${esc(b.proof)}"><div class="rtext">${sanitizeBody(b.html)}</div></div>`,true)
  }
- if(op=='secUp'||op=='secDown'){
-  const dst=idx+(op=='secUp'?-1:1);if(!pages[dst])return
-  const [item]=pages.splice(idx,1);pages.splice(dst,0,item);dirty=true;return renderSections(dst,true)
- }
- if(op=='secClone'){
-  const b=pages[idx];pages.splice(idx+1,0,{...b,uid:crypto.randomUUID(),label:(b.label||'正文')+' 副本'});dirty=true;return renderSections(idx+1,true)
- }
- if(op=='secRemove'){
-  if(pageContent(pages[idx])&&!confirm('确认删除这一节？'))return
-  pages.splice(idx,1);if(!pages.length)pages=[freshPage()];dirty=true;return renderSections(Math.min(pages.length-1,idx),false)
- }
  if(op=='secSplit'){
   const b=pages[idx]
+  if(!b)return
   const d=document.createElement('template');d.innerHTML=b.html
   const a=[...d.content.children].map(n=>n.outerHTML).filter(h=>pageContent({html:h}))
-  if(a.length<2)return toast('请先用回车分成至少两段再拆分。')
-  if(!confirm('将本节拆成 '+a.length+' 段，每段继承当前可见范围？'))return
+  if(a.length<2)return toast('请先在当前标题下用回车分成至少两段再拆分。')
+  if(!confirm('将当前标题下内容拆成 '+a.length+' 个独立标题分节，并继承当前可见范围？'))return
   pages.splice(idx,1,...a.map((h,j)=>({...freshPage(h,(b.label||'正文')+' · '+(j+1),b.source),kind:b.kind,parent:rulesOf(b),scan:b.scan,proof:b.proof})))
-  dirty=true;return renderSections(idx,false)
+  dirty=true;return mountUnifiedEditor(idx,true)
  }
  if(!rt)return
  const run=()=>{rt.view.focus();return rt.chain().focus()}
@@ -261,7 +345,7 @@ function richAction(op,v){
   return openModal('表格编辑',row(...Object.entries({addColumnAfter:'插入列',addRowAfter:'插入行',deleteColumn:'删除列',deleteRow:'删除行',mergeOrSplit:'合并 / 拆分',toggleHeaderRow:'切换表头',deleteTable:'删除表格'}).map(([k,label])=>rbutton('tableCmd','',label,'outline',k))))
  }
  if(op=='tableCmd'){closeModal();if(!run()[v]().run())toast('请先选中要操作的单元格');return}
- if(op=='source')return openModal('编辑本节 HTML',field('保留常用图文、列表和表格',area('rhtml',rt.getHTML(),'',12))+rbutton('applyHtml','check','应用到本节','primary'),true)
+ if(op=='source')return openModal('编辑整篇 HTML 源码',field('按 H1/H2 标题自动识别分节',area('rhtml',rt.getHTML(),'',12))+rbutton('applyHtml','check','应用','primary'),true)
  if(op=='applyHtml'){const s=sanitizeBody($('[name=rhtml]').value);closeModal();return rt.commands.setContent(s)}
  if(['left','center','right'].includes(op))return run().setTextAlign(op).run()
  if(/^(undo|redo|toggle\w+|setHorizontalRule)$/.test(op))return run()[op]().run()
@@ -271,18 +355,6 @@ document.addEventListener('mousedown',e=>{if(e.target.closest('.editorbar button
 document.addEventListener('click',e=>{
  const el=e.target.closest('[data-r]')
  if(el&&isOwner())return richAction(el.dataset.r,el.dataset.value)
- // Click any non-active section body -> mount Tiptap editor right in place!
- const body=e.target.closest('[data-sec-body]')
- if(body&&isOwner()&&+body.dataset.secBody!==cursor){
-  renderSections(+body.dataset.secBody,false)
-  setTimeout(()=>rt?.commands?.focus(),20)
- }
-})
-document.addEventListener('input',e=>{
- if(e.target.dataset.secTitle!=null){
-  const i=+e.target.dataset.secTitle
-  if(pages[i]){pages[i].label=e.target.value;dirty=true;refreshList()}
- }
 })
 document.addEventListener('change',e=>{
  const el=e.target,{id,value:v}=el
@@ -299,5 +371,5 @@ document.addEventListener('change',e=>{
 function appendPages(next){
  let pos=pages.length
  if(pages.length==1&&!pageContent(pages[0])&&!pages[0].label&&!rulesOf(pages[0]).length){pages=[];pos=0}
- pages.splice(pos,0,...next);dirty=true;renderSections(pos,true)
+ pages.splice(pos,0,...next);dirty=true;mountUnifiedEditor(pages.length-1,true)
 }
