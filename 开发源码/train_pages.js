@@ -103,10 +103,10 @@ function publishPage(){
  (pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:92px">类型</th><th style="min-width:240px">内容标题与信息</th><th style="width:120px">关联 KP</th><th style="width:95px">状态</th><th style="width:210px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(x=>`<tr><td>${tag(x.kind,x.kind=='场景课'?'teal':'orange')}</td><td><b>${esc(x.title)}</b>${x.featured?tag('首页推荐','blue'):''}<div class="muted" style="font-size:12px;margin-top:3px">${esc(x.meta)}</div></td><td>${x.kps.map(k=>tag(k,'purple')).join(' ')||'<span class="muted">未挂载</span>'}</td><td>${tag(x.published?'已上架':'待上架',x.published?'teal':'orange')}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${x.published?btn(x.kind=='场景课'?'toggleFeatClass':'toggleFeatDrill',x.featured?'取消推荐':'设推荐','','outline slim',x.id):''}${btn(x.kind=='场景课'?'togglePubClass':'togglePubDrill',x.published?'下架':'确认上架',x.published?'archive':'cloud-upload',(x.published?'outline':'primary')+' slim',x.id)}</div></td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('当前分类下暂无内容'))+`</section>`
 }
 
-/* ---------- 4. 配置中心（目录与标签 / 指标库与阈值 / 演示数据） ---------- */
+/* ---------- 4. 配置中心（目录与标签 / 指标库与阈值 / 培训类型与模块 / 演示数据） ---------- */
 function configPage(){
  const sub=view.cfgSub||'catalog'
- const tabs=[['catalog','目录与标签'],['rules','指标库与阈值'],['data','演示数据']]
+ const tabs=[['catalog','目录与标签'],['rules','指标库与阈值'],['typeDef','培训类型与模块'],['data','演示数据']]
  let body=''
  if(sub=='catalog'){
   const tree=catalogTree()
@@ -116,11 +116,31 @@ function configPage(){
   section('考核与预警阈值',`<form data-f="saveCfg">${field('默认知识点达标线（分）',input('passScore',String(db.cfg?.passScore||80),'','number'))}${field('政策临期提前预警天数',input('expWarn',String(db.cfg?.expWarn||14),'','number'))}${field('单次诊断测抽题数',input('diagCount',String(db.cfg?.diagCount||5),'','number'))}<button class="primary spacing">保存配置</button></form>`)+
   section('评估指标库',`<div class="tblwrap"><table class="cms-table"><thead><tr><th>指标名称与口径</th><th style="width:75px">目标</th><th style="width:85px;text-align:right">状态</th></tr></thead><tbody>${(db.indicators||[]).map(ind=>`<tr><td><b>${esc(ind.name)}</b><div class="muted" style="font-size:12px">${esc(ind.src)} · ${esc(ind.formula)}</div></td><td>${ind.target}%</td><td style="text-align:right">${btn('toggleIndicator',ind.on?'已启用':'已停用','',(ind.on?'light':'outline')+' slim',ind.id)}</td></tr>`).join('')}</tbody></table></div>`,btn('newIndicatorModal','新增指标','plus','outline slim'))+
   `</div>`
+ }else if(sub=='typeDef'){
+  const rows=Object.entries(TYPE_DEF)
+  body=`<div class="twocol">`+
+  section('培训类型默认值',`<div class="tblwrap"><table class="cms-table"><thead><tr><th>培训类型</th><th>主指标</th><th>辅助指标</th><th style="width:150px">对照方式</th><th style="width:80px">观察周期</th></tr></thead><tbody>${rows.map(([k,v])=>`<tr><td><b>${esc(k)}</b>${TRAIN_SUBS[k]?`<div class="muted" style="font-size:12px">${TRAIN_SUBS[k].join(' / ')}</div>`:''}</td><td>${esc(v.main)}</td><td class="muted" style="font-size:12px">${v.aux.join(' / ')}</td><td>${tag(v.rel,v.rel=='A'||v.rel=='B'?'teal':v.rel=='F'||v.rel=='G'?'red':'blue')} ${esc(REL_METHOD[v.rel].n)}<div class="muted" style="font-size:12px">可信度 ${REL_METHOD[v.rel].trust}</div></td><td>${v.cycle} 天</td></tr>`).join('')}</tbody></table></div>`,btn('newTypeModal','新增培训类型','plus','outline slim'))+
+  section('学习模块类型',NODE_KINDS.map(n=>`<div class="row spacing" style="justify-content:space-between"><div class="row" style="gap:8px">${tag(n.name,'blue')}<small class="muted">${esc(n.subs.join(' / '))}</small></div><small class="muted">节点</small></div>`).join(''))+
+  `</div>`+
+  `<div class="twocol">`+
+  section('下发约束',`<div class="tblwrap"><table class="cms-table"><tbody><tr><td>每店每周在途上限</td><td><b>${(db.cfg&&db.cfg.limit)||10}</b> 条</td></tr><tr><td>考试及格线</td><td><b>${(db.cfg&&db.cfg.passScore)||80}</b> 分</td></tr><tr><td>知识临期预警</td><td><b>${(db.cfg&&db.cfg.expWarn)||14}</b> 天</td></tr><tr><td>禁说词</td><td>${(db.cfg&&db.cfg.banned||['最低价','保证','绝对','100%','稳赚','包退']).map(t=>tag(t,'red')).join(' ')}</td></tr></tbody></table></div>`)+
+  section('对照方式可信度',`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:60px">代号</th><th>方式</th><th style="width:80px">可信度</th><th>说明</th></tr></thead><tbody>${Object.entries(REL_METHOD).map(([k,v])=>`<tr><td><b>${k}</b></td><td>${esc(v.n)}</td><td>${tag(v.trust,v.trust=='高'?'teal':v.trust=='中'?'blue':'red')}</td><td class="muted" style="font-size:12px">${esc(v.why)}</td></tr>`).join('')}</tbody></table></div>`)+
+  `</div>`
  }else{
   body=workspacePanel()+section('本地存储与演示数据',`<p>当前数据存储于本地浏览器（共 ${db.docs.length} 条知识、${db.kps.length} 个知识点、${db.classes.length} 门课程、${(db.drills||[]).length} 个演练、${db.projects.length} 个学习项目）。</p><div class="row spacing">${btn('reset','恢复初始演示数据','rotate-ccw','danger')}</div>`)
  }
- return pageHead('配置中心','维护目录结构、考核阈值与业务评估指标库。')+
+ return pageHead('配置中心','维护目录结构、考核阈值、培训类型与评估指标库。')+
  `<div class="panel">${row(...tabs.map(([k,l])=>btn('cfgSub',l,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
+}
+
+function newTypeModal(){
+ openModal('新增培训类型',`<form data-f="addTrainType">${field('类型名称 *',input('name','','例如：季度复训'))}${field('主指标 *',select('main',(db.indicators||[]).map(i=>i.name).concat([...new Set(Object.values(TYPE_DEF).map(v=>v.main))]),TYPE_DEF['新品训'].main))}${field('辅助指标',input('aux','','用 / 分隔，例如：试驾→锁单率'))}<div class="twocol">${field('对照方式',`<select name="rel">${Object.entries(REL_METHOD).map(([k,v])=>`<option value="${k}">${k} ${v.n}</option>`).join('')}</select>`)}${field('观察周期（天）',input('cycle','21','','number'))}</div><button class="primary full spacing">保存类型</button></form>`)
+}
+function addTrainType(f){
+ if(!f.name.trim())return toast('请填写类型名称')
+ TYPE_DEF[f.name.trim()]={main:f.main||'考试通过率',aux:String(f.aux||'').split('/').map(x=>x.trim()).filter(Boolean),rel:f.rel||'A',cycle:+f.cycle||21}
+ if(!TRAIN_TYPES.includes(f.name.trim()))TRAIN_TYPES.push(f.name.trim())
+ save();closeModal();render(true);toast('已新增培训类型')
 }
 
 function newIndicatorModal(){

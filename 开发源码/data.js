@@ -285,6 +285,39 @@ const EXTRA_DOCS=[
 ]
 
 /* ========== 3. 初始化统一融合数据库 ========== */
+// 培训类型默认值（配置中心维护）：类型决定默认目标指标、对照方式与观察周期
+const TRAIN_TYPES=['新品训','专题训','新人训','进阶训','入店辅导']
+const TRAIN_SUBS={'专题训':['强竞品','政策类','技能类·约试驾','技能类·探需','短板类']}
+const TYPE_DEF={
+ '新品训':{main:'考试通过率',aux:['试驾→锁单率'],rel:'E',cycle:21},
+ '强竞品':{main:'关键词开口率',aux:['试驾→锁单率'],rel:'A',cycle:21},
+ '政策类':{main:'关键词开口率',aux:['禁说词出现率'],rel:'A',cycle:10},
+ '技能类·约试驾':{main:'邀约→试驾转化',aux:['关键词开口率'],rel:'A',cycle:21},
+ '技能类·探需':{main:'行为出现率',aux:['试驾→锁单率'],rel:'A',cycle:21},
+ '短板类':{main:'行为出现率',aux:['邀约→试驾转化'],rel:'A',cycle:21},
+ '新人训':{main:'新人首月开单率',aux:['考试通过率'],rel:'B',cycle:30},
+ '进阶训':{main:'行为出现率',aux:['考试通过率'],rel:'B',cycle:30},
+ '入店辅导':{main:'试驾→锁单率',aux:['行为出现率'],rel:'F',cycle:14}
+}
+const REL_METHOD={
+ A:{n:'分批推广',trust:'高',why:'对照组同期无其他培训，按门店随机分批'},
+ B:{n:'报名满员候补',trust:'高',why:'候补人员与受训者同样积极，消除自选偏差'},
+ C:{n:'灰度城市',trust:'中',why:'匹配培训前 8–12 周最像的城市作对照'},
+ D:{n:'前后对比',trust:'中',why:'同一批人的同类内容作参照'},
+ E:{n:'新人 / 上款同期',trust:'中',why:'同入职天数或同类型上一款，避开月份影响'},
+ F:{n:'入店辅导小样本',trust:'低',why:'样本太小，仅供参考'},
+ G:{n:'只能前后对比',trust:'低',why:'不得作为“培训有效”的结论依据'}
+}
+const PROJ_FLOW=['未生效','已生效','观察期','评估中','已结项','已下线']
+const NODE_KINDS=[
+ {k:'learn',name:'学习',subs:['无','学堂内容','清河大学课程']},
+ {k:'practice',name:'练习',subs:['无','有作业']},
+ {k:'exam',name:'考试',subs:['无','有考试']},
+ {k:'check',name:'检核',subs:['无','有检核']},
+ {k:'signup',name:'报名任务',subs:['无','清河大学报名','线下班次培训']},
+ {k:'drill',name:'情景演练',subs:['无','有情景演练']}
+]
+
 function initial(){
  const docs=seeds.map(([id,d,type,title,m,v,hits,tags,answer,steps,say,ref,end='',area='全国'],i)=>{
   const e=SEED_ENRICH[id]||{}
@@ -348,7 +381,12 @@ function initial(){
  const topicsPool=[
   {id:'TP-01',title:'新一代 SU7 选装轮毂与两代续航混用纠偏专项',src:'录音质检 + 搜问高频',kp:'KP-P01',positions:['零售顾问','DCC专员'],metric:'续航口径一次答对率 68% → 92%',priority:'高',flow:'已采纳',projectId:'PRJ-01',note:'抽检发现 32% 新顾问直接把 902 km 套用到 20 寸轮毂或老款 Pro。',date:'2026-12-10'},
   {id:'TP-02',title:'试驾发车三核一签与辅助驾驶合规话术强化',src:'合规抽检预警',kp:'KP-T01',positions:['试驾专员','零售顾问'],metric:'试驾合规零红线违规',priority:'高',flow:'待评估',projectId:'',note:'发现个别门店试驾员口头使用“自动驾驶”简称，需通过必签+专项训双保险治理。',date:'2026-12-13'},
-  {id:'TP-03',title:'YU7 家庭露营与装载实测问答补齐',src:'一线搜问盲区 (7次)',kp:'KP-P02',positions:['零售顾问','试驾专员'],metric:'盲区命中率提升至 90%',priority:'中',flow:'待评估',projectId:'',note:'一线高频咨询后排放倒尺寸与露营模式耗电，建议先补微知识 QA 并挂入 KP-P02。',date:'2026-12-14'}
+  {id:'TP-03',title:'YU7 家庭露营与装载实测问答补齐',src:'一线搜问盲区 (7次)',kp:'KP-P02',positions:['零售顾问','试驾专员'],metric:'盲区命中率提升至 90%',priority:'中',flow:'待评估',projectId:'',note:'一线高频咨询后排放倒尺寸与露营模式耗电，建议先补微知识 QA 并挂入 KP-P02。',date:'2026-12-14'},
+  {id:'TP-04',title:'交付验车漏项导致返场',src:'交付异常单',kp:'KP-D01',positions:['交付专员'],metric:'一次验车无差错率 82% → 96%',priority:'高',flow:'已采纳',projectId:'PRJ-02',note:'漆面与随车附件异议占比 61%，集中在新人交付专员。',date:'2026-12-05'},
+  {id:'TP-05',title:'交付延期沟通口径不统一',src:'客户投诉',kp:'KP-D01',positions:['交付专员','门店店长'],metric:'延期类投诉 8 起/月 → 3 起/月',priority:'中',flow:'待评估',projectId:'',note:'缺少“已确认事实 / 下次回复时间”的统一说法，建议做成话术卡。',date:'2026-12-09'},
+  {id:'TP-06',title:'OTA 未推送被当成故障',src:'客服工单',kp:'KP-A01',positions:['服务顾问'],metric:'OTA 类无效工单占比 22% → 10%',priority:'中',flow:'已采纳',projectId:'PRJ-06',note:'一线分不清“已发布 / 待推送 / 不在范围”，需要三步排查图。',date:'2026-12-02'},
+  {id:'TP-07',title:'家充安装进度反复被追问',src:'飞书群高频',kp:'KP-D02',positions:['交付专员','服务顾问'],metric:'追问工单下降 30%',priority:'低',flow:'待评估',projectId:'',note:'无统一查询路径话术，客户反复进线。',date:'2026-12-13'},
+  {id:'TP-08',title:'备件加急到货承诺超期',src:'售后回访',kp:'KP-B01',positions:['备件专员'],metric:'到货承诺超期率 15% → 5%',priority:'中',flow:'已采纳',projectId:'PRJ-07',note:'未在系统锁定即口头承诺到货时间。',date:'2026-11-30'}
  ]
 
  // V7 定向必签通知与签收回执
@@ -363,10 +401,18 @@ function initial(){
   {signId:'SG-02',person:6,name:'宋晨',pos:'门店店长',at:'2026-12-13'}
  ]
 
- // V6 学习项目全流程（目标指标 + 模块配置 + 报名审批 + 分班 + 签到结业 + 前后效果对比 + 结项调优）
+ // V6/V7 学习项目全流程（培训类型/子类、报名制/指派制、对照方式、下发周期、6 态状态机）
  const projects=[
-  {id:'PRJ-01',name:'新一代 SU7 口径对齐与异议攻防速通训',topicId:'TP-01',kps:['KP-P01','KP-S01'],positions:['零售顾问','DCC专员','试驾专员'],areas:['全国'],goal:{name:'展厅续航口径一次答对率',unit:'%',base:68,target:92,current:89,dir:'高'},modules:['微知识QA学习','KP场景测验','双轮接待陪练','线下门店晨会通关'],hasOffline:true,classPub:true,classes:['华东 1 班（上海静安）','华北 1 班（北京朝阳）'],approver:'门店店长',status:'进行中',due:'2026-12-22',trend:{before:[64,66,68,67],after:[74,81,86,89],control:[65,66,67,69]},conclusion:'',log:['2026-12-10 总部由课题 TP-01 立项发布','2026-12-11 发布分班并开放一线报名']},
-  {id:'PRJ-02',name:'新车交付零差错与异常阻断实操认证营',topicId:'',kps:['KP-D01','KP-D02'],positions:['交付专员','门店店长'],areas:['全国'],goal:{name:'交付验车一次无差错率',unit:'%',base:82,target:96,current:97,dir:'高'},modules:['标准SOP阅读','场景判断测验','交付模拟单实操','线下实车验车考核'],hasOffline:true,classPub:true,classes:['交付实操 1 班'],approver:'总部运营',status:'待结项',due:'2026-12-18',trend:{before:[80,81,82,82],after:[88,92,95,97],control:[81,82,81,83]},conclusion:'',log:['2026-12-05 总部发起交付认证营','2026-12-13 参训门店一次无差错率达 97%，已达标']}
+  {id:'PRJ-01',name:'新一代 SU7 口径对齐与异议攻防速通训',topicId:'TP-01',kps:['KP-P01','KP-S01'],positions:['零售顾问','DCC专员','试驾专员'],areas:['全国'],goal:{name:'展厅续航口径一次答对率',unit:'%',base:68,target:92,current:89,dir:'高'},modules:['微知识QA学习','KP场景测验','双轮接待陪练','线下门店晨会通关'],hasOffline:true,classPub:true,classes:['华东 1 班（上海静安）','华北 1 班（北京朝阳）'],approver:'门店店长',status:'进行中',due:'2026-12-22',trend:{before:[64,66,68,67],after:[74,81,86,89],control:[65,66,67,69]},conclusion:'',log:['2026-12-10 总部由课题 TP-01 立项发布','2026-12-11 发布分班并开放一线报名'],type:'新品训',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'E',cycle:21,start:'2026-12-10'},
+  {id:'PRJ-02',name:'新车交付零差错与异常阻断实操认证营',topicId:'TP-04',kps:['KP-D01','KP-D02'],positions:['交付专员','门店店长'],areas:['全国'],goal:{name:'交付验车一次无差错率',unit:'%',base:82,target:96,current:97,dir:'高'},modules:['标准SOP阅读','场景判断测验','交付模拟单实操','线下实车验车考核'],hasOffline:true,classPub:true,classes:['交付实操 1 班'],approver:'总部运营',status:'待结项',due:'2026-12-18',trend:{before:[80,81,82,82],after:[88,92,95,97],control:[81,82,81,83]},conclusion:'',log:['2026-12-05 总部发起交付认证营','2026-12-13 参训门店一次无差错率达 97%，已达标'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(MID)',quota:40,rel:'B',cycle:30,start:'2026-12-05'},
+  {id:'PRJ-03',name:'试驾辅助驾驶红线复训（含录音回放）',topicId:'TP-03',kps:['KP-T01'],positions:['试驾专员','零售顾问'],areas:['全国'],goal:{name:'禁说词出现率',unit:'%',base:12,target:4,current:5,dir:'低'},modules:['红线口径重学','禁用词 3 题','录音回放复盘'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'已结项',due:'2026-12-05',trend:{before:[12,11,12,12],after:[9,7,6,5],control:[11,12,11,12]},conclusion:'结项：禁说词出现率 5%，达成目标，推广为试驾必修',log:['2026-11-20 由课题 TP-03 立项','2026-12-05 结项：禁说词出现率降至 5%'],type:'进阶训',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'D',cycle:30,start:'2026-11-20'},
+  {id:'PRJ-04',name:'11 月国地补叠加口径与红线专项',topicId:'TP-02',kps:['KP-S01'],positions:['零售顾问','DCC专员','交付专员','门店店长'],areas:['全国'],goal:{name:'地补口径关键词开口率',unit:'%',base:41,target:78,current:63,dir:'高'},modules:['国地补口径 1 页纸','口径判断 5 题','客户要“打包票”演练','晨会宣讲 1 次'],hasOffline:false,classPub:false,classes:[],approver:'门店店长',status:'进行中',due:'2026-12-20',trend:{before:[38,40,41,41],after:[52,58,61,63],control:[39,41,40,42]},conclusion:'',log:['2026-12-06 由课题 TP-02 立项','2026-12-11 下发至 14 家门店','2026-12-13 完成率 74%'],type:'专题训',sub:'政策类',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:10,start:'2026-12-06'},
+  {id:'PRJ-05',name:'锁单权益与改配边界 · 促单合规',topicId:'',kps:['KP-S01'],positions:['零售顾问','DCC专员'],areas:['全国'],goal:{name:'权益边界行为出现率',unit:'%',base:52,target:80,current:71,dir:'高'},modules:['权益条款速读','改配影响判断作业','权益边界 6 题'],hasOffline:false,classPub:false,classes:[],approver:'门店店长',status:'进行中',due:'2026-12-28',trend:{before:[50,51,52,52],after:[60,66,69,71],control:[51,52,51,53]},conclusion:'',log:['2026-12-08 总部创建项目并下发','2026-12-13 完成 41%'],type:'专题训',sub:'技能类·探需',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-12-08'},
+  {id:'PRJ-06',name:'OTA 与座舱排查 · 服务一线提速',topicId:'TP-06',kps:['KP-A01'],positions:['服务顾问','备件专员'],areas:['全国'],goal:{name:'首查即定位行为出现率',unit:'%',base:44,target:75,current:58,dir:'高'},modules:['OTA 排查路径','排查顺序 4 题','客户催推送演练'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2026-12-25',trend:{before:[42,43,44,44],after:[50,54,57,58],control:[43,44,43,45]},conclusion:'',log:['2026-12-02 总部创建项目','2026-12-13 完成 58%'],type:'专题训',sub:'短板类',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-12-02'},
+  {id:'PRJ-07',name:'备件加急与三包索赔 · 承诺边界',topicId:'TP-08',kps:['KP-B01'],positions:['备件专员','服务顾问'],areas:['全国'],goal:{name:'到货承诺规范率',unit:'%',base:60,target:90,current:66,dir:'高'},modules:['调拨时效与三包','判定 3 题'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2026-12-24',trend:{before:[58,59,60,60],after:[62,64,65,66],control:[59,60,59,61]},conclusion:'',log:['2026-11-30 总部创建项目','2026-12-13 完成 52%'],type:'专题训',sub:'技能类·探需',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-11-30'},
+  {id:'PRJ-08',name:'12 月新品交付体验统一（YU7 / Ultra）',topicId:'',kps:['KP-P02'],positions:['零售顾问','试驾专员'],areas:['全国'],goal:{name:'新品验收通过率',unit:'%',base:61,target:88,current:61,dir:'高'},modules:['清河大学报名','YU7 / Ultra 卖点速通','新品参数 10 题','线下班次实操'],hasOffline:true,classPub:false,classes:['新品 1 班（杭州）','新品 2 班（深圳）'],approver:'总部运营',status:'未生效',due:'2027-01-20',trend:{before:[60,61,61,61],after:[60,61,61,61],control:[61,61,60,61]},conclusion:'',log:['2026-12-12 项目创建，等待下发周期开始'],type:'新品训',sub:'',signup:'报名制',roster:'清河大学报名',quota:60,rel:'E',cycle:21,start:'2026-12-26'},
+  {id:'PRJ-09',name:'新人第 1 周：展厅接待与三分钟讲车',topicId:'',kps:['KP-P01','KP-D01'],positions:['零售顾问'],areas:['全国'],goal:{name:'新人首月开单率',unit:'%',base:71,target:82,current:76,dir:'高'},modules:['展厅接待流程','线下班次：三分钟讲车','入门 20 题','带训师傅签字'],hasOffline:true,classPub:true,classes:['新人 23 期（西安）'],approver:'门店店长',status:'待结项',due:'2026-12-15',trend:{before:[69,70,71,71],after:[72,74,75,76],control:[70,71,70,72]},conclusion:'',log:['2026-11-15 新人 23 期开班','2026-12-13 进入评估中，首月开单率 76%'],type:'新人训',sub:'',signup:'指派制',roster:'导入名单(MID)',quota:0,rel:'B',cycle:30,start:'2026-11-15'},
+  {id:'PRJ-10',name:'入店辅导：西安经开店转化率提升',topicId:'',kps:['KP-S01','KP-P01'],positions:['零售顾问','试驾专员','门店店长'],areas:['西安'],goal:{name:'试驾→锁单率',unit:'%',base:11.7,target:15,current:13.4,dir:'高'},modules:['驻店陪访 2 天','现场双人演练','复盘要点回看'],hasOffline:true,classPub:false,classes:['经开店驻店辅导'],approver:'区域老师',status:'进行中',due:'2026-12-14',trend:{before:[11.2,11.5,11.6,11.7],after:[12.1,12.7,13.1,13.4],control:[11.5,11.6,11.5,11.8]},conclusion:'',log:['2026-12-01 区域老师进店','2026-12-11 返场复盘，试驾→锁单率 13.4%'],type:'入店辅导',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'F',cycle:14,start:'2026-12-01'}
  ]
  const enrollments=[
   {id:'EN-01',projId:'PRJ-01',person:0,name:'陈晓',pos:'零售顾问',city:'上海',status:'已通过',cls:'华东 1 班（上海静安）',signed:true,score:88,grad:true,at:'2026-12-11'},

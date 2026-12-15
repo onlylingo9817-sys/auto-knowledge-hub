@@ -10,6 +10,6 @@ let html=read("base.html").replace("/*STYLE*/",()=>read("style.css").replace("IM
 const bundle=buildSync({entryPoints:['vendor.js'],bundle:true,minify:true,write:false,platform:'browser',target:'chrome110',format:'iife'}).outputFiles[0].contents
 const worker=fs.readFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs').toString('base64')
 html=html.replace('</head>',()=>'<script src="data:text/javascript;base64,'+Buffer.from(bundle).toString('base64')+'"></script><script id="pdfWorker" type="application/octet-stream">'+worker+'</script></head>')
-fs.writeFileSync(dir+'/知擎汽车知识库.html',html)
+fs.writeFileSync(process.env.OUT || (dir+'/知擎汽车知识库.html'), html)
 fs.writeFileSync(dir+'/产品与落地方案.md',plan)
 console.log('built',html.length)

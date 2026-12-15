@@ -213,8 +213,8 @@ function reviewActions(a){
  if(!pending)return btn('clearReviewFlag','确认一致','check','outline slim',a.id)
  return [
   ...courses.map(c=>btn('renewCourse','复核课程 '+c.id,'refresh-cw','light slim',c.id)),
-  ...questions.map(q=>btn('editDiagQ','复核 '+q.id,'pen','light slim',(q.kp||'')+':'+q.id)),
-  ...drills.map(d=>btn('editDrillModal','复核 '+d.id,'pen','light slim',(d.kps?.[0]||'')+':'+d.id))
+  ...questions.map(q=>btn('editDiagQ','复核 '+q.id,'pencil-line','light slim',(q.kp||'')+':'+q.id)),
+  ...drills.map(d=>btn('editDrillModal','复核 '+d.id,'pencil-line','light slim',(d.kps?.[0]||'')+':'+d.id))
  ].join('')
 }
 function reviewedSource(id){

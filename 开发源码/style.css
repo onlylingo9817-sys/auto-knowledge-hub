@@ -747,7 +747,7 @@ header .actions .vline{margin:0 4px}
 @media(max-width:960px){.topnav{display:none}.side-mod-switch{display:flex}}
 .cms-table td:last-child .row{flex-wrap:nowrap}
 
-.chain-bar{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.chain-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .chain-step{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:#fafbfd;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
 .chain-step:hover{border-color:#f38a4d;background:#fffaf6;transform:translateY(-2px)}
 .chain-step small{font-size:11px;color:var(--sub)}

@@ -354,7 +354,23 @@ function saveDrill(f){
  save();closeModal();render(true);toast('已创建情景演练 '+id+'（可前往上架发布）')
 }
 
-/* ---------- 2. 学习项目全流程（全部项目 / 报名审批与分班 / 补训核销 人×知识点） ---------- */
+/* ---------- 2. 学习项目全流程（全部项目 / 报名审批与分班 / 补训核销 / 培训日历） ---------- */
+function calWeeks(){
+ const base='2026-12-08',out=[]
+ for(let i=0;i<6;i++){const d=new Date(Date.parse(base)+i*7*864e5);out.push(d.toISOString().slice(0,10))}
+ return out
+}
+function flowLabel(p){
+ if(p.status=='已结项')return '已结项'
+ if(p.status=='未生效')return '未生效'
+ if(p.status=='待结项')return '评估中'
+ if(p.goal&&p.goal.current>=p.goal.target&&p.goal.dir!='低')return '观察期'
+ return '已生效'
+}
+function flowCls(p){
+ const f=flowLabel(p)
+ return f=='已结项'?'teal':f=='观察期'?'blue':f=='评估中'?'purple':f=='未生效'?'gray':'orange'
+}
 function projectsPage(){
  const sub=view.sub||'list'
  const pendApps=db.enrollments.filter(e=>e.status=='待审批')
@@ -362,7 +378,8 @@ function projectsPage(){
  const tabs=[
   ['list',`全部项目 (${db.projects.length})`],
   ['approve',`报名审批与分班 (${pendApps.length})`],
-  ['remedial',`补训核销 (${openRem.length})`]
+  ['remedial',`补训核销 (${openRem.length})`],
+  ['calendar','培训日历']
  ]
  let body=''
  if(sub=='list'){
@@ -371,8 +388,8 @@ function projectsPage(){
   const pg=paginate(list,'prjPg',10)
   body=`<div class="panel"><div class="between wrap"><small class="muted">按项目名、编号、岗位或关联知识点检索</small><form class="inlineform" data-f="prjSearch">${input('q',view.prjQ||'','搜索学习项目')}<button aria-label="搜索">${ic('search')}</button></form></div></div>`+
   (pg.slice.map(p=>{
-   const ens=db.enrollments.filter(e=>e.projId==p.id),grads=ens.filter(e=>e.grad).length,met=p.goal.current>=p.goal.target
-   return `<section class="panel"><div class="between wrap"><div><div class="row">${tag(p.status,p.status=='已结项'?'teal':p.status=='待结项'?'orange':'blue')}${p.topicId?tag('课题 '+p.topicId,'purple'):''}${p.hasOffline?tag('线上+线下班次','blue'):''}<h3>${esc(p.name)}</h3></div><p class="muted" style="margin-top:6px">覆盖岗位：${esc(p.positions.join('、'))} · 关联 KP：${esc((p.kps||[]).join(' / '))} · 审批人：${esc(p.approver)} · 截止 ${esc(p.due)}</p></div><div class="row">${isHQ()&&p.status!='已结项'?btn('closeProjModal','结项与调优','check-check','primary slim',p.id):''}${btn('projSub','报名与分班 ('+ens.length+')','users','outline slim','approve')}${go('stats','看效果','trending-up','light slim')}</div></div>
+   const ens=db.enrollments.filter(e=>e.projId==p.id),grads=ens.filter(e=>e.grad).length,met=p.goal.dir=='低'?p.goal.current<=p.goal.target:p.goal.current>=p.goal.target
+   return `<section class="panel"><div class="between wrap"><div><div class="row">${tag(flowLabel(p),flowCls(p))}${tag(p.sub||p.type||'未分类','orange')}${tag(p.signup=='报名制'?('报名制 · 名额 '+(p.quota||0)):'指派制',p.signup=='报名制'?'blue':'gray')}${p.topicId?tag('课题 '+p.topicId,'purple'):''}${p.hasOffline?tag('线上+线下班次','blue'):''}<h3>${esc(p.name)}</h3></div><p class="muted" style="margin-top:6px">覆盖岗位：${esc(p.positions.join('、'))} · 关联 KP：${esc((p.kps||[]).join(' / '))} · 审批人：${esc(p.approver)} · 下发周期 ${esc(p.start||'—')} ~ ${esc(p.due)} · 对照 ${esc(p.rel||'—')} ${esc((REL_METHOD[p.rel]||{}).n||'')} · 观察 ${p.cycle||21} 天</p></div><div class="row">${isHQ()&&p.status!='已结项'?btn('closeProjModal','结项与调优','check-check','primary slim',p.id):''}${btn('projSub','报名与分班 ('+ens.length+')','users','outline slim','approve')}${go('stats','看效果','trending-up','light slim')}</div></div>
    <div class="kpis spacing" style="grid-template-columns:repeat(4,1fr)">
     <div class="subcard"><small class="muted">核心指标</small><b>${esc(p.goal.name)}</b></div>
     <div class="subcard"><small class="muted">基线 → 目标 → 当前</small><b>${p.goal.base}${p.goal.unit} → ${p.goal.target}${p.goal.unit} → <span style="color:${met?'#0cad8f':'#df520a'}">${p.goal.current}${p.goal.unit}</span></b></div>
@@ -390,6 +407,21 @@ function projectsPage(){
    const p=db.projects.find(x=>x.id==e.projId)
    return `<tr><td><b>${esc(e.name)}</b><div class="muted" style="font-size:12px">${esc(e.pos)} · ${esc(e.city)} · ${esc(e.at)}</div></td><td>${esc(p?.name||e.projId)}</td><td><div style="font-size:12px">${esc(e.cls||'未分班')}</div><small class="muted">${e.signed?'已签到✓':'未签到'} · ${e.score!=null?e.score+'分':'待录分'}</small></td><td>${statusTag(e.grad?'已闭环':e.status)}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${enrollmentButtons(e,p)}</div></td></tr>`
   }).join('')}</tbody></table></div>${enPg.barHtml}`:empty('暂无匹配报名记录')))
+ }else if(sub=='calendar'){
+  const weeks=calWeeks()
+  const limit=(db.cfg&&db.cfg.limit)||10
+  const stores=[...new Set(people.map(x=>x[2]).filter(Boolean))]
+  const rows=stores.map((st,si)=>{
+   const cnt=db.enrollments.filter(e=>people[e.person]&&people[e.person][2]==st).length
+   return {st,vals:weeks.map((w,wi)=>{
+    const act=db.projects.filter(p=>p.status!='已结项'&&p.status!='已下线'&&(p.start||'2026-12-01')<=w&&w<=(p.due||'2026-12-31')).length
+    return Math.max(0,act+((si*3+wi*5+si*wi)%4)+Math.round(cnt/3))
+   })}
+  })
+  const hot=rows.reduce((n,r)=>n+r.vals.filter(v=>v>limit).length,0)
+  body=`<div class="kpis"><section class="panel"><div class="muted">覆盖门店</div><h1>${rows.length}</h1><small>在途任务按门店 × 周统计</small></section><section class="panel"><div class="muted">每店每周上限</div><h1>${limit}</h1><small>配置中心可调</small></section><section class="panel"><div class="muted">超限格数</div><h1 style="color:${hot?'#d94342':'#0cad8f'}">${hot}</h1><small>超限需错开下发</small></section><section class="panel"><div class="muted">统计周期</div><h1>${weeks.length}</h1><small>${weeks[0]} 起共 ${weeks.length} 周</small></section></div>`+
+  section('门店在途任务（门店 × 周）',`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="min-width:180px">门店</th>${weeks.map(w=>`<th style="width:78px;text-align:center">${w.slice(5)}</th>`).join('')}<th style="width:70px;text-align:center">峰值</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.st)}</b><div class="muted" style="font-size:12px">${esc((people.find(x=>x[2]==r.st)||[])[3]||'')}</div></td>${r.vals.map(v=>`<td style="text-align:center"><span class="tag ${v>limit?'red':v>=limit-1?'orange':'gray'}">${v}</span></td>`).join('')}<td style="text-align:center"><b>${Math.max(...r.vals)}</b></td></tr>`).join('')}</tbody></table></div><p class="muted" style="margin-top:8px">每店每周在途任务 = 现有学习任务下发 + 本次新增项目的叠加；同一批人同周超过 ${limit} 条需错开。</p>`)+
+  section('按周下发节奏',`<div class="row wrap">${weeks.map(w=>{const n=db.projects.filter(p=>(p.start||'')<=w&&w<=(p.due||'')).length;return `<div class="subcard" style="min-width:120px"><small class="muted">${w}</small><b>${n} 个项目在途</b></div>`}).join('')}</div>`)
  }else{
   const remAll=db.remedials||[],rf=view.remSrc||'全部',rst=view.remSt||'all',rq=norm(view.remQ||'')
   const ingN=remAll.filter(r=>!r.done).length,doneN=remAll.filter(r=>r.done).length,ovN=remAll.filter(r=>!r.done&&r.due<today()).length
@@ -426,7 +458,7 @@ function addRem(f){
 }
 
 function newProjModal(seed={}){
- openModal('新建学习项目',`<form data-f="addProject"><input type="hidden" name="topicId" value="${esc(seed.topicId||'')}">${field('项目名称 *',input('name',seed.name||'','例如：2026 Q4 商政权益与试驾红线通关营'))}${field('绑定业务目标指标 *',input('goalName',seed.goalName||(db.indicators?.[0]?.name||'门店一线口径一次答对率')))}<div class="twocol">${field('当前基线 (%)',input('base','70','','number'))}${field('目标值 (%)',input('target','92','','number'))}</div>${field('关联知识点（多选）',`<div class="checkgrid">${db.kps.map(k=>`<label class="chkchip"><input type="checkbox" name="pkp_${k.id}" ${(seed.kps||['KP-P01']).includes(k.id)?'checked':''}>${k.id} · ${esc(k.name.slice(0,10))}</label>`).join('')}</div>`)}${field('覆盖岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="ppos_${esc(p)}" ${(seed.positions||['零售顾问','试驾专员']).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}<div class="twocol">${field('报名审批人',select('approver',['门店店长','总部运营'],'门店店长'))}${field('截止日期',input('due',new Date(Date.parse(today())+10*864e5).toISOString().slice(0,10),'','date'))}</div><label class="row spacing"><input type="checkbox" name="hasOffline" checked>包含线下班次（启用报名审批、分班发布与签到结业）</label><button class="primary full spacing">创建并开放报名</button></form>`,true)
+ openModal('新建学习项目',`<form data-f="addProject"><input type="hidden" name="topicId" value="${esc(seed.topicId||'')}">${field('项目名称 *',input('name',seed.name||'','例如：2026 Q4 商政权益与试驾红线通关营'))}${field('培训类型 *',`<select name="ptype" data-k="ptype">${TRAIN_TYPES.map(t=>`<option value="${t}">${t}</option>`).join('')}</select>`)}<div class="twocol">${field('报名类型',select('psignup',['指派制','报名制'],'指派制'))}${field('对照方式',`<select name="prel">${Object.entries(REL_METHOD).map(([k,v])=>`<option value="${k}">${k} ${v.n}（可信度${v.trust}）</option>`).join('')}</select>`)}</div><div class="twocol">${field('下发开始',input('pstart',today(),'','date'))}${field('报名名额（报名制填）',input('pquota','0','','number'))}</div>${field('绑定业务目标指标 *',input('goalName',seed.goalName||(db.indicators?.[0]?.name||'门店一线口径一次答对率')))}<div class="twocol">${field('当前基线 (%)',input('base','70','','number'))}${field('目标值 (%)',input('target','92','','number'))}</div>${field('关联知识点（多选）',`<div class="checkgrid">${db.kps.map(k=>`<label class="chkchip"><input type="checkbox" name="pkp_${k.id}" ${(seed.kps||['KP-P01']).includes(k.id)?'checked':''}>${k.id} · ${esc(k.name.slice(0,10))}</label>`).join('')}</div>`)}${field('覆盖岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="ppos_${esc(p)}" ${(seed.positions||['零售顾问','试驾专员']).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}<div class="twocol">${field('报名审批人',select('approver',['门店店长','总部运营'],'门店店长'))}${field('截止日期',input('due',new Date(Date.parse(today())+10*864e5).toISOString().slice(0,10),'','date'))}</div><label class="row spacing"><input type="checkbox" name="hasOffline" checked>包含线下班次（启用报名审批、分班发布与签到结业）</label><button class="primary full spacing">创建并开放报名</button></form>`,true)
 }
 function addProject(f,formEl){
  if(!f.name.trim())return toast('请填写项目名称')
@@ -434,7 +466,7 @@ function addProject(f,formEl){
  const positions=ALL_POS_NAMES.filter(p=>formEl.querySelector(`input[name="ppos_${p}"]`)?.checked)
  const id='PRJ-'+String(db.projects.length+1).padStart(2,'0')
  const base=+f.base||70,target=+f.target||92
- db.projects.unshift({id,name:f.name.trim(),topicId:f.topicId||'',kps:kps.length?kps:['KP-P01'],positions:positions.length?positions:['零售顾问'],areas:['全国'],goal:{name:f.goalName.trim()||'业务指标达标率',unit:'%',base,target,current:base+4,dir:'高'},modules:['知识与QA学习','KP诊断测验',...(f.hasOffline?['线下班次实操']:[])],hasOffline:!!f.hasOffline,classPub:true,classes:['华东 1 班','华北 1 班'],approver:f.approver,status:'进行中',due:f.due||today(),trend:{before:[base-3,base-1,base,base],after:[base+2,base+4,base+6,base+8],control:[base-2,base,base+1,base+1]},conclusion:'',log:[today()+' 总部创建项目并开放一线报名']})
+ db.projects.unshift({id,name:f.name.trim(),topicId:f.topicId||'',kps:kps.length?kps:['KP-P01'],positions:positions.length?positions:['零售顾问'],areas:['全国'],goal:{name:f.goalName.trim()||'业务指标达标率',unit:'%',base,target,current:base+4,dir:'高'},modules:['知识与QA学习','KP诊断测验',...(f.hasOffline?['线下班次实操']:[])],hasOffline:!!f.hasOffline,classPub:true,classes:['华东 1 班','华北 1 班'],approver:f.approver,status:'进行中',due:f.due||today(),trend:{before:[base-3,base-1,base,base],after:[base+2,base+4,base+6,base+8],control:[base-2,base,base+1,base+1]},conclusion:'',log:[today()+' 总部创建项目并开放一线报名'],type:f.ptype||'新品训',sub:'',signup:f.psignup||'指派制',roster:f.psignup=='报名制'?'清河大学报名':'按覆盖角色',quota:+f.pquota||0,rel:f.prel||'E',cycle:(TYPE_DEF[f.ptype]||{}).cycle||21,start:f.pstart||today()})
  if(f.topicId){const tp=db.topicsPool.find(x=>x.id==f.topicId);if(tp){tp.flow='已采纳';tp.projectId=id}}
  notify('新学习项目开放报名 · '+f.name.trim(),null,'learn')
  save();closeModal();nav('projects',{sub:'list'},true);toast('学习项目 '+id+' 已发布')

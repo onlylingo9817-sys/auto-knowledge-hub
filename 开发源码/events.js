@@ -289,6 +289,7 @@ function handle(act,v){
  case 'delCustomFolder':{db.customFolders=(db.customFolders||[]).filter(f=>f.id!=v);save();toast('已删除自定义目录');break}
  case 'toggleIndicator':{const ind=(db.indicators||[]).find(x=>x.id==v);if(ind){ind.on=!ind.on;save();toast(ind.on?'已启用指标':'已停用指标')};break}
  case 'newIndicatorModal':return newIndicatorModal()
+ case 'newTypeModal':return newTypeModal()
  case 'statSub':view.statSub=v;break
  case 'openPerson':return openPersonModal(+v)
  case 'togglePplCare':view.pplCare=!view.pplCare;view.pplPg=1;break
@@ -371,6 +372,7 @@ document.addEventListener('submit',e=>{
  if(f=='saveDrill')return saveDrill(x)
  if(f=='addRem')return addRem(x)
  if(f=='addIndicator')return addIndicator(x)
+ if(f=='addTrainType')return addTrainType(x)
  if(f=='saveCfg'){if(!isHQ()||!Number.isInteger(+x.diagCount)||+x.diagCount<1||+x.passScore<1||+x.passScore>100)return toast('请填写正整数题量及 1 至 100 分的达标线');db.cfg.passScore=+x.passScore||80;db.cfg.expWarn=+x.expWarn||14;db.cfg.diagCount=+x.diagCount||5;save();render(true);return toast('配置已保存')}
  if(f=='createSignoff')return createSignoff(x,e.target)
  if(f=='addTopic')return addTopic(x)
