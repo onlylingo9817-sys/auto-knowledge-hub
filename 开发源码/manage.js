@@ -76,8 +76,23 @@ function bulkArchive(){
  bulkSelected.clear();save();render(true);toast(n?'已批量归档 '+n+' 条知识':'没有可归档的选中项')
 }
 
+const CARRIER_MODES=[
+ {id:'doc',name:'在线文档',icon:'pen-line',desc:'统一单框写作 · H1/H2 自动成目录与标题控权'},
+ {id:'file',name:'文件保真',icon:'file-up',desc:'PDF / PPTX / Word 原件保真预览 + 按页可控切片'},
+ {id:'feishu',name:'飞书云同步',icon:'link-2',desc:'绑定飞书活链接同步正文 · 保留本地红线与贴士'},
+ {id:'html',name:'HTML 课件',icon:'code-xml',desc:'沙箱安全预览 + HTML 源码 + AI 检索文本三视图'}
+]
+
 function openTemplatePicker(){
- openModal('选择文档模板',`<p class="muted" style="margin-bottom:14px">按内容形态选择模板，将自动预置对应的章节结构。</p><div class="tplgrid">${TEMPLATE_LIST.map(t=>`<button type="button" class="panel tplcard" data-a="createWithTpl" data-v="${t.id}"><div class="between"><i class="tile ${t.color}">${ic(t.icon,20)}</i>${tag(t.badge,t.color)}</div><b>${esc(t.name)}</b><p>${esc(t.desc)}</p><div class="tpl-fields">${t.fields.map(f=>`<span>· ${esc(f.short||f.label)}</span>`).join('')}</div></button>`).join('')}</div>`,true)
+ openModal('新建知识 · 选择载体或业务模板',`
+  <div style="margin-bottom:14px">
+   <div class="between" style="margin-bottom:8px"><b style="font-size:13px">① 按内容载体快速开始</b><small class="muted">支持在线编写、原件保真、飞书同步与 HTML 交互课件</small></div>
+   <div class="carrier-pick-grid">${CARRIER_MODES.map(c=>`<button type="button" class="panel carrier-pick-card" data-a="createWithCarrier" data-v="${c.id}"><div class="row" style="gap:7px"><i class="tile ${c.id=='doc'?'orange':c.id=='file'?'blue':c.id=='feishu'?'teal':'purple'}" style="width:30px;height:30px">${ic(c.icon,15)}</i><b>${esc(c.name)}</b></div><small>${esc(c.desc)}</small></button>`).join('')}</div>
+  </div>
+  <div class="divider" style="margin:14px 0"></div>
+  <div class="between" style="margin-bottom:8px"><b style="font-size:13px">② 按标准业务模板在线编写</b><small class="muted">自动预置章节结构与复核周期</small></div>
+  <div class="tplgrid">${TEMPLATE_LIST.map(t=>`<button type="button" class="panel tplcard" data-a="createWithTpl" data-v="${t.id}"><div class="between"><i class="tile ${t.color}">${ic(t.icon,20)}</i>${tag(t.badge,t.color)}</div><b>${esc(t.name)}</b><p>${esc(t.desc)}</p><div class="tpl-fields">${t.fields.map(f=>`<span>· ${esc(f.short||f.label)}</span>`).join('')}</div></button>`).join('')}</div>
+ `,true)
 }
 
 function nextVer(a,level='major'){
@@ -101,15 +116,17 @@ function edit(id,seed={}){
  const tplId=seed.tpl||draft?.tpl||old?.tpl||inferTpl(seed.type?seed:old)
  const tplDef=TEMPLATES[tplId]||TEMPLATES.manual
  const data=draft||{
-  id:id?+id:null,d:0,tpl:tplDef.id,folder:'prod-su7',granularity:tplDef.granularity,title:'',type:tplDef.type,
+  id:id?+id:null,d:0,tpl:tplDef.id,carrier:seed.carrier||'doc',folder:'prod-su7',granularity:tplDef.granularity,title:'',type:tplDef.type,
   m:'通用',cars:['全车系'],positions:['零售顾问','试驾专员','DCC专员'],kps:[],
   area:'全国',customerType:'通用',srcType:'总部直发',internalOnly:false,
   v:'1.0',hits:0,tags:'',steps:[],ref:'',answer:'',say:'',redline:'',end:'',note:'',
+  feishuUrl:'',feishuSyncMode:'auto_review',feishuLastSync:'',
+  fileMeta:null,htmlRaw:'',htmlSub:'preview',aiMarks:[],
   tplData:{},reviewCycle:tplDef.reviewCycle,nextReviewAt:calcNextReview(today(),tplDef.reviewCycle),
   regionNotes:{},roleNotes:{},past:[],down:0,recalled:false,recallReason:'',
-  ...(old?{...old,tpl:old.tpl||inferTpl(old),tplData:structuredClone(old.tplData||{}),note:'',baseVer:old.v,v:old.v}:{}),...seed
+  ...(old?{...old,carrier:old.carrier||'doc',tpl:old.tpl||inferTpl(old),tplData:structuredClone(old.tplData||{}),note:'',baseVer:old.v,v:old.v}:{}),...seed
  }
- nav('edit',{id:data.id,data})
+ nav('edit',{id:data.id,data,edTab:seed.edTab||'outline'})
 }
 
 function similarDocs(title,id){
@@ -135,8 +152,251 @@ function readinessBar(a){
  return `<div class="panel readybar"><div class="between wrap"><div class="row"><b style="font-size:13px">发布就绪检查：</b>${checks.map(([label,ok,k])=>`<button type="button" class="chip ${ok?'okchip':'misschip'}" data-a="focusField" data-v="${k}">${ok?'✓':'○'} ${label}</button>`).join('')}</div>${hasPii?btn('maskPii','🔒 一键脱敏手机号','shield-check','danger slim'):''}</div>${issues.length?`<div class="spacing">${issues.map(i=>`<div class="${i.level=='block'?'dangerbox':'warn'}" style="margin:6px 0;padding:10px 14px">${i.level=='block'?'🚫 阻断项：':'⚠️ 合规提醒：'}${esc(i.msg)}</div>`).join('')}</div>`:''}</div>`
 }
 
+function aiPublicStats(){
+ const list=(pages&&pages.length)?pages:(view.data?.blocks||[])
+ const pub=list.filter(b=>rulesOf(b).length==0&&contentText(b.html).replace(/\s+/g,'').length>0)
+ const resCnt=list.filter(b=>rulesOf(b).length>0&&pageContent(b)).length
+ const pubText=pub.map(b=>contentText(b.html)).join('\n').trim()
+ const chars=pubText.replace(/\s+/g,'').length
+ return {pub,resCnt,pubText,chars,ready:chars>=12}
+}
+
+function aiRecommendFromBody(a){
+ const {pub,pubText,ready}=aiPublicStats()
+ const title=(($('#editor [name=title]')?.value||a.title)||'').trim()
+ const full=(title+'\n'+pubText).trim()
+ if(!ready&&full.replace(/\s+/g,'').length<12)return null
+ const firstSent=pub.map(b=>contentText(b.html)).join('\n').split(/[。\n！？]/).map(x=>x.trim()).find(x=>x.length>=10)||pubText.slice(0,90)
+ const answer=firstSent?(firstSent.endsWith('。')?firstSent:firstSent+'。'):''
+ const redLineMatch=pubText.split(/[。\n]/).map(x=>x.trim()).find(s=>/(严禁|禁止|不得|红线|不可承诺|自动驾驶|实际续航|保证|100%)/.test(s))
+ const redline=redLineMatch?(redLineMatch.endsWith('。')?redLineMatch:redLineMatch+'。'):''
+ const cars=[]
+ if(/新一代\s*SU7/i.test(full))cars.push('新一代 SU7')
+ if(/第一代\s*SU7|老款\s*SU7/i.test(full))cars.push('第一代 SU7')
+ if(/Ultra/i.test(full))cars.push('SU7 Ultra')
+ if(/YU7/i.test(full))cars.push('YU7')
+ if(!cars.length)cars.push('全车系')
+ const pos=[]
+ if(/(售价|权益|补贴|金融|贴息|续航|选装|竞品|锁单|下单|异议|话术)/.test(full))pos.push('零售顾问','DCC专员')
+ if(/(试驾|智驾|辅助驾驶|路线|驾照)/.test(full))pos.push('试驾专员')
+ if(/(交付|验车|PDI|提车|上牌|随车|钥匙|家充|延期)/.test(full))pos.push('交付专员')
+ if(/(OTA|故障|排查|质保|保养|车机|控车|维修)/.test(full))pos.push('服务顾问','客服专员')
+ if(/(备件|索赔|三包|调拨|缺货)/.test(full))pos.push('备件专员')
+ if(!pos.length)pos.push('零售顾问','交付专员')
+ const positions=[...new Set(pos)]
+ let folder=a.folder||'prod-su7'
+ if(/(交付|验车|PDI|提车)/.test(full))folder='del-pdi'
+ else if(/(钥匙|App|激活)/.test(full))folder='del-app'
+ else if(/(家充|充电桩)/.test(full))folder='del-charge'
+ else if(/(国补|地补|置换|贴息|金融|锁单权益)/.test(full))folder='sale-promo'
+ else if(/(试驾|辅助驾驶)/.test(full))folder='sale-drive'
+ else if(/(OTA|座舱|控车|排查)/.test(full))folder='svc-ota'
+ else if(/(备件|三包|索赔)/.test(full))folder='svc-parts'
+ else if(/YU7/i.test(full))folder='prod-yu7'
+ else if(/Ultra/i.test(full))folder='prod-ultra'
+ const kpHits=db.kps.map(k=>{
+  const kw=(k.name+' '+k.domain+' '+k.cars.join(' ')+' '+k.positions.join(' ')).split(/[\s、,/·]+/).filter(w=>w.length>=2)
+  const score=kw.reduce((s,w)=>s+(full.includes(w)?1:0),0)
+  return {k,score}
+ }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,2).map(x=>x.k.id)
+ const simQs=suggestSimilarQuestions(title||pub[0]?.label||'核心口径',cars)
+ return {answer,redline,cars,positions,folder,kps:kpHits.length?kpHits:['KP-P01'],simQs,pubCnt:pub.length}
+}
+
+function aiAutofillAll(){
+ const st=aiPublicStats()
+ if(!st.ready){
+  toast('请先在上方填写正文（至少 12 字）、上传文件或同步飞书文档，AI 将基于正文自动生成治理信息')
+  $('#paper .ProseMirror')?.focus()
+  return
+ }
+ const cur=getDraft()
+ const rec=aiRecommendFromBody(cur)
+ if(!rec)return toast('暂未识别到可提炼的公开正文内容')
+ const marks=new Set(cur.aiMarks||[])
+ if(rec.answer){cur.answer=rec.answer;marks.add('answer')}
+ if(rec.redline&&!cur.redline){cur.redline=rec.redline;marks.add('redline')}
+ cur.cars=rec.cars;marks.add('cars')
+ cur.positions=rec.positions;marks.add('positions')
+ cur.folder=rec.folder;marks.add('folder')
+ cur.kps=[...new Set([...(cur.kps||[]),...rec.kps])];marks.add('kps')
+ cur.similarQs=[...new Set([...(cur.similarQs||[]),...rec.simQs])];cur.tags=cur.similarQs.join(' ');marks.add('simQs')
+ cur.aiMarks=[...marks]
+ view.data=cur;dirty=true;render(true)
+ toast(`AI 已基于 ${rec.pubCnt} 节公开正文自动补齐 ${marks.size} 项治理信息${st.resCnt?'（已安全跳过 '+st.resCnt+' 节受限内容）':''}`)
+}
+
+function renderAiEngineBarHtml(a){
+ const st=aiPublicStats()
+ const doneCnt=(a.aiMarks||[]).length
+ if(!st.ready){
+  return `<div class="ai-bar-left"><i class="tile orange" style="width:32px;height:32px">${ic('sparkles',16)}</i><div><b>AI 智能治理 · 等待正文内容</b><small>请先在上方输入正文（≥12 字）、上传 PDF/PPT 或绑定飞书链接；AI 将读取公开正文自动生成结论、红线、多级标签、相似问与推荐知识点。</small></div></div><div class="row" style="gap:8px;flex-shrink:0">${btn('aiAutofillAll','✨ AI 一键补齐（需先有正文）','','outline slim')}</div>`
+ }
+ return `<div class="ai-bar-left"><i class="tile orange" style="width:32px;height:32px">${ic('sparkles',16)}</i><div><b>AI 已读懂上方公开正文（${st.chars} 字${st.resCnt?' · 已隔离 '+st.resCnt+' 节受限章节':''}）</b><small>${doneCnt?'已基于正文自动预填 '+doneCnt+' 项治理信息，请在下方核对或微调，也可再次一键刷新。':'点击一键基于公开正文自动提炼核心结论、合规红线、适用车型/岗位、归属目录、知识点与相似问。'}</small></div></div><div class="row" style="gap:8px;flex-shrink:0">${btn('extractAi','仅提炼结论','','outline slim')}${btn('aiAutofillAll','✨ AI 一键补齐 6 项','','primary slim')}</div>`
+}
+
+function renderRagChunksHtml(){
+ const list=(pages&&pages.length)?pages:(view.data?.blocks||[])
+ if(!list.length)return '<p class="muted" style="font-size:12px">正文为空，暂未生成检索切片。</p>'
+ return list.map((b,i)=>{
+  const plain=contentText(b.html),rules=rulesOf(b)
+  return `<div class="rag-chunk ${rules.length?'is-lock':''}"><div class="between"><b>#${String(i+1).padStart(2,'0')} ${esc(b.label||'未命名标题')}</b>${rules.length?tag('🔒 '+ruleName(b),'purple'):tag('全员可召回','teal')}</div><small class="muted">${plain.length} 字 · ${esc((plain||'（待填写内容）').slice(0,56))}${plain.length>56?'…':''}</small></div>`
+ }).join('')
+}
+
+function updateEditorAiWidgets(){
+ const bar=$('#aiEngineBar')
+ if(bar&&view.data)bar.innerHTML=renderAiEngineBarHtml(view.data)
+ const chunks=$('#ragChunksBox')
+ if(chunks)chunks.innerHTML=renderRagChunksHtml()
+ const badge=$('#aiReadyDot')
+ if(badge){const st=aiPublicStats();badge.classList.toggle('on',st.ready)}
+}
+
+function runRetrievalProbe(){
+ const q=($('#probeQ')?.value||'').trim()
+ const box=$('#probeResult')
+ if(!box)return
+ if(!q){box.innerHTML='<small class="muted">请输入一句一线或客户提问测试命中效果。</small>';return}
+ const a=getDraft()
+ const st=aiPublicStats()
+ if(!st.ready&&!a.title&&!a.answer){
+  box.innerHTML='<div class="warn" style="margin:6px 0;padding:8px 10px;font-size:12px">正文与结论尚为空，请先在左侧输入正文内容后再测试检索命中。</div>'
+  return
+ }
+ const kws=norm(q).split(/[\s，。？！、,?!]+/).filter(w=>w.length>=2)
+ const tokens=kws.length?kws:[norm(q)]
+ const hits=[]
+ for(const b of (pages||[])){
+  const txt=contentText(b.html),lab=b.label||''
+  const hay=norm(lab+' '+txt)
+  const score=tokens.reduce((s,t)=>s+(hay.includes(t)?32:0),0)+(hay.includes(norm(q))?25:0)
+  if(score>0)hits.push({label:lab,txt,score:Math.min(99,score+30),rules:rulesOf(b)})
+ }
+ const titleHit=tokens.some(t=>norm(a.title+' '+a.answer+' '+(a.similarQs||[]).join(' ')).includes(t))
+ hits.sort((x,y)=>y.score-x.score)
+ if(!hits.length&&!titleHit){
+  box.innerHTML=`<div class="warn" style="margin:6px 0;padding:8px 10px;font-size:12px">未命中「${esc(q)}」：建议在上方「相似问」中补充该口语问法，或在正文中补充对应关键词。</div>`
+  return
+ }
+ const top=hits[0]
+ const preview=top?highlightText(top.txt.slice(0,90),q):highlightText(a.answer||a.title,q)
+ box.innerHTML=`<div class="probe-hit"><div class="between"><b>✓ 命中 ${top?'切片「'+esc(top.label)+'」':'标题/结论/相似问'}</b>${tag((top?.score||86)+'% 匹配','teal')}</div>${top?.rules?.length?`<div style="margin:4px 0">${tag('🔒 仅 '+ruleName({access:'inherit',parent:top.rules})+' 召回（前置鉴权）','purple')}</div>`:''}<p style="font-size:12px;margin-top:4px;line-height:1.55">${preview}</p></div>`
+}
+
+function loadCarrierSample(kind){
+ const cur=getDraft()
+ cur.carrier=kind
+ if(kind=='file'){
+  cur.title=cur.title||'新一代 SU7 与 YU7 冬季续航与购车权益手册'
+  cur.ref=cur.ref||'2026 冬季商政手册.pdf（第 1-3 页）'
+  cur.fileMeta={name:'2026_冬季商政与续航手册.pdf',pages:3,size:'4.2 MB'}
+  cur.blocks=[
+   freshPage('<p>新一代 SU7 Pro 19 英寸轮毂 CLTC 续航 902 km，YU7 标配高效热泵空调，冬季通勤建议结合地库预热说明。</p><p>严禁向客户口头承诺固定实际续航里程或保证地方补贴 100% 发放。</p>','第 1 页 · 核心续航与权益口径','2026_冬季商政与续航手册.pdf · 第 1 页'),
+   freshPage('<p>当月锁单客户可享 10 月免息金融贴息方案，置换补贴需核对开票地与上牌地最新政策窗口。</p>','第 2 页 · 金融贴息与地补边界','2026_冬季商政与续航手册.pdf · 第 2 页'),
+   freshPage('<p>内部核验：热泵低温标定参数与电池保温日志仅限技术专员排查使用，不对外展示。</p>','第 3 页 · 低温热管理技术参数','2026_冬季商政与续航手册.pdf · 第 3 页','tech')
+  ]
+ }else if(kind=='feishu'){
+  cur.title=cur.title||'YU7 试驾路线核验与辅助驾驶答复红线（飞书协同稿）'
+  cur.feishuUrl=cur.feishuUrl||'https://mi.feishu.cn/wiki/YU7DriveRedline2026'
+  cur.feishuLastSync=today()+' 14:30'
+  cur.ref=cur.ref||'飞书知识库 · YU7DriveRedline2026'
+  cur.blocks=[
+   freshPage('<p>试驾前必须核验客户有效驾驶证与试驾协议，讲解 YU7 辅助驾驶系统边界并演示接管方式。</p><p>严禁使用“自动驾驶”“完全脱手”等违规表述，必须强调驾驶员全程主导责任。</p>','试驾前核验与合规红线','飞书同步 · 第 1 节'),
+   freshPage('<p>路线包含城市快速路与地下车库泊车体验点，雨雪天气自动切换安全备选路线。</p>','标准试驾路线与应急切换','飞书同步 · 第 2 节')
+  ]
+ }else if(kind=='html'){
+  const sampleHtml=`<h2>新一代 SU7 选装与金融权益速查卡</h2><p>本交互卡片用于展厅平板端快速对照新一代 SU7 标准版、Pro、Max 选装差异与锁单权益。严禁承诺非官方渠道赠品或固定交付日期。</p><table><thead><tr><th>版本</th><th>CLTC 续航</th><th>核心权益</th></tr></thead><tbody><tr><td>标准版</td><td>720 km</td><td>基础金融贴息</td></tr><tr><td>Pro 版</td><td>902 km</td><td>长续航首选 + 选装抵扣</td></tr><tr><td>Max 版</td><td>835 km</td><td>高性能双电机 + 碳纤维选装包</td></tr></tbody></table><h2>一线答疑注意点</h2><p>对比第一代 SU7 时必须先核对代际与轮毂尺寸，不得混用旧版配置表。</p>`
+  cur.title=cur.title||'新一代 SU7 选装与权益 H5 展厅交互速查卡'
+  cur.htmlRaw=sampleHtml
+  cur.htmlSub='preview'
+  cur.ref=cur.ref||'展厅 H5 交互课件 · su7-card.html'
+  cur.blocks=divideSections(sampleHtml,'HTML 课件 · su7-card.html')
+ }
+ view.data=cur;dirty=true;render(true)
+ toast('已载入示例内容！现在可直接点击下方「✨ AI 一键补齐 6 项」体验因果治理')
+}
+
+function syncFeishuNow(){
+ const cur=getDraft()
+ const url=(cur.feishuUrl||'').trim()
+ if(!url||!/^https:\/\/([a-z0-9-]+\.)?feishu\.cn\/(wiki|docx)\//i.test(url)){
+  return toast('请输入合法的飞书云文档链接（https://xxx.feishu.cn/wiki/... 或 /docx/...），或点击「载入飞书示例」')
+ }
+ cur.feishuLastSync=today()+' '+new Date().toTimeString().slice(0,5)
+ if(!pages.some(pageContent)){
+  cur.blocks=[
+   freshPage('<p>已从飞书云文档同步最新正文口径：交付前请完成预约确认、订单核对、外观内饰、随车物品、账号激活与签收六步核验。严禁在发现随车附件缺件时口头承诺先签收后补发。</p>','飞书同步 · 核心执行口径',url),
+   freshPage('<p>技术复核与异常工单号仅限技术与交付内部留痕，不向客户展示内部工单明细。</p>','飞书同步 · 内部复核边界',url,'tech')
+  ]
+ }
+ if(!cur.ref)cur.ref='飞书同步 · '+url.split('/').at(-1)
+ view.data=cur;dirty=true;render(true)
+ toast('已从飞书同步正文，本地红线、标签与城市贴士已完整保留 ✓')
+}
+
+function applyHtmlCarrier(){
+ const cur=getDraft()
+ const raw=($('#htmlRawInput')?.value||cur.htmlRaw||'').trim()
+ if(!raw)return toast('请先粘贴或输入 HTML 源码')
+ cur.htmlRaw=raw
+ cur.blocks=divideSections(raw,'HTML 课件源码')
+ cur.htmlSub='preview'
+ view.data=cur;dirty=true;render(true)
+ toast('已更新 HTML 沙箱预览，并自动抽取 '+cur.blocks.length+' 个 AI 检索切片')
+}
+
+function carrierTopBarHtml(a){
+ const c=a.carrier||'doc'
+ if(c=='doc')return ''
+ if(c=='file'){
+  const meta=a.fileMeta
+  const proofs=(pages||[]).filter(b=>b.proof)
+  return `<div class="carrier-banner is-file">
+   <div class="between wrap">
+    <div class="row" style="gap:8px"><i class="tile blue" style="width:32px;height:32px">${ic('file-up',16)}</i><div><b>${meta?esc(meta.name):'文件保真模式 · PDF / PPTX / Word 原件 + 按页可控切片'}</b><small style="display:block">${meta?`${meta.pages||pages.length} 页 · 原件保真浏览，下方可按页设权限、纠错或删除隐藏页`:'上传原文件后保留高保真原页预览，并在下方生成可按页控权与 AI 检索的文本切片。'}</small></div></div>
+    <div class="row" style="gap:6px">${rbutton('import','cloud-upload',meta?'替换/追加文件':'上传 PDF / PPT / Word','primary slim')}${!meta?btn('loadCarrierSample','载入 PDF 示例','sparkles','light slim','file'):''}${btn('switchCarrier','转为纯在线文档','pen-line','link subtle','doc')}</div>
+   </div>
+   ${proofs.length?`<div class="proof-strip">${proofs.map(b=>`<button type="button" class="proof-thumb" data-r="secProof" data-value="${pages.indexOf(b)}"><img src="${esc(b.proof)}" alt="${esc(b.label)}"><span>${esc(b.label)}</span>${rulesOf(b).length?`<em>🔒</em>`:''}</button>`).join('')}</div>`:''}
+  </div>`
+ }
+ if(c=='feishu'){
+  return `<div class="carrier-banner is-feishu">
+   <div class="between wrap" style="margin-bottom:8px">
+    <div class="row" style="gap:8px"><i class="tile teal" style="width:32px;height:32px">${ic('link-2',16)}</i><div><b>飞书云文档活链接同步</b><small style="display:block">上游同步仅刷新正文；下方「核心结论、合规红线、车型/岗位标签、城市贴士与关联 KP」永久保留不被覆盖。</small></div></div>
+    <div class="row" style="gap:6px">${a.feishuLastSync?tag('已同步 · '+a.feishuLastSync,'teal'):tag('待绑定链接','orange')}${btn('switchCarrier','断链转为本地文档','unlink','link subtle','doc')}</div>
+   </div>
+   <div class="row wrap" style="gap:8px">
+    <input name="feishuUrl" value="${esc(a.feishuUrl||'')}" placeholder="粘贴 https://xxx.feishu.cn/wiki/... 或 /docx/... 链接" style="flex:1;min-width:220px;padding:7px 10px;font-size:13px">
+    <select name="feishuSyncMode" style="width:auto;padding:7px 9px;font-size:12.5px">
+     <option value="auto_review" ${(a.feishuSyncMode||'auto_review')=='auto_review'?'selected':''}>上游变更自动进待审</option>
+     <option value="daily" ${a.feishuSyncMode=='daily'?'selected':''}>每日定时同步</option>
+     <option value="manual" ${a.feishuSyncMode=='manual'?'selected':''}>仅手动拉取</option>
+    </select>
+    ${btn('syncFeishuNow','拉取同步','refresh-cw','primary slim')}
+    ${btn('loadCarrierSample','载入飞书示例','sparkles','light slim','feishu')}
+   </div>
+  </div>`
+ }
+ const sub=a.htmlSub||'preview'
+ const previewHtml=a.htmlRaw||blocksToUnifiedHtml(pages.length?pages:(a.blocks||[]))
+ return `<div class="carrier-banner is-html">
+  <div class="between wrap" style="margin-bottom:8px">
+   <div class="row" style="gap:8px"><i class="tile purple" style="width:32px;height:32px">${ic('code-xml',16)}</i><div><b>HTML 富媒体 / 交互课件模式</b><small style="display:block">安全沙箱隔离渲染原样式，同时自动抽取纯文本切片供全文搜索与 AI 搜问命中。</small></div></div>
+   <div class="row" style="gap:6px">
+    ${btn('htmlSubView','实时沙箱预览','eye','chip '+(sub=='preview'?'selected':''),'preview')}
+    ${btn('htmlSubView','HTML 源码','code-xml','chip '+(sub=='source'?'selected':''),'source')}
+    ${btn('htmlSubView','AI 检索切片','scan-text','chip '+(sub=='slices'?'selected':''),'slices')}
+    ${btn('loadCarrierSample','载入 HTML 示例','sparkles','light slim','html')}
+   </div>
+  </div>
+  ${sub=='preview'?`<div class="html-sandbox-wrap"><iframe class="html-sandbox" sandbox="" title="HTML 安全预览" srcdoc="${esc('<!doctype html><html><head><meta charset=utf-8><style>body{font-family:system-ui,sans-serif;padding:18px 22px;color:#20232c;line-height:1.7;margin:0}h1,h2{color:#172337;border-bottom:1px dashed #e5eaf2;padding-bottom:6px;margin-top:16px}h2:first-child{margin-top:0}table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #dfe5ef;padding:8px;text-align:left}th{background:#f5f7fb}</style></head><body>'+sanitizeBody(previewHtml)+'</body></html>')}"></iframe></div>`:''}
+  ${sub=='source'?`<div class="spacing" style="margin:6px 0 0"><textarea id="htmlRawInput" name="htmlRaw" rows="10" style="font-family:ui-monospace,monospace;font-size:12.5px" placeholder="粘贴或编辑 HTML 课件源码…">${esc(a.htmlRaw||previewHtml)}</textarea><div class="between" style="margin-top:8px"><small class="muted">应用后将自动同步至安全沙箱预览与 AI 检索切片</small>${btn('applyHtmlCarrier','应用到预览与切片','check','primary slim')}</div></div>`:''}
+ </div>`
+}
+
 function editor(){
- const a=view.data,tpl=tplOf(a)
+ const a=view.data,tpl=tplOf(a),carrier=a.carrier||'doc',edTab=view.edTab||'outline'
  const sims=!a.id?similarDocs(a.title,a.id):[]
  const cars=a.cars?.length?a.cars:(a.m&&a.m!='通用'?[a.m]:['全车系'])
  const pos=a.positions?.length?a.positions:['零售顾问']
@@ -145,90 +405,123 @@ function editor(){
  const rNotesStr=Object.entries(a.regionNotes||{}).map(([k,v])=>k+'｜'+v).join('\n')
  const issues=complianceScan(a)
  const hasPii=issues.some(x=>x.kind=='pii')
+ const aiMarks=new Set(a.aiMarks||[])
+ const aiTag=k=>aiMarks.has(k)?'<span class="ai-pill">✨ AI 推荐</span>':''
+ const hideRichCanvas=carrier=='html'&&(a.htmlSub||'preview')!='slices'
 
  return `<form id="editor" data-f="editor">
- <div class="pagehead" style="margin-bottom:14px">
+ <div class="pagehead" style="margin-bottom:12px">
   <div>
-   <h1>${a.id?'编辑文档 · KB-'+a.id:'新建文档 · '+tpl.badge}</h1>
-   <div class="muted">v${esc(a.v)} · 正文按章节编辑并独立控权，草稿不进入一线检索。</div>
+   <div class="row" style="gap:10px">
+    <h1 style="margin:0">${a.id?'编辑文档 · KB-'+a.id:'新建文档 · '+tpl.badge}</h1>
+    ${tag('v'+a.v,'gray')}
+   </div>
+   <div class="ed-flow-hint"><span>① 写正文或导入资料</span><i>→</i><span>② AI 一键生成结论、红线与多级标签</span><i>→</i><span>③ 核对权限并提审</span></div>
   </div>
   ${row(rbutton('import','file-up','导入资料 / CSV','outline'),rbutton('audience','eye','身份预览','outline'),btn('draft','暂存草稿','save','outline'),btn('preflight','预览并提审','send','primary'))}
  </div>
 
- ${hasPii?`<div class="dangerbox" style="margin:0 0 14px"><div class="between wrap"><span>🚫 检测到疑似明文手机号/敏感信息，请脱敏后再提审。</span>${btn('maskPii','🔒 一键脱敏','shield-check','danger slim')}</div></div>`:''}
- ${sims.length?`<div class="warn" style="margin:0 0 14px">🔍 已有相似文档：${sims.map(x=>btn('edit','修订《'+esc(x.title)+'》(v'+x.v+')','pencil-line','link blueText',x.id)).join(' · ')}</div>`:''}
- ${a.reason?'<div class="warn" style="margin:0 0 14px">退回意见 · '+esc(a.reason)+'</div>':''}
- ${a.ticket?'<div class="summary" style="margin:0 0 14px">关联反馈/盲区 #'+a.ticket+' · '+esc(db.tickets.find(x=>x.id==a.ticket)?.msg)+'</div>':''}
+ <div class="carrier-bar">
+  <span class="carrier-bar-lbl">内容载体</span>
+  <div class="row" style="gap:6px;flex:1">${CARRIER_MODES.map(c=>`<button type="button" class="carrier-tab ${carrier==c.id?'active':''}" data-a="switchCarrier" data-v="${c.id}">${ic(c.icon,14)}<span>${esc(c.name)}</span></button>`).join('')}</div>
+  <small class="muted">草稿不进入一线检索 · 受限章节不参与 AI 提炼</small>
+ </div>
+
+ ${hasPii?`<div class="dangerbox" style="margin:0 0 12px"><div class="between wrap"><span>🚫 检测到疑似明文手机号/敏感信息，请脱敏后再提审。</span>${btn('maskPii','🔒 一键脱敏','shield-check','danger slim')}</div></div>`:''}
+ ${sims.length?`<div class="warn" style="margin:0 0 12px">🔍 已有相似文档：${sims.map(x=>btn('edit','修订《'+esc(x.title)+'》(v'+x.v+')','pencil-line','link blueText',x.id)).join(' · ')}</div>`:''}
+ ${a.reason?'<div class="warn" style="margin:0 0 12px">退回意见 · '+esc(a.reason)+'</div>':''}
+ ${a.ticket?'<div class="summary" style="margin:0 0 12px">关联反馈/盲区 #'+a.ticket+' · '+esc(db.tickets.find(x=>x.id==a.ticket)?.msg)+'</div>':''}
 
  <div class="kbs-layout">
-  <!-- 左侧 72% 主写作画布 -->
+  <!-- 左侧 72% 因果顺流主画布：先标题与正文 → 再 AI 智能治理 → 最后核对结论与标签 -->
   <div class="kbs-main">
-   <section class="panel kbs-headcard">
-    <div class="kbs-titlebar">
-     <input class="kbs-title-input" name="title" value="${esc(a.title)}" placeholder="请输入知识标题或客户真实问法…">
-     ${btn('extractAi','提炼摘要','sparkles','light slim')}
-    </div>
-    <div class="kbs-tagrow">
-     <span class="kbs-taglbl">* 适用车型</span>
-     <div style="flex:1;min-width:220px">${cascadePickerHtml('edCars',CAR_TREE,cars,'car_','选择适用车型（支持多级分组）…','editCar')}</div>
-    </div>
-    <div class="kbs-tagrow">
-     <span class="kbs-taglbl">* 适用岗位</span>
-     <div style="flex:1;min-width:220px">${cascadePickerHtml('edPos',POS_TREE,pos,'pos_','选择适用岗位（支持按岗群多选）…','editPos')}</div>
-    </div>
-    <div class="kbs-tagrow">
-     <span class="kbs-taglbl">关联知识点</span>
-     <div class="row" style="gap:6px">${kpsSel.map(kid=>{const k=db.kps.find(x=>x.id==kid);return `<span class="tag purple kp-pill">${esc(kid)}${k?' · '+esc(k.name):''}<button type="button" data-a="removeDocKp" data-v="${esc(kid)}" title="解绑">×</button></span>`}).join('')}${btn('pickDocKpModal','绑定知识点','plus','outline slim')}</div>
-    </div>
+   <section class="panel ed-title-card">
+    <input class="kbs-title-input" name="title" value="${esc(a.title)}" placeholder="请输入知识标题或客户真实问法…">
    </section>
 
-   <!-- 主角：分节富文本正文工作区 -->
-   ${richPanel()}
+   ${carrierTopBarHtml(a)}
 
-   <!-- 精简底部：仅保留搜索直答摘要与合规红线（2 栏极简） -->
-   <section class="panel" style="padding:16px 20px">
-    <div class="twocol">
-     ${field('核心结论 *',area('answer',a.answer,'用 1~2 句话直接给出结论与前提；也可点上方「提炼摘要」自动生成。',2))}
-     ${field('合规红线（选填）',area('redline',a.redline||'','例如：严禁承诺固定实际续航或使用“自动驾驶”表述。',2))}
+   <div class="${hideRichCanvas?'is-hidden':''}">
+    ${richPanel()}
+   </div>
+
+   <section id="aiEngineBar" class="panel ai-engine-bar">
+    ${renderAiEngineBarHtml(a)}
+   </section>
+
+   <section class="panel ed-gov-card">
+    <div class="between wrap" style="margin-bottom:12px">
+     <div class="row" style="gap:8px"><b>结论、红线与适用范围</b><small class="muted">基于上方公开正文自动推荐，也可随时手动微调</small></div>
+    </div>
+    <div class="twocol" style="margin-bottom:14px">
+     ${field('核心结论 * '+aiTag('answer'),area('answer',a.answer,'用 1~2 句话直接给出结论与前提；支持上方 AI 基于正文自动提炼。',2))}
+     ${field('合规红线（选填） '+aiTag('redline'),area('redline',a.redline||'','例如：严禁承诺固定实际续航或使用“自动驾驶”表述。',2))}
+    </div>
+    <div class="ed-tags-grid">
+     <div class="kbs-tagrow">
+      <span class="kbs-taglbl">* 适用车型 ${aiMarks.has('cars')?'<em class="ai-dot" title="AI 推荐">✨</em>':''}</span>
+      <div style="flex:1;min-width:220px">${cascadePickerHtml('edCars',CAR_TREE,cars,'car_','选择适用车型（支持多级分组）…','editCar')}</div>
+     </div>
+     <div class="kbs-tagrow">
+      <span class="kbs-taglbl">* 适用岗位 ${aiMarks.has('positions')?'<em class="ai-dot" title="AI 推荐">✨</em>':''}</span>
+      <div style="flex:1;min-width:220px">${cascadePickerHtml('edPos',POS_TREE,pos,'pos_','选择适用岗位（支持按岗群多选）…','editPos')}</div>
+     </div>
+     <div class="kbs-tagrow">
+      <span class="kbs-taglbl">关联知识点 ${aiMarks.has('kps')?'<em class="ai-dot" title="AI 推荐">✨</em>':''}</span>
+      <div class="row" style="gap:6px">${kpsSel.map(kid=>{const k=db.kps.find(x=>x.id==kid);return `<span class="tag purple kp-pill">${esc(kid)}${k?' · '+esc(k.name):''}<button type="button" data-a="removeDocKp" data-v="${esc(kid)}" title="解绑">×</button></span>`}).join('')}${btn('pickDocKpModal','绑定知识点','plus','outline slim')}</div>
+     </div>
     </div>
    </section>
   </div>
 
-  <!-- 右侧 28% 极简 3 张卡：目录 / 相似问 / 知识配置 -->
+  <!-- 右侧 28% 清爽 3-Tab 检查器 -->
   <div class="kbs-side">
-   <!-- 1. 自动识别标题目录与标题级权限控制卡 -->
-   <section class="panel kbs-card">
-    <div class="between"><b>📑 目录与标题权限</b><div class="row" style="gap:6px"><span id="countPages"></span>${rbutton('add','plus','加标题','link blueText')}</div></div>
-    <div id="pageList" style="margin:10px 0"></div>
-    <div class="between" style="border-top:1px solid var(--line);padding-top:8px">
-     <small class="muted">按 H1/H2 自动识别，可按标题设权</small>
-     ${btn('applyTplSkeleton','套用模板骨架','panels-top-left','link blueText')}
+   <section class="panel insp-shell">
+    <div class="insp-tabs" role="tablist">
+     <button type="button" class="insp-tab ${edTab=='outline'?'active':''}" data-a="edTab" data-v="outline">${ic('list-tree',14)}<span>大纲权限</span></button>
+     <button type="button" class="insp-tab ${edTab=='meta'?'active':''}" data-a="edTab" data-v="meta">${ic('settings-2',14)}<span>属性治理</span></button>
+     <button type="button" class="insp-tab ${edTab=='ai'?'active':''}" data-a="edTab" data-v="ai">${ic('sparkles',14)}<span>AI 检索</span><i id="aiReadyDot" class="ai-ready-dot"></i></button>
     </div>
-   </section>
 
-   <!-- 2. 相似问（替代杂乱检索词） -->
-   <section class="panel kbs-card">
-    <div class="between"><b>💬 相似问（共 ${simQs.length} 条）</b>${btn('autoSimilarQ','智能推荐','sparkles','link blueText')}</div>
-    <div class="simq-list">${simQs.length?simQs.map((q,i)=>`<div class="simq-item"><span>${esc(q)}</span><button type="button" data-a="delSimilarQ" data-v="${i}" title="移除">${ic('x',13)}</button></div>`).join(''):'<small class="muted">添加客户常见口语问法，提升搜索与 AI 命中率。</small>'}</div>
-    <div class="simq-add"><input id="newSimQ" type="text" placeholder="输入客户常见问法…">${btn('addSimilarQ','添加','plus','outline slim')}</div>
-    <input type="hidden" name="tags" value="${esc(a.tags||simQs.join(' '))}">
-   </section>
+    <div class="insp-pane ${edTab!='outline'?'is-hidden':''}">
+     <div class="between" style="margin-bottom:8px"><b>自动识别目录</b><div class="row" style="gap:6px"><span id="countPages"></span>${rbutton('add','plus','加标题','link blueText')}</div></div>
+     <div id="pageList" class="insp-toc-list"></div>
+     <div class="between" style="border-top:1px solid var(--line);padding-top:10px;margin-top:8px">
+      <small class="muted">按 H1/H2 自动识别并设权</small>
+      ${btn('applyTplSkeleton','套用模板骨架','panels-top-left','link blueText')}
+     </div>
+    </div>
 
-   <!-- 3. 极简知识配置（只留最核心的 5 项，低频项全部折叠） -->
-   <section class="panel kbs-card">
-    <b>⚙️ 知识配置</b>
-    ${field('* 归属目录 '+btn('newFolderModal','+ 新建','','link blueText'),`<select name="folder">${folderOptions(a.folder)}</select>`)}
-    ${field('* 文档模板',`<select name="tplSelect" data-k="switchTplSelect">${TEMPLATE_LIST.map(t=>`<option value="${t.id}" ${tpl.id==t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select>`)}
-    ${scopePick(a)}
-    <label class="row" style="margin:8px 0 4px;font-size:12.5px"><input type="checkbox" name="internalOnly" ${a.internalOnly?'checked':''}><span>仅内部规范（不可对外发布）</span></label>
-    ${field('下线时间',input('end',a.end,'','date'))}
-    ${field('权威依据 *',input('ref',a.ref,'例如：交付手册 2026 第 4 章'))}
-    <details class="more-cfg"><summary>更多配置</summary>
-     ${field('对客讲解参考',area('say',a.say,'只填写可直接转述给客户的话术。',2))}
-     ${field('城市贴士（每行：城市｜贴士）',area('regionNotes',rNotesStr,'上海｜沪牌政策以当月窗口为准',2))}
-     ${field('复核周期',`<select name="reviewCycle">${[[30,'每 30 天复核'],[90,'每 90 天复核'],[180,'每 180 天复核']].map(([d,l])=>`<option value="${d}" ${(a.reviewCycle||tpl.reviewCycle)==d?'selected':''}>${l}</option>`).join('')}</select>`)}
-     ${field('修订说明',input('note',a.note,'注明本次修改要点'))}
-    </details>
+    <div class="insp-pane ${edTab!='meta'?'is-hidden':''}">
+     ${field('* 归属目录 '+aiTag('folder')+' '+btn('newFolderModal','+ 新建','','link blueText'),`<select name="folder">${folderOptions(a.folder)}</select>`)}
+     ${field('* 文档模板',`<select name="tplSelect" data-k="switchTplSelect">${TEMPLATE_LIST.map(t=>`<option value="${t.id}" ${tpl.id==t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select>`)}
+     ${scopePick(a)}
+     <label class="row" style="margin:10px 0 4px;font-size:12.5px"><input type="checkbox" name="internalOnly" ${a.internalOnly?'checked':''}><span>仅内部规范（不可对外发布）</span></label>
+     ${field('下线时间',input('end',a.end,'','date'))}
+     ${field('权威依据 *',input('ref',a.ref,'例如：交付手册 2026 第 4 章'))}
+     <details class="more-cfg"><summary>更多配置（话术 / 城市贴士 / 复核）</summary>
+      ${field('对客讲解参考',area('say',a.say,'只填写可直接转述给客户的话术。',2))}
+      ${field('城市贴士（每行：城市｜贴士）',area('regionNotes',rNotesStr,'上海｜沪牌政策以当月窗口为准',2))}
+      ${field('复核周期',`<select name="reviewCycle">${[[30,'每 30 天复核'],[90,'每 90 天复核'],[180,'每 180 天复核']].map(([d,l])=>`<option value="${d}" ${(a.reviewCycle||tpl.reviewCycle)==d?'selected':''}>${l}</option>`).join('')}</select>`)}
+      ${field('修订说明',input('note',a.note,'注明本次修改要点'))}
+     </details>
+    </div>
+
+    <div class="insp-pane ${edTab!='ai'?'is-hidden':''}">
+     <div class="between" style="margin-bottom:6px"><b>💬 相似问（${simQs.length}）${aiTag('simQs')}</b>${btn('autoSimilarQ','AI 推荐','sparkles','link blueText')}</div>
+     <div class="simq-list">${simQs.length?simQs.map((q,i)=>`<div class="simq-item"><span>${esc(q)}</span><button type="button" data-a="delSimilarQ" data-v="${i}" title="移除">${ic('x',13)}</button></div>`).join(''):'<small class="muted">先写正文，再点「AI 推荐」自动生成客户口语问法。</small>'}</div>
+     <div class="simq-add"><input id="newSimQ" type="text" placeholder="手动补充客户口语问法…">${btn('addSimilarQ','添加','plus','outline slim')}</div>
+     <input type="hidden" name="tags" value="${esc(a.tags||simQs.join(' '))}">
+
+     <div class="divider" style="margin:14px 0"></div>
+     <div class="between" style="margin-bottom:6px"><b>🧩 RAG 检索切片预览</b><small class="muted">前置鉴权</small></div>
+     <div id="ragChunksBox" class="rag-chunks-box">${renderRagChunksHtml()}</div>
+
+     <div class="divider" style="margin:14px 0"></div>
+     <b style="display:block;margin-bottom:6px">🔎 模拟一线搜问测试</b>
+     <div class="simq-add"><input id="probeQ" type="text" placeholder="输入一线提问测试是否命中…">${btn('runProbe','测试','','primary slim')}</div>
+     <div id="probeResult" style="margin-top:8px"><small class="muted">写完正文或导完文件，可直接测试当前草稿的召回效果。</small></div>
+    </div>
    </section>
   </div>
  </div>
@@ -283,6 +576,9 @@ function getDraft(){
   similarQs:simQs,
   tags:simQs.join(' ')||(raw.title||'').trim(),
   ref:(raw.ref||'').trim(),
+  feishuUrl:raw.feishuUrl!=null?raw.feishuUrl.trim():(view.data.feishuUrl||''),
+  feishuSyncMode:raw.feishuSyncMode||view.data.feishuSyncMode||'auto_review',
+  htmlRaw:raw.htmlRaw!=null?raw.htmlRaw:(view.data.htmlRaw||''),
   note:(raw.note||'').trim()||(view.data.id?'修订正文与口径':'首版发布'),
   blocks,
   authorRole:whoAmI(),released:null,date:today(),archived:false,recalled:false,recallReason:''
@@ -330,7 +626,11 @@ function saveNewFolder(f){
 function preflight(){
  const a=getDraft()
  for(const [n,k] of Object.entries({title:'标题',answer:'一句话结论',ref:'权威依据'})){
-  if(!a[n]?.length){$('#editor [name='+n+']')?.focus();return toast('请填写'+k)}
+  if(!a[n]?.length){
+   if(n=='ref'&&view.edTab!='meta'){view.data=a;view.edTab='meta';render(true)}
+   $('#editor [name='+n+']')?.focus()
+   return toast('请填写'+k)
+  }
  }
  if(a.tpl==='sop'&&a.blocks.some(b=>b.kind==='steps'&&/<(table|img|pre|blockquote|hr)\b/i.test(b.html)))return toast('步骤节请用列表或普通段落，图表和引用可另建章节')
  if(a.tpl==='sop'&&(!a.steps.length||a.blocks.some(b=>b.kind==='steps'&&rulesOf(b).length)))return toast('请填写对本文读者可见的标准操作步骤')

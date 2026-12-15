@@ -64,7 +64,7 @@ function richPanel(){
  return `<div class="writing-flow">
   <section class="panel unified-editor-wrap">
    <div class="sticky-toolbar-inner">
-    <div class="rtbar editorbar">${rtools('undo:undo-2:撤销 redo:redo-2:重做 |')}${rselect('heading',{p:'正文',h1:'标题 1',h2:'标题 2（分节）',h3:'标题 3',h4:'标题 4'})}${rselect('fontSize',{'':'字号','12px':'12','14px':'14','16px':'16','18px':'18','22px':'22','28px':'28'})}${rtools('toggleBold:bold:粗体 toggleItalic:italic:斜体 toggleUnderline:underline:下划线 toggleStrike:strikethrough:删除线 toggleHighlight:highlighter:高亮')}<input id="rcolor" aria-label="文字颜色" type="color" title="文字颜色" value="#f35d13">${rtools('clear:eraser:清除格式 | left:text-align-start:左对齐 center:text-align-center:居中 right:text-align-end:右对齐 toggleBulletList:list:项目列表 toggleOrderedList:list-ordered:编号列表 toggleTaskList:list-checks:任务列表 toggleBlockquote:quote:引用 setHorizontalRule:separator-horizontal:分隔线 | link:link-2:链接 image:image-plus:插入图片 table:table-2:插入或编辑表格 source:code-xml:HTML源码')}</div>
+    <div class="rtbar editorbar">${rtools('undo:undo-2:撤销 redo:redo-2:重做 |')}${rselect('heading',{p:'正文',h1:'标题 1',h2:'标题 2（分节）',h3:'标题 3',h4:'标题 4'})}${rselect('fontSize',{'':'字号','12px':'12','14px':'14','16px':'16','18px':'18','22px':'22'})}${rtools('toggleBold:bold:粗体 toggleItalic:italic:斜体 toggleUnderline:underline:下划线 toggleHighlight:highlighter:高亮')}<input id="rcolor" aria-label="文字颜色" type="color" title="文字颜色" value="#f35d13">${rtools('clear:eraser:清除格式 | toggleBulletList:list:项目列表 toggleOrderedList:list-ordered:编号列表 toggleTaskList:list-checks:任务列表 toggleBlockquote:quote:引用 | link:link-2:链接 image:image-plus:插入图片 table:table-2:插入或编辑表格 source:code-xml:HTML源码')}</div>
     <div id="activeHeadBar" class="heading-perm-bar"></div>
    </div>
    <div class="unified-paper-shell">
@@ -72,7 +72,7 @@ function richPanel(){
     <div id="headBadges" class="head-badges-layer"></div>
    </div>
    <div class="rfoot unified-foot">
-    <div class="row" style="gap:8px">${rbutton('add','plus','插入标题分节 (H2)','outline slim')}${rbutton('secSplit','scissors','按段拆分当前节','outline slim')}${rbutton('demo','panels-top-left','插入混排示例','link subtle')}</div>
+    <div class="row" style="gap:8px">${rbutton('add','plus','插入标题 (H2)','outline slim')}${rbutton('secSplit','scissors','按段拆分','outline slim')}${rbutton('demo','panels-top-left','插入示例','link subtle')}</div>
     <div class="row" style="gap:10px"><span id="rhelp" class="rhelp" style="margin:0"></span><small class="muted" id="nwords">0 字</small></div>
    </div>
   </section>
@@ -217,6 +217,7 @@ function refreshList(){
  if($('#rhelp'))$('#rhelp').innerHTML=ic('shield-check',15)+(richInvalid({...a,blocks:pages})?'<span class="err">标红标题存在范围冲突，请在标题权限中调整</span>':'输入 H1/H2 标题自动生成目录，可按标题独立设置可见范围')
  renderActiveHeadBar()
  decorateHeadings()
+ if(typeof updateEditorAiWidgets==='function')updateEditorAiWidgets()
 }
 
 function focusSectionInEditor(idx,scroll=true){

@@ -672,3 +672,41 @@ check('U04 · 员工 5 维双圈能力雷达在人员大盘、个人档案与我
  await p.evaluate(()=>{switchActor('sales');nav('learn')})
  assert.ok(await p.locator('.radar-box svg polygon').count()>=5)
 })
+
+check('U05 · AI-Native 多载体顺流编辑：空白因果提示、四载体切换、AI 一键补齐防泄密与模拟搜问测试',async(p,click)=>{
+ await click('pickTemplate')
+ await click('createWithTpl','policy')
+ // 1. 空白正文阶段 AI 条必须给出明确因果引导
+ assert.match(await p.locator('#aiEngineBar').innerText(),/等待正文内容/)
+ // 2. 切换文件保真载体并载入 PDF 示例（含 2 节公开 + 1 节仅技术受限）
+ await click('switchCarrier','file')
+ await click('loadCarrierSample','file')
+ assert.match(await p.locator('#aiEngineBar').innerText(),/已隔离 1 节受限章节/)
+ // 3. 一键 AI 补齐 6 项，并验证绝不泄露受限章节正文
+ await click('aiAutofillAll')
+ const filled=await p.evaluate(()=>({
+  answer:$('#editor [name=answer]').value,
+  redline:$('#editor [name=redline]').value,
+  cars:getDraft().cars,
+  positions:getDraft().positions,
+  simLen:(view.data.similarQs||[]).length
+ }))
+ assert.ok(filled.answer.includes('902 km'))
+ assert.ok(!filled.answer.includes('低温标定参数'))
+ assert.ok(filled.redline.includes('严禁'))
+ assert.ok(filled.cars.includes('新一代 SU7')&&filled.cars.includes('YU7'))
+ assert.ok(filled.positions.includes('零售顾问'))
+ assert.ok(filled.simLen>=3)
+ // 4. 切换右侧 AI 检索 Tab，检查切片鉴权标签与模拟搜问测试
+ await click('edTab','ai')
+ assert.match(await p.locator('#ragChunksBox').innerText(),/仅技术/)
+ await p.fill('#probeQ','热泵空调')
+ await click('runProbe')
+ assert.match(await p.locator('#probeResult').innerText(),/命中/)
+ // 5. 验证飞书云同步与 HTML 沙箱预览载体切换正常
+ await click('switchCarrier','feishu')
+ assert.match(await p.locator('.carrier-banner').innerText(),/飞书云文档活链接同步/)
+ await click('switchCarrier','html')
+ await click('loadCarrierSample','html')
+ assert.equal(await p.locator('iframe.html-sandbox').count(),1)
+})

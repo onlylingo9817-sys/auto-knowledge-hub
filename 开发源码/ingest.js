@@ -189,7 +189,8 @@ document.addEventListener('click',e=>{
  if(!fields.title.value&&selected.every(b=>b.access=='inherit')&&src!='粘贴资料'&&!src.startsWith('https://'))fields.title.value=title
  if(!fields.ref.value)fields.ref.value=src.startsWith('https://')?'飞书文档 · 见分节来源':selected.every(b=>b.access=='inherit')?src:'内部课件 · 见分节来源'
  if(!fields.note.value)fields.note.value='导入并整理 '+selected.length+' 节图文资料'
- appendPages(selected);incoming=[];closeModal();toast('已导入 '+selected.length+' 节，请检查正文及可见范围')
+ if(view.data&&selected.some(b=>b.proof))view.data.fileMeta={name:src,pages:selected.length}
+ appendPages(selected);incoming=[];closeModal();toast('已导入 '+selected.length+' 节，可点击下方「✨ AI 一键补齐」生成结论与标签')
  }
 })
 

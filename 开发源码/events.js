@@ -191,7 +191,25 @@ function handle(act,v){
 
  /* 创作台 & 审核流增强 */
  case 'pickTemplate':return openTemplatePicker()
- case 'createWithTpl':{const t=TEMPLATES[v]||TEMPLATES.manual;closeModal();return edit(null,{tpl:t.id,granularity:t.granularity,type:t.type,reviewCycle:t.reviewCycle,blocks:buildTemplateBlocks({tpl:t.id})})}
+ case 'createWithCarrier':{
+  closeModal()
+  const tplId=v=='file'||v=='html'?'manual':'policy'
+  const t=TEMPLATES[tplId]||TEMPLATES.manual
+  return edit(null,{carrier:v,tpl:t.id,granularity:t.granularity,type:t.type,reviewCycle:t.reviewCycle,blocks:v=='doc'?buildTemplateBlocks({tpl:t.id}):[freshPage('<p></p>','正文内容')]})
+ }
+ case 'switchCarrier':{
+  const cur=getDraft();cur.carrier=v;if(v=='html'&&!cur.htmlRaw)cur.htmlRaw=blocksToUnifiedHtml(pages);view.data=cur;dirty=true;break
+ }
+ case 'edTab':{
+  const cur=getDraft();view.data=cur;view.edTab=v;break
+ }
+ case 'aiAutofillAll':return aiAutofillAll()
+ case 'loadCarrierSample':return loadCarrierSample(v)
+ case 'syncFeishuNow':return syncFeishuNow()
+ case 'htmlSubView':{const cur=getDraft();cur.htmlSub=v;view.data=cur;break}
+ case 'applyHtmlCarrier':return applyHtmlCarrier()
+ case 'runProbe':return runRetrievalProbe()
+ case 'createWithTpl':{const t=TEMPLATES[v]||TEMPLATES.manual;closeModal();return edit(null,{carrier:'doc',tpl:t.id,granularity:t.granularity,type:t.type,reviewCycle:t.reviewCycle,blocks:buildTemplateBlocks({tpl:t.id})})}
  case 'applyTplSkeleton':{
   const cur=getDraft()
   if(pages.some(pageContent)&&!confirm('将当前正文替换为「'+tplOf(cur).name+'」标准分节骨架？（建议先保存草稿）'))return
@@ -206,9 +224,16 @@ function handle(act,v){
   const cur=getDraft();cur.similarQs=(cur.similarQs||[]).filter((_,i)=>i!=id);cur.tags=cur.similarQs.join(' ');view.data=cur;dirty=true;break
  }
  case 'autoSimilarQ':{
-  const cur=getDraft(),gen=suggestSimilarQuestions(cur.title,cur.cars)
+  const cur=getDraft(),st=aiPublicStats()
+  if(!st.ready&&!(cur.title||'').trim()){
+   toast('请先在左侧输入标题或正文内容，AI 才能基于正文推荐贴合的客户相似问')
+   $('#paper .ProseMirror')?.focus()
+   return
+  }
+  const gen=suggestSimilarQuestions(cur.title||st.pub[0]?.label||'',cur.cars)
   const merged=[...new Set([...(cur.similarQs||[]),...gen])]
-  cur.similarQs=merged;cur.tags=merged.join(' ');view.data=cur;dirty=true;toast('已智能推荐 '+gen.length+' 条高频相似问');break
+  cur.similarQs=merged;cur.tags=merged.join(' ');cur.aiMarks=[...new Set([...(cur.aiMarks||[]),'simQs'])]
+  view.data=cur;dirty=true;toast('已基于正文智能推荐 '+gen.length+' 条高频相似问');break
  }
  case 'switchTpl':{const t=TEMPLATES[v]||TEMPLATES.manual;view.data=getDraft();view.data.tpl=t.id;view.data.granularity=t.granularity;view.data.type=t.type;view.data.reviewCycle=t.reviewCycle;dirty=true;break}
  case 'confirmFresh':{const a=doc(id);if(a&&canEdit(a)){a.nextReviewAt=calcNextReview(today(),a.reviewCycle||90);securityEvent('复核确认仍有效 · 顺延至 '+a.nextReviewAt,a);toast('已确认内容有效，下次复核日顺延至 '+a.nextReviewAt)};break}

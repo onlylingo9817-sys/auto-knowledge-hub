@@ -26,6 +26,7 @@ async function open(t) {
 test('技术稿改为联合可见时，客服在发布前不能读取旧稿差异', async t => {
   const p = await open(t)
   await p.evaluate(() => { switchActor('tech'); edit(123) })
+  await p.click('[data-a=edTab][data-v=meta]')
   await p.selectOption('[name=scope]', 'joint')
   await p.fill('[name=answer]', '已复核并允许跨组查阅的答复')
   await p.click('details.more-cfg > summary')
@@ -61,6 +62,7 @@ test('在手机切换身份后，平板和桌面都不得恢复原身份编辑�
 test('写入失败后原版本、发布记录和待审稿保持一致', async t => {
   const p = await open(t)
   await p.evaluate(() => edit(102))
+  await p.click('[data-a=edTab][data-v=meta]')
   await p.click('details.more-cfg > summary')
   await p.fill('[name=note]', '校订交付课程')
   await p.click('[data-a=preflight]')
