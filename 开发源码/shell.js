@@ -6,13 +6,61 @@ const go=(p,label=names[p],icon='',cls='')=>btn('go',label,icon,cls,p)
 const tag=(s,c='gray')=>`<span class="tag ${c}">${esc(s)}</span>`
 const opts=(list,v)=>list.map(k=>`<option ${k==v?'selected':''}>${esc(k)}</option>`).join('')
 const pick=(name,list,value,label=name)=>`<select aria-label="${label}" data-k="${name}">${opts(list,value)}</select>`
-const pickTree=(name,tree,value,allLabel,label=name)=>`<select aria-label="${esc(label)}" data-k="${name}"><option value="${esc(allLabel)}" ${value==allLabel?'selected':''}>${esc(allLabel)}</option>${tree.filter(g=>g.id!=='all').map(g=>`<optgroup label="${esc(g.name)}">${g.items.map(it=>`<option value="${esc(it.v)}" ${value==it.v?'selected':''}>${esc(it.label)}</option>`).join('')}</optgroup>`).join('')}</select>`
+// 单选多级级联筛选器（悬浮上级预览下级，点击末级立即筛选；用于工具栏车型/岗位筛选）
+function pickTree(name,tree,value,allLabel,label=name){
+ const groups=tree.filter(g=>g.id!=='all')
+ const allItems=groups.flatMap(g=>g.items)
+ const isFiltered=value&&value!==allLabel
+ const curItem=isFiltered?allItems.find(x=>x.v===value):null
+ const activeGrp=(curItem&&groups.find(g=>g.items.some(x=>x.v===curItem.v))?.id)||groups[0]?.id||''
+ const colTitles=name==='m'?['车系分类','具体车型']:['岗位分组','具体岗位']
+ const cid='pt_'+name
+ return `<div class="cas-wrap cas-single ${isFiltered?'has-val':''}" data-cas-id="${esc(cid)}" data-cas-single="${esc(name)}" data-cas-all-label="${esc(allLabel)}">
+  <button type="button" class="cas-trigger cas-single-trigger" data-cas-toggle="${esc(cid)}" aria-label="${esc(label)}">
+   <span class="cas-single-val">${esc(curItem?curItem.label:allLabel)}</span>
+   <span class="cas-caret">${isFiltered?`<i class="cas-single-clear" data-cas-pick="${esc(name)}:${esc(allLabel)}" title="重置为${esc(allLabel)}">×</i>`:''}${ic('chevron-down',14)}</span>
+  </button>
+  <div class="cas-pop cas-miller" id="cas_${esc(cid)}" hidden>
+   <div class="cas-head">
+    <span>悬浮上级预览下级，点击末级立即筛选</span>
+    <div class="cas-head-ops">
+     <button type="button" data-cas-pick="${esc(name)}:${esc(allLabel)}">${esc(allLabel)}</button>
+    </div>
+   </div>
+   <div class="cas-cols">
+    <div class="cas-col cas-col-l">
+     <div class="cas-col-hd">${esc(colTitles[0])}</div>
+     <div class="cas-col-body">${groups.map(g=>{
+      const hasSel=g.items.some(x=>x.v===value)
+      return `<div class="cas-grp-row ${g.id===activeGrp?'is-active':''} ${hasSel?'has-sel':''}" data-cas-grp-row="${esc(cid)}:${esc(g.id)}">
+       <span class="cas-grp-name">${esc(g.name)}</span>
+       ${hasSel?'<i class="cas-dot"></i>':''}
+       <span class="cas-arrow">${ic('chevron-right',14)}</span>
+      </div>`
+     }).join('')}</div>
+    </div>
+    <div class="cas-col cas-col-r">
+     <div class="cas-col-hd">${esc(colTitles[1])}</div>
+     <div class="cas-col-body">${groups.map(g=>`<div class="cas-pane" data-cas-pane="${esc(cid)}:${esc(g.id)}" ${g.id===activeGrp?'':'hidden'}>${g.items.map(it=>{
+      const on=it.v===value
+      const m=String(it.label).match(/^(.+?)[（(](.+?)[）)]$/)
+      const mainTxt=m?m[1]:it.label,subTxt=m?m[2]:''
+      return `<button type="button" class="cas-opt ${on?'is-sel':''}" data-cas-pick="${esc(name)}:${esc(it.v)}">
+       <span class="cas-opt-txt">${esc(mainTxt)}${subTxt?`<small class="cas-opt-sub">${esc(subTxt)}</small>`:''}</span>
+       ${on?ic('check',14):''}
+      </button>`
+     }).join('')}</div>`).join('')}</div>
+    </div>
+   </div>
+  </div>
+ </div>`
+}
 const empty=(title,sub='',action='')=>`<div class="empty">${ic('inbox',35)}<b>${title}</b><span>${sub}</span>${action}</div>`
 const row=(...things)=>`<div class="row">${things.join('')}</div>`
 const section=(title,content,more='',cls='')=>`<section class="panel ${cls}"><div class="sectionhead"><h3>${title}</h3>${more}</div>${content}</section>`
 const pageHead=(t,sub,cta='')=>`<div class="pagehead"><div><h1>${t}</h1><div class="muted">${sub}</div></div>${cta}</div>`
 
-// 通用多级分组级联多选器（支持搜索、一级分组全选、二级勾选、已选标签药丸）
+// 通用多级级联多选器（Miller 左右分栏：悬浮上级预览下级、勾选上级联动末级、支持全选末级/清空/搜索）
 function cascadePickerHtml(id,tree,selected,namePrefix,placeholder='请选择…',dataK=''){
  const sel=new Set(selected||[])
  const allItems=tree.flatMap(g=>g.items)
@@ -20,20 +68,47 @@ function cascadePickerHtml(id,tree,selected,namePrefix,placeholder='请选择…
   const item=allItems.find(x=>x.v===v)
   return `<span class="cas-pill">${esc(item?item.label:v)}<button type="button" data-cas-rm="${esc(id)}:${esc(v)}" title="移除">×</button></span>`
  }).join('')
- return `<div class="cas-wrap" data-cas-id="${esc(id)}">
+ const isCar=id==='edCars'||namePrefix==='car_'
+ const colTitles=isCar?['车系分类','适用车型']:['岗位分组','具体岗位']
+ const hint=isCar?'悬浮上级选项预览下级；勾选车系自动选中该范围内全部车型':'悬浮上级选项预览下级；勾选分组自动选中该范围内全部岗位'
+ const activeGrp=(tree.find(g=>g.items.some(x=>sel.has(x.v)))||tree[0])?.id||''
+ return `<div class="cas-wrap" data-cas-id="${esc(id)}" data-cas-ph="${esc(placeholder)}">
   <div class="cas-trigger" data-cas-toggle="${esc(id)}" tabindex="0">
    <div class="cas-pills">${pills||`<span class="muted">${esc(placeholder)}</span>`}</div>
    <span class="cas-caret">${sel.size?`<em>${sel.size}</em>`:''}${ic('chevron-down',15)}</span>
   </div>
-  <div class="cas-pop" id="cas_${esc(id)}" hidden>
-   <div class="cas-search">${ic('search',14)}<input type="text" data-cas-q="${esc(id)}" placeholder="搜索分类或名称…"></div>
-   <div class="cas-groups">${tree.map(g=>{
-    const gAll=g.items.every(x=>sel.has(x.v))
-    return `<div class="cas-grp" data-cas-grp="${esc(g.id)}">
-     <label class="cas-grp-head"><input type="checkbox" data-cas-all="${esc(id)}:${esc(g.id)}" ${gAll?'checked':''}><b>${esc(g.name)}</b><small>${g.items.length}</small></label>
-     <div class="cas-items">${g.items.map(it=>`<label class="cas-item" data-cas-label="${esc(g.name+' '+it.label+' '+it.v)}"><input type="checkbox" name="${esc(namePrefix+it.v)}" value="${esc(it.v)}" ${dataK?'data-k="'+esc(dataK)+'"':''} data-cas-item="${esc(id)}:${esc(g.id)}" ${sel.has(it.v)?'checked':''}><span>${esc(it.label)}</span></label>`).join('')}</div>
-    </div>`
-   }).join('')}</div>
+  <div class="cas-pop cas-miller" id="cas_${esc(id)}" hidden>
+   <div class="cas-head">
+    <span>${esc(hint)}</span>
+    <div class="cas-head-ops">
+     <button type="button" data-cas-select-all="${esc(id)}">全选末级</button>
+     <button type="button" data-cas-clear="${esc(id)}">清空</button>
+    </div>
+   </div>
+   <div class="cas-search-bar">${ic('search',14)}<input type="text" data-cas-q="${esc(id)}" placeholder="搜索分类或具体名称…"></div>
+   <div class="cas-cols">
+    <div class="cas-col cas-col-l">
+     <div class="cas-col-hd">${esc(colTitles[0])}</div>
+     <div class="cas-col-body">${tree.map(g=>{
+      const cnt=g.items.filter(x=>sel.has(x.v)).length
+      const gAll=g.items.length>0&&cnt===g.items.length
+      return `<div class="cas-grp-row ${g.id===activeGrp?'is-active':''} ${cnt?'has-sel':''}" data-cas-grp-row="${esc(id)}:${esc(g.id)}">
+       <input type="checkbox" data-cas-all="${esc(id)}:${esc(g.id)}" ${gAll?'checked':''}>
+       <span class="cas-grp-name">${esc(g.name)}</span>
+       ${cnt?`<em class="cas-grp-cnt">${cnt}/${g.items.length}</em>`:''}
+       <span class="cas-arrow">${ic('chevron-right',14)}</span>
+      </div>`
+     }).join('')}</div>
+    </div>
+    <div class="cas-col cas-col-r">
+     <div class="cas-col-hd">${esc(colTitles[1])}</div>
+     <div class="cas-col-body">${tree.map(g=>`<div class="cas-pane" data-cas-pane="${esc(id)}:${esc(g.id)}" ${g.id===activeGrp?'':'hidden'}>${g.items.map(it=>{
+      const m=String(it.label).match(/^(.+?)[（(](.+?)[）)]$/)
+      const mainTxt=m?m[1]:it.label,subTxt=m?m[2]:''
+      return `<label class="cas-item ${sel.has(it.v)?'is-sel':''}" data-cas-label="${esc(g.name+' '+it.label+' '+it.v)}"><input type="checkbox" name="${esc(namePrefix+it.v)}" value="${esc(it.v)}" ${dataK?'data-k="'+esc(dataK)+'"':''} data-cas-item="${esc(id)}:${esc(g.id)}" ${sel.has(it.v)?'checked':''}><span class="cas-item-txt">${esc(mainTxt)}</span>${subTxt?`<small class="cas-opt-sub">${esc(subTxt)}</small>`:''}</label>`
+     }).join('')}</div>`).join('')}</div>
+    </div>
+   </div>
   </div>
  </div>`
 }
@@ -73,7 +148,7 @@ function side(){
  const curModId=moduleOfPage(view.p)
  const curMod=TOP_MODULES.find(m=>m.id==curModId)||TOP_MODULES[0]
  const visMods=visibleTopModules()
- let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',compare:'models',check:'work',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects'})[view.p]||view.p
+ let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',compare:'models',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects'})[view.p]||view.p
  const visItems=curMod.items.filter(([p])=>maySeePage(p))
  const mobileSwitch=visMods.length>1?`<div class="side-mod-switch">${visMods.map(m=>btn('switchModule',m.label,m.icon,m.id==curModId?'active':'',m.id)).join('')}</div>`:''
  return `<aside>${brand}${mobileSwitch}<div class="side-scroll"><div class="navgroup"><small>${curMod.label}</small>${visItems.map(([p,icon])=>{const n=badgeFor(p);return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,names[p])}).join('')}</div></div><div class="side-bottom side-pair">${isHQ()?btn('go','<span>方案</span>','book-open-text',view.p=='plan'?'active':'','plan','方案说明'):''}${btn('go','<span>指南</span>','circle-question-mark',view.p=='guide'?'active':'','guide','演示指南')}</div><div class="profile" data-a="roleDialog" title="切换岗位身份"><span class="avatar">${roles[whoAmI()][0][0]}</span><div><b>${roles[whoAmI()][0]}</b><small>${roles[whoAmI()][3]} · 切换身份</small></div>${ic('chevrons-up-down',15)}</div></aside>`
@@ -89,7 +164,7 @@ function header(){
 
 function footnav(){return `<nav class="footnav">${[['home','house','工作台'],['lib','library-big','知识'],['ai','sparkles','AI 搜问'],['learn','book-marked','学习'],['more','menu','更多']].map(([p,i,n])=>btn(p=='more'?'menu':'go',n,i,view.p==p?'current':'',p)).join('')}</nav>`}
 
-const renderers={home,access:accessPage,coach:coachingPage,work,learn:learning,training,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,config:configPage}
+const renderers={home,access:accessPage,coach:coachingPage,learn:learning,training,storeCoach:storeCoachPage,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,config:configPage}
 
 function render(keep=false){
  if(typeof rt!=='undefined'&&rt){rt.destroy();rt=null}
@@ -99,29 +174,39 @@ function render(keep=false){
  document.body.className=(collapsed?'compact ':'')+(more?'showmenu ':'')+(embedded?'embedded ':'')+(splitPhone&&!embedded?'split-open':'')
  $('#app').innerHTML=side()+`<div class="shade navshade" data-a="menu"></div><div class="stage">${header()}<main>${renderers[view.p]()}</main></div>`+footnav()
  document.title=(view.p=='home'?'工作台':names[view.p])+' · 知擎汽车知识库与培训全链路'
- if(view.p=='edit')richMount()
+ if(view.p=='edit'){richMount();if(typeof updateRevBarDom==='function')updateRevBarDom()}
+ if(typeof hydrateFeishuBlocks==='function')hydrateFeishuBlocks(document)
  if(view.p=='plan')$$('.prose h2').forEach((x,i)=>x.id='s'+i)
  window.scrollTo(0,keep?y:(view.y||0))
  if(view.p=='ai'&&!keep)toEnd()
  syncSplitFrame()
 }
 
-function allowLeave(){return !dirty||confirm('尚有未保存的编辑，确认离开？')}
+function allowLeave(){
+ if(view.p==='edit'&&view.data?.isTempDraft&&!view.data?.hasUserModified)return true
+ return !dirty||confirm('尚有未保存的编辑，确认离开？')
+}
 function nav(p,extra={},replace=false){
  if(!allowLeave())return
+ if(view.p==='edit'&&view.data?.id&&typeof releaseMyEditLock==='function')releaseMyEditLock(view.data.id)
  $('#toast').classList.remove('on');if(!replace&&view.p!='edit'){stack.push({...view,y:scrollY});if(stack.length>30)stack.shift()}
  view={p,...extra};more=false;dirty=false;closeModal();render()
 }
 function back(){
  if(!allowLeave())return
+ if(view.p==='edit'&&view.data?.id&&typeof releaseMyEditLock==='function')releaseMyEditLock(view.data.id)
  view=stack.pop()||{p:'home'};dirty=false;more=false;closeModal();render()
 }
 function toast(msg){clearTimeout(toastTimer);$('#toast').textContent=msg;$('#toast').classList.add('on');toastTimer=setTimeout(()=>$('#toast').classList.remove('on'),2800)}
 function openModal(title,content,wide=false){
- modal={title};$('#overlay').innerHTML=`<div class="shade" data-a="close"></div><div class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sectionhead"><h3>${esc(title)}</h3>${mini('close','x','关闭')}</div>${content}</div>`
+ if(view){view.edTypeMenu=false;view.insertMenuOpen=false;view.moreMenu=false;view.edReadinessOpen=false}
+ $$('.ed-type-pop,.ins-dd-pop,.ed3-more-pop,#secPermPop').forEach(x=>x.remove())
+ if($('#edReadinessPop'))$('#edReadinessPop').hidden=true
+ modal={title};$('#overlay').innerHTML=`<div class="shade" data-a="close"></div><div class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sectionhead modal-hd"><h3>${esc(title)}</h3>${mini('close','x','关闭')}</div><div class="modal-body">${content}</div></div>`
+ if(typeof hydrateFeishuBlocks==='function')hydrateFeishuBlocks($('#overlay'))
  document.body.style.overflow='hidden';if(!wide)$('.modal input:not([type=hidden]),.modal textarea')?.focus({preventScroll:true})
 }
-function closeModal(){if($('#ingest')){incoming=[];sessionNo++}if(typeof linkerState!=='undefined')linkerState=null;modal=null;$('#overlay').innerHTML='';if(!$('#preview').innerHTML)document.body.style.overflow=''}
+function closeModal(){if($('#ingest')){incoming=[];sessionNo++}if(typeof linkerState!=='undefined')linkerState=null;if(typeof posPickerState!=='undefined')posPickerState=null;modal=null;$('#overlay').innerHTML='';if(!$('#preview').innerHTML)document.body.style.overflow=''}
 
 function art(i){
  const [a,b,c]=[['#aacfff','#528aff','#2054ed'],['#8aeee2','#37d5be','#07ad9e'],['#ffda9e','#ffaf5c','#ff761e'],['#d7c5ff','#aa84ff','#7446ed']][i]
@@ -140,16 +225,16 @@ function searchForm(s='',hero=false){
 
 function roleQuickTools(){
  const r=whoAmI()
- if(r=='manager')return [['training','award','晨会带教'],['projects','briefcase-business','报名审批'],['coach','messages-square','陪练点评'],['stats','chart-no-axes-combined','效果大盘']]
+ if(r=='manager')return [['storeCoach','building-2','入店辅导'],['training','award','晨会带教'],['projects','briefcase-business','报名审批'],['stats','chart-no-axes-combined','效果大盘']]
  if(r=='testdrive')return [['doc:127','triangle-alert','试驾红线'],['compare','git-compare-arrows','车型对比'],['coach','messages-square','接待陪练'],['learn','gauge','诊断与学习']]
- if(r=='delivery')return [['work','clipboard-check','业务交接'],['check','list-checks','交付清单'],['learn','gauge','诊断与学习'],['coach','messages-square','接待陪练']]
+ if(r=='delivery')return [['check','list-checks','交付清单'],['models','car-front','车型库'],['learn','gauge','诊断与学习'],['coach','messages-square','接待陪练']]
  if(r=='service'||r=='parts')return [['trouble','wrench','服务排查'],['lib','library-big','知识目录'],['coach','messages-square','接待陪练'],['learn','gauge','诊断与学习']]
  return [['compare','git-compare-arrows','车型对比'],['check','clipboard-check','交付清单'],['trouble','wrench','服务排查'],['learn','gauge','诊断与学习']]
 }
 
 function home(){
  const tools=roleQuickTools()
- const posFilter=isHQ()||isManager()?live():live().filter(a=>docMatchesPos(a,myPosName()))
+ const posFilter=isHQ()||isManager()?live():live().filter(a=>docMatchesPos(a,myPosName())&&hasScene(a,'ai'))
  const lists=[posFilter,[...live()].sort((a,b)=>b.hits-a.hits),db.recent.map(doc).filter(valid),db.fav.map(doc).filter(valid)]
  return signoffBannerHtml()+
  `<section class="hero"><div class="herotext"><h1><span class="largehello">你好，${esc(roles[whoAmI()][0])}，今天想查什么？</span><span class="tinyhello">你好，<br>想查什么？</span></h1>${searchForm('',true)}<div class="hot"><span>热门搜索</span>${heroTopics.map(t=>btn('search',t,'','',t)).join('')}</div></div></section>
@@ -174,14 +259,14 @@ function guide(){
  return pageHead('演示指南','小米汽车知识库与培训工作台演示路径。')+section('快速体验',[
   ['search','01　过期政策强制红条拦截 + 双模对照','试搜「10月免息」，体验过期方案红条禁用拦截；关闭「AI总结」体验纯原文零幻觉检索与就地展开。','10月免息'],
   ['search','02　微知识 QA 与代际防错','试搜「20寸轮毂」查看 L1 微知识 QA，再搜「SU7 续航」体验代际澄清追问与城市差异贴士。','20寸轮毂'],
-  ['go','03　知识点体系 (KP) 聚合微 QA','打开「知识点体系」，查看 1 个 KP 如何同时聚合标准手册 + N 条微知识 QA + 题库 + 课程，避免碎片化建课。','kp'],
-  ['go','04　定向必签通知与手机分屏联调','点顶栏「手机分屏」，在左侧发起或查看「定向必签」，观察右侧一线端置顶签收与回执进度联动。','signoff'],
-  ['go','05　待维护与课题池（发现 → 立项）','在「待维护与课题池」将一线搜问盲区一键转课题池，或把待评估课题采纳立项为带业务目标的学习项目。','ticket'],
-  ['go','06　学习项目全流程（报名 → 审批 → 分班 → 结业）','在「学习项目与审批」审批顾宁的报名、分配班次并录成绩结业；也可切一线角色自助报名签到。','projects'],
-  ['go','07　5 分钟诊断测 + 岗位就绪度 + 错题本','打开「我的学习与提升」，完成 5 分钟诊断测刷新就绪度，查看错题本中的金牌话术并一键巩固。','learn'],
-  ['go','08　10 分钟晨会带教 + 入店辅导 + 双轮陪练','在「培训与晨会」开启投屏晨会（先藏答案、现场匿名举手投票、揭晓红线与 60 秒对练），体验入店辅导与陪练点评。','training'],
-  ['go','09　四层角色隔离 + 岗位×地区透视矩阵','打开「可见范围与透视 → 岗位×地区透视矩阵」，切换岗位与城市，验证总部零越权且可一键切角色实测。','access'],
-  ['go','10　效果追踪大盘 + 培训前后指标折线 + 回炉补训','打开「效果与运营大盘」，查看参训门店 vs 对照组前后走势折线图，体验项目结项（复制推广 / 回炉补训）。','stats']
+  ['go',`03　${names.kp}聚合微 QA`,'打开「'+names.kp+'」，查看 1 个 KP 如何同时聚合标准手册 + N 条微知识 QA + 题库 + 课程，避免碎片化建课。','kp'],
+  ['go',`04　${names.signoff}与手机分屏联调`,'点顶栏「手机分屏」，在左侧发起或查看「'+names.signoff+'」，观察右侧一线端置顶签收与回执进度联动。','signoff'],
+  ['go',`05　${names.ticket}与课题池（发现 → 立项）`,'在「'+names.ticket+'」将一线搜问盲区一键转课题池，或把待评估课题采纳立项为带业务目标的学习项目。','ticket'],
+  ['go',`06　${names.projects}（报名 → 审批 → 分班 → 结业）`,'在「'+names.projects+'」审批顾宁的报名、分配班次并录成绩结业；也可切一线角色自助报名签到。','projects'],
+  ['go',`07　5 分钟诊断测 + 岗位就绪度 + 错题本`,'打开「'+names.learn+'」，完成 5 分钟诊断测刷新就绪度，查看错题本中的金牌话术并一键巩固。','learn'],
+  ['go',`08　10 分钟晨会带教 + 入店辅导 + 双轮陪练`,'在「'+names.training+'」开启投屏晨会与演练点评，在「'+names.storeCoach+'」管理千店规模入店辅导档案与随手观察。','training'],
+  ['go',`09　四层角色隔离 + 岗位×地区透视矩阵`,'打开「'+names.access+' → 岗位×地区透视矩阵」，切换岗位与城市，验证总部零越权且可一键切角色实测。','access'],
+  ['go',`10　${names.stats} + 培训前后指标折线 + 回炉补训`,'打开「'+names.stats+'」，查看参训门店 vs 对照组前后走势折线图，体验项目结项（复制推广 / 回炉补训）。','stats']
  ].map(([a,t,s,v])=>btn(a,`<div><b>${t}</b><p>${s}</p></div>${ic('chevron-right')}`,'','guideitem',v)).join(''))+
  section('原型存储与重置',`<p>本版本将知擎原有功能与 V6/V7 培训全链路融为一体，数据持久化于当前浏览器（LocalStorage + IndexedDB 自动切换）。</p>${btn('reset','恢复初始演示数据','rotate-ccw','outline')}`)
 }

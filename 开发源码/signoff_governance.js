@@ -15,7 +15,8 @@ function signoffBannerHtml(){
 }
 
 function signProgress(s){
- const targets=people.map((p,i)=>({i,name:p[0],pos:p[1]})).filter(p=>s.positions.includes(p.pos))
+ const kb=doc(s.kbId)
+ const targets=people.map((p,i)=>({i,name:p[0],pos:p[1]})).filter(p=>s.positions.includes(p.pos)&&(!kb||personAllows(kb,p.i)))
  const signedIds=new Set(db.signLogs.filter(l=>l.signId==s.id).map(l=>l.person))
  const done=targets.filter(t=>signedIds.has(t.i))
  return {targets,done,rate:targets.length?Math.round(100*done.length/targets.length):100}
@@ -24,10 +25,18 @@ function signProgress(s){
 function openSignRead(id){
  const s=db.signoffs.find(x=>x.id==id),a=doc(s?.kbId)
  if(!signCurrent(s)||(!signTarget(s)&&!maySeePage('signoff')))return toast('来源已变更或任务不可用')
+ const isTask=s.kind==='task'
  const signed=db.signLogs.some(l=>l.signId==s.id&&l.person==db.person)
+ const sub=(s.submissions||{})[db.person]
  const cityTip=ctx.area!='全国'&&a.regionNotes?.[ctx.area]?`<div class="tipinline">📍 ${esc(ctx.area)}贴士：${esc(a.regionNotes[ctx.area])}</div>`:''
  const roleTip=a.roleNotes?.[myPosName()]?`<div class="tipinline">👤 ${esc(myPosName())}提示：${esc(a.roleNotes[myPosName()])}</div>`:''
- openModal('必签新政 · '+s.id,`<h3>${esc(s.title)}</h3><div class="muted spacing">关联知识 KB-${a.id} v${esc(a.v)} · 截止 ${esc(s.due)} · 当前身份：${people[db.person].join(' · ')}</div><div class="summary"><b>核心要求</b><p>${esc(s.summary||a.answer)}</p></div>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线（必读）</b><p>${esc(a.redline)}</p></div>`:''}${cityTip}${roleTip}${btn('doc','查看知识原文','book-open','link blueText',a.id)}<div class="divider"></div>${!signTarget(s)||isHQ()||isManager()&&db.person!==roles.manager[2]?tag('当前仅预览，请切换为本人身份签收'):signed?tag('✓ 你已完成签收','teal'):row(btn('confirmSign','确认已阅读并掌握口径','check-check','primary',s.id),btn('close','稍后再签','','outline'))}`,true)
+ const targetRole=Object.keys(roles).find(k=>s.positions.includes(roles[k][4]))
+ const actHtml=!signTarget(s)||isHQ()||isManager()&&db.person!==roles.manager[2]
+  ?row(tag('当前仅预览，请切换为本人身份操作'),targetRole?btn('switchActor','切换为「'+roles[targetRole][0]+'」处理','user-round','light slim',targetRole):'')
+  :isTask
+   ?(sub?.status==='verified'?tag('✓ 任务交付物已核验通过','teal'):`<form data-f="submitTaskSignoff"><input type="hidden" name="signId" value="${esc(s.id)}">${field('任务交付物与执行说明 *',area('deliverable',sub?.text||'','例如：已完成全店晨会宣贯，附会议记录/现场核验结果说明…',3))}${field('附件凭证名称（选填）',input('fileName',sub?.file||'','例如：晨会签到表.pdf 或 展厅陈列实拍.jpg'))}${sub?.status==='rejected'?`<div class="warn" style="margin:6px 0">退回原因：${esc(sub.reason||'请补充具体交付结果')}</div>`:''}<div class="row spacing"><button class="primary">${ic('send',14)}提交任务交付物</button>${btn('close','稍后处理','','outline')}</div></form>`)
+   :(signed?tag('✓ 你已完成签收','teal'):row(btn('confirmSign','确认已阅读并掌握口径','check-check','primary',s.id),btn('close','稍后再签','','outline')))
+ openModal((isTask?'任务下发 · ':'必签新政 · ')+s.id,`<h3>${esc(s.title)}</h3><div class="muted spacing">${isTask?'类型：执行任务（需交结果并核验）':'类型：通知确认（已知悉）'} · 关联知识 KB-${a.id} v${esc(a.v)} · 截止 ${esc(s.due)} · 当前身份：${people[db.person].join(' · ')}</div><div class="summary"><b>${isTask?'任务要求与交付标准':'核心要求'}</b><p>${esc(s.summary||a.answer)}</p></div>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线（必读）</b><p>${esc(a.redline)}</p></div>`:''}${cityTip}${roleTip}${btn('doc','查看知识原文','book-open','link blueText',a.id)}<div class="divider"></div>${actHtml}`,true)
 }
 
 function confirmSign(id){
@@ -56,7 +65,7 @@ function openSignCreateModal(kbId=''){
  const list=live().filter(signSource)
  const a=kbId?list.find(d=>d.id==kbId):list[0]
  if(!a)return toast('暂无可发起必签的有效知识')
- openModal('发起定向必签通知（轻量强触达）',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('必签通知标题 *',input('title','【必签】'+a.title))}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" ${(a.positions||[]).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 *',area('summary',a.answer,'提炼一线必须记住的要点与红线',3))}<button class="primary full spacing">立即下发定向必签</button></form>`,true)
+ openModal('发起定向通知 / 任务下发',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}${field('标题 *',input('title','【必签】'+a.title))}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" ${(a.positions||[]).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',3))}<button class="primary full spacing">立即定向下发</button></form>`,true)
 }
 
 function createSignoff(f,formEl){
@@ -65,24 +74,86 @@ function createSignoff(f,formEl){
  if(!isHQ()||!signSource(a)||formEl.dataset.source!==f.kbId||a.v!==formEl.dataset.version)return toast('来源已变更，请重新选择')
  if(!f.title.trim()||!positions.length||!f.summary.trim()||!f.due||f.due<today())return toast('请填写标题、摘要、有效截止日期并选择目标岗位')
  const id='SG-'+String(db.signoffs.length+1).padStart(2,'0')
+ const kind=f.kind==='task'?'task':'notice'
  return commitWorkflow(()=>{
-  db.signoffs.unshift({id,kbId:a.id,v:a.v,title:f.title.trim(),positions,areas:['全国'],due:f.due,summary:f.summary.trim(),createdAt:today()})
-  people.forEach((p,i)=>{if(positions.includes(p[1]))db.notices.unshift({text:'新必签通知 · '+f.title.trim(),recipient:i,signId:id,id:a.id,page:'learn'})})
- },()=>{closeModal();nav('signoff');toast('已下发定向必签')})
+  db.signoffs.unshift({id,kind,kbId:a.id,v:a.v,title:f.title.trim(),positions,areas:['全国'],due:f.due,summary:f.summary.trim(),createdAt:today(),submissions:{}})
+  people.forEach((p,i)=>{if(positions.includes(p[1]))db.notices.unshift({text:(kind==='task'?'新执行任务 · ':'新必签通知 · ')+f.title.trim(),recipient:i,signId:id,id:a.id,page:'learn'})})
+ },()=>{closeModal();nav('signoff');toast(kind==='task'?'已下发定向执行任务':'已下发定向必签')})
+}
+
+function submitTaskSignoff(f){
+ const s=db.signoffs.find(x=>x.id===f.signId)
+ if(!s||!f.deliverable?.trim())return toast('请填写执行说明与交付物内容')
+ s.submissions||={}
+ s.submissions[db.person]={text:f.deliverable.trim(),file:(f.fileName||'').trim(),at:today(),status:'pending',name:current()[0],pos:current()[1]}
+ save();closeModal();render(true);toast('任务交付物已提交，等待发起人核验')
+}
+function verifyTaskSignoff(signId,personIdx,ok,reason){
+ const s=db.signoffs.find(x=>x.id===signId),sub=s?.submissions?.[personIdx]
+ if(!s||!sub)return
+ if(ok){
+  sub.status='verified';sub.verifiedAt=today()
+  if(!db.signLogs.some(l=>l.signId===s.id&&l.person==personIdx)){
+   db.signLogs.unshift({signId:s.id,v:s.v,person:+personIdx,name:sub.name,pos:sub.pos,at:today()})
+  }
+  toast('已核验通过：'+sub.name)
+ }else{
+  const r=reason!==undefined?reason:prompt('请输入退回原因（将通知提交人）：','请补充具体执行凭证')
+  if(r===null||!r.trim())return toast('已取消退回')
+  sub.status='rejected';sub.reason=r.trim()
+  db.notices.unshift({text:'任务核验退回 · '+s.title+'（'+sub.reason+'），请重新提交交付物',recipient:+personIdx,signId:s.id,page:'signoff'})
+  toast('已打回重交')
+ }
+ save();render(true)
+}
+function remindSignoff(id){
+ const s=db.signoffs.find(x=>x.id===id);if(!s)return
+ const pg=signProgress(s)
+ const pending=pg.targets.filter(t=>!pg.done.some(d=>d.i===t.i))
+ pending.forEach(t=>db.notices.unshift({text:`⏰ 飞书催办提醒：${s.title} 将于 ${s.due} 截止，请尽快完成`,recipient:t.i,signId:s.id,id:s.kbId,page:'signoff'}))
+ save();render(true);toast(`已向 ${pending.length} 位未完成人员发送截止前催办通知`)
 }
 
 function signoffPage(){
  const pend=myPendingSignoffs()
- return pageHead('定向必签','下发重要政策与红线必签，跟踪各岗位签收进度。',isHQ()?btn('openSignCreate','发起必签','plus','primary'):'')+
- (pend.length?section('我的待签收任务 '+tag(pend.length+' 项待签','orange'),pend.map(s=>`<div class="record"><div><b>${esc(s.title)}</b><p class="muted">KB-${s.kbId} · 截止 ${esc(s.due)}</p></div>${btn('openSignRead','阅读并签收','check','primary',s.id)}</div>`).join('')):'')+
- section('全部必签任务与签收回执',db.signoffs.map(s=>{
-  const pg=signProgress(s),a=doc(s.kbId)
+ return pageHead('定向必签与任务','下发重要政策“已知悉”必签或“任务到人”交付物核验，跟踪进度与临期催办。',isHQ()?btn('openSignCreate','发起通知 / 任务','plus','primary'):'')+
+ (pend.length?section('我的待处理必签与任务 '+tag(pend.length+' 项待办','orange'),pend.map(s=>`<div class="record"><div><div class="row">${tag(s.kind==='task'?'执行任务':'已知悉必签',s.kind==='task'?'purple':'blue')}<b>${esc(s.title)}</b></div><p class="muted">KB-${s.kbId} · 截止 ${esc(s.due)}</p></div>${btn('openSignRead',s.kind==='task'?'去提交交付物':'阅读并签收','check','primary',s.id)}</div>`).join('')):'')+
+ section('全部通知与任务追踪',db.signoffs.map(s=>{
+  const pg=signProgress(s),a=doc(s.kbId),isTask=s.kind==='task'
   const logs=db.signLogs.filter(l=>l.signId==s.id)
-  return `<div class="record"><div><div class="row">${tag(pg.rate+'% 已签',pg.rate>=80?'teal':'orange')}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已签</p><div class="progress"><i style="width:${pg.rate}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无签收记录'}</p></div><div class="row">${signCurrent(s)?btn('openSignRead','预览/签收','eye','outline',s.id):tag('旧版已停签')}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${isOwner()&&pg.done.length<pg.targets.length?btn('signToProject','未签转速通训','briefcase-business','light',s.id):''}</div></div>`
+  const daysLeft=Math.ceil((Date.parse(s.due)-Date.parse(today()))/864e5)
+  const urgentTag=pg.rate<100?(daysLeft<0?tag('已逾期','red'):daysLeft<=1?tag('距截止 ≤1 天','orange'):''):tag('全员已达标','teal')
+  const subs=Object.entries(s.submissions||{})
+  const subList=isTask&&subs.length?`<div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${subs.map(([pIdx,sub])=>`<div class="subcard" style="padding:8px 10px;margin:0"><div class="between wrap"><b>${esc(sub.name)} (${esc(sub.pos)}) · ${esc(sub.at)}</b><div class="row" style="gap:6px">${sub.status==='verified'?tag('核验通过','teal'):sub.status==='rejected'?tag('已打回','red'):tag('待核验','orange')}${isOwner()&&sub.status==='pending'?row(btn('verifyTaskOk','通过','check','primary slim',s.id+':'+pIdx),btn('verifyTaskNo','打回','undo-2','outline slim',s.id+':'+pIdx)):''}</div></div><p style="margin:4px 0 0;font-size:12.5px">${esc(sub.text)}${sub.file?` <span class="tag gray">📎 ${esc(sub.file)}</span>`:''}</p></div>`).join('')}</div>`:''
+  return `<div class="record"><div><div class="row">${tag(isTask?'任务到人':'已知悉通知',isTask?'purple':'blue')}${tag(pg.rate+'% 完成',pg.rate>=80?'teal':'orange')}${urgentTag}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已完成</p><div class="progress"><i style="width:${pg.rate}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无完成记录'}</p>${subList}</div><div class="row">${signCurrent(s)?btn('openSignRead','预览/处理','eye','outline',s.id):tag('旧版已停签')}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${isOwner()&&pg.done.length<pg.targets.length?row(btn('remindSignoff','飞书催办','bell','light slim',s.id),btn('signToProject','未签转速通训','briefcase-business','light slim',s.id)):''}</div></div>`
  }).join('')||empty('暂无必签任务'))
 }
 
 /* ========== 知识治理 · 反馈、到期与换版复核 ========== */
+function ticketSeverity(t){
+ if(t.kind==='合规风险举报'||(t.hits||0)>=5)return 'P0'
+ if(t.kind==='内容纠错'||(t.hits||0)>=3)return 'P1'
+ return 'P2'
+}
+function ticketOverdue(t){
+ if(!t||t.state==='已解决')return false
+ return Math.floor((Date.parse(today())-Date.parse(t.date||today()))/864e5)>=2
+}
+function feishuDigestModal(){
+ const pending=db.tickets.filter(t=>visibleTicket(t)&&t.state!=='已解决')
+ const p0=pending.filter(t=>ticketSeverity(t)==='P0').length
+ const p1=pending.filter(t=>ticketSeverity(t)==='P1').length
+ const ov=pending.filter(ticketOverdue).length
+ const byOwner={}
+ pending.forEach(t=>{
+  const owner=(t.doc&&doc(t.doc)?.owner)||'总部运营部'
+  ;(byOwner[owner]||=[]).push(t)
+ })
+ const freq=db.cfg?.feishuDigest||'每日 09:00'
+ openModal('飞书待办反馈摘要预览',`<div class="summary" style="margin-bottom:10px"><b>🤖 飞书机器人定时摘要（当前频率：${esc(freq)}）</b><p style="margin:4px 0 0">当前视角（${esc(activeRegionScope())}）共有 <b>${pending.length}</b> 条待处理反馈：${tag('P0 紧急 '+p0,p0?'red':'gray')} ${tag('P1 重要 '+p1,p1?'orange':'gray')} ${tag('超期 ≥2天 '+ov,ov?'red':'gray')}</p></div>`+
+  (Object.keys(byOwner).length?Object.entries(byOwner).map(([owner,list])=>`<div class="subcard spacing"><b>@${esc(owner)}（${list.length} 条待办）</b>${list.map(t=>`<p style="font-size:12.5px;margin:5px 0 0">${tag(ticketSeverity(t),ticketSeverity(t)==='P0'?'red':ticketSeverity(t)==='P1'?'orange':'blue')} ${ticketOverdue(t)?tag('超期','red'):''} #${t.id} · ${esc(t.msg.slice(0,48))}</p>`).join('')}</div>`).join(''):'<p class="muted">当前无待处理反馈，无需推送。</p>')+
+  `<div class="row spacing">${pending.length?btn('sendFeishuDigest','立即模拟推送到飞书群','send','primary'):''}${btn('close','关闭','','outline')}</div>`,true)
+}
 function tickets(){
  const sub=view.sub||'blind'
  const pendingTickets=db.tickets.filter(t=>visibleTicket(t)&&t.state!='已解决')
@@ -93,13 +164,20 @@ function tickets(){
   ['health','到期与待复核',expDocs.length],
   ['sync','换版复核',reviewDocs.length]
  ]
+ const sevRank={P0:0,P1:1,P2:2}
  let body=''
  if(sub=='blind'){
-  const tab=view.tab||'全部',tkQ=norm(view.tkQ||''),items=db.tickets.filter(visibleTicket).map(t=>({...t,status:t.state})),list=items.filter(t=>(tab=='全部'||t.state==tab)&&(!tkQ||norm(t.msg+t.kind+t.by).includes(tkQ)))
+  const tab=view.tab||'全部',tkQ=norm(view.tkQ||'')
+  const items=db.tickets.filter(visibleTicket).map(t=>({...t,status:t.state,sev:ticketSeverity(t),ov:ticketOverdue(t)}))
+   .sort((a,b)=>(Number(a.state==='已解决')-Number(b.state==='已解决'))||(sevRank[a.sev]-sevRank[b.sev])||((b.hits||0)-(a.hits||0))||String(b.date||'').localeCompare(String(a.date||'')))
+  const list=items.filter(t=>(tab=='全部'||t.state==tab)&&(!tkQ||norm(t.msg+t.kind+t.by+t.sev).includes(tkQ)))
   const tkPg=paginate(list,'tkPg',10)
-  body=`<section class="panel"><div class="filters">${filterBar(['全部','待受理','处理中','已解决'],items,tab)}<form class="inlineform" data-f="tkSearch">${input('q',view.tkQ||'','搜索盲区或工单内容')}<button aria-label="搜索">${ic('search')}</button></form></div><div class="divider"></div>${tkPg.slice.length?tkPg.slice.map(t=>`<div class="record ticket"><div><div class="row">${statusTag(t.state)}${tag(t.kind,t.kind=='合规风险举报'?'red':t.kind=='搜问盲区'?'orange':'blue')}<b>#${t.id}</b><small>${esc(t.by)} · ${esc(t.date)}${t.hits>1?' · 求助 '+t.hits+' 次':''}</small></div><p class="pre">${esc(t.msg)}</p>${t.doc&&doc(t.doc)?btn('doc','关联 '+esc(doc(t.doc).title)+' v'+t.v,'book-open','link blueText',t.doc):''}${t.response?'<div class="reply">处理结果 · '+esc(t.response)+'</div>':''}</div><div class="row">${t.state=='已解决'?(t.related?btn('doc','已发布知识','file-check-2','light',t.related):tag('已闭环','teal')):row(t.state=='待受理'?btn('accept','受理','check','light',t.id):'',isOwner()?btn('convert','补知识/QA','file-plus-2','light',t.id):'',isHQ()?btn('ticketToTopic','转培训课题池','lightbulb','outline',t.id):'',btn('resolve','回复解决','','outline',t.id))}</div></div>`).join(''):empty('暂无此状态的记录')}${tkPg.barHtml}</section>`
+  body=`<section class="panel"><div class="filters">${filterBar(['全部','待受理','处理中','已解决'],items,tab)}<form class="inlineform" data-f="tkSearch">${input('q',view.tkQ||'','搜索盲区、严重度(P0/P1)或工单')}<button aria-label="搜索">${ic('search')}</button></form></div><div class="divider"></div>${tkPg.slice.length?tkPg.slice.map(t=>`<div class="record ticket"><div><div class="row">${tag(t.sev,t.sev==='P0'?'red':t.sev==='P1'?'orange':'blue')}${t.ov?tag('超期','red'):''}${statusTag(t.state)}${tag(t.kind,t.kind=='合规风险举报'?'red':t.kind=='搜问盲区'?'orange':'blue')}<b>#${t.id}</b><small>${esc(t.by)} · ${esc(t.date)}${t.hits>1?' · 求助 '+t.hits+' 次':''}</small></div><p class="pre">${esc(t.msg)}</p>${t.doc&&doc(t.doc)?btn('doc','关联 '+esc(doc(t.doc).title)+' v'+t.v,'book-open','link blueText',t.doc):''}${t.response?'<div class="reply">处理结果 · '+esc(t.response)+'</div>':''}</div><div class="row">${t.state=='已解决'?(t.related?btn('doc','已发布知识','file-check-2','light',t.related):tag('已闭环','teal')):row(t.state=='待受理'?btn('accept','受理','check','light',t.id):'',isOwner()?btn('convert','补知识/QA','file-plus-2','light',t.id):'',isHQ()?btn('ticketToTopic','转培训课题池','lightbulb','outline',t.id):'',btn('resolve','回复解决','','outline',t.id))}</div></div>`).join(''):empty('暂无此状态的记录')}${tkPg.barHtml}</section>`
  }else if(sub=='health'){
-  body=section('到期、待复核与低评分内容',expDocs.length?expDocs.map(a=>`<div class="record"><div><div class="row">${isExpired(a)?tag('已过期 · '+a.end,'red'):isExpiring(a)?tag('即将到期 · '+a.end,'orange'):isStale(a)?tag('待复核 · '+a.nextReviewAt,'orange'):tag('正常生效','teal')}${tag(tplOf(a).badge,tplOf(a).color)}${a.down>=3?tag('点踩 '+a.down,'red'):''}<b>${esc(a.title)}</b></div><p class="muted">KB-${a.id} · v${esc(a.v)} · ${esc(folderName(a.folder))} · 每 ${a.reviewCycle||90} 天复核</p></div><div class="row">${isStale(a)?btn('confirmFresh','确认有效','check','primary slim',a.id):btn('renew30','续期 30 天','calendar-clock','light slim',a.id)}${btn('edit','修订','pencil-line','outline slim',a.id)}${!a.recalled?btn('recall','熔断下架','triangle-alert','danger slim',a.id):''}</div></div>`).join(''):empty('暂无到期或待复核内容'))
+  const likedSet=new Set(db.likes||[])
+  const validated=db.docs.filter(a=>canRead(a)&&effective(a)&&!(a.down>0)&&((a.hits||0)>=1500||likedSet.has(a.id))).sort((a,b)=>(b.hits||0)-(a.hits||0)).slice(0,5)
+  body=section('到期、待复核与低评分内容',expDocs.length?expDocs.map(a=>`<div class="record"><div><div class="row">${isExpired(a)?tag('已过期 · '+a.end,'red'):isExpiring(a)?tag('即将到期 · '+a.end,'orange'):isStale(a)?tag('待复核 · '+a.nextReviewAt,'orange'):tag('正常生效','teal')}${tag(tplOf(a).badge,tplOf(a).color)}${a.down>=3?tag('👎 点踩 '+a.down,'red'):''}<b>${esc(a.title)}</b></div><p class="muted">KB-${a.id} · v${esc(a.v)} · ${esc(folderName(a.folder))} · 每 ${a.reviewCycle||90} 天复核 · 👍 ${Math.max(likedSet.has(a.id)?1:0,Math.round((a.hits||0)/80))} / 👎 ${a.down||0}</p></div><div class="row">${isStale(a)?btn('confirmFresh','确认有效','check','primary slim',a.id):btn('renew30','续期 30 天','calendar-clock','light slim',a.id)}${btn('edit','修订','pencil-line','outline slim',a.id)}${!a.recalled?btn('recall','熔断下架','triangle-alert','danger slim',a.id):''}</div></div>`).join(''):empty('暂无到期或待复核内容'))+
+  section('一线好评佐证 · 内容有效证据',validated.length?validated.map(a=>`<div class="record"><div><div class="row">${tag('✓ 一线验证有效','teal')}${tag(tplOf(a).badge,tplOf(a).color)}<b>${esc(a.title)}</b></div><p class="muted">KB-${a.id} · v${esc(a.v)} · 阅读 ${a.hits||0} 次 · 👍 ${Math.max(likedSet.has(a.id)?1:0,Math.round((a.hits||0)/80))} / 👎 0</p></div>${btn('doc','查看原文','book-open','outline slim',a.id)}</div>`).join(''):'<p class="muted">暂无记录</p>')
  }else{
   body=section('知识换版待复核',reviewDocs.length?reviewDocs.map(a=>{
    const affKp=(a.kps||[]).join('、')||'未绑定'
@@ -107,7 +185,8 @@ function tickets(){
    return `<div class="record"><div><div class="row">${tag('换版待复核','orange')}<b>${esc(a.title)} · v${esc(a.v)}</b></div><p class="muted">关联知识点：${esc(affKp)} · 关联课程：${affCls.length} 门</p></div><div class="row">${reviewActions(a)}</div></div>`
   }).join(''):empty('暂无待复核的换版知识'))
  }
- return pageHead('反馈与到期','处理一线搜问盲区、内容纠错、临期与换版复核。',row(go('topics','培训课题池','lightbulb','outline'),btn('fb','提交反馈','plus','outline'),isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','primary'):''))+
+ return pageHead('反馈与到期','按严重度自动排序处理一线搜问盲区、内容纠错、临期与换版复核。',row(btn('feishuDigest','飞书待办摘要','send','outline'),go('topics','培训课题池','lightbulb','outline'),btn('fb','提交反馈','plus','outline'),isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','primary'):''))+
+ regionScopeBarHtml()+
  `<div class="panel">${row(...tabs.map(([k,label,n])=>btn('hubSub',`${label}${n?' ('+n+')':''}`,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
 }
 

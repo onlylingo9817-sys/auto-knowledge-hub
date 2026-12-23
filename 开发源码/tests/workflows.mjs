@@ -674,24 +674,20 @@ check('U04 · 员工 5 维双圈能力雷达在人员大盘、个人档案与我
  assert.ok(await p.locator('.radar-box svg polygon').count()>=5)
 })
 
-check('U05 · Editor v3 多源混排 + 6 档唯一密级 + AI 防受限泄密 + 统一大屏预览与前置鉴权搜问',async(p,click)=>{
- await click('pickTemplate')
- await click('createWithTpl','manual')
- // 1. 唯一 6 档密级开关联动对客话术区
- assert.equal(await p.locator('#sayZone.is-hidden').count(),0)
- await p.selectOption('[name=aclTier]','staff_int')
- assert.equal(await p.locator('#sayZone.is-hidden').count(),1)
- await p.selectOption('[name=aclTier]','staff_pub')
- assert.equal(await p.locator('#sayZone.is-hidden').count(),0)
- // 2. 同篇混挂 PDF + 飞书 + HTML 三种异构素材不互斥
- await p.evaluate(()=>{loadSourceSample('file');loadSourceSample('feishu');loadSourceSample('html')})
- assert.equal(await p.locator('.src-card').count(),3)
- assert.equal(await p.locator('iframe.html-sandbox').count(),1)
- // 3. AI 一键补齐基于公开正文+公开素材，严格隔离技术受限页
+check('U05 · 导入仅预览 vs 转为手工编辑 + 正文红线话术同步 + AI 隔离与统一预览前置鉴权',async(p,click)=>{
+ // 1. 导入演示 PDF 讲义（含受限技术页）-> 直接进入仅预览模式（不显示富文本工具栏）
+ await p.evaluate(()=>nav('manage'))
+ await p.click('[data-r=start]')
+ await p.click('[data-import=samplePdf]')
+ await p.click('[data-import=commit]')
+ assert.equal(await p.evaluate(()=>view.data?.contentMode),'import')
+ assert.equal(await p.locator('#paper').count(),0)
+ assert.equal(await p.locator('.imp-pv-sec').count(),3)
+ // 2. AI 帮我填读取公开页，严禁读取受限第 3 页「低温标定参数」，填好独立摘要与属性
  await click('aiAutofillAll')
  const filled=await p.evaluate(()=>({
   answer:$('#editor [name=answer]').value,
-  redline:$('#editor [name=redline]').value,
+  redline:getDraft().redline,
   cars:getDraft().cars,
   positions:getDraft().positions,
   simLen:(view.data.similarQs||[]).length
@@ -701,10 +697,22 @@ check('U05 · Editor v3 多源混排 + 6 档唯一密级 + AI 防受限泄密 + 
  assert.ok(filled.redline.includes('严禁'))
  assert.ok(filled.cars.includes('新一代 SU7')&&filled.cars.includes('YU7'))
  assert.ok(filled.simLen>=3)
- // 4. 统一预览随时直达（无需填完必填项），含受限占位框与 AI 搜问前置鉴权
+ // 3. 转为手工编辑并快捷加入「对客话术」正文标题，保存后自动同步提取到 a.say
+ p.once('dialog',d=>d.accept())
+ await click('convertImportToManual')
+ assert.equal(await p.evaluate(()=>view.data?.contentMode),'manual')
+ assert.equal(await p.locator('#paper .ProseMirror').count(),1)
+ await click('addSpecialSection','say')
+ await p.evaluate(()=>{
+  const s=pages.find(b=>isSayHeading(b.label))
+  if(s)s.html='<p>门店实车配有热泵空调，欢迎预约试驾体验真实表现。</p>'
+  view.data.blocks=pages
+ })
+ assert.ok(await p.evaluate(()=>getDraft().say.includes('欢迎预约试驾')))
+ // 4. 统一预览：显示隐藏节占位，AI 搜问测试前置鉴权拦截受限词
  await click('openUnifiedPreview')
  await p.selectOption('#pvActor','sales')
- assert.match(await p.locator('.modal').innerText(),/仅技术.*已隐藏/)
+ assert.match(await p.locator('.modal').innerText(),/此节对当前身份不可见.*仅技术/)
  await click('pvTab','probe')
  await p.selectOption('#pvProbeActor','sales')
  await p.fill('#pvProbeQ','低温标定参数')
@@ -716,9 +724,11 @@ check('U05 · Editor v3 多源混排 + 6 档唯一密级 + AI 防受限泄密 + 
  assert.ok(await p.evaluate(()=>view.data.similarQs.includes('奇怪的口语新问法')))
 })
 
-check('U06 · 电子发票 AI 防 OCR 直灌 & 推荐岗位→知识点 6 态动态联动与冲突硬拦截',async(p,click)=>{
- // 1. 电子发票体裁路由：自然语言摘要 + 脱敏隐藏票号 + 不误抓“不得涂改”成红线
- await p.evaluate(()=>{edit(null,{tpl:'manual',blocks:[freshPage('<p></p>','正文内容')]});loadSourceSample('invoice')})
+check('U06 · 电子发票 AI 防乱码脱敏提取 & 知识点与知识编辑/阅读解耦',async(p,click)=>{
+ await p.evaluate(()=>nav('manage'))
+ await p.click('[data-r=start]')
+ await p.click('[data-import=sampleInvoice]')
+ await p.click('[data-import=commit]')
  await click('aiAutofillAll')
  const inv=await p.evaluate(()=>({
   answer:$('#editor [name=answer]').value,
@@ -730,26 +740,509 @@ check('U06 · 电子发票 AI 防 OCR 直灌 & 推荐岗位→知识点 6 态动
  assert.ok(!inv.answer.includes('销售方信息统一社会信用代码'))
  assert.equal(inv.redline,'')
  assert.match(inv.hint,/电子发票/)
- // 2. 推荐岗位→KP 6 态联动：切到仅技术专员进入 S1；绑 KP-P01 后去零售切交付进入 S5 冲突并硬拦截提审
+ // 编辑页与知识阅读页不再挂载/管理知识点；只在知识点中心维护
+ assert.equal(await p.locator('#kpDynamicBox').count(),0)
+ await p.evaluate(()=>{dirty=false;readDoc(101)})
+ assert.equal(await p.locator('.kp-mount-box,[data-a=manageDocKp]').count(),0)
+ await p.evaluate(()=>nav('kp',{kpId:'KP-P01',kpTab:'std'}))
+ assert.equal(await p.locator('[data-a=bindKpDocsModal]').count(),1)
+})
+
+check('U07 · 新建弹窗、编辑页、预览与提交弹窗界面无禁用术语',async(p,click)=>{
+ const banRe=/(活源|素材|\bsources\b|密级|6\s*档|S[0-5]\b|6\s*态|AI\s*一键补齐|体裁路由|OCR\s*熔断|compatVersions|权限\s*5\s*合\s*1|模板|粒度|多体系)/
+ const standaloneCode=/\b(KP|KB)\b/
+ const checkVisible=async(loc,label)=>{
+  const txt=await p.evaluate(sel=>{
+   const el=document.querySelector(sel)
+   if(!el)return ''
+   const clone=el.cloneNode(true)
+   clone.querySelectorAll('#paper .ProseMirror, .imp-pv-list, #edCommentsBox, input, textarea').forEach(x=>x.remove())
+   return clone.innerText.replace(/(?:KB|KP)-[A-Za-z0-9]+/g,'')
+  },loc)
+  assert.ok(!banRe.test(txt),`${label} 含禁用术语: ${txt.match(banRe)?.[0]}`)
+  assert.ok(!standaloneCode.test(txt),`${label} 含未转白话的缩写: ${txt.match(standaloneCode)?.[0]}`)
+ }
+ await click('pickTemplate')
+ await checkVisible('.modal','新建弹窗')
+ await click('pickNewTpl','sop')
+ await click('startNewDoc')
+ await checkVisible('#editor','编辑页')
  await p.evaluate(()=>{
-  view.data=getDraft()
-  view.data.title='岗位联动冲突校验测试文档'
-  view.data.ref='测试规范'
-  view.data.positions=['技术专员']
-  view.data.kps=[]
-  render(true)
+  view.data=getDraft();view.data.title='术语扫描测试SOP';view.data.cars=['全车系'];view.data.positions=['交付专员']
+  pages[1].html='<ol><li>步骤一：核对订单</li></ol>';view.data.blocks=pages;render(true)
  })
- assert.match(await p.locator('#kpDynamicBox').innerText(),/暂未启用通用知识点体系/)
+ await click('openUnifiedPreview')
+ await checkVisible('.modal','统一预览')
+ await p.locator('.modal [data-a=close]').first().click()
+ await click('preflight')
+ await checkVisible('.modal','提交审核弹窗')
+})
+
+check('U08 · 新建入口预填、手工快捷小节、导入仅预览推荐类型与不留空草稿机制',async(p,click)=>{
+ await p.evaluate(()=>nav('manage'))
+ const beforeCount=await p.evaluate(()=>db.review.length)
+ await p.locator('.tree-add-btn[data-a="pickTemplateInFolder"][data-v="deliv-pdi"]').click({force:true})
+ assert.equal(await p.evaluate(()=>$('#newModalFolder').value),'deliv-pdi')
+ // 手工录入勾选快捷章节（合规红线 + 对客话术）-> 骨架包含对应 H2 标题
+ await click('pickNewTpl','sop')
+ await p.check('.new-extra-chip input[value="redline"]')
+ await p.check('.new-extra-chip input[value="say"]')
+ await click('startNewDoc')
+ const labels=await p.evaluate(()=>pages.map(b=>b.label))
+ assert.ok(labels.includes('合规红线')&&labels.includes('对客话术'))
+ assert.equal(await p.evaluate(()=>db.review.length),beforeCount)
+ // 未做任何修改直接返回，不弹窗且不留空草稿
+ await click('edReturnBack')
+ assert.equal((await p.evaluate(()=>[view.p,db.review.length]))[1],beforeCount)
+ // 选择「导入文件 / 飞书（仅预览）」-> 自动推荐 SOP，直接进入只读预览态
+ await click('pickTemplate')
+ await click('newModalMode','import')
+ await click('newModalDemoPdf')
+ assert.equal(await p.evaluate(()=>newModalState.recommendedTpl),'sop')
+ await click('startNewDoc')
+ assert.equal(await p.evaluate(()=>view.data?.contentMode),'import')
+ assert.equal(await p.locator('#paper').count(),0)
+ assert.equal(await p.locator('.imp-pv-sec').count(),3)
+ // 快速录 QA 直达手工录入页
+ await p.evaluate(()=>{dirty=false;nav('manage')})
+ await click('newQa')
+ assert.equal((await p.evaluate(()=>[view.p,tplOf(view.data).id,view.data?.contentMode])).join(':'),'edit:qa:manual')
+})
+
+check('U09 · 手工录入切换类型、权限继承、城市贴士/红线/话术并入正文同步与单步撤销',async(p,click)=>{
+ await p.evaluate(()=>edit(null,{tpl:'sop',title:'切换与正文同步测试',blocks:[
+  freshPage('<p>准备身份证</p>','前置条件与准备'),
+  freshPage('<p>内部故障原因说明</p>','异常处理','demo','tech'),
+  freshPage('<p>严禁口头承诺固定利率。</p>','合规红线'),
+  freshPage('<p>您好，金融方案请以小程序实时试算为准。</p>','对客话术'),
+  freshPage('<p>上海：需核对当期置换补贴窗口</p>','城市差异贴士')
+ ]}))
+ // 正文标题自动同步提取到红线、话术、城市贴士字段
+ const synced=await p.evaluate(()=>{const d=getDraft();return [d.redline,d.say,d.regionNotes?.['上海']]})
+ assert.deepEqual(synced,['严禁口头承诺固定利率。','您好，金融方案请以小程序实时试算为准。','需核对当期置换补贴窗口'])
+ // 切换知识类型并继承严格范围锁
+ await click('toggleTypeMenu')
+ await click('pickSwitchType','policy')
+ assert.match(await p.locator('#switchTypeModal').innerText(),/继承「仅技术」范围/)
+ await click('confirmSwitchType')
+ assert.equal(await p.evaluate(()=>tplOf(view.data).id),'policy')
+ assert.equal(await p.evaluate(()=>pages.find(b=>b.label==='例外条款与红线')?.access),'tech')
+ // 单步撤销恢复为 SOP
+ await p.evaluate(()=>richAction('undo'))
+ assert.equal(await p.evaluate(()=>tplOf(view.data).id),'sop')
+})
+
+check('U10 · 扫描页待校对图片预览兜底、引用飞书顶部展示与一键同步更新',async(p,click)=>{
+ // 1. 无文本扫描页 PDF -> 导入仅预览并展示扫描件待核对原图，不污染 AI 摘要
+ const pdfPage=await browser.newPage()
+ await pdfPage.setContent('<div style="width:280px;height:140px;background:#fef3c7;border:2px solid #f59e0b"></div>')
+ const scanBuf=await pdfPage.pdf()
+ await pdfPage.close()
+ await p.evaluate(()=>nav('manage'))
+ await p.click('[data-r=start]')
+ await p.setInputFiles('#uploadDoc',{name:'scan.pdf',mimeType:'application/pdf',buffer:scanBuf})
+ await p.click('[data-import=commit]')
+ assert.equal(await p.locator('.imp-pv-img img').count(),1)
+ assert.match(await p.locator('.imp-pv-sec').innerText(),/扫描件 · 待核对/)
+ // 2. 导入飞书演示快照 -> 顶部来源条清晰展示引用飞书 + 点击一键同步最新快照
+ await p.evaluate(()=>{dirty=false;nav('manage')})
+ await p.click('[data-r=start]')
+ await p.click('[data-import=link]')
+ await p.click('[data-import=loadDemoFeishu]')
+ await p.click('[data-import=commit]')
+ assert.match(await p.locator('.ed-src-banner.is-feishu').innerText(),/引用飞书文档/)
+ await click('syncImportedFeishu')
+ assert.match(await p.locator('.imp-pv-list').innerText(),/暴雨积水路段规避/)
+})
+
+check('U11 · 生效时间与失效时间维护、顶部状态展露与定时待生效发布拦截',async(p,click)=>{
+ await p.evaluate(()=>edit(null,{tpl:'policy',folder:'sales-fin',title:'2027 一月金融贴息预配置',answer:'2027 年 1 月 10 日起执行低息补贴，不可与大客户折扣叠加。',ref:'2027商政通知',blocks:[
+  freshPage('<p>2027 年 1 月 10 日起执行低息补贴政策。</p>','政策口径与门槛'),
+  freshPage('<p>不可与线下大客户折扣叠加</p>','例外条款与红线')
+ ]}))
+ // 1. 失效早于生效时强阻断校验
+ await p.fill('#editor [name=start]','2027-01-10')
+ await p.fill('#editor [name=end]','2027-01-05')
+ await p.evaluate(()=>updateReadinessPillOnly())
+ assert.match(await p.locator('#edReadinessBadge').innerText(),/还差/)
+ await click('toggleReadinessPop')
+ assert.match(await p.locator('#edReadinessPop').innerText(),/失效时间不能早于生效时间/)
+ // 2. 修正为未来定时生效 -> 顶部摘要芯片高亮展示，发布进入「待生效」队列且不进入一线检索
+ await p.fill('#editor [name=end]','2027-02-28')
+ assert.match(await p.locator('.ed-meta-chips').innerText(),/2027-01-10 ~ 2027-02-28（待生效）/)
+ const newId=await p.evaluate(()=>db.next)
+ await click('preflight')
+ await click('submit')
+ await click('audit',String(newId))
+ await p.check('#verified')
+ await click('publish',String(newId))
+ assert.equal(await p.evaluate(id=>docStatusLabel(doc(id)),newId),'待生效')
+ assert.equal(await p.evaluate(id=>valid(doc(id)),newId),false)
+ await p.evaluate(id=>readDoc(id),newId)
+ assert.match(await p.locator('#toast').innerText(),/将于 2027-01-10 生效/)
+})
+
+check('U12 · 右栏默认全展开无折叠、无城市贴士与来源记录、独立摘要置顶正文上方',async(p,click)=>{
+ await p.evaluate(()=>edit(null,{tpl:'qa',folder:'prod-su7',title:'布局验证QA'}))
+ // 不存在默认收起抽屉、城市贴士(0)、来源记录、独立适用岗位字段与知识点管理
+ assert.equal(await p.locator('#edAutoGroup,#edMoreGroup,#edField_regionNotes,#edField_sourceRecords,#edField_positions,#kpDynamicBox').count(),0)
+ assert.equal(await p.locator('#customPosBox').isVisible(),false)
+ assert.match(await p.locator('#scopeReach').innerText(),/默认全员适用/)
+ // 关键字段全部默认可见
+ assert.equal(await p.locator('#editor [name=folder]').isVisible(),true)
+ assert.equal(await p.locator('#editor [name=start]').isVisible(),true)
+ assert.equal(await p.locator('#editor [name=end]').isVisible(),true)
+ assert.equal(await p.locator('#editor [name=ref]').isVisible(),true)
+ assert.equal(await p.locator('#newSimQ').isVisible(),true)
+ // 独立摘要卡片位于富文本编辑器正上方
+ const order=await p.evaluate(()=>{
+  const s=$('.ed-sum-card').getBoundingClientRect().top
+  const r=$('.writing-flow').getBoundingClientRect().top
+  return s<r
+ })
+ assert.equal(order,true)
+})
+
+check('U13 · 实时还差 N 项徽标、跳转定位与敏感信息说明放行记入审计',async(p,click)=>{
+ await p.evaluate(()=>edit(null,{tpl:'qa',folder:'prod-su7',cars:[],positions:[],title:'实时校验测试',blocks:[freshPage('<p>联系测试手机 13812345678</p>','核心回答与对客段落')]}))
+ assert.match(await p.locator('#edReadinessBadge').innerText(),/还差/)
+ await click('toggleReadinessPop')
+ await click('exemptPiiPrompt')
+ await p.fill('.modal [name=reason]','测试虚构示例手机号')
+ await p.click('.modal button.primary')
+ assert.ok(await p.evaluate(()=>db.securityLog.some(l=>l.label.includes('敏感号码示例数据放行'))))
+ assert.ok(!await p.evaluate(()=>getReadinessChecks(getDraft()).some(c=>c.id==='C12')))
+})
+
+check('U16 · 二次编辑各状态、修订模式实时影响预判、放弃修订、撤回与归档恢复',async(p,click)=>{
+ // 1. 已发布 KB-101 点编辑进入修订模式
+ await p.evaluate(()=>edit(101))
+ assert.match(await p.locator('#edRevBar').innerText(),/修订中 · 基于 v2\.1/)
+ await p.fill('#editor [name=answer]','新一代 SU7 核心口径变更（测试影响面）')
+ await p.evaluate(()=>updateRevBarDom())
+ assert.match(await p.locator('#edRevBar').innerText(),/核心改版/)
+ await click('openRevImpactDrawer')
+ assert.match(await p.locator('.modal').innerText(),/下游影响范围/)
+ await p.locator('.modal [data-a=close]').first().click()
+ // 放弃修订不破坏线上版本
+ await click('toggleEdMore')
+ p.once('dialog',d=>d.accept())
+ await click('abandonRevision')
+ assert.equal(await p.evaluate(()=>doc(101).v),'2.1')
+ // 2. 已归档恢复为草稿
+ await p.evaluate(()=>{doc(105).archived=true})
+ await p.evaluate(()=>edit(105))
+ assert.match(await p.locator('.modal').innerText(),/恢复为草稿/)
+ await click('restoreArchived','105')
+ assert.equal(await p.evaluate(()=>view.p),'edit')
+ // 3. 待审核未开始批注可撤回并修改
+ await p.evaluate(()=>edit(126))
+ await click('preflight')
+ await click('submit')
+ await p.evaluate(()=>edit(126))
+ assert.match(await p.locator('.modal').innerText(),/撤回并修改/)
+ await click('withdrawPendingToDraft','126')
+ assert.equal((await p.evaluate(()=>[view.p,byId(126).status])).join(':'),'edit:草稿')
+})
+
+check('U17 · 审核退回意见贴到段落旁、回复与标记已解决回传审核页',async(p,click)=>{
+ await p.evaluate(()=>edit(101))
+ await click('preflight')
+ await click('submit')
+ await click('audit','101')
+ await p.locator('[data-a=addAuditComment]').first().click()
+ await p.fill('#auditCmBody','请核实 19 英寸轮毂描述')
+ await click('saveAuditComment','101:0')
+ await p.fill('.modal textarea[name=opinion]','按段落批注修改后重提')
+ await click('reject','101')
+ await p.evaluate(()=>edit(101))
+ assert.match(await p.locator('#editor').innerText(),/已退回 · 1 条意见待处理/)
+ assert.match(await p.locator('#edCommentsBox').innerText(),/请核实 19 英寸轮毂描述/)
+ await p.locator('[data-a=resolveReviewComment][data-v="0"]').click()
+ await click('preflight')
+ await click('submit')
+ await click('audit','101')
+ assert.match(await p.locator('.modal').innerText(),/已解决/)
+})
+
+check('U18 · 跨角色编辑占用提示与只读另存为我的草稿',async(p,click)=>{
+ await p.evaluate(()=>{switchActor('tech');edit(125)})
+ await p.evaluate(()=>{switchActor('support');edit(125)})
+ assert.match(await p.locator('#editor').innerText(),/正在编辑/)
+ assert.equal(await p.evaluate(()=>!!view.data.readOnly),true)
+ await click('saveAsMyDraft')
+ assert.equal((await p.evaluate(()=>[view.data.readOnly,view.data.authorRole])).join(':'),'false:support')
+})
+
+check('U19 · 谁能看与适用岗位合一：默认可见即适用，仅指定岗位可见彻底隐藏非适用岗位',async(p,click)=>{
  await p.evaluate(()=>{
-  view.data.positions=['交付专员']
-  view.data.kps=['KP-P01']
-  render(true)
+  switchActor('hq')
+  edit(null,{tpl:'qa',folder:'prod-su7',title:'试驾专属保密SOP口径',answer:'仅试驾专员可执行的封闭场地绕桩测试指引。',cars:['新一代 SU7'],ref:'试驾安全规范 v2'})
  })
- assert.match(await p.locator('#kpDynamicBox').innerText(),/岗位与知识点冲突/)
+ // 1. 切换「仅指定岗位可见」显示岗位勾选框，全不选触发 C04
+ await p.selectOption('#editor [name=aclTier]','custom_pos')
+ assert.equal(await p.locator('#customPosBox').isVisible(),true)
+ await p.evaluate(()=>{
+  document.querySelectorAll('#cas_edPos input[type=checkbox]').forEach(el=>{el.checked=false})
+  const firstItem=document.querySelector('#cas_edPos input[data-cas-item]')
+  if(firstItem)firstItem.dispatchEvent(new Event('change',{bubbles:true}))
+ })
+ assert.ok(await p.evaluate(()=>getReadinessChecks(getDraft()).some(c=>c.id==='C04')))
+ // 2. 只勾选「试驾专员」后保存并验证预览 & AI 搜问拦截「零售顾问」
+ await p.evaluate(()=>{
+  const td=document.querySelector('#cas_edPos input[name="pos_试驾专员"]')
+  if(td){td.checked=true;td.dispatchEvent(new Event('change',{bubbles:true}))}
+ })
+ assert.match(await p.locator('#scopeReach').innerText(),/仅 1 个指定岗位.*1 人可见（其他岗位不可见）/)
+ assert.equal(await p.locator('#edMetaAclText').innerText(),'仅限 试驾专员')
+ assert.deepEqual(await p.evaluate(()=>getDraft().positions),['试驾专员'])
+ assert.ok(!await p.evaluate(()=>getReadinessChecks(getDraft()).some(c=>c.id==='C04')))
+ await click('openUnifiedPreview')
+ await p.selectOption('#pvActor','sales')
+ assert.match(await p.locator('.modal').innerText(),/整篇不可见/)
+ await p.selectOption('#pvActor','testdrive')
+ assert.match(await p.locator('.modal').innerText(),/封闭场地绕桩测试指引/)
+ await click('pvTab','probe')
+ await p.selectOption('#pvProbeActor','sales')
+ await p.fill('#pvProbeQ','封闭场地绕桩')
+ await click('runPvProbe')
+ assert.match(await p.locator('#pvProbeBox').innerText(),/前置鉴权拦截/)
+ await p.selectOption('#pvProbeActor','testdrive')
+ await click('runPvProbe')
+ assert.match(await p.locator('#pvProbeBox').innerText(),/封闭场地绕桩测试指引/)
+ await p.locator('.modal [data-a=close]').first().click()
+ // 3. 直接发布后在真实检索库中按角色过滤：零售顾问搜不到，试驾专员可查
+ await p.evaluate(()=>{
+  const d=getDraft()
+  d.id=991;d.v='1.0';d.status='已发布';d.date=today();d.start=today();d.blocks=[freshPage('<p>封闭场地绕桩限速 50 km/h。</p>','核心回答与对客段落')]
+  db.docs.unshift(d);save();dirty=false
+ })
+ assert.equal(await p.evaluate(()=>{switchActor('sales');return [whoAmI(),live().some(d=>d.id===991)].join(':')}),'sales:false')
+ assert.equal(await p.evaluate(()=>{switchActor('testdrive');return [whoAmI(),live().some(d=>d.id===991)].join(':')}),'testdrive:true')
+ await p.evaluate(()=>{db.docs=db.docs.filter(d=>d.id!==991);switchActor('hq');dirty=false})
+})
+
+check('U20 · 知识应用场景隔离、三档权威度 AI 优先排序与经验禁转对客卡片',async(p,click)=>{
+ // 1. 新建弹窗支持勾选应用场景与权威度，且继承至编辑页
+ await p.evaluate(()=>switchActor('hq'))
+ await click('pickTemplate')
+ await p.locator('#newKnowledgeModal input[data-k=newSceneChk][value=ai]').uncheck()
+ await p.locator('#newKnowledgeModal input[data-k=newSceneChk][value=retail_topic]').check()
+ await click('pickNewAuthority','experience')
+ await click('startNewDoc')
+ assert.deepEqual(await p.evaluate(()=>getDraft().scenes),['retail_topic','study'])
+ assert.equal(await p.evaluate(()=>getDraft().authority),'experience')
+ assert.equal(await p.locator('#edMetaAuthText').innerText(),'一线实战经验')
+ // 2. 未勾选「一线 AI 搜问」在预览 AI 测试中被场景隔离；经验类不可转对客卡片
+ await p.fill('#editor [name=title]','3月销冠高转化复盘专题')
+ await p.fill('#editor [name=answer]','先算权益账再邀约周末试驾复看')
+ await click('openUnifiedPreview')
+ await p.selectOption('#pvActor','external')
+ assert.match(await p.locator('.modal').innerText(),/一线实战经验.*不可直接转为对外客户卡片/)
+ await click('pvTab','probe')
+ await p.fill('#pvProbeQ','周末试驾复看')
+ await click('runPvProbe')
+ assert.match(await p.locator('#pvProbeBox').innerText(),/未勾选「一线 AI 搜问」/)
+ await p.locator('.modal [data-a=close]').first().click()
+ // 3. 右栏全不选应用场景触发 C13
+ await p.evaluate(()=>{
+  document.querySelectorAll('#edField_scenes input[type=checkbox]').forEach(el=>{el.checked=false})
+  const first=document.querySelector('#edField_scenes input[type=checkbox]')
+  if(first)first.dispatchEvent(new Event('change',{bubbles:true}))
+ })
+ assert.ok(await p.evaluate(()=>getReadinessChecks(getDraft()).some(c=>c.id==='C13')))
+ await p.evaluate(()=>{dirty=false})
+ // 4. AI 搜问严格按场景隔离并按权威度置顶官方知识，经验知识标明参考
+ const rankCheck=await p.evaluate(()=>{
+  switchActor('sales')
+  const topicHits=scored('破局打法',{scene:'ai'}).map(x=>x.a.id)
+  const libTopics=scored('',{scene:'retail_topic'}).map(x=>x.a.id)
+  const trialRank=scored('试驾',{scene:'ai'}).map(x=>[x.a.id,authorityOf(x.a)])
+  const expAns=resolveAnswer('销冠实战案例 周末试驾邀约开场白',{area:'全国'})
+  return {has130InAi:topicHits.includes(130),has130InTopicLib:libTopics.includes(130),firstTrialAuth:trialRank[0]?.[1],expAnsId:expAns.id}
+ })
+ assert.equal(rankCheck.has130InAi,false)
+ assert.equal(rankCheck.has130InTopicLib,true)
+ assert.equal(rankCheck.firstTrialAuth,'official')
+ assert.equal(rankCheck.expAnsId,131)
+ await p.evaluate(()=>{ask('销冠实战案例 周末试驾邀约开场白')})
+ assert.match(await p.locator('#thread').innerText(),/一线实战经验参考/)
+ await p.evaluate(()=>{switchActor('hq')})
+})
+
+check('U21 · 学习项目实绑学堂 KB 知识、多形式组卷（选库/导入/依内容生成）与消费去向回溯',async(p,click)=>{
+ await p.evaluate(()=>openProjectForm({kps:['KP-S01']}))
+ assert.equal(await p.evaluate(()=>view.p),'projectForm')
+ await p.fill('[name=pf_name]','3月销冠打法赋能与通关专项')
+ // 1. 学习磁贴绑定学堂知识 KB-130
+ await click('pfTile','0:0')
+ await p.locator('[data-a=pfLearnPick][data-v="0:0:130"]').check()
+ assert.match(await p.locator('.pf-tile-grid').innerText(),/学堂内容 · 已选/)
+ // 切清河大学展示课号再切回保留已选 KB
+ await click('pfNodeRel','0:0:清河大学课程')
+ assert.equal(await p.locator('[data-pf-node="0:0:extCourseId"]').count(),1)
+ await click('pfNodeRel','0:0:学堂内容')
+ assert.ok(await p.evaluate(()=>pfDraft.modules[0].nodes[0].docIds.includes(130)))
+ // 2. 考试磁贴：批量导入 2 题 + 根据学习内容生成题目，同步存进全局 KP 题库
+ const qBefore=await p.evaluate(()=>db.diagQuestions.length)
+ await click('pfTile','0:2')
+ await click('pfPaperMode','0:2:import')
+ await click('pfPaperSampleImport','0:2')
+ await click('pfPaperDoImport','0:2')
+ assert.equal(await p.evaluate(()=>db.diagQuestions.length),qBefore+2)
+ await click('pfPaperMode','0:2:generate')
+ await click('pfPaperDoGen','0:2')
+ assert.ok(await p.evaluate(()=>pfDraft.modules[0].nodes[2].genDrafts.length>=1))
+ await click('pfPaperCommitGen','0:2')
+ assert.ok(await p.evaluate(qb=>db.diagQuestions.length>qb+2,qBefore))
+ // 3. 发布项目后，知识阅读详情页反显关联学习项目去向
+ await click('submitProjectForm')
+ const prj=await p.evaluate(()=>db.projects[0])
+ assert.ok(prj.learnDocIds.includes(130))
+ assert.ok(prj.paperQIds.length>=3)
+ await p.evaluate(()=>readDoc(130))
+ assert.match(await p.locator('.split').innerText(),/3月销冠打法赋能与通关专项/)
+})
+
+check('U22 · 飞书风格高级编辑器：高亮块/折叠面板/图文混排/可视化流程图与表格冻结',async(p,click)=>{
+ await click('pickTemplate')
+ await click('pickNewTpl','sop')
+ await click('startNewDoc')
+ await p.fill('#editor [name=title]','飞书风格高级富文本演练 SOP')
+ await p.selectOption('#editor [name=folder]','deliv-pdi')
+ await p.fill('#editor [name=answer]','测试飞书块级排版、流程图与图文环绕能力。')
+ // 填写标准步骤内容以满足 SOP 防空校验，并将光标放到第 1 节插入飞书内容块
+ await p.evaluate(()=>{
+  const s=pages.find(b=>b.kind==='steps'||b.label==='标准操作步骤')
+  if(s){s.html='<ol><li><strong>核对材料</strong>：现场核对订单与身份证件。</li></ol>';rt.commands.setContent(blocksToUnifiedHtml(pages))}
+  focusSectionInEditor(0,true)
+ })
+ // 1. 通过插入块菜单插入高亮提示块与折叠面板
+ await p.click('#feishuInsBtn')
+ await p.locator('#feishuSlashMenu [data-slash-idx="0"]').click()
+ assert.equal(await p.locator('#paper [data-type="feishu-callout"]').count(),1)
+ await p.click('#feishuInsBtn')
+ await p.locator('#feishuSlashMenu [data-slash-idx="1"]').click()
+ assert.equal(await p.locator('#paper [data-type="feishu-toggle"]').count(),1)
+ // 2. 插入左图右文混排块（含示例 PNG 与可编辑文字）
+ await p.click('[data-r="colsLeftImg"]')
+ assert.equal(await p.locator('#paper [data-type="feishu-columns"][data-layout="left-img"]').count(),1)
+ assert.equal(await p.locator('#paper [data-type="feishu-columns"] img').count(),1)
+ // 3. 打开流程图设计器并插入 SVG 流程图 + 表格
+ await p.click('[data-r="flowchart"]')
+ await p.locator('#fcDesSaveBtn').click()
+ assert.equal(await p.locator('#paper [data-type="feishu-flowchart"] svg').count(),1)
+ await p.click('[data-r="table"]')
+ assert.equal(await p.locator('#paper table').count(),1)
+ // 4. 提交审核（AI 自动总结）并验证 4 级差异化审批流推进与阅读渲染
  await click('preflight')
- assert.equal(await p.locator('.modal').count(),0)
- await click('fixKpRemoveConflict')
- assert.deepEqual(await p.evaluate(()=>view.data.kps),[])
+ const autoSum=await p.inputValue('.modal [name=submitNote]')
+ assert.match(autoSum,/AI 变更总结/)
+ await click('submit')
+ const newId=await p.evaluate(()=>db.review[0].id)
+ await click('audit',String(newId))
+ assert.equal(await p.locator('.modal .flow-stepper .flow-step').count(),4)
+ await click('advanceApprovalStep',String(newId))
+ assert.equal(await p.evaluate(id=>byId(id).approvalStep,newId),2)
+ await p.check('#verified')
+ await click('publish',String(newId))
+ await p.evaluate(id=>readDoc(id),newId)
+ assert.equal(await p.locator('.article [data-type="feishu-flowchart"] svg').count(),1)
+ assert.equal(await p.locator('.article .fc-tbl-scroll table').count(),1)
+ assert.equal(await p.locator('.article [data-type="feishu-toggle"] .fc-toggle-rd-hd').count(),1)
+})
+
+check('U23 · 目录责权继承、分级审批防自审、AI自动总结与左右Diff、运营通晒与任务核验',async(p,click)=>{
+ // 1. 目录责权配置：一级继承二级与覆盖
+ await p.evaluate(()=>nav('catalogCfg'))
+ await click('editDirRule','prod')
+ await p.selectOption('[name=owner]','林主编（总部运营负责人）')
+ assert.equal(await p.evaluate(()=>dirRuleOf('prod-su7').owner),'林主编（总部运营负责人）')
+ assert.equal(await p.evaluate(()=>dirRuleOf('prod-su7').inherited),true)
+ // 2. 修订 KB-101，验证 AI 自动总结变更 + 左右对照 Diff + 禁止自审拦截
+ await p.evaluate(()=>edit(101))
+ await p.fill('#editor [name=answer]','2026 年 3 月新一代 SU7 实测 CLTC 续航统一按 720-902 km 宣讲。')
+ await click('openRevDiffDrawer')
+ assert.equal(await p.locator('.modal .sbs-wrap .diff-add,.modal .sbs-wrap .diff-del').count()>0,true)
+ await p.locator('.modal [data-a=close]').first().click()
  await click('preflight')
- assert.equal(await p.locator('.modal').count(),1)
+ const autoNote=await p.inputValue('.modal [name=submitNote]')
+ assert.match(autoNote,/摘要结论/)
+ await click('submit')
+ await click('audit','101')
+ assert.equal(await p.locator('.modal .flow-stepper .flow-step').count(),2)
+ // 模拟提交人本人自审，必须被拦截
+ await p.selectOption('#auditReviewerPick','self_submitter')
+ await p.check('#verified')
+ await click('publish','101')
+ assert.equal(await p.evaluate(()=>byId(101)?.status),'待审核')
+ // 切回目录授权审核人即可发布
+ await p.selectOption('#auditReviewerPick','dir_reviewer')
+ await click('publish','101')
+ assert.match(await p.evaluate(()=>doc(101).note),/摘要结论/)
+ // 验证版本记录左右对比
+ await p.evaluate(()=>versions(101))
+ assert.equal(await p.locator('.modal .sbs-wrap').count(),1)
+ await p.locator('.modal [data-a=close]').first().click()
+ // 3. 知识运营通晒看板与导出按钮 + 75% 查重预警 + 任务到人核验
+ await p.evaluate(()=>nav('stats',{statSub:'kbops'}))
+ assert.match(await p.locator('main').innerText(),/周度知识运营与部门通晒看板/)
+ assert.equal(await p.locator('[data-a=exportKbOpsCsv]').count(),1)
+ await p.evaluate(()=>{edit(null,{title:'新一代 SU7 参数与配置对比说明'})})
+ assert.match(await p.locator('#editor').innerText(),/相似/)
+ await p.evaluate(()=>{dirty=false;nav('signoff')})
+ await click('openSignCreate')
+ await p.selectOption('[name=kind]','task')
+ await p.fill('[name=title]','【任务】本周展厅试驾红线晨会核验')
+ await p.locator('[data-f=createSignoff] button.primary').click()
+ const taskId=await p.evaluate(()=>db.signoffs[0].id)
+ await p.evaluate(()=>{switchActor('sales')})
+ await p.evaluate(id=>openSignRead(id),taskId)
+ await p.fill('[name=deliverable]','已完成门店试驾红线宣贯与签字确认')
+ await p.locator('[data-f=submitTaskSignoff] button.primary').click()
+ await p.evaluate(()=>{switchActor('hq');nav('signoff')})
+ await p.locator(`[data-a=verifyTaskOk][data-v^="${taskId}:"]`).click()
+ assert.equal(await p.evaluate(id=>db.signLogs.some(l=>l.signId===id),taskId),true)
+})
+
+check('U24 · 重构版目录与标签：完整目录树、单一继承开关、300+ 岗位级联选择器与标签管理',async(p,click)=>{
+ await p.evaluate(()=>nav('catalogCfg'))
+ // 1. 默认进入左树右详工作台，无重复快捷卡片，直接点选二级目录可内联改名与跨一级移动
+ assert.equal(await p.locator('.cat-workbench .cat-tree-pane').count(),1)
+ assert.equal(await p.locator('.zones').count(),0)
+ await click('editDirRule','prod-su7')
+ await p.fill('.cat-inspector [name=dirName]','SU7 全系专题')
+ await p.locator('[data-f=saveDirRule] button[type=submit]').click()
+ assert.equal(await p.evaluate(()=>folderShort('prod-su7')),'SU7 全系专题')
+ // 2. 跨一级移动二级目录
+ await p.evaluate(()=>moveChildFolder('prod-yu7','sales'))
+ assert.equal(await p.evaluate(()=>flatFolders().find(f=>f.id==='prod-yu7')?.parent),'sales')
+ // 3. 新增一级目录
+ await click('newPrimaryFolderModal')
+ await p.fill('[data-f=addPrimaryFolder] [name=name]','智能生态专区')
+ await p.locator('[data-f=addPrimaryFolder] button.primary').click()
+ assert.ok(await p.evaluate(()=>catalogTree().some(g=>g.name==='智能生态专区')))
+ // 4. 二级目录切换为独立配置 + 使用 300+ 岗位级联穿梭选择器配置查阅与编写权限
+ await click('editDirRule','prod-su7')
+ assert.equal(await p.evaluate(()=>dirRuleOf('prod-su7').inherited),true)
+ await click('enableDirCustomRule','prod-su7')
+ assert.equal(await p.evaluate(()=>dirRuleOf('prod-su7').inherited),false)
+ await click('openPosPicker','prod-su7|view')
+ assert.equal(await p.locator('.pos-picker-wrap').count(),1)
+ assert.ok(await p.evaluate(()=>ORG_TOTAL_POS>=300))
+ await click('ppClearAll')
+ await click('ppChannel','销售')
+ await click('ppToggleCh','销售')
+ await click('ppConfirm')
+ assert.equal(await p.evaluate(()=>dirRuleOf('prod-su7').viewScopeObj.channels.includes('销售')),true)
+ assert.ok(await p.evaluate(()=>dirRuleOf('prod-su7').viewPositions.includes('零售顾问')))
+ // 5. 自定义 4 级标签树 + 岗位权限反查页签（无车型页、无同步按钮）
+ await click('cfgTab','tags')
+ assert.equal(await p.locator('.tag-tree-node').count()>10,true)
+ await click('selectTagNode','t-mkt-26-su7')
+ await p.fill('[data-f=addInlineChildTag] [name=childName]','试驾对比口径')
+ await p.locator('[data-f=addInlineChildTag] button[type=submit]').click()
+ assert.ok(await p.evaluate(()=>findTagNode('t-mkt-26-su7').node.children.some(c=>c.name==='试驾对比口径')))
+ await click('cfgTab','pos')
+ assert.equal(await p.locator('.cms-table tbody tr').count(),15)
 })

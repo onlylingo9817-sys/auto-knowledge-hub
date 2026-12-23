@@ -1,10 +1,34 @@
 const allDrills=()=>db.drills||[]
 const drillById=id=>allDrills().find(d=>d.id==id)
 const coaching=()=>db.coaching||[]
+const COACH_FORBIDDEN_PATTERNS=[
+ [/保证|绝对|肯定|100%|百分百|一定能|必然/,'绝对化承诺'],
+ [/随便退|无条件退|免息.*任意/,'违规口头承诺'],
+ [/私下|个人微信|私加|绕开/,'私下交易/绕开流程']
+]
 function matchDrillKeys(text,keys){
  const nt=norm(text)
  const list=Array.isArray(keys)?keys:String(keys||'').split(/[,，、|]/).map(s=>s.trim()).filter(Boolean)
- return list.some(k=>k&&nt.includes(norm(k)))
+ const negKey=/^(不能|无法|严禁|不可|切勿|禁止|不要|别|勿|不承诺|不保证)/
+ return list.some(k=>{
+  const nk=norm(k);if(!nk)return false
+  let idx=nt.indexOf(nk)
+  while(idx>=0){
+   if(negKey.test(nk))return true
+   const before=nt.slice(Math.max(0,idx-4),idx)
+   if(!/(不能|无法|不会|不用|没有|别|勿|切勿|严禁|禁止|并非|不是|不)$/.test(before))return true
+   idx=nt.indexOf(nk,idx+nk.length)
+  }
+  return false
+ })
+}
+function scanCoachRedlines(text){
+ const hits=[]
+ for(const [re,label] of COACH_FORBIDDEN_PATTERNS){
+  const m=String(text||'').match(re)
+  if(m)hits.push({label,hit:m[0]})
+ }
+ return hits
 }
 function availableCase(s){return !!s&&s.published!==false&&assetCurrent(s)&&personAllows(doc(s.k),db.person)}
 function coachCard(s){
@@ -43,9 +67,32 @@ function submitCoach(f){
  if(!r||!s||r.person!=db.person||r.v!==s.v||!availableCase(s))return toast('演练条件已变化，请返回演练库')
  if(message.length<4)return toast('请填写本轮答复，至少 4 个字')
  if(/1[3-9]\d{9}/.test(message))return toast('请删除可能的客户联系方式')
+ const turnHits=scanCoachRedlines(message)
+ if(turnHits.length){
+  r.redlineHits=[...(r.redlineHits||[]),...turnHits.map(h=>({turn:r.answers.length+1,...h}))]
+ }
  r.answers.push(message)
  if(r.answers.length<s.turns.length){save();render();return}
- db.coaching||=[];const entry={...r,id:db.coaching.length+1,date:today()};db.coaching.unshift(entry);delete db.sessions[view.session];save();nav('coach',{},true);recordCoach(entry.id,false)
+ let totalPts=0,hitPts=0
+ s.turns.forEach(([,pts],i)=>{
+  const txt=r.answers[i]||''
+  pts.forEach(([,keys])=>{totalPts++;if(matchDrillKeys(txt,keys))hitPts++})
+ })
+ const baseScore=totalPts?Math.round(100*hitPts/totalPts):80
+ const penalty=(r.redlineHits?.length||0)*15
+ const score=Math.max(0,baseScore-penalty)
+ db.coaching||=[];const entry={...r,score,id:db.coaching.length+1,date:today()};db.coaching.unshift(entry)
+ db.fieldScores||={};db.fieldScores[r.person]||={}
+ const dims=typeof evalDimsOf==='function'?evalDimsOf():(db.evalDims||[])
+ const targetDims=dims.filter(d=>(s.kps||[]).some(k=>(d.kps||[]).includes(k)))
+ const updateDims=targetDims.length?targetDims:dims.slice(0,1)
+ updateDims.forEach(d=>{
+  const old=db.fieldScores[r.person][d.dk]
+  db.fieldScores[r.person][d.dk]=old!=null?Math.round(old*0.5+score*0.5):score
+ })
+ db.attemptLog||=[]
+ db.attemptLog.push({id:'coach-'+entry.id,person:r.person,kp:(s.kps||[])[0]||'',position:people[r.person]?.[1]||'',startedAt:today(),at:today(),items:[],tasks:[],score,threshold:db.cfg?.passScore??80,passed:score>=(db.cfg?.passScore??80)&&!(entry.redlineHits?.length),practice:true,coachId:entry.id})
+ delete db.sessions[view.session];save();nav('coach',{},true);recordCoach(entry.id,false)
 }
 function recordCoach(id,teacher){
  const r=coaching().find(x=>x.id==id),s=drillById(r?.drillId)||allDrills()[r?.i]
@@ -55,7 +102,8 @@ function recordCoach(id,teacher){
   const text=r.answers[i]||''
   return `<div class="divider"></div><h4>第 ${i+1} 轮 · ${esc(q)}</h4><p class="pre spacing">${esc(text)}</p>${row(...points.map(([t,keys])=>{const ok=matchDrillKeys(text,keys);return tag((ok?'已提及 · ':'待补充 · ')+t,ok?'teal':'orange')}))}<div class="summary"><b>示范口语</b><p>${esc(example)}</p></div>`
  }).join('')
- openModal(teacher?'带教点评 · '+people[r.person][0]:'演练复盘 · '+s.title,`<p class="muted">KB-${s.k} v${esc(r.v)} · ${(s.kps||[]).join(' / ')}</p>${availableCase(s)?'':'<div class="warn">原口径已变更，请勿继续沿用旧版说法。</div>'}${notes}${r.reply?`<div class="speech"><b>店长点评</b><p>${esc(r.reply)}</p></div>`:teacher?`<form data-f="coachReply"><input type="hidden" name="id" value="${id}">${field('带教意见',area('reply','','写下做得好的一点和需要改进的一点。'))}<button class="primary">反馈给学员</button></form>`:r.shared?tag('已提交，待点评','blue'):btn('shareCoach','提交店长点评','send','primary',id)}${!teacher&&availableCase(s)?btn('startCoach','再练一次','refresh-cw','outline spacing',s.id):''}`,true)
+ const redlineWarn=r.redlineHits?.length?`<div class="dangerbox"><b>⚠️ 触发合规红线（扣 ${r.redlineHits.length*15} 分）</b><p>${r.redlineHits.map(h=>`第 ${h.turn} 轮命中「${esc(h.hit)}」（${esc(h.label)}）`).join('；')}</p></div>`:''
+ openModal(teacher?'带教点评 · '+people[r.person][0]:'演练复盘 · '+s.title,`<p class="muted">KB-${s.k} v${esc(r.v)} · ${(s.kps||[]).join(' / ')}${r.score!=null?' · 实战得分 '+r.score+' 分':''}</p>${availableCase(s)?'':'<div class="warn">原口径已变更，请勿继续沿用旧版说法。</div>'}${redlineWarn}${notes}${r.reply?`<div class="speech"><b>店长点评</b><p>${esc(r.reply)}</p></div>`:teacher?`<form data-f="coachReply"><input type="hidden" name="id" value="${id}">${field('带教意见',area('reply','','写下做得好的一点和需要改进的一点。'))}<button class="primary">反馈给学员</button></form>`:r.shared?tag('已提交，待点评','blue'):btn('shareCoach','提交店长点评','send','primary',id)}${!teacher&&availableCase(s)?btn('startCoach','再练一次','refresh-cw','outline spacing',s.id):''}`,true)
 }
 function coachReply(f){
  const r=coaching().find(x=>x.id==f.id)

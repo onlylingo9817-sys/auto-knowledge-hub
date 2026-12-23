@@ -1,4 +1,4 @@
-import {Editor} from '@tiptap/core'
+import {Editor,Extension,Node,mergeAttributes} from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import {TableKit} from '@tiptap/extension-table'
 import {TextStyleKit} from '@tiptap/extension-text-style'
@@ -13,4 +13,4 @@ import mammoth from 'mammoth/mammoth.browser.js'
 import {marked} from 'marked'
 import {unzipSync,strFromU8} from 'fflate'
 import * as pdf from 'pdfjs-dist/legacy/build/pdf.mjs'
-window.V={Editor,StarterKit,TableKit,TextStyleKit,TaskList,TaskItem,TextAlign,Image,Highlight,Subscript,Superscript,purify,mammoth,marked,unzipSync,strFromU8,pdf}
+window.V={Editor,Extension,Node,mergeAttributes,StarterKit,TableKit,TextStyleKit,TaskList,TaskItem,TextAlign,Image,Highlight,Subscript,Superscript,purify,mammoth,marked,unzipSync,strFromU8,pdf}

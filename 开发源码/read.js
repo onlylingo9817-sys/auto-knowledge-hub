@@ -13,7 +13,7 @@ function docMatchesPos(a,pos){
 function findBlockedDocs(q){
  const full=norm(q)
  if(!full||full.length<2)return []
- return db.docs.filter(a=>canRead(a)&&(isExpired(a)||a.recalled)).map(a=>{
+ return db.docs.filter(a=>canRead(a)&&hasScene(a,'ai')&&(isExpired(a)||a.recalled)).map(a=>{
   const text=norm(a.title+a.tags+a.answer)
   let n=text.includes(full)?100:0
   for(const t of (a.tags||'').split(/\s+/).filter(Boolean).map(norm))if(t.length>=2&&full.includes(t))n+=t.length*6
@@ -90,9 +90,10 @@ function scored(q,scope={}){
  const requestDocs=/(提车|交车|交付).*(资料|证件|材料|携带|要带|带什么|准备什么|带哪些|带啥)/.test(full)
  const region=AREAS.slice(1).find(x=>full.includes(x))
  const named=parseSeries(full,scope),explicit=named[0],m=scope.m&&scope.m!='全部车型'?scope.m:named.length>1?null:explicit
- return live().filter(a=>
+ return (scope.pool||live()).filter(a=>
   docMatchesCar(a,m)&&
   docMatchesPos(a,scope.pos)&&
+  (!scope.scene||hasScene(a,scope.scene))&&
   (!scope.type||scope.type=='全部类型'||a.type==scope.type)&&
   (!scope.gran||scope.gran=='全部粒度'||(a.granularity||'standard')==scope.gran)&&
   (!scope.folder||a.folder==scope.folder||flatFolders().find(f=>f.id==a.folder)?.parent==scope.folder)&&
@@ -118,6 +119,7 @@ function scored(q,scope={}){
   if(full.length>=4&&n<6&&full.length<=6)n=0
   if(/^(销售|交付|服务|总部)(专区)?$/.test(full)&&full.startsWith(depts[a.d]))n+=60
   if(docMatchesPos(a,myPosName())&&!isHQ())n+=2
+  if(n>0&&full)n=Math.max(1,n+authorityMeta(a).boost)
   const hit=full?extractHitSnippet(a,q):{field:'核心结论',html:esc((a.answer||'').slice(0,110))}
   return {a,n,hitField:hit.field,snippetHtml:hit.html}
  }).filter(x=>x.n>=(full&&full.length>1?3:1)).sort((a,b)=>b.n-a.n)
@@ -125,12 +127,15 @@ function scored(q,scope={}){
 
 function parseSeries(s,scope={}){
  const list=[]
- if(/第一代|初代|老款|一代(?!代)|2024款?/.test(s.replaceAll('新一代',''))&&/su7/.test(s))list.push('第一代 SU7')
- if(/ultra/.test(s))list.push('SU7 Ultra')
- if(/新一代|新款|2026款|二代/.test(s)&&/su7/.test(s))list.push('新一代 SU7')
- if(/yu7/.test(s))list.push('YU7')
+ // 优先匹配名称更长的自定义/新增车型（如 YU7 GT、SU7 L 等），避免被短车系名截胡
+ const customHits=models.filter(m=>!['新一代 SU7','第一代 SU7','SU7 Ultra','YU7'].includes(m)).sort((a,b)=>b.length-a.length)
+ customHits.forEach(m=>{const nm=norm(m.replace(/^小米/,''));if(nm.length>=2&&s.includes(nm))list.push(m)})
+ if(/第一代|初代|老款|一代(?!代)|2024款?/.test(s.replaceAll('新一代',''))&&/su7/.test(s)&&models.includes('第一代 SU7'))list.push('第一代 SU7')
+ if(/ultra/.test(s)&&models.includes('SU7 Ultra'))list.push('SU7 Ultra')
+ if(/新一代|新款|2026款|二代/.test(s)&&/su7/.test(s)&&models.includes('新一代 SU7'))list.push('新一代 SU7')
+ if(/yu7/.test(s)&&!list.some(x=>/yu7/i.test(x))&&models.includes('YU7'))list.push('YU7')
  if(!list.length&&/su7/.test(s)&&/代 SU7/.test(scope.m||''))list.push(scope.m)
- return list
+ return [...new Set(list)]
 }
 
 function highlightText(text,q){
@@ -154,12 +159,12 @@ function resolveAnswer(q,scope={},from){
  }
  const blocked=/(底价|价格|售价|多少钱|报价|事故|自燃|起火|冒烟|受伤|刹车|制动故障|高压|报警灯|保费|贷款利率|法律|能索赔|保修期|质保|赔偿|验证码是多少|身份证号|电话是多少|什么时候提车|几天提车)/.test(q)
  if(blocked)return {q,reason:'这类问题需要专员核实最新业务信息或车辆状况，请通过官方渠道确认。当前演示无法查询具体订单、报价或判断故障。',manual:true}
- if(/yu7gt|yu7入门|yu7长续航版|[a-z]\d/.test(s.replace(/20(?:英)?寸/g,'').replace(/su7(?!\d)|yu7(?!gt|入门|长续航版|\d)|ota|cltc|iphone/g,''))&&!/ota/.test(s))return {q,reason:'当前资料没有覆盖该车型或配置，不能套用相近车型的答案。'}
  const hits=parseSeries(s,scope)
+ if(!hits.length&&/yu7gt|yu7入门|yu7长续航版|[a-z]\d/.test(s.replace(/20(?:英)?寸/g,'').replace(/su7(?!\d)|yu7(?!gt|入门|长续航版|\d)|ota|cltc|iphone/g,''))&&!/ota/.test(s))return {q,reason:'当前资料没有覆盖该车型或配置，不能套用相近车型的答案。'}
  const comparing=/车型对比|车型比较|怎么选|区别|对比|比较|差异|哪个好|不同|相比|和.*比/.test(s)
  const region=AREAS.slice(1).find(x=>s.includes(x))
  if(region&&scope.area&&scope.area!='全国'&&region!=scope.area)return {q,reason:'提问地区与已选地区不同，请先核对门店城市。'}
- if(/ota/.test(s)&&/\d+\.\d+/.test(s)&&!live().some(x=>norm(x.title).includes(s.match(/\d+\.\d+/)[0])))return {q,reason:'未收录该软件版本的正式说明，请查对应车辆的官方升级通知。'}
+ if(/ota/.test(s)&&/\d+\.\d+/.test(s)&&!live().some(x=>hasScene(x,'ai')&&norm(x.title).includes(s.match(/\d+\.\d+/)[0])))return {q,reason:'未收录该软件版本的正式说明，请查对应车辆的官方升级通知。'}
  const resolved=hits[0]||(/su7/.test(s)?null:models.includes(scope.m)?scope.m:null)
  const spec=/(能跑|续航|公里|里程|参数|配置|版本|卖点|介绍|选车|空间|前备箱|尾翼|轮胎|差别|对比|区别|怎么选|pro|max|标准版|ultra)/.test(s)&&!/(冬季|钥匙|ota|升级|提车|交付|远程|权益|手机|试驾|故障|锁单|座舱|智驾|辅助驾驶|交车|服务|预约|20寸|20英寸)/.test(s)
  if(/su7(?!ultra)/.test(s)&&!hits.some(m=>m.includes('代 SU7'))&&!s.includes('ultra')&&(spec||s.endsWith('su7')))return {q,clarify:true,reason:'你指的是哪一代 SU7？同一版本名称在不同代际下的参数不同，为防错请先确认代际。'}
@@ -169,7 +174,7 @@ function resolveAnswer(q,scope={},from){
   return {q,reason:'已识别多款配置。打开车型对比，核实资料批次与轮胎条件。',comparison:ids.slice(0,2)}
  }
  const org=/(单位|企业|公司|他人|委托|代办)/.test(s)&&/(提车|交车|交付)/.test(s)
- const pool=scored(q,{...scope,m:resolved||'全部车型',area:region||scope.area})
+ const pool=scored(q,{...scope,scene:'ai',m:resolved||'全部车型',area:region||scope.area})
  const eligible=id=>pool.find(x=>x.a.id===id)?.a
  const candidate=pool.find(({a})=>!org||/(单位|企业|公司|委托|他人|代办)/.test(a.title))
  let a=candidate?.n>=10?candidate.a:null
@@ -181,21 +186,23 @@ function resolveAnswer(q,scope={},from){
   a=eligible(126)
   if(!a)return {q,reason:'该车型暂无适用的 20 英寸轮毂依据，请核对对应版本配置表。'}
  }
- else if(follow&&valid(from)&&doc(from.id)?.v===from.v&&!hits.length&&!org&&!region&&scored('',scope).some(x=>x.a.id===from.id))a=doc(from.id)
+ else if(follow&&valid(from)&&hasScene(from,'ai')&&doc(from.id)?.v===from.v&&!hits.length&&!org&&!region&&scored('',{...scope,scene:'ai'}).some(x=>x.a.id===from.id))a=doc(from.id)
  else if(org&&!a)return {q,reason:'当前没有适用的单位或委托提车资料清单，请交付专员核对实际要求，勿套用个人流程。'}
  else if(/(\d{2}寸|\d{2}英寸|轮毂)/.test(s)&&spec&&!/19英寸钻石轮毂长续航胎/.test(s))return {q,reason:'当前资料未覆盖这个轮毂和轮胎组合，请在对应配置表核实后答复。'}
- else if(resolved&&(spec||/^(小米)?(第一代|新一代|新款|老款)?(su7|yu7)$/.test(s))){
-  a=eligible([101,112,113,119][models.indexOf(resolved)])
+ else if(resolved&&(spec||norm(resolved.replace(/^小米/,''))===s||/^(小米)?(第一代|新一代|新款|老款)?(su7|yu7)$/.test(s))){
+  const vDocId=typeof VEHICLE_PROFILES!=='undefined'&&VEHICLE_PROFILES[resolved]?.docId
+  a=vDocId?eligible(vDocId):null
   if(/(天窗|颜色|按摩|屏幕|扬声器|尺寸|扭矩|轴距|车长|车宽|马力|天幕|冰箱|内饰|零百|充电时间|充电倍率|容量|电池|露营|床垫)/.test(s))a=null
  }
  else if(!org&&!exact){
   const match=[[/(辅助驾驶|自动驾驶|智驾|小米had)/,122],[/(试驾.*(红线|安全|驾照|剐蹭))/,127],[/(备件|调拨|三包|索赔)/,128],[/(ota|系统更新|车机升级|没收到推送)/,103],[/(手机钥匙|数字钥匙|蓝牙钥匙|nfc|绑定车辆)/,106],[/(权益|退订|锁单|改配|下订|地补|国补)/,104],[/(澎湃|手机互联|米家|carplay|人车家|座舱|超级小爱)/,120],[/试驾/,117],[/交付流程|交车流程|验车|提车流程|交付清单/,102],[/远程控车|车控/,110],[/首保|保养/,115],[/冬天|冬季续航|低温/,108],[/家充|充电桩/,107],[/交付时间|交付延期|改约/,114]].find(x=>x[0].test(s))
-  if(match)a=eligible(match[1])
-  else if((hits.length||/su7/.test(s))&&[101,112,113,119].includes(a?.id))a=null
+  if(match&&!(/销冠|实战|案例/.test(s)&&candidate?.n>=40&&authorityOf(candidate.a)==='experience'))a=eligible(match[1])
+  else if((hits.length||/su7/.test(s))&&Object.values(VEHICLE_PROFILES||{}).some(p=>p.docId===a?.id)&&!docMatchesCar(a,resolved))a=null
  }
  if(!valid(a)||/^(销售|服务|总部|交付)(专区)?$/.test(s))return {q,reason:'暂无充分的有效依据（已记录为一线搜问盲区线索）。你可以补充条件，或一键上报总部补录知识。'}
  let specific=''
- if([101,112,113,119].includes(a.id)&&/续航|里程|公里|能跑/.test(s)){
+ const vehDocIds=Object.values(VEHICLE_PROFILES||{}).map(p=>p.docId).filter(Boolean)
+ if(vehDocIds.includes(a.id)&&/续航|里程|公里|能跑/.test(s)){
   const matches=variants.filter(v=>v[0]==a.m && (a.m=='SU7 Ultra'||!/(pro|max|标准)/.test(s)||s.includes(norm(v[1]).replace('标准版','标准'))))
   let pickV=matches.length==1?matches[0]:null
   if(!pickV&&matches.includes(focusCar())&&!/尾翼|轮胎|不同|对比|各|全系/.test(s))pickV=focusCar()
@@ -247,8 +254,10 @@ function answerBox(ans,compact=false,index=0){
  const text=ans.mode=='steps'?(a.steps||[]).map((s,i)=>(i+1)+'. '+s.replace('｜',' · ')).join('\n'):ans.mode=='say'?release(a)?.body||'该知识暂无已审核的对客卡片，或已锁定为内部规范，请核对后再沟通。':primary
  const areaTip=(ans.region&&ans.region!='全国'&&a.regionNotes?.[ans.region])?`<div class="tipinline">📍 ${esc(ans.region)}本地贴士：${esc(a.regionNotes[ans.region])}</div>`:''
  const roleTip=a.roleNotes?.[myPosName()]?`<div class="tipinline">👤 ${esc(myPosName())}提醒：${esc(a.roleNotes[myPosName()])}</div>`:''
- const ref=`<button class="source" data-a="${compact?'jumpOrig':'doc'}" data-v="${a.id}">${ic('file-check-2',19)}<div><b>[1] ${esc(a.title)}</b><small>${esc(folderName(a.folder))} · ${esc(GRANULARITIES[a.granularity||'standard'].short)} · v${esc(a.v)} · ${esc((a.cars||[a.m]).join('/'))}</small></div>${ic('chevron-right',16)}</button>`
- return `<div class="aibox">${head}<p class="pre">${esc(text)} ${btn(compact?'jumpOrig':'doc','[1]','','link blueText',a.id)}</p>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线</b><p>${esc(a.redline)}</p></div>`:''}${areaTip}${roleTip}${ref}${citeLinks(a.id)}<div class="between wrap"><div class="row">${release(a)?btn('copy','复制已审对客口语','copy','link blueText',release(a).body):scopeTag(a)}${btn('fb','纠错反馈','message-square-plus','link subtle',a.id)}${actionFor(a)}${practiceLink(a)}</div>${compact?btn('continue','继续追问'+ic('arrow-right',15),'','link blueText'):index==conversation.length-1?row(release(a)?btn('follow','对客怎么说？','','chip','对客怎么说？'):'',btn('follow','展开步骤','','chip','展开步骤')):''}</div></div>`
+ const auth=authorityMeta(a)
+ const expNotice=auth.id==='experience'?`<div class="warn" style="margin:8px 0"><b>💡 一线实战经验参考</b><p style="margin:3px 0 0;font-size:12.5px">源自内部实战分享/经验专栏，非总部强制政策；对外沟通请以官方口径为准。</p></div>`:''
+ const ref=`<button class="source" data-a="${compact?'jumpOrig':'doc'}" data-v="${a.id}">${ic('file-check-2',19)}<div><b>[1] ${esc(a.title)}</b><small>${esc(auth.label)} · ${esc(folderName(a.folder))} · ${esc(GRANULARITIES[a.granularity||'standard'].short)} · v${esc(a.v)} · ${esc((a.cars||[a.m]).join('/'))}</small></div>${ic('chevron-right',16)}</button>`
+ return `<div class="aibox">${head}<div class="row" style="gap:6px;margin-bottom:6px">${tag(auth.label,auth.color)}${tag(scenesLabelText(a),'gray')}</div>${expNotice}<p class="pre">${esc(text)} ${btn(compact?'jumpOrig':'doc','[1]','','link blueText',a.id)}</p>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线</b><p>${esc(a.redline)}</p></div>`:''}${areaTip}${roleTip}${ref}${citeLinks(a.id)}<div class="between wrap"><div class="row">${release(a)?btn('copy','复制已审对客口语','copy','link blueText',release(a).body):scopeTag(a)}${btn('fb','纠错反馈','message-square-plus','link subtle',a.id)}${actionFor(a)}${practiceLink(a)}</div>${compact?btn('continue','继续追问'+ic('arrow-right',15),'','link blueText'):index==conversation.length-1?row(release(a)?btn('follow','对客怎么说？','','chip','对客怎么说？'):'',btn('follow','展开步骤','','chip','展开步骤')):''}</div></div>`
 }
 
 function search(q){
@@ -258,26 +267,25 @@ function search(q){
  nav('search',{q,ans,expanded:{}},view.p=='search')
 }
 
-function catalogTreePanel({selected='',docsPool=live(),canCreateFolder=false,mode='list',activeDocId=null}={}){
+function catalogTreePanel({selected='',docsPool=live(),canCreateFolder=false}={}){
  const tree=catalogTree(),tq=norm(view.treeQ||'')
  const expandAll=!!tq
  return `<div class="panel folder-tree">
   <div class="between"><b style="white-space:nowrap">知识目录 (${docsPool.length})</b><div class="row" style="gap:4px">${selected?btn('pickFolder','全部','','link blueText',''):''}${canCreateFolder&&isOwner()?btn('newFolderModal','+ 新建','','link blueText'):''}</div></div>
-  <div class="tree-search">${ic('search',14)}<input type="text" data-k="treeQ" value="${esc(view.treeQ||'')}" placeholder="筛目录或文档标题…"></div>
-  <div class="tree-scroll">${tree.map(g=>{
+  <div class="tree-search">${ic('search',14)}<input type="text" data-k="treeQ" value="${esc(view.treeQ||'')}" placeholder="按目录名称快速定位…"></div>
+  <div class="tree-scroll">
+   <button type="button" class="tree-parent ${!selected?'chosen':''}" data-a="pickFolder" data-v="" style="margin-bottom:6px"><span>全部有效知识</span><em>${docsPool.length}</em></button>
+   ${tree.map(g=>{
    const gDocs=docsPool.filter(a=>g.children.some(c=>c.id==a.folder))
    const matchGroup=!tq||norm(g.name).includes(tq)
    const childrenHtml=g.children.map(c=>{
     const cDocs=docsPool.filter(a=>a.folder==c.id)
-    const docMatches=tq?cDocs.filter(a=>norm(a.title+fullDocText(a)).includes(tq)):cDocs
-    if(tq&&!matchGroup&&!norm(c.name).includes(tq)&&!docMatches.length)return ''
-    const cOpen=expandAll||mode=='wiki'&&!treeCollapsed['f:'+c.id]
-    const docNodes=mode=='wiki'&&cOpen&&docMatches.length?`<div class="tree-docs">${docMatches.map(a=>`<button type="button" class="tree-doc ${activeDocId==a.id?'chosen':''}" data-a="wikiDoc" data-v="${a.id}" title="${esc(a.title)}">${ic(a.granularity=='qa'?'message-circle-question-mark':'file-text',13)}<span>${esc(a.title)}</span></button>`).join('')}</div>`:''
-    return `<div><button type="button" class="tree-child ${selected==c.id&&mode=='list'?'chosen':''}" data-a="${mode=='wiki'?'toggleTree':'pickFolder'}" data-v="${mode=='wiki'?'f:'+c.id:c.id}"><span>${mode=='wiki'?(cOpen?'▾ ':'▸ '):''}${esc(c.name)}</span><em>${cDocs.length}</em></button>${docNodes}</div>`
+    if(tq&&!matchGroup&&!norm(c.name).includes(tq))return ''
+    return `<div class="tree-child-row"><button type="button" class="tree-child ${selected==c.id?'chosen':''}" data-a="pickFolder" data-v="${esc(c.id)}"><span>${esc(c.name)}</span><em>${cDocs.length}</em></button>${canCreateFolder&&isOwner()?`<button type="button" class="tree-add-btn" data-a="pickTemplateInFolder" data-v="${esc(c.id)}" title="在此目录新建知识" aria-label="在${esc(c.name)}新建知识">+</button>`:''}</div>`
    }).join('')
    if(tq&&!matchGroup&&!childrenHtml)return ''
    const gOpen=expandAll||!treeCollapsed['g:'+g.id]
-   return `<div class="tree-group"><div class="tree-parent-row"><button type="button" class="tree-caret" data-a="toggleTree" data-v="g:${g.id}" aria-label="展开或折叠">${gOpen?'▾':'▸'}</button><button type="button" class="tree-parent ${selected==g.id&&mode=='list'?'chosen':''}" data-a="${mode=='wiki'?'toggleTree':'pickFolder'}" data-v="${mode=='wiki'?'g:'+g.id:g.id}"><span>${esc(g.name)}</span><em>${gDocs.length}</em></button></div>${gOpen?childrenHtml:''}</div>`
+   return `<div class="tree-group"><div class="tree-parent-row"><button type="button" class="tree-caret" data-a="toggleTree" data-v="g:${g.id}" aria-label="展开或折叠">${gOpen?'▾':'▸'}</button><button type="button" class="tree-parent ${selected==g.id?'chosen':''}" data-a="pickFolder" data-v="${esc(g.id)}"><span>${esc(g.name)}</span><em>${gDocs.length}</em></button></div>${gOpen?childrenHtml:''}</div>`
   }).join('')||'<p class="muted" style="padding:12px;text-align:center">无匹配目录</p>'}</div>
  </div>`
 }
@@ -287,27 +295,37 @@ function searchOrigCards(hits,q){
  if(!hits.length)return empty('未检索到有效知识','可调整关键词或提交反馈',btn('gap','提交内容缺失','message-square-plus','primary',q))
  return hits.map(({a,hitField,snippetHtml})=>{
   const isOpen=!!expanded[a.id]
-  return `<div class="origcard" id="orig-${a.id}"><div class="between wrap"><div class="row">${tag(tplOf(a).badge,tplOf(a).color)}${tag('命中：'+hitField,'orange')}${scopeTag(a)}<b>${highlightText(a.title,q)}</b></div><div class="row">${btn('toggleOrig',isOpen?'收起正文':'展开正文',isOpen?'chevron-up':'chevron-down','outline slim',a.id)}${btn('doc','打开详情','arrow-up-right','light slim',a.id)}</div></div><div class="meta"><span>${esc(folderName(a.folder))}</span><i></i><span>车型：${esc((a.cars||[a.m]).join(' / '))}</span><i></i><span>岗位：${esc((a.positions||[]).slice(0,3).join('·'))}${(a.positions||[]).length>3?'等':''}</span><i></i><span>v${esc(a.v)} · ${esc(a.date)}</span></div><p class="excerpt">${snippetHtml||highlightText(a.answer,q)}</p>${a.redline?`<div class="redline-mini">合规红线：${highlightText(a.redline,q)}</div>`:''}${isOpen?`<div class="origexpand">${tplBlocksHtml(a)}${richRead(a)}${audienceFor(a)}</div>`:''}</div>`
+  return `<div class="origcard" id="orig-${a.id}"><div class="between wrap"><div class="row">${tag(tplOf(a).badge,tplOf(a).color)}${tag(authorityMeta(a).badge,authorityMeta(a).color)}${tag('命中：'+hitField,'orange')}${scopeTag(a)}<b>${highlightText(a.title,q)}</b></div><div class="row">${btn('toggleOrig',isOpen?'收起正文':'展开正文',isOpen?'chevron-up':'chevron-down','outline slim',a.id)}${btn('doc','打开详情','arrow-up-right','light slim',a.id)}</div></div><div class="meta"><span>${esc(folderName(a.folder))}</span><i></i><span>场景：${esc(scenesLabelText(a))}</span><i></i><span>岗位：${esc(posShort(a))}</span><i></i><span>v${esc(a.v)} · ${esc(a.date)}</span></div><p class="excerpt">${snippetHtml||highlightText(a.answer,q)}</p>${a.redline?`<div class="redline-mini">合规红线：${highlightText(a.redline,q)}</div>`:''}${isOpen?`<div class="origexpand">${tplBlocksHtml(a)}${richRead(a)}${audienceFor(a)}</div>`:''}</div>`
  }).join('')
 }
 
 function library(){
- const {p,q='',d=-1,m='全部车型',pos='全部岗位',type='全部类型',gran='全部粒度',folder='',onlyPublic=false,onlyRedline=false,sort='最新发布'}=view
+ const {p,q='',d=-1,m='全部车型',pos='全部岗位',type='全部类型',gran='全部粒度',sceneFilter='',folder='',onlyPublic=false,onlyRedline=false,includeArchived=false,sort:rawSort}=view
  const zone=p=='zone',fav=p=='fav',recent=p=='recent',sr=p=='search'
- const libMode=sr||zone||fav||recent?'list':(view.libMode||'wiki')
+ const sort=rawSort||(fav?'收藏顺序':recent?'浏览顺序':'最新发布')
  const useAi=db.cfg?.useAi!==false
- let hitList=scored(q,{m,pos,type,gran,folder,onlyPublic,onlyRedline,d})
+ const basePool=includeArchived?db.docs.filter(a=>canRead(a)&&a.s!='draft'):live()
+ let hitList=scored(q,{m,pos,type,gran,scene:sceneFilter,folder,onlyPublic,onlyRedline,d,pool:basePool})
  if(fav||recent){const ids=fav?db.fav:db.recent;hitList=ids.map(id=>hitList.find(x=>x.a.id==id)).filter(Boolean)}
  if(sort=='最多浏览')hitList.sort((a,b)=>b.a.hits-a.a.hits)
  if(sort=='最新发布')hitList.sort((a,b)=>b.a.date.localeCompare(a.a.date))
  const items=hitList.map(x=>x.a)
  const pg=paginate(items,'libPg',10)
 
- const modeBar=!sr?`<div class="between wrap panel" style="padding:12px 18px"><div class="row">${btn('setLibMode','目录阅读','book-open','chip '+(libMode=='wiki'&&!fav&&!recent?'selected':''),'wiki')}${btn('setLibMode','列表视图','list','chip '+(libMode=='list'&&!fav&&!recent?'selected':''),'list')}${btn('go','我的收藏 ('+db.fav.filter(id=>valid(doc(id))).length+')','star','chip '+(fav?'selected':''),'fav')}${btn('go','最近浏览','clock-3','chip '+(recent?'selected':''),'recent')}</div><div class="row">${isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','light slim'):''}${btn('fb','提交反馈','message-square-plus','outline slim')}</div></div>`:''
+ const modeBar=!sr?`<div class="between wrap panel" style="padding:12px 18px"><div class="row wrap" style="gap:8px">${btn('go','全部知识 ('+live().length+')','library','chip '+(p=='lib'?'selected':''),'lib')}${btn('go','我的收藏 ('+db.fav.filter(id=>valid(doc(id))).length+')','star','chip '+(fav?'selected':''),'fav')}${btn('go','最近浏览','clock-3','chip '+(recent?'selected':''),'recent')}</div><div class="row">${isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','light slim'):''}${btn('fb','提交反馈','message-square-plus','outline slim')}</div></div>`:''
 
- const heads=zone?`<div class="zonebanner z${d}"><div><h1>${depts[d]}专区</h1><p>${['产品参数、商政权益、试驾规范与话术','交付准备、到店验车、数字钥匙与异常处理','车机排查、保养预约与备件协同','运营通知、门店晨会与知识治理'][d]}</p>${go(['compare','check','trouble','manage'][d],undefined,['git-compare-arrows','clipboard-check','wrench','files'][d],'primary')}</div>${art(d)}</div>`:sr?'':pageHead(names[p],'按目录浏览或筛选已发布知识。')
+ const heads=zone?`<div class="zonebanner z${d}"><div><h1>${depts[d]}专区</h1><p>${['产品参数、商政权益、试驾规范与话术','交付准备、到店验车、数字钥匙与异常处理','车机排查、保养预约与备件协同','运营通知、门店晨会与知识治理'][d]}</p>${go(['compare','check','trouble','manage'][d],undefined,['git-compare-arrows','clipboard-check','wrench','files'][d],'primary')}</div>${art(d)}</div>`:sr?'':pageHead(names[p],'左侧只保留 1～2 级业务目录，右侧按多维标签筛选并分页浏览（适配千篇级知识规模）。')
 
  const searchTools=sr?`<div class="between wrap"><label class="row"><input type="checkbox" data-k="useAi" ${useAi?'checked':''}><b>同时开启 AI 总结</b></label><div class="row">${pick('area',AREAS,ctx.area,'切换地区贴士')}</div></div>`:''
+
+ const folderTrail=()=>{
+  if(!folder)return zone?depts[d]+'专区':fav?'我的收藏':recent?'最近浏览':'全部知识'
+  const tree=catalogTree(),grp=tree.find(g=>g.id==folder)
+  if(grp)return `${btn('pickFolder','全部知识','','link subtle','')} / <b>${esc(grp.name)}</b>`
+  const sub=flatFolders().find(f=>f.id==folder)
+  const parent=sub?tree.find(g=>g.id==sub.parent):null
+  return `${btn('pickFolder','全部知识','','link subtle','')}${parent?' / '+btn('pickFolder',esc(parent.name),'','link subtle',parent.id):''} / <b>${esc(sub?.name||folderName(folder))}</b>`
+ }
 
  let contentBody=''
  if(sr){
@@ -315,20 +333,18 @@ function library(){
   view.citedPage=cited<0?null:Math.floor(cited/(+view.srPgSize||10))+1
   const srPg=paginate(hitList,'srPg',10)
   contentBody=blockedBannerHtml(q)+searchTools+(useAi?(!view.ans?.id||cited>=0?answerBox(view.ans,true):'<p>原引用已更新或不在当前筛选范围，请重新检索。</p>'):'')+`<section class="panel lib"><div class="between listbar" style="margin-top:0;border-top:0"><b>相关知识原文 <small>共 ${hitList.length} 条</small></b>${pick('sort',['相关度','最新发布','最多浏览'],sort,'排序')}</div>${searchOrigCards(srPg.slice,q)}${srPg.barHtml}</section>`
- }else if(libMode=='wiki'){
-  const wikiId=view.wikiId&&valid(doc(view.wikiId))?view.wikiId:(items[0]?.id||live()[0]?.id)
-  const curDoc=doc(wikiId)
-  contentBody=`<div class="liblayout">${catalogTreePanel({docsPool:live(),mode:'wiki',activeDocId:wikiId})}<div style="min-width:0">${curDoc?articleBodyHtml(curDoc,true):empty('暂无有效知识')}</div></div>`
  }else{
-  contentBody=`<div class="liblayout">${catalogTreePanel({selected:folder,docsPool:live(),mode:'list'})}<section class="panel lib"><div class="filters"><div class="row">${['全部粒度','qa','standard','material'].map(k=>btn('filterGran',k=='全部粒度'?'全部粒度':GRANULARITIES[k].short,'','chip '+(gran==k?'selected':''),k)).join('')}${btn('togglePublic','💬 可对客','','chip '+(onlyPublic?'selected':''))}${btn('toggleRedline','⚠️ 含红线','','chip '+(onlyRedline?'selected':''))}</div><div class="row">${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${pick('type',['全部类型',...Object.keys(types)],type,'按类型筛选')}</div></div><div class="between listbar"><b>${folder?esc(folderName(folder)):(zone?depts[d]+'专区':fav?'我的收藏':recent?'最近浏览':'全部知识')} <small>共 ${items.length} 条</small></b>${pick('sort',[fav?'收藏顺序':recent?'浏览顺序':'最新发布','最多浏览'],sort,'排序')}</div>${listDocs(pg.slice,q)}${pg.barHtml}</section></div>`
+  contentBody=`<div class="liblayout">${catalogTreePanel({selected:folder,docsPool:basePool})}<section class="panel lib"><div class="filters"><div class="row wrap">${['全部粒度','qa','standard','material'].map(k=>btn('filterGran',k=='全部粒度'?'全部粒度':GRANULARITIES[k].short,'','chip '+(gran==k?'selected':''),k)).join('')}${[{id:'',label:'全部场景'},...KNOWLEDGE_SCENES].map(s=>btn('filterScene',s.label,'','chip '+(sceneFilter==s.id?'selected':''),s.id)).join('')}${btn('togglePublic','💬 可对客','','chip '+(onlyPublic?'selected':''))}${btn('toggleRedline','⚠️ 含红线','','chip '+(onlyRedline?'selected':''))}${btn('toggleIncludeArchived','📦 含历史归档','','chip '+(includeArchived?'selected':''))}</div><div class="row wrap">${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${pick('type',['全部类型',...Object.keys(types)],type,'按类型筛选')}</div></div><div class="between listbar"><div class="row wrap" style="gap:6px;align-items:center"><span>${folderTrail()}</span><small class="muted">共 ${items.length} 条${includeArchived?'（含历史归档）':'（仅生效中）'}</small></div>${pick('sort',[fav?'收藏顺序':recent?'浏览顺序':'最新发布','最多浏览'],sort,'排序')}</div>${listDocs(pg.slice,q)}${pg.barHtml}</section></div>`
  }
  return heads+modeBar+searchForm(q)+contentBody
 }
 
 function readDoc(id){
  const a=doc(id)
- if(!valid(a))return toast(a?.recalled?'该知识已熔断下架，严禁继续引用':'该知识已归档或过期')
- db.recent=[a.id,...db.recent.filter(i=>i!==a.id)].slice(0,30);a.hits++;db.stats.read++;save();nav('detail',{id:a.id,city:ctx.area})
+ if(!a||!canRead(a))return toast('无权查看该知识')
+ if(!valid(a)&&!view.includeArchived)return toast(a?.recalled?'该知识已熔断下架，严禁继续引用':isPendingEffective(a)?'该知识将于 '+a.start+' 生效，暂未对一线开放':'该知识已归档或过期（可在知识库勾选「含历史归档」查看）')
+ if(valid(a)){db.recent=[a.id,...db.recent.filter(i=>i!==a.id)].slice(0,30);a.hits++;db.stats.read++;save()}
+ nav('detail',{id:a.id,city:ctx.area,allowArchived:!!view.includeArchived})
 }
 
 function actionFor(a){
@@ -392,11 +408,11 @@ function articleBodyHtml(a,inlineWiki=false){
  const tpl=tplOf(a),gran=GRANULARITIES[a.granularity||'standard']
  const regionKeys=Object.keys(a.regionNotes||{})
  const roleKeys=Object.keys(a.roleNotes||{})
- const kpItems=(a.kps||[]).map(kid=>db.kps.find(x=>x.id==kid)).filter(Boolean)
- const kpPanelHtml=`<div class="kp-mount-box"><div class="between wrap"><b>已挂载知识点（${kpItems.length}）</b>${canEdit(a)?btn('manageDocKp','管理知识点挂载','link-2','outline slim',a.id):''}</div>${kpItems.length?`<div class="kp-mount-list">${kpItems.map(k=>`<div class="kp-mount-row"><div><button type="button" class="link blueText" style="font-weight:600" data-a="openKp" data-v="${k.id}">${esc(k.id)} · ${esc(k.name)}</button><small class="muted">${esc(k.domain)} · ${esc(k.positions.join('、'))}</small></div>${canEdit(a)?btn('unbindKpDoc','解绑','','link subtle',k.id+':'+a.id):''}</div>`).join('')}</div>`:'<p class="muted" style="margin:6px 0 0;font-size:12.5px">尚未挂载到任何知识点，点击右侧按钮可直接关联。</p>'}</div>`
- return `<article class="panel article"><div class="between wrap">${row(tag(tpl.badge,tpl.color),tag(folderName(a.folder),'blue'),tag(gran.short,gran.color),scopeTag(a))}<div class="row">${favBtn(a)}${inlineWiki?btn('doc','全屏打开','maximize-2','outline slim',a.id):''}${canEdit(a)?row(btn('edit','修订','pencil-line','outline slim',a.id),btn('recall','熔断下架','triangle-alert','danger slim',a.id)):''}</div></div>
+ const importBadge=a.importInfo?tag((a.importInfo.kind==='feishu'?'🔗 引用飞书':'📄 导入原件')+' · '+a.importInfo.name.slice(0,18),'blue'):''
+ const effSpan=(a.start?('生效 '+a.start+' ~ '):'')+(a.end?('有效至 '+a.end):'长期有效')
+ return `<article class="panel article"><div class="between wrap">${row(tag(tpl.badge,tpl.color),tag(authorityMeta(a).label,authorityMeta(a).color),tag(folderName(a.folder),'blue'),scopeTag(a),importBadge)}<div class="row">${favBtn(a)}${inlineWiki?btn('doc','全屏打开','maximize-2','outline slim',a.id):''}${canEdit(a)?(a.archived?btn('restoreArchived','恢复为草稿','rotate-ccw','outline slim',a.id):row(btn('edit','编辑','pencil-line','outline slim',a.id),btn('recall','熔断下架','triangle-alert','danger slim',a.id))):''}</div></div>
  <h1>${esc(a.title)}</h1>
- <div class="muted">KB-${a.id} · ${esc(tpl.name)} · ${esc(a.owner)} · 车型：${esc((a.cars||[a.m]).join('/'))} · ${esc(a.date)} 更新 · v${esc(a.v)} · 下次复核：${esc(a.nextReviewAt||'—')} · ${a.hits} 次浏览${a.down?' · 👎 '+a.down:''}</div>
+ <div class="muted">KB-${a.id} · ${esc(tpl.name)} · ${esc(a.owner)} · 车型：${esc((a.cars||[a.m]).join('/'))} · ${esc(effSpan)} · v${esc(a.v)} · 下次复核：${esc(a.nextReviewAt||'—')} · ${a.hits} 次浏览${a.down?' · 👎 '+a.down:''}</div>
  ${isStale(a)?`<div class="warn"><div class="between wrap"><span>本知识已超过计划复核日（${esc(a.nextReviewAt)}），请确认口径是否仍然有效。</span>${canEdit(a)?btn('confirmFresh','确认仍有效','check','outline slim',a.id):''}</div></div>`:''}
  ${a.redline?`<div class="redline-box"><b>合规红线</b><p class="pre">${esc(a.redline)}</p></div>`:''}
  ${tplBlocksHtml(a)}
@@ -405,21 +421,26 @@ function articleBodyHtml(a,inlineWiki=false){
  <section class="subcard"><div class="between wrap"><h4>地区与岗位贴士</h4><div class="row">${pick('city',AREAS,activeCity,'切换地区贴士')}${canEdit(a)?btn('addCityNote','添加贴士','map-pin','outline slim',a.id):''}</div></div>
  ${activeCity!='全国'&&a.regionNotes?.[activeCity]?`<div class="tipinline"><b>${esc(activeCity)}专属贴士：</b>${esc(a.regionNotes[activeCity])}</div>`:regionKeys.length?regionKeys.map(c=>`<div class="tipinline"><b>${esc(c)}：</b>${esc(a.regionNotes[c])}</div>`).join(''):'<p class="muted">全国统一执行口径，暂无特定城市差异贴士。</p>'}
  ${roleKeys.length?roleKeys.map(r=>`<div class="tipinline"><b>👤 ${esc(r)}专属提示：</b>${esc(a.roleNotes[r])}</div>`).join(''):''}</section>
- ${inlineWiki?kpPanelHtml+`<div class="spacing">${learnLinks(a)}</div>`:''}
- <div class="row articlebar">${btn('helpful',db.likes.includes(a.id)?'已标记有用':'👍 有帮助','thumbs-up',db.likes.includes(a.id)?'light':'outline',a.id)}${btn('dislike','👎 没帮助','thumbs-down',(db.dislikes||[]).includes(a.id)?'danger':'outline',a.id)}${btn('fb','纠错 / 合规举报','triangle-alert','outline',a.id)}${btn('consult','基于本文追问','sparkles','primary',a.id)}${isHQ()&&signSource(a)?btn('openSignCreate','发起定向必签','badge-check','light',a.id):''}</div></article>`
+ <div class="row articlebar">${btn('helpful',db.likes.includes(a.id)?'已标记有用':'👍 有帮助','thumbs-up',db.likes.includes(a.id)?'light':'outline',a.id)}${btn('dislike','👎 没帮助','thumbs-down',(db.dislikes||[]).includes(a.id)?'danger':'outline',a.id)}${btn('fb','纠错 / 合规举报','triangle-alert','outline',a.id)}${btn('consult','基于本文追问','sparkles','primary',a.id)}${isHQ()&&signSource(a)?btn('openSignCreate','发起定向必签','badge-check','light',a.id):''}</div>
+ ${(()=>{const fbList=db.tickets.filter(t=>t.doc==a.id),showAll=!!view.showAllFb,shown=showAll?fbList:fbList.slice(0,4);return fbList.length?`<section class="subcard spacing"><div class="between wrap"><b>💬 互动反馈与处理进展 (${fbList.length})</b>${fbList.length>4?btn('toggleShowAllFb',showAll?'收起部分反馈':'展开全部 '+fbList.length+' 条','','link blueText'):''}</div><div style="margin-top:6px;display:flex;flex-direction:column;gap:6px">${shown.map(t=>`<div style="padding:7px 9px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px"><div class="between"><span>${tag(t.state,t.state=='已解决'?'teal':'orange')} <b>${esc(t.by)}</b> · ${esc(t.date)}</span><small class="muted">已推送发布人：${esc(a.owner)}</small></div><p style="margin:4px 0 0">${esc(t.msg)}</p>${t.response?`<p style="margin:4px 0 0;color:#0a7c66">处理答复：${esc(t.response)}</p>`:''}</div>`).join('')}</div></section>`:''})()}
+ </article>`
 }
 
 function article(){
  const a=doc(view.id)
- if(!valid(a))return empty('内容暂不可用','该知识已熔断下架、过期或不在当前角色可见范围内。',go('lib','查看其他知识','','primary'))
- const gran=GRANULARITIES[a.granularity||'standard']
- const kpItems=(a.kps||[]).map(kid=>db.kps.find(x=>x.id==kid)).filter(Boolean)
- const kpPanelHtml=`<div class="kp-mount-box"><div class="between wrap"><b>已挂载知识点（${kpItems.length}）</b>${canEdit(a)?btn('manageDocKp','管理知识点挂载','link-2','outline slim',a.id):''}</div>${kpItems.length?`<div class="kp-mount-list">${kpItems.map(k=>`<div class="kp-mount-row"><div><button type="button" class="link blueText" style="font-weight:600" data-a="openKp" data-v="${k.id}">${esc(k.id)} · ${esc(k.name)}</button><small class="muted">${esc(k.domain)} · ${esc(k.positions.join('、'))}</small></div>${canEdit(a)?btn('unbindKpDoc','解绑','','link subtle',k.id+':'+a.id):''}</div>`).join('')}</div>`:'<p class="muted" style="margin:6px 0 0;font-size:12.5px">尚未挂载到任何知识点，点击右侧按钮可直接关联。</p>'}</div>`
- return `<div class="split">${articleBodyHtml(a,false)}
+ const isHist=a&&canRead(a)&&!valid(a)&&view.allowArchived
+ if(!valid(a)&&!isHist)return empty('内容暂不可用','该知识尚未生效、已过期、已熔断下架或不在当前角色可见范围内。',go('lib','查看其他知识','','primary'))
+ const tpl=tplOf(a)
+ const projRefs=projectRefsForDoc(a.id)
+ const sub=flatFolders().find(f=>f.id==a.folder)
+ const parent=sub?catalogTree().find(g=>g.id==sub.parent):null
+ const sameFolderDocs=live().filter(x=>x.id!=a.id&&x.folder==a.folder)
+ const crumb=`<div class="between wrap panel" style="padding:10px 16px;margin-bottom:14px"><div class="row wrap" style="gap:6px;font-size:13px">${btn('go','← 返回知识库','','link blueText','lib')}${parent?'<span class="muted">/</span>'+btn('openFolderInLib',esc(parent.name),'','link subtle',parent.id):''}${sub?'<span class="muted">/</span>'+btn('openFolderInLib',esc(sub.name),'','link subtle',sub.id):''}</div><small class="muted">KB-${a.id} · v${esc(a.v)}</small></div>`
+ const histBanner=isHist?`<div class="dangerbox" style="margin-bottom:14px"><b>${a.recalled?'🚨 历史熔断下架文档':'⚠️ 历史过期 / 已归档文档'}</b><p style="margin-top:4px">${a.recalled?'该文档已熔断下架（'+esc(a.recallReason)+'），仅供内部追溯查阅，严禁对客引用！':'该文档已过期或归档，仅供内部查阅老款/历史口径，请勿作为当前政策向客户承诺。'}</p></div>`:''
+ return crumb+histBanner+`<div class="split">${articleBodyHtml(a,false)}
  <div class="column">
- ${section('适用条件与来源',`<dl>${[['知识编号','KB-'+a.id],['知识粒度',gran.label],['归属目录',folderName(a.folder)],['适用车型',(a.cars||[a.m]).join(' / ')],['适用岗位',(a.positions||['全员']).join('、')],['客户主体',a.customerType||'通用'],['适用地区',a.area],['有效期至',a.end||'长期有效'],['权威依据',a.ref]].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${citeLinks(a.id)}${canEdit(a)?row(btn('versions','版本记录','history','outline',a.id),isExpiring(a)?btn('renew30','续期 30 天','calendar-clock','light',a.id):''):''}`)}
- ${section('知识点挂载与培训',`<div class="kp-mount-list">${(a.kps||[]).map(kid=>{const k=db.kps.find(x=>x.id==kid);if(!k)return '';return `<div class="kp-mount-row"><div><button type="button" class="link blueText" style="font-weight:600;text-align:left" data-a="openKp" data-v="${k.id}">${esc(k.id)} · ${esc(k.name)}</button><small class="muted">${esc(k.domain)}</small></div>${canEdit(a)?btn('unbindKpDoc','解绑','','link subtle',k.id+':'+a.id):''}</div>`}).join('')||'<p class="muted" style="font-size:12.5px">暂未挂载知识点</p>'}</div><div class="spacing">${learnLinks(a)}</div>`,canEdit(a)?btn('manageDocKp','管理挂载','link-2','link blueText',a.id):'')}
- ${section('同目录知识',live().filter(x=>x.id!=a.id&&x.folder==a.folder).slice(0,4).map(x=>btn('doc',esc(x.title)+ic('chevron-right',16),'','lineitem',x.id)).join('')||'<p class="muted">该目录下暂无其他条目</p>')}
+ ${section('适用条件与来源',`<dl>${[['知识编号','KB-'+a.id],['知识类型',tpl.name],['应用场景',scenesLabelText(a)],['权威度',authorityMeta(a).label],...(projRefs.length?[['消费去向','学堂项目：'+projRefs.map(p=>p.id+' '+p.name).join('、')]]:[]),['归属目录',folderName(a.folder)],['适用车型',(a.cars||[a.m]).join(' / ')],['可见与适用岗位',posSummary(a)],['生效时间',a.start||'立即生效'],['失效时间',a.end||'长期有效'],['权威依据',a.importInfo?(a.importInfo.kind==='feishu'?'飞书文档 · '+a.importInfo.name:a.importInfo.name):(a.ref||'—')]].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${citeLinks(a.id)}${canEdit(a)?row(btn('versions','版本记录','history','outline',a.id),isExpiring(a)?btn('renew30','续期 30 天','calendar-clock','light',a.id):''):''}`)}
+ ${section(`同目录知识 (${sameFolderDocs.length+1})`,sameFolderDocs.slice(0,5).map(x=>btn('doc',esc(x.title)+ic('chevron-right',16),'','lineitem',x.id)).join('')||'<p class="muted">该目录下暂无其他条目</p>',sub?btn('openFolderInLib','查看本目录全部 →','','link blueText',sub.id):'')}
  ${section('相似问与检索词',`<div class="row spacing">${(a.tags||'').split(/\s+/).filter(Boolean).map(x=>tag(x)).join('')}</div>${isHQ()&&!isRestricted(a)?btn('json','查看结构化 JSON','scan-text','link blueText',a.id):''}`)}
  </div></div>`
 }

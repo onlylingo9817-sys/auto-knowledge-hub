@@ -32,7 +32,10 @@ const pageValidators={
  coach:()=>{const s=db.sessions?.[view.session],d=drillById(view.drillId);return !!s&&!!d&&verCompatible(doc(d.k),s.v)&&availableCase(d)},
  check:()=>valid(doc(102))&&(!view.practice||canStudy(classOf(view.practice))),
  search:()=>!view.ans?.id||(valid(doc(view.ans.id))&&verCompatible(doc(view.ans.id),view.ans.v)),
- ai:()=>!conversation.some(x=>x.id&&(!valid(doc(x.id))||!verCompatible(doc(x.id),x.v)))
+ ai:()=>!conversation.some(x=>x.id&&(!valid(doc(x.id))||!verCompatible(doc(x.id),x.v))),
+ detail:()=>valid(doc(view.id)),
+ projects:()=>maySeePage('projects'),
+ signoff:()=>maySeePage('signoff')
 }
 function refreshSharedView(){
  // 保留正在填写的表单，提交时会重新核对当前版本。

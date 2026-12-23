@@ -1,6 +1,7 @@
-// 四层权限 10 种演示身份：[显示名, 说明, 对应people索引, 权限层(L1/L2/L3/L4), 岗位名]
+// 四层权限 11 种演示身份：[显示名, 说明, 对应people索引, 权限层(L1/L2/L3/L4), 岗位名, 所属大区(可选)]
 const roles={
  hq:['总部运营','L1 总部治理 · 全局知识审核、对外发布与培训大盘',10,'L1','总部运营'],
+ regional:['区域培训老师 · 华东','L3 区域培训运营 · 仅查看本大区（华东）培训数据、报名/取消审批、入店辅导与反馈',11,'L3','区域培训老师','华东'],
  manager:['门店店长','L3 门店管理 · 晨会带教、陪练点评、入店辅导与报名审批（不可改总部口径）',6,'L3','门店店长'],
  sales:['零售顾问','L4 一线销售 · 展厅选车、异议话术与必签',0,'L4','零售顾问'],
  testdrive:['试驾专员','L4 一线试驾 · 试驾安全红线、车型体验与陪练',7,'L4','试驾专员'],
@@ -12,23 +13,74 @@ const roles={
  support:['客服专员','L2 专业维护 · 客服专属资料与会商演练（总部默认不可读）',5,'L2','客服专员']
 }
 const scopeNames={staff:'全体员工',tech:'仅技术',support:'仅客服',joint:'技术与客服',manager:'仅店长与总部'}
+const CITY_TO_REGION={上海:'华东',杭州:'华东',苏州:'华东',南京:'华东',北京:'华北',天津:'华北',深圳:'华南',广州:'华南',成都:'西南',西安:'西北',全国:'全国'}
+const cityToRegion=c=>CITY_TO_REGION[c]||(REGION_LIST.includes(c)?c:'')
 const whoAmI=()=>db.actor||'hq'
 const isHQ=()=>whoAmI()=='hq'
+const isRegional=()=>whoAmI()=='regional'
+const myRegion=()=>roles[whoAmI()]?.[5]||''
 const isManager=()=>whoAmI()=='manager'
 const isExpert=()=>['tech','support'].includes(whoAmI())
 const isOwner=()=>['hq','tech','support'].includes(whoAmI())
-const canCoachManage=()=>isHQ()||isManager()
-const canApproveEnroll=()=>isHQ()||isManager()
+const canCoachManage=()=>isHQ()||isManager()||isRegional()
+const canApproveEnroll=()=>isHQ()||isManager()||isRegional()
 const myPosName=()=>roles[whoAmI()]?.[4]||'零售顾问'
+const activeRegionScope=()=>isRegional()?myRegion():(view.regScope||'全国')
+const regionMatch=(cityOrArea,scope=activeRegionScope())=>{
+ if(!scope||scope==='全国')return true
+ if(!cityOrArea||cityOrArea==='全国')return true
+ return cityOrArea===scope||cityToRegion(cityOrArea)===scope
+}
+const personInScope=idx=>{
+ const p=people[idx];if(!p)return false
+ const sc=activeRegionScope()
+ return sc==='全国'||regionMatch(p[3],sc)
+}
+const enrollmentInScope=e=>!!e&&regionMatch(e.city||people[e.person]?.[3],activeRegionScope())
+const coachingInScope=s=>{
+ if(!s)return false
+ const sc=activeRegionScope()
+ if(sc==='全国')return true
+ if(s.city)return regionMatch(s.city,sc)
+ const hit=people.find(p=>p[2]===s.store||(s.target&&s.target.includes(p[0])))
+ return hit?regionMatch(hit[3],sc):(s.store||'').includes(sc)
+}
+const ticketInScope=t=>{
+ if(!t)return false
+ const sc=activeRegionScope()
+ return sc==='全国'||regionMatch(t.region,sc)
+}
+function regionScopeBarHtml(){
+ const sc=activeRegionScope()
+ if(isRegional())return `<div class="panel" style="padding:10px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row" style="gap:8px">${tag('区域权限隔离 · 仅 '+sc+'大区','purple')}<small class="muted">已按登录人所属大区自动收敛看板、审批与辅导数据（不含全国通晒口径）</small></div></div></div>`
+ if(!isHQ())return ''
+ return `<div class="panel" style="padding:10px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:6px"><small class="muted">数据视角：</small>${['全国','华东','华北','西南'].map(r=>btn('setRegionScope',r==='全国'?'全国全部':r+'大区','','chip '+(sc===r?'selected':''),r)).join('')}</div><small class="muted">${sc==='全国'?'当前查看全国全量数据':'已收敛至 '+sc+'大区（可切换回全国）'}</small></div></div>`
+}
 const scopeOf=a=>a?.scope||'staff'
 const isRestricted=a=>scopeOf(a)!='staff'
 const allows=(scope,actor=whoAmI())=>{
  if(!Object.hasOwn(roles,actor))return false
  if(scope=='staff')return true
- if(scope=='manager')return actor=='manager'||actor=='hq'
+ if(scope=='manager')return actor=='manager'||actor=='hq'||actor=='regional'
  return ['tech','support'].includes(actor)&&(scope==actor||scope=='joint')
 }
-const canRead=a=>!!a&&allows(scopeOf(a))
+const canActorReadDoc=(a,actor=whoAmI())=>{
+ if(!a||!allows(scopeOf(a),actor))return false
+ if(typeof dirRuleOf==='function'&&a.folder){
+  const dr=dirRuleOf(a.folder)
+  if(dr?.viewScope==='custom'&&!(actor==='hq'&&['staff','manager'].includes(scopeOf(a)))&&actor!=='regional'){
+   const posName=roles[actor]?.[4]
+   if(!posName||!(dr.viewPositions||[]).includes(posName))return false
+  }
+ }
+ if(a.restrictPositions){
+  if((actor==='hq'||actor==='regional')&&['staff','manager'].includes(scopeOf(a)))return true
+  const posName=roles[actor]?.[4]
+  return !!(posName&&(a.positions||[]).includes(posName))
+ }
+ return true
+}
+const canRead=a=>canActorReadDoc(a,whoAmI())
 const mixedEditorAllowed=a=>!a?.blocks?.some(b=>rulesOf(b).some(r=>['tech','support','joint'].includes(r)&&!allows(r)))
 const canEdit=a=>!!a&&(isHQ()?!['tech','support','joint'].includes(scopeOf(a)):isExpert()&&['tech','support','joint'].includes(scopeOf(a))&&canRead(a)&&mixedEditorAllowed(a))
 function canDraft(a){
@@ -36,7 +88,8 @@ function canDraft(a){
  const prior=doc(a.id)
  return (!prior||canEdit(prior))&&(canEdit(a)||a.authorRole===whoAmI())
 }
-const effective=a=>!!a&&!a.archived&&!a.recalled&&(!a.end||a.end>=today())
+const isPendingEffective=a=>!!a&&!a.archived&&!a.recalled&&!!a.start&&a.start>today()
+const effective=a=>!!a&&!a.archived&&!a.recalled&&(!a.start||a.start<=today())&&(!a.end||a.end>=today())
 const isExpired=a=>!!a&&!a.archived&&!a.recalled&&!!a.end&&a.end<today()
 const isExpiring=a=>{
  if(!effective(a)||!a.end)return false
@@ -47,32 +100,73 @@ const isStale=a=>effective(a)&&!!a.nextReviewAt&&a.nextReviewAt<today()
 const release=a=>effective(a)&&!isRestricted(a)&&!a.internalOnly&&a.released?.v==a.v&&a.released?.status=='published'?a.released:null
 const maySeePage=p=>{
  if(['manage','review','edit','publish'].includes(p))return isOwner()
- if(['kp','projects','signoff','training','trainHome','topics'].includes(p))return isOwner()||isManager()
- if(['stats','ticket'].includes(p))return isHQ()||isManager()||isExpert()
+ if(['kp','projects','signoff','training','storeCoach','trainHome','topics'].includes(p))return isOwner()||isManager()||isRegional()
+ if(['stats','ticket'].includes(p))return isHQ()||isManager()||isRegional()||isExpert()
  if(['plan','config','catalogCfg','projectForm'].includes(p))return isHQ()
  return true
 }
 const noticeVisible=n=>(n.recipient!=null?n.recipient===db.person:!n.actor||n.actor==whoAmI())&&(!n.id||canRead(doc(n.id)))&&(!n.page||maySeePage(n.page))&&(!n.course||canStudy(classOf(n.course))&&n.person===db.person)
-const scopeTag=a=>a.recalled?tag('已熔断下架','red'):isExpired(a)?tag('已过期','red'):release(a)?tag('对外卡片已发布','teal'):a.internalOnly?tag('仅内部锁定','orange'):tag('对内 · '+scopeNames[scopeOf(a)],isRestricted(a)?'purple':'gray')
+const scopeTag=a=>{
+ if(a.recalled)return tag('已熔断下架','red')
+ if(isPendingEffective(a))return tag('将于 '+a.start+' 生效','blue')
+ if(isExpired(a))return tag('已过期','red')
+ if(release(a))return tag('对外卡片已发布','teal')
+ if(scopeOf(a)==='staff'&&a.restrictPositions){
+  const p=a.positions||[]
+  const txt=p.length?(p.length<=2?p.join('·'):p.slice(0,2).join('·')+'等'+p.length+'岗'):'指定岗位'
+  return tag('仅限 '+txt,'purple')
+ }
+ return a.internalOnly?tag('仅内部锁定','orange'):tag('对内 · '+scopeNames[scopeOf(a)],isRestricted(a)?'purple':'gray')
+}
 const ACL_TIERS=[
- {v:'staff_pub',scope:'staff',internalOnly:false,label:'全员可读 · 允许转对客',short:'全员 · 可对客',tip:'全体内部员工可见；发布后可由总部二次编写并审核对外客户卡片。'},
- {v:'staff_int',scope:'staff',internalOnly:true,label:'全员可读 · 仅内部严禁对客',short:'全员 · 仅内部',tip:'全体员工可读，已锁定为内部执行规范，禁止转为对外卡片或对客复制。'},
- {v:'manager',scope:'manager',internalOnly:true,label:'管理专享 · 仅店长与总部',short:'仅店长与总部',tip:'仅门店店长与总部运营可见（晨会带教/管理口径），不对一线普通员工公开。'},
- {v:'tech',scope:'tech',internalOnly:true,label:'技术专享 · 仅技术专员',short:'仅技术',tip:'仅技术专员可读，总部与客服默认不可见，严禁外流与普通培训。'},
- {v:'support',scope:'support',internalOnly:true,label:'客服专享 · 仅客服专员',short:'仅客服',tip:'仅客服专员可读，总部与技术默认不可见，严禁外流与普通培训。'},
- {v:'joint',scope:'joint',internalOnly:true,label:'联合专享 · 技术与客服',short:'技术与客服',tip:'技术专员与客服专员联合可读，总部默认不可见，严禁对外发布。'}
+ {v:'staff_pub',scope:'staff',internalOnly:false,restrictPositions:false,label:'所有人，可对外',short:'所有人 · 可对客',tip:'所有内部岗位都能看、默认全部适用，也可做成对外客户卡片'},
+ {v:'staff_int',scope:'staff',internalOnly:true,restrictPositions:false,label:'全体内部员工',short:'全体内部员工',tip:'门店和总部所有岗位都能看、默认全部适用（仅内部查看）'},
+ {v:'custom_pos',scope:'staff',internalOnly:true,restrictPositions:true,label:'仅指定岗位可见',short:'仅指定岗位',tip:'只有下方勾选的岗位才能看（且自动为适用岗位），未勾选的岗位完全看不到'},
+ {v:'manager',scope:'manager',internalOnly:true,restrictPositions:false,label:'仅店长和总部',short:'仅店长和总部',tip:'只有门店店长和总部能看'},
+ {v:'tech',scope:'tech',internalOnly:true,restrictPositions:false,label:'仅技术专员',short:'仅技术',tip:'只有技术同事能看'},
+ {v:'support',scope:'support',internalOnly:true,restrictPositions:false,label:'仅客服专员',short:'仅客服',tip:'只有客服同事能看'},
+ {v:'joint',scope:'joint',internalOnly:true,restrictPositions:false,label:'技术和客服',short:'技术和客服',tip:'只有技术和客服同事能看'}
 ]
+function positionsForAcl(v,customPos=[]){
+ if(v==='staff_pub'||v==='staff_int')return [...ALL_POS_NAMES]
+ if(v==='custom_pos')return [...new Set((customPos||[]).filter(Boolean))]
+ if(v==='manager')return ['门店店长']
+ if(v==='tech')return ['技术专员']
+ if(v==='support')return ['客服专员']
+ if(v==='joint')return ['技术专员','客服专员']
+ return [...ALL_POS_NAMES]
+}
+function aclReachSummary(v,positions){
+ const p=parseAclValue(v)
+ if(v==='custom_pos'){
+  const sel=(positions||[]).filter(Boolean)
+  if(!sel.length)return '请至少勾选 1 个可见岗位（不选的岗位不可见）'
+  const pplCnt=people.filter(per=>sel.includes(per[1])).length
+  return `仅 ${sel.length} 个指定岗位 · ${Math.max(1,pplCnt)} 人可见（其他岗位不可见）`
+ }
+ if(p.scope==='staff'){
+  const pplCount=people.filter((_,i)=>allows('staff',roleAt(i))).length
+  return `内部全员 ${POSITIONS.length} 岗 · ${pplCount} 人均可见（默认全员适用）`
+ }
+ const allowedRoles=Object.keys(roles).filter(r=>allows(p.scope,r))
+ const posList=POSITIONS.filter(x=>allowedRoles.includes(x.k))
+ const pplCount=people.filter((_,i)=>allows(p.scope,roleAt(i))).length
+ return `约 ${Math.max(1,posList.length||allowedRoles.length)} 个岗位、${Math.max(1,pplCount)} 人可见`
+}
 function aclValueOf(a){
  const sc=scopeOf(a)
- if(sc==='staff')return a?.internalOnly?'staff_int':'staff_pub'
+ if(sc==='staff'){
+  if(a?.restrictPositions)return 'custom_pos'
+  return a?.internalOnly?'staff_int':'staff_pub'
+ }
  return ACL_TIERS.some(t=>t.v===sc)?sc:'staff_pub'
 }
 function parseAclValue(v){
  const found=ACL_TIERS.find(t=>t.v===v)
- if(found)return {scope:found.scope,internalOnly:found.internalOnly}
- if(v==='staff')return {scope:'staff',internalOnly:false}
- if(Object.hasOwn(scopeNames,v))return {scope:v,internalOnly:v!=='staff'}
- return {scope:'staff',internalOnly:false}
+ if(found)return {scope:found.scope,internalOnly:found.internalOnly,restrictPositions:!!found.restrictPositions}
+ if(v==='staff')return {scope:'staff',internalOnly:false,restrictPositions:false}
+ if(Object.hasOwn(scopeNames,v))return {scope:v,internalOnly:v!=='staff',restrictPositions:false}
+ return {scope:'staff',internalOnly:false,restrictPositions:false}
 }
 function aclTip(v){
  const found=ACL_TIERS.find(t=>t.v===v)
@@ -82,7 +176,13 @@ const scopePick=a=>{
  const allowed=isHQ()?ACL_TIERS:ACL_TIERS.filter(t=>t.v===whoAmI()||t.v==='joint')
  const cur=allowed.some(t=>t.v===aclValueOf(a))?aclValueOf(a):allowed[0].v
  const parsed=parseAclValue(cur)
- return `<div class="field"><span>密级与可见范围</span><select name="aclTier" data-k="aclTier">${allowed.map(t=>`<option value="${t.v}" ${cur===t.v?'selected':''}>${t.label}</option>`).join('')}</select><input type="hidden" name="scope" value="${parsed.scope}"><input type="hidden" name="internalOnly" value="${parsed.internalOnly?'1':''}"></div><div id="scopeTip" class="muted" style="font-size:11.5px;margin-top:4px;line-height:1.45">${aclTip(cur)}</div>`
+ const ro=!!a?.readOnly
+ const curPos=Array.isArray(a?.positions)?a.positions:[]
+ const customPosHtml=isHQ()?`<div id="customPosBox" style="margin-top:8px" ${cur==='custom_pos'?'':'hidden'}>
+  <small class="muted" style="display:block;margin-bottom:4px">勾选哪些岗位能看（选中的默认适用） *</small>
+  ${cascadePickerHtml('edPos',POS_TREE,cur==='custom_pos'?curPos:curPos.filter(p=>ALL_POS_NAMES.includes(p)),'pos_','选择可见岗位…','editPos')}
+ </div>`:''
+ return `<div class="field" id="edField_aclTier"><span>谁能看 *</span><select name="aclTier" data-k="aclTier" ${ro?'disabled':''}>${allowed.map(t=>`<option value="${t.v}" ${cur===t.v?'selected':''}>${t.label}</option>`).join('')}</select><input type="hidden" name="scope" value="${parsed.scope}"><input type="hidden" name="internalOnly" value="${parsed.internalOnly?'1':''}"></div><div id="scopeTip" class="muted" style="font-size:11.5px;margin-top:4px;line-height:1.45">${aclTip(cur)}</div>${customPosHtml}<div id="scopeReach" class="scope-reach">${aclReachSummary(cur,curPos)}</div>`
 }
 function scopeTip(k){
  if(k=='staff')return '全体内部员工可见；发布后可由总部二次编写并审核对外客户卡片。'
@@ -98,12 +198,26 @@ const FORBIDDEN_PATTERNS=[
  [/保证(实际)?续航|肯定能跑\d+/, '疑似对实际续航做绝对承诺（仅可说明 CLTC 标称值与条件）'],
  [/无条件退订|保底回购|随时全额退/, '疑似违规资金/退订承诺（须核对对应订单协议条款）']
 ]
+function collectPiiMatches(a){
+ const plain=[a.title,a.answer,a.say,(a.steps||[]).join(' '),a.tags,a.ref,a.note,...(a.blocks||[]).map(b=>b.label+' '+readPlain(b.html))].join(' ')
+ const hits=[]
+ const add=(kind,m)=>{if(m)hits.push({kind,val:m[0]})}
+ add('手机号',plain.match(/(?<![0-9])1[3-9]\d{9}(?![0-9])/))
+ add('身份证号',plain.match(/\b\d{17}[\dXx]\b/))
+ add('车架号',plain.match(/\bL[A-Z0-9]{16}\b/))
+ return hits
+}
 function complianceScan(a){
  const plain=[a.title,a.answer,a.say,(a.steps||[]).join(' '),a.tags,a.ref,a.note,...(a.blocks||[]).map(b=>b.label+' '+readPlain(b.html))].join(' ')
  const issues=[]
- if(/1[3-9]\d{9}/.test(plain))issues.push({level:'block',kind:'pii',msg:'检测到疑似 11 位真实手机号，请点击「一键脱敏」后再提审'})
- if(/\b\d{17}[\dXx]\b/.test(plain))issues.push({level:'block',kind:'pii',msg:'检测到疑似 18 位身份证号，请立即脱敏'})
- if(/\bL[A-Z0-9]{16}\b/.test(plain))issues.push({level:'block',kind:'pii',msg:'检测到疑似 17 位完整车架号 (VIN)，请脱敏处理'})
+ const piiHits=collectPiiMatches(a)
+ const piiSig=piiHits.map(h=>h.kind+':'+h.val).join('|')
+ const exempted=piiSig&&a?.piiExemptedSig===piiSig&&(a?.piiExemptions||[]).length>0
+ if(!exempted){
+  if(/(?<![0-9])1[3-9]\d{9}(?![0-9])/.test(plain))issues.push({level:'block',kind:'pii',piiType:'手机号',sig:piiSig,msg:'疑似包含 11 位真实手机号，请删除、脱敏或说明为示例数据'})
+  if(/\b\d{17}[\dXx]\b/.test(plain))issues.push({level:'block',kind:'pii',piiType:'身份证号',sig:piiSig,msg:'疑似包含 18 位身份证号，请删除、脱敏或说明为示例数据'})
+  if(/\bL[A-Z0-9]{16}\b/.test(plain))issues.push({level:'block',kind:'pii',piiType:'车架号',sig:piiSig,msg:'疑似包含 17 位完整车架号，请删除、脱敏或说明为示例数据'})
+ }
  // 对客表述与核心结论扫描高危禁用词（忽略红线说明字段本身）
  const pubText=[a.title,a.answer,a.say].join(' ')
  for(const [re,msg] of FORBIDDEN_PATTERNS){
@@ -143,9 +257,9 @@ function accessInit(){
 }
 
 function roleDialog(){
- const groupsByLayer=[['L1 总部运营与治理',['hq']],['L3 门店与区域管理（不可改总部口径）',['manager']],['L4 一线门店执行（6 类细分岗位）',['sales','testdrive','dcc','delivery','service','parts']],['L2 专业密级维护（独立隔离）',['tech','support']]]
- openModal('切换演示身份（四层权限 × 10 角色）',`<p class="muted">当前为 <b>${roles[whoAmI()][0]}</b>（${roles[whoAmI()][3]}）。切换会按该角色权限重新裁剪菜单、工作台工具与可读知识。</p>`+
-  groupsByLayer.map(([label,keys])=>`<div class="spacing"><small style="font-weight:600;color:#55647c">${label}</small>${keys.map(k=>{const [role,detail]=roles[k];return btn('switchActor',`<div><b>${role}</b><p>${detail}</p></div>${ic(k==whoAmI()?'check':'chevron-right',17)}`,k=='tech'?'wrench':k=='support'?'headphones':k=='manager'?'building-2':'user-round','guideitem '+(k==whoAmI()?'blueText':''),k)}).join('')}</div>`).join('')+
+ const groupsByLayer=[['L1 总部运营与治理',['hq']],['L3 区域与门店管理（不可改总部口径）',['regional','manager']],['L4 一线门店执行（6 类细分岗位）',['sales','testdrive','dcc','delivery','service','parts']],['L2 专业密级维护（独立隔离）',['tech','support']]]
+ openModal('切换演示身份（四层权限 × 11 角色）',`<p class="muted">当前为 <b>${roles[whoAmI()][0]}</b>（${roles[whoAmI()][3]}）。切换会按该角色权限重新裁剪菜单、大区数据视角与可读知识。</p>`+
+  groupsByLayer.map(([label,keys])=>`<div class="spacing"><small style="font-weight:600;color:#55647c">${label}</small>${keys.map(k=>{const [role,detail]=roles[k];return btn('switchActor',`<div><b>${role}</b><p>${detail}</p></div>${ic(k==whoAmI()?'check':'chevron-right',17)}`,k=='tech'?'wrench':k=='support'?'headphones':k=='manager'||k=='regional'?'building-2':'user-round','guideitem '+(k==whoAmI()?'blueText':''),k)}).join('')}</div>`).join('')+
   `${btn('publicPortal','对外访客 · 只看已审核客户卡片','external-link','light full spacing')}`,true)
 }
 function switchActor(role){
@@ -194,21 +308,48 @@ function accessPage(){
  `<div class="panel">${switcher}</div>`+
  `<div class="accessgrid">${section('对内 · 员工工作区',`<p>本身份（${me}）可查 <strong>${items.length}</strong> 条有效知识，含 ${sensitive.length} 条岗位限定资料。</p><div class="row spacing">${Object.keys(scopeNames).filter(k=>allows(k)).map(k=>tag(scopeNames[k],'blue')).join('')}</div>${btn('roleDialog','切换 10 种角色验证','refresh-cw','link blueText')}`)}
  ${section('对外 · 客户知识页',`<p>仅 ${released.length} 张已审核且版本有效的卡片。独立静态文件不含内部步骤、红线、题库与角色切换。</p><div class="row spacing">${isHQ()?btn('exportPublic','导出对外 HTML','download','outline'):'仅总部可导出'}${btn('publicPortal','查看客户视角','eye','link blueText')}</div>`)}</div>`+
- section('资料与发布状态',`<div class="filters">${filterBar(['全部','仅对内','仅内部锁定','岗位限定','对外待审','对外已发布'],states,tab)}<form class="inlineform" data-f="words">${input('q',view.words||'','筛选标题或标签')}<button aria-label="搜索">${ic('search')}</button></form></div>${accPg.slice.map(a=>`<div class="record"><div>${row(scopeTag(a),tag(GRANULARITIES[a.granularity||'standard'].short,GRANULARITIES[a.granularity||'standard'].color),btn('doc',esc(a.title),'','accessTitle',a.id))}<p>KB-${a.id} · v${esc(a.v)} · ${esc(folderShort(a.folder))}　${isRestricted(a)?'禁止对外发布 · 仅限岗位内查询':a.internalOnly?'已锁定内部执行规范 · 禁止对客复制':a.status}</p></div>${row(canEdit(a)?btn('edit','修订范围','pencil-line','link subtle',a.id):'',release(a)?btn('customer','对客展示','eye','outline',a.id):'',isHQ()&&!isRestricted(a)&&!a.internalOnly?(release(a)?btn('withdraw','撤下','archive','danger',a.id):a.status=='对外待审'?btn('publicAudit','复核对外卡片','circle-check','light',a.id):btn('publicEdit','制作对外卡片','plus','outline',a.id)):'')}</div>`).join('')||empty('当前身份没有匹配的有效内容')}${accPg.barHtml}`)+
+ section('资料与发布状态',`<div class="filters">${filterBar(['全部','仅对内','仅内部锁定','岗位限定','对外待审','对外已发布'],states,tab)}<form class="inlineform" data-f="words">${input('q',view.words||'','筛选标题或标签')}<button aria-label="搜索">${ic('search')}</button></form></div>${accPg.slice.map(a=>`<div class="record"><div>${row(scopeTag(a),tag(GRANULARITIES[a.granularity||'standard'].short,GRANULARITIES[a.granularity||'standard'].color),btn('doc',esc(a.title),'','accessTitle',a.id))}<p>KB-${a.id} · v${esc(a.v)} · ${esc(folderShort(a.folder))}　${isRestricted(a)?'禁止对外发布 · 仅限岗位内查询':a.internalOnly?'已锁定内部执行规范 · 禁止对客复制':a.status}</p></div>${row(canEdit(a)?btn('edit','修订范围','pencil-line','link subtle',a.id):'',release(a)?btn('customer','对客展示','eye','outline',a.id):'',isHQ()&&!isRestricted(a)&&!a.internalOnly&&authorityOf(a)!=='experience'?(release(a)?btn('withdraw','撤下','archive','danger',a.id):a.status=='对外待审'?btn('publicAudit','复核对外卡片','circle-check','light',a.id):btn('publicEdit','制作对外卡片','plus','outline',a.id)):'')}</div>`).join('')||empty('当前身份没有匹配的有效内容')}${accPg.barHtml}`)+
  (isHQ()?section('合规与发布审计日志',db.securityLog.slice(0,12).map(e=>`<p class="logitem">${e.date} · ${roles[e.role]?.[0]||e.role} · KB-${e.id} · ${esc(e.label)}</p>`).join('')||'<p class="muted">尚无操作记录</p>'):'')
 }
 
+function posSummary(a){
+ if(!a)return '全部内部岗位'
+ const sc=scopeOf(a)
+ if(sc==='manager')return '门店店长、总部运营'
+ if(sc==='tech')return '技术专员'
+ if(sc==='support')return '客服专员'
+ if(sc==='joint')return '技术专员、客服专员'
+ const ps=a.positions||[]
+ if(a.restrictPositions)return ps.length?'仅限 '+ps.join('、'):'未指定可见岗位'
+ if(!ps.length||ps.length>=ALL_POS_NAMES.length)return '全体内部岗位（默认全员适用）'
+ return ps.join('、')
+}
+function posShort(a){
+ if(!a)return '全员'
+ const sc=scopeOf(a)
+ if(sc!=='staff')return scopeNames[sc]
+ const ps=a.positions||[]
+ if(a.restrictPositions)return ps.length?'仅限 '+ps.slice(0,2).join('·')+(ps.length>2?'等'+ps.length+'岗':''):'未指定岗位'
+ if(!ps.length||ps.length>=ALL_POS_NAMES.length)return '全员适用'
+ return ps.slice(0,2).join('·')+(ps.length>2?'等'+ps.length+'岗':'')
+}
+function syncEditorAclMeta(v,livePos){
+ const val=v||$('#editor [name=aclTier]')?.value||'staff_int'
+ const pos=Array.isArray(livePos)?livePos:(val==='custom_pos'?getEditorPositionsLive():positionsForAcl(val,[]))
+ if($('#scopeReach'))$('#scopeReach').textContent=aclReachSummary(val,pos)
+ if($('#edMetaAclText'))$('#edMetaAclText').textContent=val==='custom_pos'?posShort({scope:'staff',restrictPositions:true,positions:pos}):(ACL_TIERS.find(t=>t.v===val)?.label||scopeNames[val]||val)
+}
 function matrixPanel(){
  const simPos=view.simPos||'零售顾问',simArea=view.simArea||'上海'
  const simRoleKey=POSITIONS.find(p=>p.name==simPos)?.k||'sales'
  const cards=POSITIONS.map(p=>{
-  const visAll=db.docs.filter(a=>effective(a)&&allows(scopeOf(a),p.k)&&(!a.positions?.length||a.positions.includes(p.name)))
+  const visAll=db.docs.filter(a=>effective(a)&&canActorReadDoc(a,p.k)&&(a.restrictPositions||!a.positions?.length||a.positions.includes(p.name)))
   const restrictedCnt=visAll.filter(a=>!canRead(a)).length
   const sigCnt=db.signoffs.filter(s=>s.positions.includes(p.name)&&(s.areas.includes('全国')||s.areas.includes(simArea))).length
   const tipCnt=visAll.filter(a=>canRead(a)&&(a.regionNotes?.[simArea]||a.roleNotes?.[p.name])).length
   return `<button class="panel matrixcard ${simPos==p.name?'chosen':''}" data-a="pickSimPos" data-v="${esc(p.name)}"><div class="between"><b>${esc(p.name)}</b>${tag(p.group,p.group=='专业维护'?'purple':p.group=='门店管理'?'orange':'blue')}</div><div class="row spacing"><span>有效 <b>${visAll.length}</b> 条</span><span>必签 <b>${sigCnt}</b> 项</span><span>贴士 <b>${tipCnt}</b></span></div>${restrictedCnt?`<small class="muted">含 ${restrictedCnt} 条专属密级（总部不可窥探正文）</small>`:`<small class="muted">点击透视该岗位在 ${esc(simArea)} 的视图</small>`}</button>`
  }).join('')
- const matched=db.docs.filter(a=>effective(a)&&allows(scopeOf(a),simRoleKey)&&(!a.positions?.length||a.positions.includes(simPos))&&(a.area=='全国'||a.area==simArea))
+ const matched=db.docs.filter(a=>effective(a)&&canActorReadDoc(a,simRoleKey)&&(a.restrictPositions||!a.positions?.length||a.positions.includes(simPos))&&(a.area=='全国'||a.area==simArea||a.regionNotes?.[simArea]))
  const readable=matched.filter(canRead)
  const hiddenSecret=matched.length-readable.length
  return `<section class="panel"><div class="between wrap"><div><h3>9 大岗位覆盖总览</h3><p class="muted">切换城市，实时预览该「岗位 × 地区」下员工实际可见的生效口径与差异贴士。</p></div><div class="row">${pick('simArea',AREAS,simArea,'模拟城市')}${btn('switchActor','直接切换为「'+simPos+'」实测','user-round','primary',simRoleKey)}</div></div><div class="matrixgrid spacing">${cards}</div></section>`+
@@ -220,7 +361,7 @@ function matrixPanel(){
 
 function publicEdit(id){
  const a=doc(id),old=a?.released
- if(!isHQ()||!valid(a)||isRestricted(a)||a.internalOnly)return toast('此内容为内部锁定或岗位限定，不可转为对外卡片')
+ if(!isHQ()||!valid(a)||isRestricted(a)||a.internalOnly||authorityOf(a)==='experience')return toast('此内容为内部锁定、岗位限定或实战经验参考，不可转为对外卡片')
  openModal('制作对外卡片',`<form data-f="card"><input type="hidden" name="id" value="${id}"><div class="summary">只发布以下两个字段及适用车型、地区、截止日期。原文、红线内注、课件与内部标签均不带出。</div>${field('客户能看到的标题',input('title',old?.v==a.v?old.title:'','请使用面向客户的问法'))}${field('客户能看到的答复',area('body',old?.v==a.v?old.body:a.say,'不要填写内部步骤、禁用承诺或个人资料。',6))}<p class="muted">${esc((a.cars||[a.m]).join(' / '))} · ${esc(a.area)} · ${esc(a.end||'跟随来源有效期')}</p><button class="primary full spacing">提交对外审核</button></form>`)
 }
 function submitCard(f){
@@ -230,19 +371,21 @@ function submitCard(f){
  if(/内部|仅技术|仅客服|讲义|课件|题库|答案解析|[a-zA-Z]+-\d{2,}|1[3-9]\d{9}|<[^>]*>/.test(f.title+f.body))return toast('疑似含内部标识、联系方式或标记，请检查')
  const scan=complianceScan({title:f.title,answer:f.body,say:f.body})
  if(scan.length)return toast('合规校验未通过：'+scan[0].msg)
- a.released={v:a.v,status:'pending',title:f.title.trim(),body:f.body.trim()};securityEvent('已提交对外审核',a);closeModal();nav('access',{tab:'对外待审'},true);toast('已进入对外待审')
+ a.released={v:a.v,status:'pending',title:f.title.trim(),body:f.body.trim(),submittedBy:whoAmI()};securityEvent('已提交对外审核',a);closeModal();nav('access',{tab:'对外待审'},true);toast('已进入对外待审')
 }
 function cardCheck(id,withdraw=false){
  const a=doc(id),x=a?.released
  if(!isHQ()||!valid(a)||isRestricted(a)||!x||x.v!=a.v)return toast('卡片暂不可用')
- openModal(withdraw?'撤下对外卡片':'对外审核 · 客户预览',`<div class="customer"><small>${esc((a.cars||[a.m]).join(' / '))} · ${esc(a.area)} · ${a.end||'长期'}</small><h3>${esc(x.title)}</h3><p>${esc(x.body)}</p></div>${withdraw?'<p>内部原文保留。当前页面将立即停止展示，已导出的静态文件需另行回收。</p>':`<label class="row spacing"><input id="externalConfirm" type="checkbox">确认仅含适用且允许公开的信息，无内部说明、人员与课件内容</label>`}${row(withdraw?btn('unpublishCard','确认撤下','archive','danger',id):btn('releaseCard','通过并发布','check','primary',id),withdraw?'':btn('rejectCard','退回','undo-2','outline',id))}`)
+ const selfReview=!withdraw&&x.submittedBy===whoAmI()
+ openModal(withdraw?'撤下对外卡片':'对外审核 · 客户预览',`<div class="customer"><small>${esc((a.cars||[a.m]).join(' / '))} · ${esc(a.area)} · ${a.end||'长期'}</small><h3>${esc(x.title)}</h3><p>${esc(x.body)}</p></div>${selfReview?`<div class="warn">⚠️ 该卡片由当前身份（${esc(roles[whoAmI()][0])}）提交，建议由其他总部专员复核；如确认自审发布，请勾选下方确认框。</div>`:''}${withdraw?'<p>内部原文保留。当前页面将立即停止展示，已导出的静态文件需另行回收。</p>':`<label class="row spacing"><input id="externalConfirm" type="checkbox">确认仅含适用且允许公开的信息，无内部说明、人员与课件内容</label>`}${row(withdraw?btn('unpublishCard','确认撤下','archive','danger',id):btn('releaseCard','通过并发布','check','primary',id),withdraw?'':btn('rejectCard','退回','undo-2','outline',id))}`)
 }
 function cardChange(id,mode){
  const a=doc(id)
  if(!isHQ()||!valid(a)||isRestricted(a)||a.released?.v!=a.v)return toast('请刷新后再试')
  if(mode=='releaseCard'&&!$('#externalConfirm').checked)return toast('请确认公开内容后再发布')
+ const isSelf=mode=='releaseCard'&&a.released?.submittedBy===whoAmI()
  a.released.status=mode=='releaseCard'?'published':'withdrawn';a.released.date=today()
- const message=mode=='releaseCard'?'对外卡片已发布':mode=='rejectCard'?'已退回对外卡片':'已撤下对外卡片'
+ const message=mode=='releaseCard'?(isSelf?'对外卡片已发布（自审）':'对外卡片已发布'):mode=='rejectCard'?'已退回对外卡片':'已撤下对外卡片'
  securityEvent(message,a);closeModal();nav('access',{tab:release(a)?'对外已发布':'仅对内'},true);toast(message)
 }
 
@@ -279,18 +422,19 @@ function purgeRoleView(){
  stack=[];conversation=[];more=false;homeTab=hotPage=0;view={p:'home'};document.body.style.overflow='';hideMatches()
 }
 
-function roleAt(i){return ['sales','delivery','service','sales','tech','support','manager','testdrive','dcc','parts','hq'][i]||'sales'}
-function personAllows(a,i){return !!a&&allows(scopeOf(a),roleAt(i))}
-function courseOwner(c){return !!c&&((canEdit(doc(c.k))&&allows(c.sourceScope||'staff'))||(isManager()&&!isRestricted(doc(c.k))))}
+function roleAt(i){return ['sales','delivery','service','sales','tech','support','manager','testdrive','dcc','parts','hq','regional'][i]||'sales'}
+function personAllows(a,i){return !!a&&canActorReadDoc(a,roleAt(i))}
+function courseOwner(c){return !!c&&((canEdit(doc(c.k))&&allows(c.sourceScope||'staff'))||((isManager()||isRegional())&&!isRestricted(doc(c.k))))}
 function visibleTicket(t){
- return (!t.doc||canRead(doc(t.doc)))&&(!t.related||canRead(doc(t.related)))&&(!t.actor||t.actor==whoAmI()||isHQ()||isManager()&&!['tech','support'].includes(t.actor))
+ if(!ticketInScope(t))return false
+ return (!t.doc||canRead(doc(t.doc)))&&(!t.related||canRead(doc(t.related)))&&(!t.actor||t.actor==whoAmI()||isHQ()||(isManager()||isRegional())&&!['tech','support'].includes(t.actor))
 }
 function guardAction(act,id,t){
- if(['edit','archive','confirmArchive','versions','recall','renew30'].includes(act)&&doc(id)&&!canEdit(doc(id)))return false
+ if(['edit','archive','confirmArchive','versions','recall','renew30','restoreArchived'].includes(act)&&doc(id)&&!canEdit(doc(id)))return false
  if(['customer','consult','helpful','dislike','fav','json','doc'].includes(act)&&!valid(doc(id)))return false
- if(['asPerson'].includes(act)&&!(isHQ()||isManager()))return false
- if(['new','draft','submit','preflight','publish','reject','audit','archive','confirmArchive','restore','versions','edit','convert','convertOld','convertNew','recall','renew30'].includes(act)&&!isOwner())return false
- if(['buildCourse','renewCourse','remind','roster','showSlide','trainFeedback'].includes(act)&&!(isOwner()||isManager()))return false
+ if(['asPerson'].includes(act)&&!(isHQ()||isManager()||isRegional()))return false
+ if(['new','draft','submit','preflight','publish','reject','audit','archive','confirmArchive','restore','versions','edit','convert','convertOld','convertNew','recall','renew30','newVehicleWizard','vehWizardPreset','editVehSec','setVehStatus'].includes(act)&&!isOwner())return false
+ if(['buildCourse','renewCourse','remind','roster','showSlide','trainFeedback'].includes(act)&&!(isOwner()||isManager()||isRegional()))return false
  if(['reject','audit','publish'].includes(act)&&!canDraft(byId(id)))return false
  if(['resolve','resolved','accept','convert','convertNew','convertOld'].includes(act)&&(!t||!visibleTicket(t)))return false
  if(['course','readCourse','practice'].includes(act)&&!canStudy(classOf(id)))return false
