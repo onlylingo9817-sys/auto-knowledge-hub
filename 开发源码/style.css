@@ -2426,3 +2426,35 @@ body.split-open .pf-grid{grid-template-columns:1fr}
  .cls-overview-acts{margin-left:0;width:100%}
  .cls-overview-acts button{flex:1 1 auto}
 }
+
+/* Batch 1: 7 大域 × 32 个 KP 头部范围与备料建议 */
+.kp-hero-scope{margin:6px 0 4px;font-size:12.5px;line-height:1.5;color:#516078}
+.kp-hero-prep{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px;padding:7px 10px;background:#fff8f0;border:1px solid #f7dec4;border-radius:8px}
+
+/* Batch 2: 规则圈人 / 冻结首列 / 学员搜索 / 未签排行 */
+.col-sticky{position:sticky;left:0;z-index:1;background:#fff;box-shadow:1px 0 0 #edf1f7}
+.stat-total .col-sticky{background:#f7f9fc}
+.sg-rule-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;align-items:center}
+.sg-rule-grid input,.sg-rule-grid select{min-width:0;max-width:100%}
+.ps-mini-list{max-height:190px;overflow:auto;border:1px solid #e6ebf2;border-radius:8px;padding:8px;background:#fafcff}
+.ps-pick-grid{gap:6px}
+.learner-ctrl-wrap{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%}
+.learner-filter-inp{width:136px;max-width:100%;padding:5px 8px;font-size:12px}
+.sig-drill{margin-top:8px;font-size:12.5px}
+.sig-drill summary{cursor:pointer;color:#2b6fe0;font-weight:600}
+.sig-rank-list{display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:8px;background:#f7f9fc;border-radius:8px}
+.sig-rank-row{gap:8px;padding:4px 0;border-bottom:1px dashed #e5eaf1}
+.sig-rank-row:last-child{border-bottom:0}
+.roster-rule-bar{margin-bottom:8px}
+.roster-stat{justify-self:end;white-space:nowrap}
+@media(max-width:640px){
+ .learner-filter-inp{width:100%}
+ .sg-rule-grid{grid-template-columns:1fr 1fr}
+}
+
+/* Batch 3: 统一组织范围选择器 */
+.scope-bar-unified select{min-width:0;max-width:100%;padding:5px 8px;font-size:12.5px}
+.scope-sum-chip{display:inline-flex;align-items:center}
+@media(max-width:640px){
+ .scope-bar-unified select{flex:1 1 calc(50% - 4px)}
+}

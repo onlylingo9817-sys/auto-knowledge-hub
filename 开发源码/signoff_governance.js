@@ -28,7 +28,7 @@ function signoffBannerHtml(){
 
 function signProgress(s){
  const kb=doc(s.kbId)
- const targets=people.map((p,i)=>({i,name:p[0],pos:p[1]})).filter(p=>signoffTargetsPerson(s,p.i,p.pos)&&(!kb||personAllows(kb,p.i)))
+ const targets=people.map((p,i)=>({i,name:p[0],pos:p[1]})).filter(p=>signoffTargetsPerson(s,p.i,p.pos)&&(!kb||personAllows(kb,p.i))&&(typeof personInScope!=='function'||personInScope(p.i)))
  const signedIds=new Set(db.signLogs.filter(l=>l.signId==s.id).map(l=>+l.person))
  const done=targets.filter(t=>signedIds.has(t.i))
  return {targets,done,rate:targets.length?Math.round(100*done.length/targets.length):100}
@@ -111,12 +111,38 @@ function changeSignSource(select){
  $('[data-f=createSignoff]').elements.due.value=due
 }
 
+function signoffReachPreview(formEl){
+ if(!formEl)return ''
+ const pos=[...formEl.querySelectorAll('input[name^="sp_"]:checked')].map(el=>el.name.slice(3))
+ const reg=formEl.querySelector('[name="sgRegion"]')?.value||'全部'
+ const prov=formEl.querySelector('[name="sgProvince"]')?.value||'全部'
+ const ch=formEl.querySelector('[name="sgChannel"]')?.value||'全部'
+ const stType=formEl.querySelector('[name="sgStoreType"]')?.value||'全部'
+ const storeQ=norm(formEl.querySelector('[name="sgStoreQ"]')?.value||'')
+ const matched=people.map((p,i)=>({p,i})).filter(({p,i})=>{
+  if(p[1]==='总部运营'||p[1]==='区域培训老师')return false
+  if(!pos.includes(p[1]))return false
+  const sm=typeof storeMetaOf==='function'?storeMetaOf(p[2]):{region:cityToRegion(p[3]),province:personProvince(i),channel:'direct',storeType:'experience'}
+  if(reg!=='全部'&&sm.region!==reg)return false
+  if(prov!=='全部'&&sm.province!==prov)return false
+  if(ch!=='全部'&&sm.channel!==ch)return false
+  if(stType!=='全部'&&sm.storeType!==stType)return false
+  if(storeQ&&!norm(p[2]+p[3]+sm.province).includes(storeQ))return false
+  return true
+ })
+ const stores=new Set(matched.map(x=>x.p[2]).filter(Boolean)).size
+ return {count:matched.length,stores,indices:matched.map(x=>x.i)}
+}
 function openSignCreateModal(kbId=''){
  if(!isHQ())return toast('仅总部可下发全员范围的必签')
  const list=live().filter(signSource)
  const a=kbId?list.find(d=>d.id==kbId):list[0]
  if(!a)return toast('暂无可发起必签的有效知识')
- openModal('发起定向通知 / 任务下发',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}${field('标题 *',input('title','【必签】'+a.title))}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" ${(a.positions||[]).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',3))}<button class="primary full spacing">立即定向下发</button></form>`,true)
+ const allProvs=['全部',...new Set(people.map((_,i)=>personProvince(i)).filter(p=>p&&p!=='全国'&&p!=='未分配省份'))]
+ const defPos=(a.positions||[])
+ const initReach=people.filter((p)=>p[1]!=='总部运营'&&p[1]!=='区域培训老师'&&defPos.includes(p[1]))
+ const initStores=new Set(initReach.map(p=>p[2]).filter(Boolean)).size
+ openModal('发起定向通知 / 任务下发',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}${field('标题 *',input('title','【必签】'+a.title))}${field('条件规则圈选（可选；默认全国直营/授权全业态）',`<div class="sg-rule-grid"><select name="sgRegion" data-k="sgRule" aria-label="大区"><option value="全部">全部大区</option>${REGION_LIST.map(r=>`<option value="${esc(r)}">${esc(r)}大区</option>`).join('')}</select><select name="sgProvince" data-k="sgRule" aria-label="省份">${allProvs.map(pr=>`<option value="${esc(pr)}">${pr==='全部'?'全部省份':esc(pr)}</option>`).join('')}</select><select name="sgChannel" data-k="sgRule" aria-label="渠道"><option value="全部">全部渠道</option><option value="direct">仅直营门店</option><option value="authorized">仅授权经销</option></select><select name="sgStoreType" data-k="sgRule" aria-label="门店类型"><option value="全部">全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('')}</select><input type="search" name="sgStoreQ" data-k="sgRule" placeholder="按门店名/城市关键词圈选…"></div><div id="sgReachPreview" class="scope-reach" style="margin-top:6px">实时预计命中：<b>${initReach.length}</b> 人 · <b>${initStores}</b> 家门店</div>`)}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" data-k="sgRule" ${defPos.includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',3))}<button class="primary full spacing">立即定向下发</button></form>`,true)
 }
 
 function createSignoff(f,formEl){
@@ -124,11 +150,24 @@ function createSignoff(f,formEl){
  const positions=ALL_POS_NAMES.filter(p=>formEl.querySelector(`input[name="sp_${p}"]`)?.checked)
  if(!isHQ()||!signSource(a)||formEl.dataset.source!==f.kbId||a.v!==formEl.dataset.version)return toast('来源已变更，请重新选择')
  if(!f.title.trim()||!positions.length||!f.summary.trim()||!f.due||f.due<today())return toast('请填写标题、摘要、有效截止日期并选择目标岗位')
+ const reg=f.sgRegion||'全部',prov=f.sgProvince||'全部',ch=f.sgChannel||'全部',stType=f.sgStoreType||'全部',storeQ=(f.sgStoreQ||'').trim()
+ const narrowed=(reg!=='全部'||prov!=='全部'||ch!=='全部'||stType!=='全部'||!!storeQ)
+ const reach=narrowed?signoffReachPreview(formEl):null
+ if(narrowed&&!reach.count)return toast('当前筛选条件命中 0 人，请放宽大区/门店/渠道或岗位条件')
  const id='SG-'+String(db.signoffs.length+1).padStart(2,'0')
  const kind=f.kind==='task'?'task':'notice'
+ const areas=reg!=='全部'?[reg]:['全国']
+ const rec={id,kind,kbId:a.id,v:a.v,title:f.title.trim(),positions,areas,due:f.due,summary:f.summary.trim(),createdAt:today(),submissions:{}}
+ if(narrowed){
+  rec.personIds=reach.indices
+  rec.ruleMeta={region:reg,province:prov,channel:ch,storeType:stType,storeQ}
+ }
  return commitWorkflow(()=>{
-  db.signoffs.unshift({id,kind,kbId:a.id,v:a.v,title:f.title.trim(),positions,areas:['全国'],due:f.due,summary:f.summary.trim(),createdAt:today(),submissions:{}})
-  people.forEach((p,i)=>{if(positions.includes(p[1]))db.notices.unshift({text:(kind==='task'?'新执行任务 · ':'新必签通知 · ')+f.title.trim(),recipient:i,signId:id,id:a.id,page:'mySignoff'})})
+  db.signoffs.unshift(rec)
+  people.forEach((p,i)=>{
+   const hit=narrowed?reach.indices.includes(i):positions.includes(p[1])
+   if(hit)db.notices.unshift({text:(kind==='task'?'新执行任务 · ':'新必签通知 · ')+f.title.trim(),recipient:i,signId:id,id:a.id,page:'mySignoff'})
+  })
  },()=>{closeModal();nav('signoff');toast(kind==='task'?'已下发定向执行任务':'已下发定向必签')})
 }
 
@@ -156,6 +195,34 @@ function verifyTaskSignoff(signId,personIdx,ok,reason){
   toast('已打回重交')
  }
  save();render(true)
+}
+function remindSignoffByManager(signId,storeName=''){
+ if(!(isHQ()||isManager()||isRegional()))return toast('无权限')
+ const s=db.signoffs.find(x=>x.id===signId);if(!s)return {created:0,skipped:0,stores:0}
+ const pg=signProgress(s)
+ const pending=pg.targets.filter(t=>!pg.done.some(d=>d.i===t.i)&&personInScope(t.i)&&(!storeName||(people[t.i]?.[2]||'')===storeName))
+ if(!pending.length){toast('当前门店没有待催办的未签人员');return {created:0,skipped:0,stores:0}}
+ const byStore=new Map()
+ pending.forEach(t=>{
+  const st=people[t.i]?.[2]||'未分配门店'
+  if(!byStore.has(st))byStore.set(st,[])
+  byStore.get(st).push(t)
+ })
+ const day=today()
+ let created=0,skipped=0
+ for(const [st,list] of byStore.entries()){
+  const dup=db.notices.some(n=>n.kind==='sign_mgr_remind'&&n.signId===s.id&&n.store===st&&n.at===day)
+  if(dup){skipped++;continue}
+  const mgrIdx=people.findIndex(p=>p[2]===st&&p[1]==='门店店长')
+  const recipient=mgrIdx>=0?mgrIdx:(roles.hq?.[2]??10)
+  const names=list.slice(0,4).map(t=>t.name).join('、')+(list.length>4?'等':'')
+  db.notices.unshift({text:`【门店必签催办 · ${st}】${s.title} 仍有 ${list.length} 人未签（${names}），截止 ${s.due}`,recipient,signId:s.id,id:s.kbId,page:'signoff',kind:'sign_mgr_remind',store:st,at:day})
+  created++
+ }
+ if(created)save()
+ render(true)
+ toast(`已按店长聚合发出 ${created} 条门店汇总催办（跳过同日已发 ${skipped} 店）`)
+ return {created,skipped,stores:byStore.size}
 }
 function remindSignoff(id){
  const s=db.signoffs.find(x=>x.id===id);if(!s)return
@@ -191,16 +258,45 @@ function mySignoffPage(){
 }
 
 function signoffPage(){
- return pageHead('定向必签管理','下发重要政策“已知悉”必签或“任务到人”交付物核验，监控全店签收率与临期催办。',row(btn('go','我的必签（消费视角）','eye','outline slim','mySignoff'),isHQ()?btn('openSignCreate','发起定向必签 / 任务','plus','primary'):''))+
- section('全部定向必签与全店签收率监控',db.signoffs.map(s=>{
+ const sigStatus=view.sigStatus||'全部',sigUrgent=view.sigUrgent||'全部'
+ const all=db.signoffs.map(s=>{
   const pg=signProgress(s),a=doc(s.kbId),isTask=s.kind==='task'
-  const logs=db.signLogs.filter(l=>l.signId==s.id)
   const daysLeft=Math.ceil((Date.parse(s.due)-Date.parse(today()))/864e5)
+  const urgent=pg.rate<100?(daysLeft<0?'已逾期':daysLeft<=1?'临期':'正常'):'已达标'
+  return {s,pg,a,isTask,daysLeft,urgent}
+ }).filter(x=>isHQ()||x.pg.targets.length>0)
+ const filtered=all.filter(x=>{
+  if(sigStatus==='通知确认'&&x.isTask)return false
+  if(sigStatus==='任务到人'&&!x.isTask)return false
+  if(sigStatus==='未达标'&&x.pg.rate>=100)return false
+  if(sigStatus==='已达标'&&x.pg.rate<100)return false
+  if(sigUrgent==='临期或逾期'&&!['已逾期','临期'].includes(x.urgent))return false
+  if(sigUrgent==='已逾期'&&x.urgent!=='已逾期')return false
+  return true
+ })
+ const sgPg=paginate(filtered,'sigPg',10)
+ const filterBarHtml=`<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:6px">${['全部','未达标','已达标','通知确认','任务到人'].map(k=>btn('sigStatus',k,'','chip '+(sigStatus===k?'selected':''),k)).join('')}</div><div class="row wrap" style="gap:8px"><select data-k="sigUrgent" aria-label="紧急度筛选"><option value="全部" ${sigUrgent==='全部'?'selected':''}>全部紧急度</option><option value="临期或逾期" ${sigUrgent==='临期或逾期'?'selected':''}>临期 / 已逾期</option><option value="已逾期" ${sigUrgent==='已逾期'?'selected':''}>仅已逾期</option></select><small class="muted">共 ${filtered.length} 项</small></div></div>`
+ const rowsHtml=sgPg.slice.map(({s,pg,a,isTask,daysLeft,urgent})=>{
+  const logs=db.signLogs.filter(l=>l.signId==s.id&&personInScope(+l.person))
   const urgentTag=pg.rate<100?(daysLeft<0?tag('已逾期','red'):daysLeft<=1?tag('距截止 ≤1 天','orange'):''):tag('全员已达标','teal')
-  const subs=Object.entries(s.submissions||{})
+  const subs=Object.entries(s.submissions||{}).filter(([pIdx])=>personInScope(+pIdx))
   const subList=isTask&&subs.length?`<div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${subs.map(([pIdx,sub])=>`<div class="subcard" style="padding:8px 10px;margin:0"><div class="between wrap"><b>${esc(sub.name)} (${esc(sub.pos)}) · ${esc(sub.at)}</b><div class="row" style="gap:6px">${sub.status==='verified'?tag('核验通过','teal'):sub.status==='rejected'?tag('已打回','red'):tag('待核验','orange')}${isOwner()&&sub.status==='pending'?row(btn('verifyTaskOk','通过','check','primary slim',s.id+':'+pIdx),btn('verifyTaskNo','打回','undo-2','outline slim',s.id+':'+pIdx)):''}</div></div><p style="margin:4px 0 0;font-size:12.5px">${esc(sub.text)}${sub.file?` <span class="tag gray">📎 ${esc(sub.file)}</span>`:''}</p></div>`).join('')}</div>`:''
-  return `<div class="record"><div><div class="row">${tag(isTask?'任务到人':'已知悉通知',isTask?'purple':'blue')}${tag(pg.rate+'% 完成',pg.rate>=80?'teal':'orange')}${urgentTag}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已完成</p><div class="progress"><i style="width:${pg.rate}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无完成记录'}</p>${subList}</div><div class="row">${signCurrent(s)?btn('openSignRead','预览/处理','eye','outline',s.id):tag('旧版已停签')}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${isOwner()&&pg.done.length<pg.targets.length?row(btn('remindSignoff','飞书催办','bell','light slim',s.id),btn('signToProject','未签转速通训','briefcase-business','light slim',s.id)):''}</div></div>`
- }).join('')||empty('暂无必签任务'))
+  // 按省分 / 门店聚合未签名单，方便大规模下快速定位滞后门店
+  const pendingTargets=pg.targets.filter(t=>!pg.done.some(d=>d.i===t.i))
+  const byStore=new Map()
+  pendingTargets.forEach(t=>{
+   const p=people[t.i]||[]
+   const st=p[2]||'未分配门店',pr=personProvince(t.i)
+   if(!byStore.has(st))byStore.set(st,{store:st,province:pr,cnt:0,names:[]})
+   const item=byStore.get(st);item.cnt++;item.names.push(t.name)
+  })
+  const storeRank=[...byStore.values()].sort((a,b)=>b.cnt-a.cnt)
+  const canMgrRemind=isHQ()||isManager()||isRegional()
+  const drillHtml=pendingTargets.length?`<details class="sig-drill"><summary>按省分 / 门店查看未签排行（${pendingTargets.length} 人 · ${storeRank.length} 家门店）</summary><div class="sig-rank-list">${storeRank.slice(0,20).map(st=>`<div class="between wrap sig-rank-row"><span><b>${esc(st.store)}</b> <small class="muted">${esc(st.province)} · 未签 ${st.cnt} 人（${esc(st.names.slice(0,4).join('、'))}${st.names.length>4?'…':''}）</small></span>${canMgrRemind?btn('remindSignoffByManager','按店长催办','building-2','light slim',s.id+'|'+st.store):''}</div>`).join('')}</div></details>`:''
+  return `<div class="record"><div><div class="row">${tag(isTask?'任务到人':'已知悉通知',isTask?'purple':'blue')}${tag(pg.rate+'% 完成',pg.rate>=80?'teal':'orange')}${urgentTag}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))}${s.ruleMeta?` · 范围：${esc([s.ruleMeta.region!=='全部'?s.ruleMeta.region:'',s.ruleMeta.province!=='全部'?s.ruleMeta.province:'',s.ruleMeta.channel!=='全部'?channelShort(s.ruleMeta.channel):'',s.ruleMeta.storeType!=='全部'?storeTypeShort(s.ruleMeta.storeType):''].filter(Boolean).join(' / ')||'全国')}`:''} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已完成</p><div class="progress"><i style="width:${pg.rate}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无完成记录'}</p>${drillHtml}${subList}</div><div class="row">${signCurrent(s)?btn('openSignRead','预览/处理','eye','outline',s.id):tag('旧版已停签')}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${isOwner()&&pg.done.length<pg.targets.length?row(btn('remindSignoff','飞书催办','bell','light slim',s.id),btn('signToProject','未签转速通训','briefcase-business','light slim',s.id)):''}</div></div>`
+ }).join('')
+ return pageHead('定向必签管理','下发重要政策“已知悉”必签或“任务到人”交付物核验，监控全店签收率与临期催办。',row(btn('go','我的必签（消费视角）','eye','outline slim','mySignoff'),isHQ()?btn('openSignCreate','发起定向必签 / 任务','plus','primary'):''))+
+ section('全部定向必签与全店签收率监控',filterBarHtml+(rowsHtml||empty('暂无匹配必签任务'))+sgPg.barHtml)
 }
 
 /* ========== 知识治理 · 反馈、到期与换版复核 ========== */

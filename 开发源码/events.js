@@ -100,11 +100,23 @@ function handle(act,v){
  case 'pickFolder':view.folder=v;view.mgPg=1;view.libPg=1;break
  case 'openFolderInLib':return nav('lib',{folder:v,libPg:1})
  case 'toggleIncludeArchived':view.includeArchived=!view.includeArchived;view.libPg=1;break
- case 'toggleTree':treeCollapsed[v]=!treeCollapsed[v];break
+ case 'toggleTree':
+  if(v.startsWith('kp:')&&treeCollapsed[v]===undefined){
+   const curBtn=t?.closest?.('button')
+   treeCollapsed[v]=curBtn?curBtn.getAttribute('aria-expanded')==='true':true
+  }else treeCollapsed[v]=!treeCollapsed[v]
+  break
  case 'setLibMode':if(view.p!='lib')return nav('lib',{libMode:v});view.libMode=v;break
  case 'wikiDoc':view.wikiId=+v;if(doc(+v)){db.recent=[+v,...db.recent.filter(i=>i!==+v)].slice(0,30);doc(+v).hits++;save()}break
  case 'mgLayout':view.layout=v;break
- case 'setPage':{const [pk,num]=v.split(':');view[pk]=+num;break}
+ case 'setPage':{
+  const [pk,num]=v.split(':');view[pk]=+num
+  if(String(pk).startsWith('dr')&&typeof refreshDocReadDrawer==='function'){refreshDocReadDrawer();return}
+  break
+ }
+ case 'statQuick':view.statQuick=view.statQuick===v?'':v;view.stStorePg=1;view.stPplPg=1;break
+ case 'sigStatus':view.sigStatus=v;view.sigPg=1;break
+ case 'clsOvToggle':view.clsOvExpanded=!view.clsOvExpanded;break
  case 'bulkMoveModal':return bulkMoveModal()
  case 'bulkRenew':return bulkRenew()
  case 'bulkArchive':return bulkArchive()
@@ -120,7 +132,7 @@ function handle(act,v){
  case 'kpResetFilter':view.kpQ='';view.kpDocType='all';view.kpQStatus='all';view.kpPg=1;break
  case 'kpClearSearch':view.kpQ='';view.kpPg=1;break
  case 'aiGenKpQs':return aiGenKpQs(v)
- case 'filterGran':view.gran=v;break
+ case 'filterGran':view.gran=v;view.mgPg=1;break
  case 'filterScene':view.sceneFilter=v;view.libPg=1;break
  case 'togglePublic':view.onlyPublic=!view.onlyPublic;break
  case 'toggleRedline':view.onlyRedline=!view.onlyRedline;break
@@ -289,9 +301,15 @@ function handle(act,v){
  case 'recordCoach':{const [n,f]=v.split('-');return recordCoach(+n,f=='1')}
  case 'trSub':view.trSub=v;view.trPg=1;break
  case 'viewCoachLog':return viewCoachLog(v)
- case 'coachLogStatus':{const [sid,st]=v.split(':'),s=db.storeCoaching.find(x=>x.id==sid);if(s){s.status=st;save();closeModal();render(true);toast('已更新状态为：'+st)};return}
+ case 'coachLogStatus':{
+  const [sid,st]=v.split(':'),s=db.storeCoaching.find(x=>x.id==sid)
+  if(!s)return
+  if(!canCoachManage()||(typeof coachStoreInScope==='function'&&!coachStoreInScope(s.store)))return toast('当前角色无权维护该门店观察状态')
+  s.status=st;save();closeModal();render(true);toast('已更新状态为：'+st);return
+ }
  case 'shareCoach':{
   const r=coaching().find(x=>x.id==id)
+  if(!r||+r.person!==+db.person)return toast('仅可分享本人的演练记录')
   r.shared=true;notify('有新的接待陪练等待店长点评',null,'training');closeModal();render(true);return toast('已提交，店长/总部可在培训与晨会查看点评')
  }
  case 'course':return nav('course',{id})
@@ -389,8 +407,8 @@ function handle(act,v){
  case 'markUncheckedOk':{
   const c=(db.storeCases||[]).find(x=>x.id===v)
   if(c){
-   let n=0
-   COACH_CHECKS.forEach(ch=>{if(checkItemState(c.checks?.[ch.k])==='unchecked'){setCheckStateObj(c,ch.k,'ok');n++}})
+   let n=0;
+   (typeof coachChecksForStore==='function'?coachChecksForStore(c.store):COACH_CHECKS).forEach(ch=>{if(checkItemState(c.checks?.[ch.k])==='unchecked'){setCheckStateObj(c,ch.k,'ok');n++}})
    save();toast(n?`已将 ${n} 项未检标准一键标为正常`:'当前没有未检项')
   }
   break
@@ -408,7 +426,7 @@ function handle(act,v){
   }
   return
  }
- case 'checkToPdca':{const [cid,ck]=v.split('|'),c=(db.storeCases||[]).find(x=>x.id===cid),ch=COACH_CHECKS.find(x=>x.k===ck);if(ch){const note=c?.checks?.[ck]?.note||'';return addPdcaModal(cid,{fromCheck:ck,cat:ch.cat,kp:ch.defKp||'',tag:ch.defTag||'',title:ch.defTitle,action:note?`针对「${note}」制定纠偏并抽检核销`:''})};return}
+ case 'checkToPdca':{const [cid,ck]=v.split('|'),c=(db.storeCases||[]).find(x=>x.id===cid),ch=(typeof coachChecksForStore==='function'?coachChecksForStore(c?.store):COACH_CHECKS).find(x=>x.k===ck);if(ch){const note=c?.checks?.[ck]?.note||'';return addPdcaModal(cid,{fromCheck:ck,cat:ch.cat,kp:ch.defKp||'',tag:ch.defTag||'',title:ch.defTitle,action:note?`针对「${note}」制定纠偏并抽检核销`:''})};return}
  case 'addPdcaModal':return addPdcaModal(v)
  case 'editPdcaModal':{const [cid,pid]=v.split('|');return addPdcaModal(cid,{editId:pid})}
  case 'delPdca':{
@@ -923,7 +941,7 @@ function handle(act,v){
  case 'remindSignoff':return remindSignoff(v)
  case 'reject':return decide(id,false)
  case 'publish':return decide(id,true)
- case 'tab':view.tab=v;break
+ case 'tab':view.tab=v;if(view.p==='manage'||view.p==='review')view.mgPg=1;break
  case 'gap':return feedback('',v,'搜问盲区')
  case 'fb':return feedback(v,view.q||conversation.slice().reverse().find(x=>view.p=='ai'&&x.id==id)?.q||'')
  case 'accept':t.state='处理中';if(typeof syncTicketTaskStatus==='function')syncTicketTaskStatus(id,'in_progress');save();view.tab='处理中';toast('已受理，可补知识或转课题池');break
@@ -1221,7 +1239,9 @@ function handle(act,v){
   return enrollmentChange(v.slice(0,pos),v.slice(pos+1))
  }
  case 'reqCancelEnroll':return openCancelEnrollModal(v)
- case 'setRegionScope':view.regScope=v;view.statRegion='';view.statProvince='';view.statStore='';view.pplPg=1;view.enPg=1;view.remPg=1;view.trPg=1;break
+ case 'setRegionScope':view.regScope=v;if(v==='全国'){view.scopeChannel='全部';view.scopeStoreType='全部'};view.statRegion='';view.statProvince='';view.statStore='';view.stProvPg=1;view.stStorePg=1;view.stPplPg=1;view.pplPg=1;view.enPg=1;view.remPg=1;view.trPg=1;break
+ case 'remindDocUnreadByManager':return typeof remindDocUnreadByManager==='function'?remindDocUnreadByManager(+v):undefined
+ case 'remindSignoffByManager':{const [sid,st='']=String(v||'').split('|');return typeof remindSignoffByManager==='function'?remindSignoffByManager(sid,st):undefined}
  case 'openPushScope':{const [kind,oid]=v.split(':');return openPushScopeModal(kind,oid)}
  case 'feishuDigest':return feishuDigestModal()
  case 'sendFeishuDigest':{db.notices.unshift({text:'已推送飞书待办反馈摘要（'+activeRegionScope()+'）',id:null,page:'ticket'});save();closeModal();render(true);return toast('已模拟推送待办摘要至飞书群')}
@@ -1637,9 +1657,9 @@ document.addEventListener('submit',e=>{
  if(f=='prjSearch'){view.prjQ=x.q;view.prjPg=1;render(true);return}
  if(f=='remSearch'){view.remQ=x.q;view.remPg=1;render(true);return}
  if(f=='pplSearch'){view.pplQ=x.q;view.pplPg=1;render(true);return}
- if(f=='statStoreSearch'){view.statStoreQ=x.q;render(true);return}
- if(f=='statPplSearch'){view.statPplQ=x.q;render(true);return}
- if(f=='docReadSearch'){view.docReadQ=x.q;refreshDocReadDrawer();return}
+ if(f=='statStoreSearch'){view.statStoreQ=x.q;view.stStorePg=1;render(true);return}
+ if(f=='statPplSearch'){view.statPplQ=x.q;view.stPplPg=1;render(true);return}
+ if(f=='docReadSearch'){view.docReadQ=x.q;view.drProvPg=1;view.drStorePg=1;view.drReadPg=1;view.drUnreadPg=1;refreshDocReadDrawer();return}
  if(f=='misSearch'){view.misQ=x.q;view.misPg=1;render(true);return}
  if(f=='tpSearch'){view.tpQ=x.q;view.tpPg=1;render(true);return}
  if(f=='pubSearch'){view.pubQ=x.q;view.pubPg=1;render(true);return}
@@ -1729,7 +1749,7 @@ document.addEventListener('submit',e=>{
  if(f=='search'){closeModal();search(x.q);return}
  if(f=='searchFollow'){const q=(x.q||'').trim();if(!q)return toast('请输入追问问题');if(view.ans)conversation=[view.ans];return ask(q,true)}
  if(f=='ask')ask(x.q,true)
- if(f=='words'){view.words=x.q;render()}
+ if(f=='words'){view.words=x.q;view.mgPg=1;render()}
  if(f=='editor')preflight()
  if(f=='feedback'){
   const t=submitTicket(x.kind,x.msg,x.id)
@@ -1738,6 +1758,81 @@ document.addEventListener('submit',e=>{
  }
 })
 document.addEventListener('input',e=>{
+ if(e.target.dataset.k==='learnerFilter'){
+  const pos=e.target.selectionStart
+  view.learnerFilter=e.target.value;render(true)
+  const inp=document.querySelector('[data-k="learnerFilter"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  return
+ }
+ if(e.target.dataset.k==='remPersonQ'){
+  const q=norm(e.target.value),sel=e.target.closest('form')?.querySelector('[data-rem-person-sel]')
+  if(sel){
+   let firstVis=null
+   ;[...sel.options].forEach(opt=>{const hit=!q||norm(opt.textContent).includes(q);opt.hidden=!hit;if(hit&&firstVis==null)firstVis=opt})
+   if(sel.selectedOptions[0]?.hidden&&firstVis)sel.value=firstVis.value
+  }
+  return
+ }
+ if(e.target.dataset.k==='coachCaseStoreQ'){
+  const q=norm(e.target.value),sel=e.target.closest('form')?.querySelector('select[name="storePick"]')
+  if(sel){
+   ;[...sel.options].forEach(opt=>{if(opt.value==='__custom__'){opt.hidden=false;return};opt.hidden=!!q&&!norm(opt.textContent).includes(q)})
+  }
+  return
+ }
+ if(e.target.dataset.k==='coachCustomStore'){
+  const city=typeof storeCityInferred==='function'?storeCityInferred(e.target.value):''
+  const citySel=e.target.closest('form')?.querySelector('select[name="city"]')||$('.modal select[name="city"]')
+  if(city&&citySel){
+   if(![...citySel.options].some(o=>o.value===city))citySel.add(new Option(city,city))
+   citySel.value=city
+  }
+  return
+ }
+ if(e.target.dataset.k==='psFilter'){
+  const q=norm(e.target.value),form=e.target.closest('form')
+  form?.querySelectorAll('[data-ps-lbl]').forEach(lb=>{lb.hidden=!!q&&!String(lb.dataset.psLbl||'').includes(q)})
+  return
+ }
+ if(e.target.dataset.k==='psRule'&&typeof pushScopeReachPreview==='function'){
+  const form=e.target.closest('form'),bar=$('#psReachBar')
+  if(form&&bar){const r=pushScopeReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店（直营/授权按下方规则生效）`}
+  return
+ }
+ if(e.target.dataset.k==='sgRule'&&typeof signoffReachPreview==='function'){
+  const form=e.target.closest('form'),bar=$('#sgReachPreview')
+  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
+  return
+ }
+ if(e.target.dataset.k==='rosterRule'){
+  const bar=e.target.closest('.roster-rule-bar'),grid=bar?.parentElement?.querySelector('.member-grid')
+  if(bar&&grid){
+   const reg=bar.querySelector('[data-rf="region"]')?.value||'全部'
+   const ch=bar.querySelector('[data-rf="channel"]')?.value||'全部'
+   const st=bar.querySelector('[data-rf="storeType"]')?.value||'全部'
+   const q=norm(bar.querySelector('[data-rf="q"]')?.value||'')
+   grid.querySelectorAll('label[data-r-q]').forEach(lb=>{
+    const ok=(reg==='全部'||lb.dataset.rReg===reg)&&(ch==='全部'||lb.dataset.rCh===ch)&&(st==='全部'||lb.dataset.rSt===st)&&(!q||String(lb.dataset.rQ||'').includes(q))
+    lb.hidden=!ok
+   })
+   const total=grid.querySelectorAll('input[type="checkbox"]').length
+   const sel=grid.querySelectorAll('input[type="checkbox"]:checked').length
+   const stat=bar.querySelector('.roster-stat');if(stat)stat.innerHTML=`已选 <b>${sel}</b> / ${total} 人`
+  }
+  return
+ }
+ if(e.target.dataset.k==='clsOvQ'){
+  const pos=e.target.selectionStart
+  view.clsOvQ=e.target.value;render(true)
+  const inp=document.querySelector('[data-k="clsOvQ"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  return
+ }
+ if(e.target.dataset.k==='clsMgrQ'){
+  const pid=e.target.dataset.clsPid||'',pos=e.target.selectionStart
+  view.clsMgrQ=e.target.value;manageClassesModal(pid)
+  const inp=document.querySelector('[data-k="clsMgrQ"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  return
+ }
  if(e.target.dataset.k==='coachLogStore'){const dl=$('#coachTargetList'),chips=$('#coachStaffChips'),cur=$('.modal input[name="target"]')?.value||'';if(dl)dl.innerHTML=storeStaffOptionsHtml(e.target.value);if(chips)chips.innerHTML=storeStaffChipsHtml(e.target.value,cur);return}
  if(e.target.dataset.kppQ){
   const pid=e.target.dataset.kppQ,q=norm(e.target.value),pop=$('#kpp_'+pid)
@@ -1825,9 +1920,14 @@ document.addEventListener('input',e=>{
  }
  if(e.target.id=='handoff'){task().note=e.target.value.trim();save()}
  if(e.target.dataset.k=='treeQ'||e.target.dataset.k=='kpTreeQ'||e.target.dataset.k=='cfgTreeQ'||e.target.dataset.k=='cfgTagQ'){
-  const k=e.target.dataset.k,pos=e.target.selectionStart
-  view[k]=e.target.value;render(true)
-  const next=$(`[data-k="${k}"]`);if(next){next.focus();next.setSelectionRange(pos,pos)}
+  if(e.isComposing||window.__treeImeComposing)return
+  const k=e.target.dataset.k,val=e.target.value,pos=e.target.selectionStart
+  view[k]=val
+  clearTimeout(window.__treeSearchTimer)
+  window.__treeSearchTimer=setTimeout(()=>{
+   render(true)
+   const next=$(`[data-k="${k}"]`);if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}
+  },150)
  }
 })
 function refreshCascadeTrigger(cid){
@@ -1877,18 +1977,59 @@ document.addEventListener('change',e=>{
  }
  if(el.dataset.baTarget!==undefined){if(batchAssignState){batchAssignState.target=v;renderBatchAssignModal()}return}
  if(el.dataset.baManual!==undefined){if(batchAssignState){batchAssignState.manual=batchAssignState.manual||{};batchAssignState.manual[el.dataset.baManual]=v;renderBatchAssignModal()}return}
- if(k==='docReadProvince'||k==='docReadStore'||k==='docReadPos'){
+ if(k==='scopeRegion'){view.regScope=v;view.statRegion='';view.statProvince='';view.statStore='';view.stProvPg=1;view.stStorePg=1;view.stPplPg=1;view.enPg=1;view.remPg=1;view.trPg=1;return render(true)}
+ if(k==='scopeChannel'||k==='scopeStoreType'){view[k]=v;view.statRegion='';view.statProvince='';view.statStore='';view.stProvPg=1;view.stStorePg=1;view.stPplPg=1;return render(true)}
+ if(k==='mgrActiveStore'){view.mgrActiveStore=v;return render(true)}
+ if(k==='docReadProvince'||k==='docReadStore'||k==='docReadPos'||k==='docReadChannel'||k==='docReadStoreType'||k==='docReadSort'){
   view[k]=v
   if(k==='docReadProvince')view.docReadStore='全部'
+  view.drProvPg=1;view.drStorePg=1;view.drReadPg=1;view.drUnreadPg=1
   if(typeof refreshDocReadDrawer==='function')refreshDocReadDrawer()
   return
  }
- if(k==='statProvince'){view.statProvince=v;view.statStore='';return render(true)}
+ if(k==='psRule'&&typeof pushScopeReachPreview==='function'){
+  const form=el.closest('form'),bar=$('#psReachBar')
+  if(form&&bar){const r=pushScopeReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店（直营/授权按下方规则生效）`}
+  return
+ }
+ if(k==='sgRule'&&typeof signoffReachPreview==='function'){
+  const form=el.closest('form'),bar=$('#sgReachPreview')
+  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
+  return
+ }
+ if(k==='rosterRule'){
+  const bar=el.closest('.roster-rule-bar'),grid=bar?.parentElement?.querySelector('.member-grid')
+  if(bar&&grid){
+   const reg=bar.querySelector('[data-rf="region"]')?.value||'全部'
+   const ch=bar.querySelector('[data-rf="channel"]')?.value||'全部'
+   const st=bar.querySelector('[data-rf="storeType"]')?.value||'全部'
+   const q=norm(bar.querySelector('[data-rf="q"]')?.value||'')
+   grid.querySelectorAll('label[data-r-q]').forEach(lb=>{
+    const ok=(reg==='全部'||lb.dataset.rReg===reg)&&(ch==='全部'||lb.dataset.rCh===ch)&&(st==='全部'||lb.dataset.rSt===st)&&(!q||String(lb.dataset.rQ||'').includes(q))
+    lb.hidden=!ok
+   })
+  }
+  return
+ }
+ if(k==='clsOvFullOnly'){view.clsOvFullOnly=el.checked;return render(true)}
+ if(k==='clsMgrFullOnly'){view.clsMgrFullOnly=el.checked;return manageClassesModal(el.dataset.clsPid||'')}
+ if(k==='baUnmatchedOnly'){if(batchAssignState){batchAssignState.unmatchedOnly=el.checked;renderBatchAssignModal()}return}
+ if(k==='calRegion'||k==='calProvince'||k==='calChannel'||k==='calStoreType'){view[k]=v;view.calPg=1;return render(true)}
+ if(k==='calOverOnly'){view.calOverOnly=el.checked;view.calPg=1;return render(true)}
+ if(k==='sigUrgent'){view.sigUrgent=v;view.sigPg=1;return render(true)}
+ if(k==='chStore'||k==='chStatus'){view[k]=v;view.chPg=1;return render(true)}
+ if(k==='caseRegion'||k==='caseProvince'||k==='caseChannel'||k==='caseStoreType'){view[k]=v;view.casePg=1;return render(true)}
+ if(k==='statProvince'){view.statProvince=v;view.statStore='';view.stStorePg=1;view.stPplPg=1;return render(true)}
  // D3：切换大区时同步清空省份 / 门店残留筛选，避免跨区残留形成假死 0 行空表
- if(k==='statRegion'){view.statRegion=v;view.statProvince='';view.statStore='';return render(true)}
- if(k==='statRange'||k==='statStore'||k==='statPos'){view[k]=v;return render(true)}
- if(k==='statBehindOnly'){view.statBehindOnly=el.checked;return render(true)}
- if(k==='statPplCare'){view.statPplCare=el.checked;return render(true)}
+ if(k==='statRegion'){view.statRegion=v;view.statProvince='';view.statStore='';view.stStorePg=1;view.stPplPg=1;return render(true)}
+ if(k==='statRange'||k==='statStore'||k==='statPos'||k==='statChannel'||k==='statStoreType'){view[k]=v;view.stProvPg=1;view.stStorePg=1;view.stPplPg=1;return render(true)}
+ if(k==='statBehindOnly'){view.statBehindOnly=el.checked;view.stStorePg=1;return render(true)}
+ if(k==='statPplCare'){view.statPplCare=el.checked;view.stPplPg=1;return render(true)}
+ if(String(k).endsWith('PgSize')&&String(k).startsWith('dr')){
+  view[k]=+v;view[k.replace(/Size$/,'')]=1
+  if(typeof refreshDocReadDrawer==='function')refreshDocReadDrawer()
+  return
+ }
  if(el.dataset.vehCell){const [mn,tn,key]=el.dataset.vehCell.split('|');updateVehSpecCell(mn,tn,key,el.value,false);return}
  if(el.dataset.vehSt){const [mn,tn,key]=el.dataset.vehSt.split('|');updateVehSpecCell(mn,tn,key,el.value,true);return}
  if(k==='wizPt'){
@@ -2057,8 +2198,12 @@ document.addEventListener('change',e=>{
    dw.hidden=!dup
    if(dup)dw.innerHTML=`<div class="between wrap" style="gap:8px"><span>⚠️ <b>${esc(dup.store)}</b> 已有在途辅导档案（${esc(dup.id)} · ${esc(dup.stage)}），建议直接进入原档案避免重复建档。</span>${btn('openCoachCase','一键进入现有档案 →','','light slim',dup.id)}</div>`
   }
-  const hitCity=people.find(p=>p[2]===v)?.[3]
-  if(citySel&&hitCity)citySel.value=hitCity
+  const inferredCity=v!=='__custom__'&&typeof storeCityInferred==='function'?storeCityInferred(v):''
+  const hitCity=inferredCity||people.find(p=>p[2]===v)?.[3]
+  if(citySel&&hitCity){
+   if(![...citySel.options].some(o=>o.value===hitCity))citySel.add(new Option(hitCity,hitCity))
+   citySel.value=hitCity
+  }
   return
  }
  if(k==='weakKpPick'){const subSel=$('#weakSubSel');if(subSel)subSel.innerHTML=kpSubOptionsHtml(v);return}
@@ -2166,6 +2311,7 @@ document.addEventListener('change',e=>{
   if(k==='prjFilter'){view.enQ='';view.enBatchSel=[];view.enBatchProj=v}
   return render(true)
  }
+ else if(['tplFilter','gran','m','pos'].includes(k)){view[k]=v;view.mgPg=1}
  else view[k]=v
  render(true)
 })
@@ -2215,6 +2361,18 @@ function showMatches(el){
  d.addEventListener('click',hideMatches)
  document.body.append(d)
 }
+document.addEventListener('compositionstart',e=>{if(['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(e.target?.dataset?.k))window.__treeImeComposing=true})
+document.addEventListener('compositionend',e=>{
+ const k=e.target?.dataset?.k
+ if(!['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(k))return
+ window.__treeImeComposing=false
+ const pos=e.target.selectionStart;view[k]=e.target.value
+ clearTimeout(window.__treeSearchTimer)
+ window.__treeSearchTimer=setTimeout(()=>{
+  render(true)
+  const next=$(`[data-k="${k}"]`);if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}
+ },150)
+})
 document.addEventListener('input',e=>{if(e.target.id=='search'&&!e.isComposing)showMatches(e.target)})
 document.addEventListener('compositionend',e=>{if(e.target.id=='search')showMatches(e.target)})
 document.addEventListener('focusin',e=>{if(e.target.id=='search')showMatches(e.target);else if(!e.target.closest('#matches'))hideMatches()})

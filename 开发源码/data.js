@@ -17,17 +17,78 @@ const CAR_TREE=[
  {id:'suv',name:'SUV 系列',items:[{v:'YU7',label:'小米 YU7'}]}
 ]
 const AREAS=['全国','上海','杭州','北京','深圳','广州','成都','西安']
-const REGION_LIST=['华东','华北','华南','西南','西北']
+const REGION_LIST=['华东','华北','华南','西南','西北','华中','东北']
+const PROVINCES_BY_REGION={
+ 华东:['上海市','江苏省','浙江省','安徽省','福建省','江西省','山东省'],
+ 华北:['北京市','天津市','河北省','山西省','内蒙古自治区'],
+ 华南:['广东省','广西壮族自治区','海南省'],
+ 西南:['重庆市','四川省','贵州省','云南省','西藏自治区'],
+ 西北:['陕西省','甘肃省','青海省','宁夏回族自治区','新疆维吾尔自治区'],
+ 华中:['河南省','湖北省','湖南省'],
+ 东北:['辽宁省','吉林省','黑龙江省']
+}
+const allRegions=()=>[...REGION_LIST]
+const provincesOfRegion=r=>PROVINCES_BY_REGION[r]?[...PROVINCES_BY_REGION[r]]:[]
 // 组织层级：大区 → 省份 → 城市 → 门店 → 岗位 → 人员
 const CITY_TO_PROVINCE={
  上海:'上海市',北京:'北京市',天津:'天津市',重庆:'重庆市',
- 杭州:'浙江省',宁波:'浙江省',温州:'浙江省',嘉兴:'浙江省',绍兴:'浙江省',
- 苏州:'江苏省',南京:'江苏省',无锡:'江苏省',常州:'江苏省',
- 深圳:'广东省',广州:'广东省',东莞:'广东省',佛山:'广东省',珠海:'广东省',
- 成都:'四川省',西安:'陕西省',武汉:'湖北省',长沙:'湖南省',郑州:'河南省',
- 青岛:'山东省',济南:'山东省',合肥:'安徽省',福州:'福建省',厦门:'福建省',
+ 杭州:'浙江省',宁波:'浙江省',温州:'浙江省',嘉兴:'浙江省',绍兴:'浙江省',金华:'浙江省',台州:'浙江省',湖州:'浙江省',
+ 苏州:'江苏省',南京:'江苏省',无锡:'江苏省',常州:'江苏省',南通:'江苏省',徐州:'江苏省',扬州:'江苏省',盐城:'江苏省',
+ 深圳:'广东省',广州:'广东省',东莞:'广东省',佛山:'广东省',珠海:'广东省',中山:'广东省',惠州:'广东省',江门:'广东省',
+ 成都:'四川省',绵阳:'四川省',德阳:'四川省',宜宾:'四川省',南充:'四川省',
+ 西安:'陕西省',咸阳:'陕西省',宝鸡:'陕西省',渭南:'陕西省',
+ 武汉:'湖北省',宜昌:'湖北省',襄阳:'湖北省',荆州:'湖北省',
+ 长沙:'湖南省',株洲:'湖南省',湘潭:'湖南省',衡阳:'湖南省',
+ 郑州:'河南省',洛阳:'河南省',南阳:'河南省',许昌:'河南省',
+ 青岛:'山东省',济南:'山东省',烟台:'山东省',潍坊:'山东省',临沂:'山东省',
+ 合肥:'安徽省',芜湖:'安徽省',蚌埠:'安徽省',安庆:'安徽省',
+ 福州:'福建省',厦门:'福建省',泉州:'福建省',漳州:'福建省',
+ 南昌:'江西省',赣州:'江西省',九江:'江西省',
+ 石家庄:'河北省',唐山:'河北省',保定:'河北省',廊坊:'河北省',
+ 太原:'山西省',大同:'山西省',运城:'山西省',
+ 呼和浩特:'内蒙古自治区',包头:'内蒙古自治区',鄂尔多斯:'内蒙古自治区',
+ 沈阳:'辽宁省',大连:'辽宁省',鞍山:'辽宁省',
+ 长春:'吉林省',吉林:'吉林省',
+ 哈尔滨:'黑龙江省',大庆:'黑龙江省',
+ 南宁:'广西壮族自治区',柳州:'广西壮族自治区',桂林:'广西壮族自治区',
+ 海口:'海南省',三亚:'海南省',
+ 贵阳:'贵州省',遵义:'贵州省',
+ 昆明:'云南省',大理:'云南省',曲靖:'云南省',
+ 兰州:'甘肃省',天水:'甘肃省',
+ 西宁:'青海省',银川:'宁夏回族自治区',乌鲁木齐:'新疆维吾尔自治区',拉萨:'西藏自治区',
  全国:'全国'
 }
+const STORE_TYPES={
+ experience:{label:'商超/旗舰体验店',short:'体验店'},
+ integrated:{label:'销交服综合中心',short:'销交服中心'},
+ delivery:{label:'交付中心',short:'交付中心'},
+ service:{label:'售后服务中心',short:'服务中心'},
+ bodyshop:{label:'钣喷中心',short:'钣喷中心'}
+}
+const STORE_CHANNELS={
+ direct:{label:'直营门店',short:'直营'},
+ authorized:{label:'授权经销',short:'授权'}
+}
+const STORE_STATUSES={
+ operating:{label:'在营',color:'teal'},
+ preparing:{label:'筹建',color:'orange'},
+ closed:{label:'闭店',color:'gray'}
+}
+const storeTypeLabel=t=>STORE_TYPES[t]?.label||t||'体验店'
+const storeTypeShort=t=>STORE_TYPES[t]?.short||t||'体验店'
+const channelLabel=c=>STORE_CHANNELS[c]?.label||c||'直营门店'
+const channelShort=c=>STORE_CHANNELS[c]?.short||c||'直营'
+const storeStatusLabel=s=>STORE_STATUSES[s]?.label||s||'在营'
+const DEFAULT_STORES=[
+ {code:'SH-JA-001',name:'上海静安体验店',region:'华东',province:'上海市',city:'上海',storeType:'experience',channel:'direct',status:'operating'},
+ {code:'HZ-BJ-002',name:'杭州滨江交付中心',region:'华东',province:'浙江省',city:'杭州',storeType:'delivery',channel:'direct',status:'operating'},
+ {code:'SH-PD-003',name:'上海浦东服务中心',region:'华东',province:'上海市',city:'上海',storeType:'service',channel:'direct',status:'operating'},
+ {code:'BJ-CY-004',name:'北京朝阳合生汇店',region:'华北',province:'北京市',city:'北京',storeType:'experience',channel:'direct',status:'operating'},
+ {code:'CD-TG-005',name:'成都太古里体验店',region:'西南',province:'四川省',city:'成都',storeType:'experience',channel:'direct',status:'operating'},
+ {code:'SH-TS-006',name:'华东技术支持中心',region:'华东',province:'上海市',city:'上海',storeType:'service',channel:'direct',status:'operating'},
+ {code:'BJ-CS-007',name:'全国线上客服中心',region:'华北',province:'北京市',city:'北京',storeType:'service',channel:'direct',status:'operating'}
+]
+const empIdFor=idx=>'MI-'+String(10001+(+idx||0))
 function cityToProvince(city,area){
  const c=String(city||'').trim()
  if(CITY_TO_PROVINCE[c])return CITY_TO_PROVINCE[c]
@@ -64,10 +125,21 @@ function personLabel(idx){
  const p=people[idx]
  return p?p.slice(0,3).join(' · '):''
 }
+function inferStoreCity(name){
+ const s=String(name||'').trim()
+ if(!s)return ''
+ const keys=Object.keys(CITY_TO_PROVINCE).filter(k=>k&&k!=='全国').sort((a,b)=>b.length-a.length)
+ return keys.find(k=>s.includes(k))||''
+}
 function storeMetaOf(store){
+ const list=(typeof db!=='undefined'&&Array.isArray(db?.stores))?db.stores:DEFAULT_STORES
+ const hit=list.find(x=>x.name===store)
+ if(hit)return {...hit,store:hit.name}
  const p=people.find(x=>x[2]===store)
- if(p)return {store,city:p[3]||'',province:personProvince(people.indexOf(p)),region:cityToRegion(p[3]||'')}
- return {store,city:'',province:'未分配省份',region:''}
+ if(p)return {store,name:store,city:p[3]||'',province:personProvince(people.indexOf(p)),region:cityToRegion(p[3]||''),storeType:'experience',channel:'direct',status:'operating'}
+ const inferredCity=inferStoreCity(store)
+ if(inferredCity)return {store,name:store,city:inferredCity,province:cityToProvince(inferredCity),region:typeof cityToRegion==='function'?cityToRegion(inferredCity):'',storeType:'experience',channel:'direct',status:'operating'}
+ return {store,name:store,city:'',province:'未分配省份',region:'',storeType:'experience',channel:'direct',status:'operating'}
 }
 const CUSTOMER_TYPES=['通用','个人本人','委托代办','单位企业']
 const SRC_TYPES=['总部直发','政策同步','飞书导入','PDF/课件解析','客服KBS同步','一线盲区沉淀']
@@ -900,6 +972,63 @@ function buildSeedViewLogs(docs=[],baseDate=today()){
  return [...byKey.values()].sort((a,b)=>String(b.at).localeCompare(String(a.at))).map((r,i)=>({...r,id:'VL-'+String(i+1).padStart(3,'0')}))
 }
 
+// 7 大能力域与 32 个小米汽车销交服标准知识点（保留 9 个既有演示 KP 原 ID，避让测试占用的 KP-P03）
+const KP_DOMAINS=[
+ '产品与人车家生态',
+ '零售接待与转化',
+ '试驾安全与辅助驾驶合规',
+ '商政、金融与渠道政策',
+ '交付、上牌与家充',
+ '售后、技术与备件',
+ '门店运营、带教与合规'
+]
+const KP_LEVELS={
+ redline:{label:'红线强控',short:'红线',color:'red'},
+ core:{label:'核心能力',short:'核心',color:'blue'},
+ elective:{label:'进阶选修',short:'进阶',color:'gray'}
+}
+const DEFAULT_XIAOMI_KPS=[
+ // ① 产品与人车家生态（P · 6 个，跳过 KP-P03）
+ {id:'KP-P01',name:'SU7 代际识别与续航选装口径',domain:'产品与人车家生态',bizLine:'销/通',scope:'准确区分第一代与新一代 SU7 参数及轮毂对续航的影响，不承诺实际续航',cars:['新一代 SU7','第一代 SU7'],positions:['零售顾问','试驾专员','DCC专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·题库·演练 全P0',owner:'产品营销部',subPoints:['一代/新一代配置混淆','20寸轮毂续航衰减口径','冬季低温续航异议应对','CLTC 标称与实测边界']},
+ {id:'KP-P02',name:'YU7 空间配置与 SU7 Ultra 选装口径',domain:'产品与人车家生态',bizLine:'销',scope:'掌握 YU7 家庭空间卖点及 Ultra 性能选装组合对续航/交付的影响',cars:['YU7','SU7 Ultra'],positions:['零售顾问','试驾专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P0，演练 P1',owner:'产品营销部',subPoints:['YU7 前备箱/空间场景讲车','Ultra 轮胎与碳翼续航组合','家庭选车竞品对比话术']},
+ {id:'KP-P04',name:'三电补能、800V 快充与冬季低温能耗',domain:'产品与人车家生态',bizLine:'销/服',scope:'说清高压平台充电条件、第三方桩兼容性及低温掉电原理与应对',cars:['全车系'],positions:['零售顾问','试驾专员','服务顾问'],storeTypes:['experience','integrated','service'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·QA P0，题库 P1',owner:'产品营销部',subPoints:['误将峰值功率当作全程平均功率','低温续航打折安抚缺失','未问清充电桩条件']},
+ {id:'KP-P05',name:'人车家全生态与 HyperOS 智能座舱',domain:'产品与人车家生态',bizLine:'销/交',scope:'演示手机/平板/米家设备无感互联及小爱语音边界，区分生态品牌兼容性',cars:['全车系'],positions:['零售顾问','试驾专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·演示课 P1',owner:'产品营销部',subPoints:['误承诺非小米手机支持全部独有功能','离车互联权限设置漏说明','隐私模式边界不清']},
+ {id:'KP-P06',name:'核心竞品矩阵对比与客观话术',domain:'产品与人车家生态',bizLine:'销',scope:'基于公开参数做客观价值对比，严禁贬损竞品或引用未经证实参数',cars:['全车系'],positions:['零售顾问','DCC专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:75,level:'elective',prepPriority:'QA·演练 P1',owner:'产品营销部',subPoints:['情绪化贬低竞品品牌','使用过期竞品售价/配置表','缺乏“需求→优势”转化句式']},
+ {id:'KP-P07',name:'多车系选配、颜色内饰与交付排产预期',domain:'产品与人车家生态',bizLine:'销/交',scope:'解释热门配置/选装对排产周期的影响，指导锁单前核对最终配置单',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['忽略特殊车漆/选装件延长交期','锁单后改配规则未提前告知','承诺固定提车周数']},
+ // ② 零售接待与转化（S · 4 个）
+ {id:'KP-S02',name:'留资 2H 首触与 DCC 邀约到店规范',domain:'零售接待与转化',bizLine:'销',scope:'规范线上线索 2 小时内首触流程、话术节奏与有效到店时段二选一',cars:['全车系'],positions:['DCC专员','零售顾问','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P0',owner:'产品营销部',subPoints:['超 2H 未首触或仅发微信不电话','开放式问“有空来看看吗”','战败线索归因失真']},
+ {id:'KP-S03',name:'展厅接待六步法与客户需求探寻',domain:'零售接待与转化',bizLine:'销',scope:'通过结构化探需锁定通勤里程、家充条件、家庭成员与决策周期',cars:['全车系'],positions:['零售顾问','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'课程·演练 P0',owner:'产品营销部',subPoints:['开场直接背参数不问需求','忽略同行家人（决策人）沟通','未留有效联系节点']},
+ {id:'KP-S04',name:'客户观望/异议处理与二访推进',domain:'零售接待与转化',bizLine:'销',scope:'面对“等改款/再看看/怕降价”等高频异议做共情与确定性价值对比',cars:['全车系'],positions:['零售顾问','DCC专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'QA·演练 P1',owner:'产品营销部',subPoints:['硬顶“绝对不会改款/降价”','未算当期权益与用车时间账','离店无明确下次跟进点']},
+ {id:'KP-S05',name:'订单全周期跟进与客户信息合规录入',domain:'零售接待与转化',bizLine:'销/交',scope:'准确完成小定/大定/锁单引导、客户档案脱敏录入与跨店跟进交接',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:85,level:'core',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['代客操作支付或留存验证码','个人微信私建客户资料未入 CRM','跨店抢单/归属纠纷']},
+ // ③ 试驾安全与辅助驾驶合规（T · 4 个）
+ {id:'KP-T01',name:'试驾安全核验与辅助驾驶答复红线',domain:'试驾安全与辅助驾驶合规',bizLine:'销/服',scope:'发车严格执行驾照原件三核一签，严禁将辅助驾驶表述为“自动驾驶/脱手”',cars:['全车系'],positions:['试驾专员','零售顾问','服务顾问'],storeTypes:['experience','integrated','service'],channelScope:'all',passScore:95,level:'redline',prepPriority:'全 4 维 P0（强控必签）',owner:'产品营销部',subPoints:['驾照原件三核一签把关','严禁说“自动驾驶/脱手”','报备路线与极限驾驶禁令','试驾邀约时段二选一']},
+ {id:'KP-T02',name:'试驾车日常整备、电量与安全装备点检',domain:'试驾安全与辅助驾驶合规',bizLine:'销',scope:'发车前完成胎压、电量、摄像头清洁、行车记录仪及急救安全包检查',cars:['全车系'],positions:['试驾专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·清单课 P0',owner:'产品营销部',subPoints:['试驾车电量低于安全线仍发车','智驾摄像头脏污未清洁','保险/临牌/备件超期未报备']},
+ {id:'KP-T03',name:'动态试驾场景演示与接管边界讲解',domain:'试驾安全与辅助驾驶合规',bizLine:'销',scope:'在合规报备路线内讲解加速/制动/静谧性与 HAD/APA 接管提示边界',cars:['全车系'],positions:['试驾专员','零售顾问'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'演练·题库 P0',owner:'产品营销部',subPoints:['高架/复杂路口未提前提醒接管边界','盲目演示高风险变道','忽略后排家人乘坐感受']},
+ {id:'KP-T04',name:'试驾突发事故、违章与紧急避险处置',domain:'试驾安全与辅助驾驶合规',bizLine:'销/通',scope:'试驾过程中发生刮擦/事故/违章时的人车安全优先、取证上报与客户安抚',cars:['全车系'],positions:['试驾专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['隐瞒轻微刮擦不走上报流程','现场与第三方争执升级','未第一时间保护客户并转主管']},
+ // ④ 商政、金融与渠道政策（C · 4 个，保留 KP-S01 原 ID）
+ {id:'KP-S01',name:'锁单权益、金融贴息与地补合规边界',domain:'商政、金融与渠道政策',bizLine:'销/交',scope:'核对订单实时条款、过期政策禁言拦截与地方补贴窗口期，严禁口头承诺叠加',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:90,level:'redline',prepPriority:'全 4 维 P0（强控必签）',owner:'产品营销部',subPoints:['过期金融政策禁言拦截','地补名额与开票窗口核对','改配对原权益/排期影响','客户观望等改款促单']},
+ {id:'KP-C01',name:'金融分期、以旧换新与旧车置换评估',domain:'商政、金融与渠道政策',bizLine:'销',scope:'讲清分期方案总成本（利率/手续费/提前还款）与旧车置换补贴链路',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:80,level:'core',prepPriority:'知识·QA P0',owner:'产品营销部',subPoints:['隐藏服务费或只报月供不报总息','旧车过户与新车开票先后顺序弄反','误报置换残值']},
+ {id:'KP-C02',name:'大客户/企业购车、税务与特殊主体政策',domain:'商政、金融与渠道政策',bizLine:'销/交',scope:'识别个人、委托代办、企业单位购车主体差异及对应权益互斥规则',cars:['全车系'],positions:['零售顾问','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:80,level:'core',prepPriority:'知识·题库 P1',owner:'产品营销部',subPoints:['个人权益误套用到企业订单','漏告知企业开票与公对公转账时效','缺授权委托书公证要求']},
+ {id:'KP-C03',name:'授权渠道合规、价格红线与禁止飞单',domain:'商政、金融与渠道政策',bizLine:'通',scope:'规范授权经销商/直营门店对外报价与权益透明，严禁私下返现或变相降价',cars:['全车系'],positions:['门店店长','零售顾问'],storeTypes:['experience','integrated','service','bodyshop'],channelScope:'split',passScore:95,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['口头承诺私下返现/送未授权精品','违规跨区窜货/飞单','使用未审核自制促销海报']},
+ // ⑤ 交付、上牌与家充（D · 5 个）
+ {id:'KP-D01',name:'新车交付六步验车与异常处理阻断',domain:'交付、上牌与家充',bizLine:'交',scope:'严格按六步法完成共同验车，发现缺件/漆面异议必须暂停签收并登记闭环',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:90,level:'redline',prepPriority:'全 4 维 P0',owner:'交付运营部',subPoints:['缺件/漆面异常暂停签收','本人/委托/单位资料区分','交付延期改约沟通口径']},
+ {id:'KP-D02',name:'App 数字钥匙开通与家充报装指引',domain:'交付、上牌与家充',bizLine:'交/服',scope:'规范车主本人操作数字钥匙授权（禁代收验证码）及家充勘察增容预期管理',cars:['全车系'],positions:['交付专员','服务顾问','客服专员'],storeTypes:['integrated','delivery','service'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P0',owner:'交付运营部',subPoints:['严禁代收验证码/替输密码','蓝牙与NFC钥匙类型区分','家充勘察与物业增容预期']},
+ {id:'KP-D03',name:'车辆上牌、临牌申领、保险与发票核对',domain:'交付、上牌与家充',bizLine:'交',scope:'指导车主完成购置税申报、临牌额度、交强/商业险生效及限牌城市指标核验',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·清单课 P0',owner:'交付运营部',subPoints:['发票抬头/证件号核对疏漏','临牌有效期及限行范围提醒缺失','保险未生效即放行发车']},
+ {id:'KP-D04',name:'交付延期、运损与退换车升级安抚',domain:'交付、上牌与家充',bizLine:'交',scope:'面对物流延期、PDI 运损或退换诉求时，落实“事实+方案+下次同步时间”',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:85,level:'core',prepPriority:'演练·QA P1',owner:'交付运营部',subPoints:['推诿工厂/物流无解决节点','私自承诺补偿金额或代步车额度','未及时升级交付主管']},
+ {id:'KP-D05',name:'PDI 整备检测与交付高峰排班协同',domain:'交付、上牌与家充',bizLine:'交',scope:'标准化执行车库 PDI 检查、充电至交付水位、配件装车及高峰期交车动线',cars:['全车系'],positions:['交付专员','技术专员'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P1',owner:'交付运营部',subPoints:['随车工具/充放电配件漏装','车辆软件未升至交付基线版本','批量交付期错峰预约混乱']},
+ // ⑥ 售后、技术与备件（A/B · 5 个）
+ {id:'KP-A01',name:'OTA 推送、座舱互联与远程控车排查',domain:'售后、技术与备件',bizLine:'服',scope:'区分版本发布与灰度推送差异，按三步法排查 App 离线、控车延迟与互联故障',cars:['全车系'],positions:['服务顾问','客服专员'],storeTypes:['integrated','service'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库·演练 P0',owner:'服务支持部',subPoints:['OTA 灰度推送不承诺日期','App 离线弱网排查三步法','跨品牌手机互联边界']},
+ {id:'KP-B01',name:'备件加急调拨与三包索赔协同',domain:'售后、技术与备件',bizLine:'服',scope:'规范 DMS 更新备件 ETA 与超 24H 延误预警，识别三包退换临界天数节点',cars:['全车系'],positions:['备件专员','服务顾问'],storeTypes:['integrated','service','bodyshop'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·题库 P0',owner:'服务支持部',subPoints:['超 24H 延误提前预警协同','严禁无物流支撑承诺到货日','临近三包天数节点上报']},
+ {id:'KP-A02',name:'售后接待环检、工单报价与一次修复',domain:'售后、技术与备件',bizLine:'服',scope:'执行接车环检拍照留痕、预估工时/费用确认与完工质检回访，防追加费用纠纷',cars:['全车系'],positions:['服务顾问','技术专员'],storeTypes:['integrated','service'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P1',owner:'服务支持部',subPoints:['环检漏拍原有划痕引发赔付争议','未经客户确认擅自增项','交车前未做故障复测']},
+ {id:'KP-A03',name:'高压电安全、维修工位与钣喷 EHS 环保',domain:'售后、技术与备件',bizLine:'服',scope:'遵守新能源高压下电/绝缘防护/上锁挂牌及钣喷危废收集存储环保规范',cars:['全车系'],positions:['技术专员','备件专员','门店店长'],storeTypes:['service','bodyshop'],channelScope:'all',passScore:95,level:'redline',prepPriority:'知识·必签·实操 P0',owner:'服务支持部',subPoints:['未按规断电验电即作业','防护具穿戴不全','废机油/废电池/漆渣混放未入危废台账']},
+ {id:'KP-A04',name:'道路救援、事故定损与保险理赔协同',domain:'售后、技术与备件',bizLine:'服',scope:'规范客户事故报案引导、拖车安全（新能源禁拖行要求）与理赔定损资料闭环',cars:['全车系'],positions:['服务顾问','客服专员'],storeTypes:['integrated','service','bodyshop'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·QA P1',owner:'服务支持部',subPoints:['误导客户普通牵引硬拖损伤电机','漏告知官方道路救援热线与权益','拆检报价与定损差异未同步']},
+ // ⑦ 门店运营、带教与合规（O · 4 个）
+ {id:'KP-O01',name:'门店晨会带教与知识纠错治理',domain:'门店运营、带教与合规',bizLine:'通/管',scope:'执行每日 10 分钟晨会宣贯、60 秒对练（不点名考核）及一线知识盲区闭环提报',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·课程 P0',owner:'总部运营部',subPoints:['晨会 10 分钟不点名考核','公共群客户隐私脱敏规范','盲区/错题闭环提报']},
+ {id:'KP-O02',name:'新媒体蓝V、线上口碑与舆情升级',domain:'门店运营、带教与合规',bizLine:'通/管',scope:'规范门店抖音/小红书蓝V认证与留资合规，及时处理高德/百度差评与舆情升级',cars:['全车系'],positions:['门店店长','零售顾问'],storeTypes:['experience','integrated','delivery','service'],channelScope:'split',passScore:85,level:'core',prepPriority:'知识·QA P1',owner:'总部运营部',subPoints:['员工用个人号冒充官方号发布未审内容','评论区硬刚差评引发二次舆情','未按时限上报公关/总部']},
+ {id:'KP-O03',name:'30 天入店辅导与门店红黑榜复盘',domain:'门店运营、带教与合规',bizLine:'管',scope:'掌握摸底诊断、定整改项（PDCA）、30 天陪跑与结项汇报方法，区分门店业态',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:75,level:'elective',prepPriority:'课程·模板 P1',owner:'总部运营部',subPoints:['跳过摸底直接套通用模板整改','整改项无责任人/无验收日期','给交付/服务店套销售体检项']},
+ {id:'KP-O04',name:'客户隐私保护、信息安全与飞书合规',domain:'门店运营、带教与合规',bizLine:'通',scope:'严守 PII（手机号/身份证/车架号）最小化采集与脱敏规范，严禁外泄内部文档',cars:['全车系'],positions:ALL_POS_NAMES,storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['截图将内部密级/红线备注发客户','表格存完整车架号/身份证发公共群','离职人员账号未回收']}
+]
+
 function initial(){
  const docs=seeds.map(([id,d,type,title,m,v,hits,tags,answer,steps,say,ref,end='',area='全国'],i)=>{
   const e=SEED_ENRICH[id]||{}
@@ -948,18 +1077,8 @@ function initial(){
   {id:3,doc:0,v:'',kind:'搜问盲区',msg:'客户问 YU7 后排放倒尺寸能不能放露营床垫？目前搜不到具体口径。',by:'成都太古里店 · 零售顾问',pos:'零售顾问',region:'成都',hits:7,state:'待受理',date:'2026-12-14'}
  ]
 
- // 知识点体系（KP：主知识点保持粗中粒度用于聚合，subPoints 维护 3~4 个高频易错细项用于入店辅导精准落点）
- const kps=[
-  {id:'KP-P01',name:'SU7 代际识别与续航选装口径',domain:'产品与车型',cars:['新一代 SU7','第一代 SU7'],positions:['零售顾问','试驾专员','DCC专员'],owner:'产品营销部',passScore:80,subPoints:['一代/新一代配置混淆','20寸轮毂续航衰减口径','冬季低温续航异议应对','CLTC 标称与实测边界']},
-  {id:'KP-P02',name:'YU7 空间配置与 SU7 Ultra 选装口径',domain:'产品与车型',cars:['YU7','SU7 Ultra'],positions:['零售顾问','试驾专员'],owner:'产品营销部',passScore:80,subPoints:['YU7 前备箱/空间场景讲车','Ultra 轮胎与碳翼续航组合','家庭选车竞品对比话术']},
-  {id:'KP-S01',name:'锁单权益、金融贴息与地补合规边界',domain:'销售与商政',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],owner:'产品营销部',passScore:85,subPoints:['过期金融政策禁言拦截','地补名额与开票窗口核对','改配对原权益/排期影响','客户观望等改款促单']},
-  {id:'KP-T01',name:'试驾安全核验与辅助驾驶答复红线',domain:'销售与商政',cars:['全车系'],positions:['试驾专员','零售顾问','服务顾问'],owner:'产品营销部',passScore:90,subPoints:['驾照原件三核一签把关','严禁说“自动驾驶/脱手”','报备路线与极限驾驶禁令','试驾邀约时段二选一']},
-  {id:'KP-D01',name:'新车交付六步验车与异常处理阻断',domain:'交付与上牌',cars:['全车系'],positions:['交付专员','门店店长'],owner:'交付运营部',passScore:85,subPoints:['缺件/漆面异常暂停签收','本人/委托/单位资料区分','交付延期改约沟通口径']},
-  {id:'KP-D02',name:'App 数字钥匙开通与家充报装指引',domain:'交付与上牌',cars:['全车系'],positions:['交付专员','服务顾问','客服专员'],owner:'交付运营部',passScore:80,subPoints:['严禁代收验证码/替输密码','蓝牙与NFC钥匙类型区分','家充勘察与物业增容预期']},
-  {id:'KP-A01',name:'OTA 推送、座舱互联与远程控车排查',domain:'售后与备件',cars:['全车系'],positions:['服务顾问','客服专员'],owner:'服务支持部',passScore:80,subPoints:['OTA 灰度推送不承诺日期','App 离线弱网排查三步法','跨品牌手机互联边界']},
-  {id:'KP-B01',name:'备件加急调拨与三包索赔协同',domain:'售后与备件',cars:['全车系'],positions:['备件专员','服务顾问'],owner:'服务支持部',passScore:80,subPoints:['超 24H 延误提前预警协同','严禁无物流支撑承诺到货日','临近三包天数节点上报']},
-  {id:'KP-O01',name:'门店晨会带教与知识纠错治理',domain:'运营与合规',cars:['全车系'],positions:['门店店长'],owner:'总部运营部',passScore:80,subPoints:['晨会 10 分钟不点名考核','公共群客户隐私脱敏规范','盲区/错题闭环提报']}
- ]
+ // 知识点体系：引用模块级 7 大能力域 × 32 个标准知识点
+ const kps=structuredClone(DEFAULT_XIAOMI_KPS)
 
  // V6 课题池（发现问题 -> 评估采纳 -> 补库 / 转学习项目 -> 闭环）
  const topicsPool=[
@@ -1242,7 +1361,7 @@ function initial(){
   searchEval:structuredClone(DEFAULT_SEARCH_EVAL),
   taskRules:structuredClone(DEFAULT_TASK_RULES),
   changeEvents:[],
-  docs,review,tickets,kps,topicsPool,signoffs,signLogs,projects,enrollments,storeCoaching:storeCoaching.map(x=>({...x,province:cityToProvince(x.city)})),storeCases:storeCases.map(x=>({...x,province:cityToProvince(x.city)})),diagQuestions,readiness,mistakes,drills,remedials,indicators,evalDims,fieldScores,personWeakNotes:{},
+  docs,review,tickets,kps,stores:structuredClone(DEFAULT_STORES),topicsPool,signoffs,signLogs,projects,enrollments,storeCoaching:storeCoaching.map(x=>({...x,province:cityToProvince(x.city)})),storeCases:storeCases.map(x=>({...x,province:cityToProvince(x.city)})),diagQuestions,readiness,mistakes,drills,remedials,indicators,evalDims,fieldScores,personWeakNotes:{},
   viewLogs:buildSeedViewLogs(docs),
   viewLogsSeeded:true,
   orgProvinceMap:Object.fromEntries(people.filter(p=>p[2]&&p[5]).map(p=>[p[2],p[5]])),
@@ -1660,6 +1779,39 @@ function ensureWorkspaceProvinces(d){
  return d
 }
 
+function ensureDefaultStores(d){
+ if(!d||typeof d!=='object')return d
+ if(!Array.isArray(d.stores)||!d.stores.length){
+  d.stores=structuredClone(DEFAULT_STORES)
+  return d
+ }
+ const seen=new Set(d.stores.map(s=>s?.name).filter(Boolean))
+ DEFAULT_STORES.forEach(s=>{if(!seen.has(s.name))d.stores.push(structuredClone(s))})
+ return d
+}
+function ensureXiaomiKpsCompat(d){
+ if(!d||typeof d!=='object')return d
+ if(!Array.isArray(d.kps))d.kps=[]
+ const OLD_KP_DOMAINS=new Set(['产品与车型','销售与商政','交付与上牌','售后与备件','运营与合规','门店运营'])
+ const byId=new Map(d.kps.map(k=>[k?.id,k]))
+ DEFAULT_XIAOMI_KPS.forEach(std=>{
+  if(byId.has(std.id)){
+   // 无损补充新元数据字段，绝不覆盖用户已改过的名称/达标线/细项等字段
+   const cur=byId.get(std.id)
+   // O1：旧工作区 9 个既有 KP 仍为旧 5 域默认名时，按原 ID 平滑映射到新 7 大域；用户自定义域名保持不动
+   if(cur.domain===undefined||cur.domain===''||OLD_KP_DOMAINS.has(cur.domain))cur.domain=std.domain
+   if(cur.bizLine===undefined)cur.bizLine=std.bizLine
+   if(cur.scope===undefined)cur.scope=std.scope
+   if(!Array.isArray(cur.storeTypes))cur.storeTypes=[...std.storeTypes]
+   if(cur.channelScope===undefined)cur.channelScope=std.channelScope
+   if(cur.level===undefined)cur.level=std.level
+   if(cur.prepPriority===undefined)cur.prepPriority=std.prepPriority
+  }else{
+   d.kps.push(structuredClone(std))
+  }
+ })
+ return d
+}
 function syncDictDefaults(d){
  d.dicts||=structuredClone(DEFAULT_DICTS)
  Object.entries(DEFAULT_DICTS).forEach(([k,v])=>{
@@ -1679,6 +1831,8 @@ function syncDictDefaults(d){
   DEFAULT_COMMODITY_CATALOG.forEach(item=>{if(!seenSpu.has(item.spuCode))d.commodityCatalog.push(structuredClone(item))})
  }
  if(!Array.isArray(d.viewLogs))d.viewLogs=[]
+ ensureDefaultStores(d)
+ ensureXiaomiKpsCompat(d)
  ensureWorkspaceProvinces(d)
 }
 
@@ -1715,6 +1869,7 @@ function migrateWorkspace(d){
   kps:Array.isArray(d.kps)?d.kps.length:0,
   classes:Array.isArray(d.classes)?d.classes.length:0
  }
+ const beforeKpIds=Array.isArray(d.kps)?d.kps.map(k=>k?.id).filter(Boolean):[]
  try{
   if(!embedded){
    try{localStorage.setItem(primaryKey+'.bak.v7',snapshot)}catch{}
@@ -1749,7 +1904,10 @@ function migrateWorkspace(d){
    kps:Array.isArray(d.kps)?d.kps.length:0,
    classes:Array.isArray(d.classes)?d.classes.length:0
   }
-  if(afterCounts.docs!==beforeCounts.docs||afterCounts.vehicles!==beforeCounts.vehicles||afterCounts.kps!==beforeCounts.kps||afterCounts.classes!==beforeCounts.classes){
+  // R1：KP 允许迁移幂等补齐标准库（9→32），但绝不允许减少或丢失任何原有 KP ID
+  const afterKpIdSet=new Set((Array.isArray(d.kps)?d.kps:[]).map(k=>k?.id).filter(Boolean))
+  const kpLost=beforeKpIds.some(id=>!afterKpIdSet.has(id))
+  if(afterCounts.docs!==beforeCounts.docs||afterCounts.vehicles!==beforeCounts.vehicles||afterCounts.kps<beforeCounts.kps||kpLost||afterCounts.classes!==beforeCounts.classes){
    throw new Error('migration count mismatch')
   }
   d.schemaVersion=8

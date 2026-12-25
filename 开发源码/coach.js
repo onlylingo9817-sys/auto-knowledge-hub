@@ -36,9 +36,25 @@ function coachCard(s){
  return `<section class="panel"><div class="between"><i class="tile ${palette[Math.abs(allDrills().indexOf(s))%palette.length]}">${ic(s.icon||'messages-square',23)}</i><div class="row" style="gap:5px">${tag(s.label,'orange')}${(s.kps||[]).map(k=>tag(k,'purple')).join('')}${s.featured?tag('推荐','blue'):''}</div></div><h3 class="spacing" style="margin-bottom:6px">${esc(s.title)}</h3><p class="muted">${esc(s.role)}</p><p class="muted">${s.turns.length} 轮对话 · KB-${s.k} v${esc(a?.v||'-')}</p>${ready?btn('startCoach',draft?.answers?.length?'继续演练':'开始演练','circle-play','light full spacing',s.id):'<p class="warn">来源变更，演练脚本待复核</p>'}</section>`
 }
 function coachHistory(teacher=false){
- const list=coaching().filter(r=>teacher?r.shared:r.person==db.person)
- if(!list.length)return '<p class="muted">'+(teacher?'学员主动提交的演练会出现在这里。':'完成演练后可回看复盘，并选择提交给店长点评。')+'</p>'
- return list.map(r=>{const s=drillById(r.drillId)||allDrills()[r.i];return `<div class="record"><div><b>${people[r.person][0]} · ${esc(s?.title||'情景演练')}</b><p>${r.date} · v${esc(r.v)} · ${r.reply?'已点评':r.shared?'待点评':'个人练习'}</p></div>${btn('recordCoach',teacher&&!r.reply?'点评':'查看记录','messages-square','outline slim',r.id+'-'+(teacher?1:0))}</div>`}).join('')
+ const baseList=coaching().filter(r=>{
+  if(!teacher)return r.person==db.person
+  if(!r.shared)return false
+  if(typeof canCoachManage==='function'&&!canCoachManage())return false
+  return typeof personInScope==='function'?personInScope(r.person):true
+ })
+ if(!baseList.length)return '<p class="muted">'+(teacher?'学员主动提交的演练会出现在这里。':'完成演练后可回看复盘，并选择提交给店长点评。')+'</p>'
+ const stF=teacher?(view.chStatus||'全部'):'全部'
+ const storeF=teacher?(view.chStore||'全部'):'全部'
+ const stores=teacher?['全部',...new Set(baseList.map(r=>people[r.person]?.[2]).filter(Boolean))]:[]
+ const list=baseList.filter(r=>{
+  const st=r.reply?'已点评':r.shared?'待点评':'个人练习'
+  if(stF!=='全部'&&st!==stF)return false
+  if(storeF!=='全部'&&(people[r.person]?.[2]||'')!==storeF)return false
+  return true
+ })
+ const pg=paginate(list,teacher?'chPg':'myChPg',10)
+ const filterBar=teacher?`<div class="row wrap" style="gap:8px;margin-bottom:10px">${pick('chStore',stores,storeF,'门店筛选')}${pick('chStatus',['全部','待点评','已点评'],stF,'点评状态')}<small class="muted">共 ${list.length} 条</small></div>`:''
+ return filterBar+(pg.slice.length?pg.slice.map(r=>{const s=drillById(r.drillId)||allDrills()[r.i];return `<div class="record"><div><b>${esc(people[r.person]?.[0]||'学员')} · ${esc(s?.title||'情景演练')}</b><p>${esc(people[r.person]?.[2]||'')} · ${r.date} · v${esc(r.v)} · ${r.reply?'已点评':r.shared?'待点评':'个人练习'}</p></div>${btn('recordCoach',teacher&&!r.reply?'点评':'查看记录','messages-square','outline slim',r.id+'-'+(teacher?1:0))}</div>`}).join('')+pg.barHtml:'<p class="muted">当前筛选暂无演练记录。</p>')
 }
 function coachingPage(){
  const id=view.session,did=view.drillId,s=drillById(did),r=db.sessions?.[id]
@@ -107,6 +123,7 @@ function submitCoach(f){
 function recordCoach(id,teacher){
  const r=coaching().find(x=>x.id==id),s=drillById(r?.drillId)||allDrills()[r?.i]
  if(!r||!s)return toast('演练记录不存在')
+ if(teacher&&(!canCoachManage()||(typeof personInScope==='function'&&!personInScope(r.person))))return toast('仅可查看当前管理范围内学员的演练')
  if(!availableCase(s)||s.v!==r.v)return openModal('历史演练',tag('依据已变化，仅保留历史成绩')+'<p>'+esc(r.date)+' · v'+esc(r.v)+'</p>')
  const notes=s.turns.map(([q,points,example],i)=>{
   const text=r.answers[i]||''
@@ -117,6 +134,8 @@ function recordCoach(id,teacher){
 }
 function coachReply(f){
  const r=coaching().find(x=>x.id==f.id)
- if(!f.reply.trim())return toast('请填写带教意见')
- r.reply=f.reply.trim();notify(people[r.person][0]+' 的演练已收到店长点评',null,'coach');closeModal();render(true);toast('点评已保存')
+ if(!r)return toast('演练记录不存在')
+ if(!canCoachManage()||(typeof personInScope==='function'&&!personInScope(r.person)))return toast('仅可点评当前管理范围内学员的演练')
+ if(!String(f.reply||'').trim())return toast('请填写带教意见')
+ r.reply=String(f.reply).trim();notify(people[r.person][0]+' 的演练已收到店长点评',null,'coach');closeModal();render(true);toast('点评已保存')
 }

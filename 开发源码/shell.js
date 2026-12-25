@@ -234,7 +234,10 @@ function nav(p,extra={},replace=false){
  }
  if(view.p==='edit'&&view.data?.id&&typeof releaseMyEditLock==='function')releaseMyEditLock(view.data.id)
  $('#toast').classList.remove('on');if(!replace&&view.p!='edit'){stack.push({...view,y:scrollY});if(stack.length>30)stack.shift()}
- view={p,...extra};more=false;dirty=false;closeModal();render()
+ // F4：跨页保留统一组织范围态，确保学情 / 入店辅导 / 学习项目口径一致
+ const scopeState={}
+ for(const k of ['regScope','scopeChannel','scopeStoreType'])if(view[k]!==undefined)scopeState[k]=view[k]
+ view={...scopeState,p,...extra};more=false;dirty=false;closeModal();render()
 }
 function back(){
  if(!allowLeave())return
@@ -281,7 +284,9 @@ function managerCockpitHtml(){
  if(typeof ensureCoachData==='function')ensureCoachData()
  const mgrIdx=roles.manager?.[2]??db.person
  const mgr=people[mgrIdx]||current()
- const myStore=mgr[2]||'上海静安体验店'
+ const mgrStores=typeof managerStores==='function'?managerStores():[]
+ const myStore=(view.mgrActiveStore&&mgrStores.includes(view.mgrActiveStore))?view.mgrActiveStore:(typeof managerStore==='function'?managerStore():(mgr[2]||''))
+ const mgrStoreSwitch=mgrStores.length>1?`<select data-k="mgrActiveStore" aria-label="切换管理门店">${mgrStores.map(st=>`<option value="${esc(st)}" ${st===myStore?'selected':''}>${esc(st)}</option>`).join('')}</select>`:tag(myStore||'未分配门店','blue')
  const storeStaff=people.map((p,idx)=>({p,idx})).filter(({p})=>p[2]===myStore&&p[1]!=='总部运营'&&p[1]!=='区域培训老师')
  const frontline=storeStaff.filter(({p})=>p[1]!=='门店店长')
 
@@ -329,7 +334,7 @@ function managerCockpitHtml(){
    <div class="row wrap" style="gap:8px">
     ${ic('building-2',19,'blueText')}
     <b>本店今日驾驶舱</b>
-    ${tag(myStore,'blue')}
+    ${mgrStoreSwitch}
     <small class="muted">店长 ${esc(mgr[0])} · 本店在编 ${storeStaff.length} 人 · 每日必看 3 件事</small>
    </div>
    <div class="row wrap" style="gap:6px">

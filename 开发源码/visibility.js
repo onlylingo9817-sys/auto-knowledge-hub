@@ -13,8 +13,25 @@ const roles={
  support:['客服专员','L2 专业维护 · 客服专属资料与会商演练（总部默认不可读）',5,'L2','客服专员']
 }
 const scopeNames={staff:'全体员工',tech:'仅技术',support:'仅客服',joint:'技术与客服',manager:'仅店长与总部'}
-const CITY_TO_REGION={上海:'华东',杭州:'华东',苏州:'华东',南京:'华东',北京:'华北',天津:'华北',深圳:'华南',广州:'华南',成都:'西南',西安:'西北',全国:'全国'}
-const cityToRegion=c=>CITY_TO_REGION[c]||(REGION_LIST.includes(c)?c:'')
+const CITY_TO_REGION={
+ 上海:'华东',上海市:'华东',杭州:'华东',浙江省:'华东',宁波:'华东',温州:'华东',嘉兴:'华东',绍兴:'华东',金华:'华东',台州:'华东',湖州:'华东',
+ 苏州:'华东',南京:'华东',江苏省:'华东',无锡:'华东',常州:'华东',南通:'华东',徐州:'华东',扬州:'华东',盐城:'华东',
+ 合肥:'华东',安徽省:'华东',芜湖:'华东',福州:'华东',厦门:'华东',泉州:'华东',福建省:'华东',南昌:'华东',江西省:'华东',青岛:'华东',济南:'华东',山东省:'华东',
+ 北京:'华北',北京市:'华北',天津:'华北',天津市:'华北',石家庄:'华北',唐山:'华北',保定:'华北',河北省:'华北',太原:'华北',山西省:'华北',呼和浩特:'华北',内蒙古自治区:'华北',
+ 深圳:'华南',广州:'华南',东莞:'华南',佛山:'华南',珠海:'华南',中山:'华南',惠州:'华南',广东省:'华南',南宁:'华南',柳州:'华南',桂林:'华南',广西壮族自治区:'华南',海口:'华南',三亚:'华南',海南省:'华南',
+ 成都:'西南',四川省:'西南',绵阳:'西南',重庆:'西南',重庆市:'西南',贵阳:'西南',遵义:'西南',贵州省:'西南',昆明:'西南',云南省:'西南',拉萨:'西南',西藏自治区:'西南',
+ 西安:'西北',陕西省:'西北',咸阳:'西北',兰州:'西北',甘肃省:'西北',西宁:'西北',青海省:'西北',银川:'西北',宁夏回族自治区:'西北',乌鲁木齐:'西北',新疆维吾尔自治区:'西北',
+ 武汉:'华中',湖北省:'华中',宜昌:'华中',长沙:'华中',湖南省:'华中',郑州:'华中',河南省:'华中',洛阳:'华中',
+ 沈阳:'东北',大连:'东北',辽宁省:'东北',长春:'东北',吉林省:'东北',哈尔滨:'东北',黑龙江省:'东北',
+ 全国:'全国'
+}
+const cityToRegion=c=>{
+ const s=String(c||'').trim()
+ if(CITY_TO_REGION[s])return CITY_TO_REGION[s]
+ if(REGION_LIST.includes(s))return s
+ if(typeof CITY_TO_PROVINCE!=='undefined'&&CITY_TO_PROVINCE[s]&&CITY_TO_REGION[CITY_TO_PROVINCE[s]])return CITY_TO_REGION[CITY_TO_PROVINCE[s]]
+ return ''
+}
 const whoAmI=()=>db.actor||'hq'
 const isHQ=()=>whoAmI()=='hq'
 const isRegional=()=>whoAmI()=='regional'
@@ -26,6 +43,24 @@ const canCoachManage=()=>isHQ()||isManager()||isRegional()
 const canApproveEnroll=()=>isHQ()||isManager()||isRegional()
 const myPosName=()=>roles[whoAmI()]?.[4]||'零售顾问'
 const activeRegionScope=()=>isRegional()?myRegion():(view.regScope||'全国')
+const activeChannelScope=()=>isHQ()?(view.scopeChannel||'全部'):'全部'
+const activeStoreTypeScope=()=>isHQ()?(view.scopeStoreType||'全部'):'全部'
+function managerStores(){
+ const idx=roles.manager?.[2]??db.person
+ const primary=people[idx]?.[2]||''
+ const extras=Array.isArray(roles.manager?.[6])?roles.manager[6]:[]
+ return [...new Set([primary,...extras].filter(Boolean))]
+}
+function actorScopeDescriptor(actor=whoAmI()){
+ const info=roles[actor]
+ if(!info)return {level:'none',regions:[],provinces:[],stores:[],channels:[],label:'未授权'}
+ if(actor==='hq')return {level:'hq',regions:[...REGION_LIST],provinces:['全国'],stores:['全部门店'],channels:['direct','authorized'],label:'全国 · 全渠道'}
+ if(actor==='regional'){const rg=info[5]||'';return {level:'regional',regions:rg?[rg]:[],provinces:typeof provincesOfRegion==='function'?provincesOfRegion(rg):[],stores:['本大区门店'],channels:['direct','authorized'],label:rg?rg+'大区':'未分配大区'}}
+ if(actor==='manager'){const sts=managerStores();return {level:'manager',regions:[],provinces:[],stores:sts,channels:['direct','authorized'],label:sts.length>1?`多店管理（${sts.length} 家）`:`单店（${sts[0]||'未分配'}）`}}
+ if(['tech','support'].includes(actor))return {level:'expert',regions:[],provinces:[],stores:[],channels:['direct','authorized'],label:'专业密级 · 仅省/店聚合'}
+ const pIdx=info[2],st=people[pIdx]?.[2]||''
+ return {level:'frontline',regions:[],provinces:[],stores:st?[st]:[],channels:['direct','authorized'],label:'本人 / 所属门店'}
+}
 const regionMatch=(cityOrArea,scope=activeRegionScope())=>{
  if(!scope||scope==='全国')return true
  if(!cityOrArea||cityOrArea==='全国')return true
@@ -33,18 +68,90 @@ const regionMatch=(cityOrArea,scope=activeRegionScope())=>{
 }
 const personInScope=idx=>{
  const p=people[idx];if(!p)return false
+ // 店长仅可操作/查看本店人员（多店店长支持 managerStores 全部管理门店）
+ if(isManager()&&!managerStores().includes(p[2]))return false
  const sc=activeRegionScope()
- return sc==='全国'||regionMatch(p[3],sc)
+ if(!(sc==='全国'||regionMatch(p[3],sc)))return false
+ const ch=activeChannelScope(),st=activeStoreTypeScope()
+ if(ch!=='全部'||st!=='全部'){
+  const sm=typeof storeMetaOf==='function'?storeMetaOf(p[2]):{channel:'direct',storeType:'experience'}
+  if(ch!=='全部'&&sm.channel!==ch)return false
+  if(st!=='全部'&&sm.storeType!==st)return false
+ }
+ return true
 }
-const enrollmentInScope=e=>!!e&&regionMatch(e.city||people[e.person]?.[3],activeRegionScope())
+const enrollmentInScope=e=>{
+ if(!e)return false
+ if(!regionMatch(e.city||people[e.person]?.[3],activeRegionScope()))return false
+ const ch=activeChannelScope(),st=activeStoreTypeScope()
+ if(ch!=='全部'||st!=='全部'){
+  const store=people[e.person]?.[2]||e.store||''
+  const sm=typeof storeMetaOf==='function'?storeMetaOf(store):{channel:'direct',storeType:'experience'}
+  if(ch!=='全部'&&sm.channel!==ch)return false
+  if(st!=='全部'&&sm.storeType!==st)return false
+ }
+ return true
+}
 const canViewEnrollmentPrivacy=()=>!isExpert()
+// 门店归属范围（入店辅导/新建档案/随手观察写入校验）：manager 限本店、regional 限本大区，hq 叠加统一范围条口径
+const coachStoreInScope=store=>{
+ const st=String(store||'').trim()
+ if(!st)return false
+ if(isManager())return managerStores().includes(st)
+ const sm=typeof storeMetaOf==='function'?storeMetaOf(st):{region:'',channel:'direct',storeType:'experience'}
+ if(isRegional()){
+  const rg=myRegion()
+  if(!rg)return false
+  if(sm.region)return regionMatch(sm.region,rg)
+  const hit=Object.keys(typeof CITY_TO_REGION!=='undefined'?CITY_TO_REGION:{}).find(c=>st.includes(c))
+  return !!hit&&regionMatch(hit,rg)
+ }
+ const rg=typeof activeRegionScope==='function'?activeRegionScope():'全国'
+ if(rg&&rg!=='全国'){
+  if(sm.region){if(!regionMatch(sm.region,rg))return false}
+  else{
+   const hit=Object.keys(typeof CITY_TO_REGION!=='undefined'?CITY_TO_REGION:{}).find(c=>st.includes(c))
+   if(!hit||!regionMatch(hit,rg))return false
+  }
+ }
+ const ch=typeof activeChannelScope==='function'?activeChannelScope():'全部'
+ const stp=typeof activeStoreTypeScope==='function'?activeStoreTypeScope():'全部'
+ if(ch&&ch!=='全部'&&sm.channel!==ch)return false
+ if(stp&&stp!=='全部'&&sm.storeType!==stp)return false
+ return true
+}
+// 根据门店名称推断城市（优先主数据/人员门店，其次城市关键词），避免自定义/新门店保存成旧城市
+const storeCityInferred=store=>{
+ const st=String(store||'').trim()
+ if(!st)return ''
+ const sm=typeof storeMetaOf==='function'?storeMetaOf(st):null
+ if(sm?.city)return sm.city
+ const hit=typeof people!=='undefined'?people.find(p=>p[2]===st&&p[3]):null
+ if(hit)return hit[3]
+ const keys=Object.keys(typeof CITY_TO_PROVINCE!=='undefined'?CITY_TO_PROVINCE:{}).filter(k=>k&&k!=='全国').sort((a,b)=>b.length-a.length)
+ return keys.find(k=>st.includes(k))||''
+}
 const coachingInScope=s=>{
  if(!s)return false
+ const store=String(s.store||'').trim()
+ // R3：region / manager（以及总部范围条）统一按门店归属判定，忽略可能被脏写的 s.city
+ if(typeof coachStoreInScope==='function')return coachStoreInScope(store)
  const sc=activeRegionScope()
- if(sc==='全国')return true
- if(s.city)return regionMatch(s.city,sc)
- const hit=people.find(p=>p[2]===s.store||(s.target&&s.target.includes(p[0])))
- return hit?regionMatch(hit[3],sc):(s.store||'').includes(sc)
+ if(sc!=='全国'){
+  if(s.city){if(!regionMatch(s.city,sc))return false}
+  else{
+   const hit=people.find(p=>p[2]===store||(s.target&&s.target.includes(p[0])))
+   if(hit){if(!regionMatch(hit[3],sc))return false}
+   else if(!store.includes(sc))return false
+  }
+ }
+ const ch=activeChannelScope(),st=activeStoreTypeScope()
+ if(ch!=='全部'||st!=='全部'){
+  const sm=typeof storeMetaOf==='function'?storeMetaOf(store):{channel:'direct',storeType:'experience'}
+  if(ch!=='全部'&&sm.channel!==ch)return false
+  if(st!=='全部'&&sm.storeType!==st)return false
+ }
+ return true
 }
 const ticketInScope=t=>{
  if(!t)return false
@@ -52,10 +159,12 @@ const ticketInScope=t=>{
  return sc==='全国'||regionMatch(t.region,sc)
 }
 function regionScopeBarHtml(){
- const sc=activeRegionScope()
- if(isRegional())return `<div class="panel" style="padding:10px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row" style="gap:8px">${tag('区域权限隔离 · 仅 '+sc+'大区','purple')}<small class="muted">已按登录人所属大区自动收敛看板、审批与辅导数据（不含全国通晒口径）</small></div></div></div>`
+ const sc=activeRegionScope(),ch=activeChannelScope(),st=activeStoreTypeScope()
+ if(isRegional())return `<div class="panel scope-bar-unified" style="padding:10px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px">${tag('区域权限隔离 · 仅 '+sc+'大区','purple')}<small class="muted">已按登录人所属大区自动收敛看板、审批与辅导数据（不含全国通晒口径）</small></div></div></div>`
  if(!isHQ())return ''
- return `<div class="panel" style="padding:10px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:6px"><small class="muted">数据视角：</small>${['全国','华东','华北','西南'].map(r=>btn('setRegionScope',r==='全国'?'全国全部':r+'大区','','chip '+(sc===r?'selected':''),r)).join('')}</div><small class="muted">${sc==='全国'?'当前查看全国全量数据':'已收敛至 '+sc+'大区（可切换回全国）'}</small></div></div>`
+ const regOpts=['全国',...REGION_LIST]
+ const sumTxt=`${sc==='全国'?'全国':sc+'大区'} · ${ch==='全部'?'全部渠道':channelShort(ch)}${st==='全部'?'':' · '+storeTypeShort(st)}`
+ return `<div class="panel scope-bar-unified" style="padding:10px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px"><small class="muted">组织范围：</small><select data-k="scopeRegion" aria-label="切换大区视角">${regOpts.map(r=>`<option value="${esc(r)}" ${sc===r?'selected':''}>${r==='全国'?'全国全部':esc(r)+'大区'}</option>`).join('')}</select><select data-k="scopeChannel" aria-label="切换渠道视角"><option value="全部" ${ch==='全部'?'selected':''}>全部渠道</option><option value="direct" ${ch==='direct'?'selected':''}>直营门店</option><option value="authorized" ${ch==='authorized'?'selected':''}>授权经销</option></select><select data-k="scopeStoreType" aria-label="切换门店类型"><option value="全部" ${st==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${st===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select>${sc!=='全国'||ch!=='全部'||st!=='全部'?btn('setRegionScope','重置全国','','link blueText','全国'):''}</div><span class="scope-sum-chip">${tag(sumTxt,sc==='全国'&&ch==='全部'&&st==='全部'?'gray':'blue')}</span></div></div>`
 }
 const scopeOf=a=>a?.scope||'staff'
 const isRestricted=a=>scopeOf(a)!='staff'
@@ -455,6 +564,36 @@ function guardAction(act,id,t,v){
   if(['sales','testdrive','dcc','delivery','service','parts'].includes(whoAmI())&&+id!==+db.person)return false
  }
  if(act==='statStoreCoach'&&!canCoachManage())return false
+ // F3：入店辅导全链路写入/查看均按门店归属范围硬校验（manager 仅本店 / regional 仅本大区）
+ if(act==='delPersonWeakNote'){
+  const idx=+String(v||'').split('|')[0]
+  if(!(canCoachManage()&&personInScope(idx)))return false
+ }
+ if(['advanceCaseStage','setCaseStage','setCaseCheck','toggleCaseCheck','markUncheckedOk','checkToPdca','addPdcaModal','editPdcaModal','delPdca','togglePdcaDone','dispatchPdca','addWeekReviewModal','coachSummaryModal','confirmCloseCoachCase','promoteCoachShowcase','extendCoachCase','remindCaseTasks','dispatchStoreDiag','dispatchPersonDiag','startDiagForPerson'].includes(act)){
+  const cid=String(v??id??'').split('|')[0]
+  const c=(db.storeCases||[]).find(x=>x.id===cid)
+  if(!c||(typeof coachStoreInScope==='function'&&!coachStoreInScope(c.store)))return false
+ }
+ // R2：随手观察状态流转与演练分享动作级范围/本人校验
+ if(act==='coachLogStatus'){
+  const sid=String(v??id??'').split(':')[0]
+  const s=(db.storeCoaching||[]).find(x=>x.id==sid)
+  if(!s||!canCoachManage()||(typeof coachStoreInScope==='function'&&!coachStoreInScope(s.store)))return false
+ }
+ if(act==='shareCoach'){
+  const list=typeof coaching==='function'?coaching():(db.coaching||[])
+  const r=list.find(x=>x.id==id)
+  if(!r||+r.person!==+db.person)return false
+ }
+ // F1：按店长聚合必签催办仅限总部 / 店长 / 区域培训老师
+ if(act==='remindSignoffByManager'&&!(isHQ()||isManager()||isRegional()))return false
+ // F2：催读提醒与按店长聚合催办独立白名单，避免 expert 经 canEdit 穿透联合/失效文档
+ if(act==='remindDocUnreadByManager'||act==='remindDocUnread'){
+  if(!(isHQ()||isManager()||isRegional()))return false
+  const da=doc(+id)
+  if(!da||!canRead(da))return false
+  return true
+ }
  // D1：单篇阅读明细抽屉与视图切换仅限 hq / manager / regional（tech / support 不得查看个人名单）
  if((act==='openDocReadDrawer'||act==='docReadView')&&!(isHQ()||isManager()||isRegional()))return false
  if(['exportDocReadCsv','signoffDocUnread','remindDocUnread'].includes(act)){
@@ -498,10 +637,15 @@ function guardAction(act,id,t,v){
  if(act=='json'&&(!isHQ()||isRestricted(doc(id))))return false
  return true
 }
+function rosterFilterBarHtml(scopeId,selCnt,totalCnt){
+ return `<div class="sg-rule-grid roster-rule-bar" data-roster-scope="${esc(scopeId)}"><select data-k="rosterRule" data-rf="region" aria-label="大区"><option value="全部">全部大区</option>${REGION_LIST.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</select><select data-k="rosterRule" data-rf="channel" aria-label="渠道"><option value="全部">全部渠道</option><option value="direct">直营</option><option value="authorized">授权</option></select><select data-k="rosterRule" data-rf="storeType" aria-label="门店类型"><option value="全部">全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}">${esc(v.short)}</option>`).join('')}</select><input type="search" data-k="rosterRule" data-rf="q" placeholder="搜姓名/工号/门店微调…"><small class="muted roster-stat">已选 <b>${selCnt}</b> / ${totalCnt} 人</small></div>`
+}
 function rosterFields(a,prev){
  const validIds=people.map((_,i)=>i).filter(i=>personAllows(a,i))
- return `<div class="field"><span>学员名单 · 与所选岗位取交集</span>
- <div class="member-grid">${validIds.map(i=>`<label class="row"><input type="checkbox" name="allow${i}" ${!prev?.roster||prev.roster.includes(i)?'checked':''}>${people[i].slice(0,3).join(' · ')}</label>`).join('')}</div></div>
+ const initSel=validIds.filter(i=>!prev?.roster||prev.roster.includes(i)).length
+ return `<div class="field"><span>学员名单 · 规则圈选 + 搜索微调（与所选岗位取交集）</span>
+ ${rosterFilterBarHtml('build',initSel,validIds.length)}
+ <div class="member-grid" data-roster-grid="build">${validIds.map(i=>{const p=people[i],sm=typeof storeMetaOf==='function'?storeMetaOf(p[2]):{region:'',channel:'direct',storeType:'experience'},eid=typeof empIdFor==='function'?empIdFor(i):'';return `<label class="row" data-r-reg="${esc(sm.region)}" data-r-ch="${esc(sm.channel)}" data-r-st="${esc(sm.storeType)}" data-r-q="${esc(norm(p[0]+' '+eid+' '+p[1]+' '+p[2]+' '+p[3]))}"><input type="checkbox" name="allow${i}" ${!prev?.roster||prev.roster.includes(i)?'checked':''}>${esc(p[0])} · ${esc(p[1])} · ${esc(p[2])}</label>`}).join('')}</div></div>
  ${field('敏感讲义 · 仅指派学员和课程维护人可读',area('material',prev?.material||'','练习案例、内部注意事项。与对客文本隔离，不进入知识搜索和 AI。',3))}${field('讲师备注 · 仅在本课培训管理中显示',area('instructor',prev?.instructor||'','不进入学员讲义或晨会投屏。',2))}`
 }
 
@@ -511,8 +655,11 @@ function grantCourse(id){
  const c=classOf(id)
  if(!courseOwner(c)||!active(c))return toast('本期课程不可调整')
  const candidates=people.map((_,i)=>i).filter(i=>personAllows(doc(c.k),i)&&(c.role=='全员'||people[i][1].includes(c.role)||c.role.includes(people[i][1])))
- openModal('调整学员与讲义范围',`<form data-f="grant"><input type="hidden" name="id" value="${c.id}"><h3>${esc(c.title)}</h3><div class="summary">${scopeNames[scopeOf(doc(c.k))]} · ${c.role} · 仅列出符合条件的学员</div>
- <div class="member-grid">${candidates.map(i=>`<label class="row"><input type="checkbox" name="allow${i}" ${members(c).includes(i)?'checked':''}>${people[i].slice(0,3).join(' · ')}</label>`).join('')}</div>
+ const memSet=new Set(members(c))
+ const initSel=candidates.filter(i=>memSet.has(i)).length
+ openModal('调整学员与讲义范围',`<form data-f="grant"><input type="hidden" name="id" value="${c.id}"><h3>${esc(c.title)}</h3><div class="summary">${scopeNames[scopeOf(doc(c.k))]} · ${c.role} · 支持按大区/渠道/门店类型/关键词筛选微调</div>
+ ${rosterFilterBarHtml('grant',initSel,candidates.length)}
+ <div class="member-grid" data-roster-grid="grant">${candidates.map(i=>{const p=people[i],sm=typeof storeMetaOf==='function'?storeMetaOf(p[2]):{region:'',channel:'direct',storeType:'experience'},eid=typeof empIdFor==='function'?empIdFor(i):'';return `<label class="row" data-r-reg="${esc(sm.region)}" data-r-ch="${esc(sm.channel)}" data-r-st="${esc(sm.storeType)}" data-r-q="${esc(norm(p[0]+' '+eid+' '+p[1]+' '+p[2]+' '+p[3]))}"><input type="checkbox" name="allow${i}" ${memSet.has(i)?'checked':''}>${esc(p[0])} · ${esc(p[1])} · ${esc(p[2])}</label>`}).join('')}</div>
  <p>取消勾选后，学员即无法重新打开这期课程、讲义和题目。过往成绩留存，恢复指派后可继续学习。</p>
  ${field('调整原因',input('reason','','例如，岗位调整或本次培训结束'))}
  <div class="row spacing"><button class="primary">保存名单</button>${btn('close','取消','','outline')}</div></form>`)

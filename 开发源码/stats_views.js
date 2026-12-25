@@ -86,6 +86,7 @@ function statsPeopleRows(opt={}){
  const rows=statsStaffIndices().map(idx=>{
   const p=people[idx]
   const store=p[2]||''
+  const stMeta=typeof storeMetaOf==='function'?storeMetaOf(store):{storeType:'experience',channel:'direct'}
   const city=p[3]||''
   const province=personProvince(idx)
   const region=typeof cityToRegion==='function'?cityToRegion(city):''
@@ -107,15 +108,20 @@ function statsPeopleRows(opt={}){
   const lowRead=readDocs===0
   const needTrain=openRem>0
   const behind=needTrain||lowRead||(rdy!=null&&rdy<passScore)||signDone<signReq
-  return {idx,name:p[0],pos:p[1],store,city,province,region,hire:p[4]||0,
+  return {idx,empId:typeof empIdFor==='function'?empIdFor(idx):'',name:p[0],pos:p[1],store,storeType:stMeta.storeType||'experience',channel:stMeta.channel||'direct',city,province,region,hire:p[4]||0,
    rdy,signDone,signReq,signRate:signReq?Math.round(100*signDone/signReq):100,
    enrTotal,grad,gradRate:enrTotal?Math.round(100*grad/enrTotal):null,
    assessAvg,drillScore:drill.score,drillPass:!!drill.pass,drillSource:drill.source,
    readDocs,views,lastAt,openRem,openMis,needTrain,lowRead,behind}
  })
+ // F4：统一范围条的渠道 / 门店类型口径真实作用于学情聚合（默认「全部」零过滤）
+ const scopeChannel=opt.channelScope!==undefined?opt.channelScope:(typeof activeChannelScope==='function'?activeChannelScope():'全部')
+ const scopeStoreType=opt.storeTypeScope!==undefined?opt.storeTypeScope:(typeof activeStoreTypeScope==='function'?activeStoreTypeScope():'全部')
  return rows.filter(r=>{
   if(scopeRegion&&!(r.city===scopeRegion||(typeof cityToRegion==='function'&&cityToRegion(r.city)===scopeRegion)))return false
   if(managerScope&&r.store!==managerScope)return false
+  if(scopeChannel&&scopeChannel!=='全部'&&r.channel!==scopeChannel)return false
+  if(scopeStoreType&&scopeStoreType!=='全部'&&r.storeType!==scopeStoreType)return false
   if(opt.store&&r.store!==opt.store)return false
   if(opt.province&&r.province!==opt.province)return false
   if(opt.pos&&opt.pos!=='全部岗位'&&r.pos!==opt.pos)return false
@@ -129,7 +135,7 @@ function statsStoreRows(opt={}){
  personRows.forEach(r=>{
   const key=r.store||'未分配门店'
   let s=map.get(key)
-  if(!s){s={store:key,city:r.city,province:r.province,region:r.region,headcount:0,signDone:0,signReq:0,grad:0,enrTotal:0,assessSum:0,assessN:0,drillPass:0,drillTotal:0,readDocsSum:0,views:0,needTrain:0,behindCount:0};map.set(key,s)}
+  if(!s){const sm=typeof storeMetaOf==='function'?storeMetaOf(key):{storeType:'experience',channel:'direct'};s={store:key,storeType:sm.storeType||r.storeType||'experience',channel:sm.channel||r.channel||'direct',city:r.city,province:r.province,region:r.region,headcount:0,signDone:0,signReq:0,grad:0,enrTotal:0,assessSum:0,assessN:0,drillPass:0,drillTotal:0,readDocsSum:0,views:0,needTrain:0,behindCount:0};map.set(key,s)}
   s.headcount++
   s.signDone+=r.signDone;s.signReq+=r.signReq;s.grad+=r.grad;s.enrTotal+=r.enrTotal
   if(r.assessAvg!=null){s.assessSum+=r.assessAvg;s.assessN++}
@@ -237,11 +243,18 @@ function statsViewModel(opt={}){
  if(store==='全部'||store==='全部门店'||(store&&!storeOptions.includes(store)))store=''
  const fStoreQ=norm(view.statStoreQ||'')
  const fBehind=!!view.statBehindOnly
+ const fChannel=view.statChannel||'全部'
+ const fStoreType=view.statStoreType||'全部'
+ const fQuick=view.statQuick||''
  let storeRows=regionStores
  if(province)storeRows=storeRows.filter(s=>s.province===province)
+ if(fChannel!=='全部')storeRows=storeRows.filter(s=>s.channel===fChannel)
+ if(fStoreType!=='全部')storeRows=storeRows.filter(s=>s.storeType===fStoreType)
  if(fStoreQ)storeRows=storeRows.filter(s=>norm(s.store+s.city+s.province+s.region).includes(fStoreQ))
- if(fBehind)storeRows=storeRows.filter(s=>s.behind||s.needTrain>0)
+ if(fBehind||fQuick==='behind')storeRows=storeRows.filter(s=>s.behind||s.needTrain>0)
+ if(fQuick==='zero')storeRows=storeRows.filter(s=>s.views===0)
  storeRows=statsSortRows(storeRows,'store','headcount',-1)
+ if(fQuick==='top20')storeRows=[...storeRows].sort((a,b)=>(a.signRate-b.signRate)||((a.assessAvg??999)-(b.assessAvg??999))).slice(0,20)
  const provinceRows=statsSortRows(fRegion==='全部大区'?allProvinces:allProvinces.filter(p=>p.region===fRegion),'province','headcount',-1)
  const regionPeople=fRegion==='全部大区'?allPeople:allPeople.filter(r=>r.region===fRegion)
  const pPos=view.statPos||'全部岗位'
@@ -251,16 +264,20 @@ function statsViewModel(opt={}){
  let peopleRows=regionPeople
  if(province)peopleRows=peopleRows.filter(r=>r.province===province)
  if(store)peopleRows=peopleRows.filter(r=>r.store===store)
+ if(fChannel!=='全部')peopleRows=peopleRows.filter(r=>r.channel===fChannel)
+ if(fStoreType!=='全部')peopleRows=peopleRows.filter(r=>r.storeType===fStoreType)
  if(pPos!=='全部岗位')peopleRows=peopleRows.filter(r=>r.pos===pPos)
- if(pCare)peopleRows=peopleRows.filter(r=>r.needTrain||r.lowRead)
- if(pQ)peopleRows=peopleRows.filter(r=>norm(r.name+r.pos+r.store+r.city+r.province+r.region).includes(pQ))
+ if(pCare||fQuick==='behind')peopleRows=peopleRows.filter(r=>r.needTrain||r.lowRead)
+ if(fQuick==='zero')peopleRows=peopleRows.filter(r=>r.readDocs===0)
+ if(pQ)peopleRows=peopleRows.filter(r=>norm((r.empId||'')+r.name+r.pos+r.store+r.city+r.province+r.region).includes(pQ))
  peopleRows=statsSortRows(peopleRows,'people','rdy',-1)
+ if(fQuick==='top20')peopleRows=[...peopleRows].sort((a,b)=>(a.rdy??999)-(b.rdy??999)).slice(0,20)
  // 个人明细仅对 hq / manager / regional 开放；tech / support 仍可见省 / 店聚合但拿不到任何人员明细（D2）
  const canSeePeople=['hq','manager','regional'].includes(actor)
  return {actor,range,scopeRegion,allPeople:canSeePeople?allPeople:[],allStores,allProvinces,
   provinceRows,storeRows,peopleRows:canSeePeople?peopleRows:[],
   provinces,stores,storeOptions,posOptions:canSeePeople?posOptions:['全部岗位'],
-  filters:{region:fRegion,province,store,storeQ:view.statStoreQ||'',pos:pPos,care:pCare,q:view.statPplQ||'',behind:fBehind}}
+  filters:{region:fRegion,province,store,channel:fChannel,storeType:fStoreType,quick:fQuick,storeQ:view.statStoreQ||'',pos:pPos,care:pCare,q:view.statPplQ||'',behind:fBehind}}
 }
 function statsScopeLabel(actor,vm){
  if(actor==='manager')return '本店 · '+managerStore()
@@ -387,15 +404,21 @@ function docReadSummary(docId,opt={}){
  const posOptions=['全部',...[...new Set((store==='全部'?baseAudience:baseAudience.filter(i=>people[i][2]===store)).map(i=>people[i][1]))]]
  const effStore=storeOptions.includes(store)?store:'全部'
  const effPos=posOptions.includes(pos)?pos:'全部'
+ const effChannel=opt.channel!==undefined?opt.channel:(view.docReadChannel||'全部')
+ const effStoreType=opt.storeType!==undefined?opt.storeType:(view.docReadStoreType||'全部')
+ const effSort=opt.sort!==undefined?opt.sort:(view.docReadSort||'default')
  const nq=norm(q||'')
  const matchPerson=i=>{
   const p=people[i]
   if(!p)return false
   const prov=personProvince(i)
+  const sm=typeof storeMetaOf==='function'?storeMetaOf(p[2]):{channel:'direct',storeType:'experience'}
   if(province!=='全部'&&prov!==province)return false
   if(effStore!=='全部'&&p[2]!==effStore)return false
   if(effPos!=='全部'&&p[1]!==effPos)return false
-  if(nq&&!norm(p[0]+p[1]+p[2]+p[3]+prov).includes(nq))return false
+  if(effChannel!=='全部'&&sm.channel!==effChannel)return false
+  if(effStoreType!=='全部'&&sm.storeType!==effStoreType)return false
+  if(nq&&!norm((typeof empIdFor==='function'?empIdFor(i):'')+p[0]+p[1]+p[2]+p[3]+prov).includes(nq))return false
   return true
  }
  const audience=baseAudience.filter(matchPerson)
@@ -449,7 +472,12 @@ function docReadSummary(docId,opt={}){
   const row=ensureProv(personProvince(pi))
   row.views+=+l.views||0
  })
- const provinceRows=[...provMap.values()].map(r=>({...r,rate:r.target?r.read/r.target:0,ratePct:r.target?Math.round(100*r.read/r.target):0})).sort((a,b)=>b.target-a.target||a.province.localeCompare(b.province,'zh-Hans-CN'))
+ const sortRowsBy=(arr)=>{
+  if(effSort==='unread_desc')return [...arr].sort((a,b)=>(b.unread||0)-(a.unread||0))
+  if(effSort==='rate_asc')return [...arr].sort((a,b)=>(a.ratePct??0)-(b.ratePct??0)||(b.unread||0)-(a.unread||0))
+  return arr
+ }
+ const provinceRows=sortRowsBy([...provMap.values()].map(r=>({...r,rate:r.target?r.read/r.target:0,ratePct:r.target?Math.round(100*r.read/r.target):0})).sort((a,b)=>b.target-a.target||a.province.localeCompare(b.province,'zh-Hans-CN')))
  const storeMap=new Map()
  const ensureStore=i=>{
   const key=people[i][2]||'未分配门店'
@@ -470,7 +498,7 @@ function docReadSummary(docId,opt={}){
   const row=ensureStore(pi)
   row.views+=+l.views||0
  })
- const storeRows=[...storeMap.values()].map(r=>({...r,rate:r.target?r.read/r.target:0,ratePct:r.target?Math.round(100*r.read/r.target):0})).sort((a,b)=>b.target-a.target||a.store.localeCompare(b.store,'zh-Hans-CN'))
+ const storeRows=sortRowsBy([...storeMap.values()].map(r=>({...r,rate:r.target?r.read/r.target:0,ratePct:r.target?Math.round(100*r.read/r.target):0})).sort((a,b)=>b.target-a.target||a.store.localeCompare(b.store,'zh-Hans-CN')))
  const readRows=readers.map(i=>{
   const p=people[i],lg=logBy.get(i)
   return {idx:i,name:p[0],pos:p[1],store:p[2]||'',city:p[3]||'',province:personProvince(i),region:typeof cityToRegion==='function'?cityToRegion(p[3]||''):'',lastAt:lg.lastAt,views:lg.views,source:lg.source,docVersion:lg.docVersion||a.v}
@@ -523,8 +551,9 @@ function nextSignoffSeqId(){
  return 'SG-'+String(max+1).padStart(2,'0')
 }
 function remindDocUnread(docId){
+ if(!(isHQ()||isManager()||isRegional()))return toast('无权限')
  const a=doc(docId)
- if(!a)return toast('未找到该知识')
+ if(!a||!valid(a))return toast('仅已生效文档可发起催办')
  if(!guardAction('remindDocUnread',+docId))return toast('当前角色暂无催读提醒权限')
  const s=docReadSummary(docId)
  const unread=s.unread
@@ -600,6 +629,45 @@ function signoffDocUnread(docId){
  refreshDocReadDrawer()
  return {created:toCreate.length,skippedSigned,skippedSent,signId:id,indices:toCreate}
 }
+function remindDocUnreadByManager(docId){
+ if(!(isHQ()||isManager()||isRegional()))return toast('无权限')
+ const a=doc(docId)
+ if(!a||!valid(a))return toast('仅已生效文档可发起催办')
+ if(!guardAction('remindDocUnreadByManager',+docId))return toast('当前角色暂无催读提醒权限')
+ const s=docReadSummary(docId)
+ const unread=s.unread
+ if(!unread.length){
+  const msg='当前筛选范围内没有未读人员，无需按店长聚合催办'
+  toast(msg)
+  view.docReadMsg={docId:a.id,kind:'remind',text:msg}
+  refreshDocReadDrawer()
+  return {created:0,skipped:0,stores:0}
+ }
+ const byStore=new Map()
+ unread.forEach(i=>{
+  const st=people[i]?.[2]||'未分配门店'
+  if(!byStore.has(st))byStore.set(st,[])
+  byStore.get(st).push(i)
+ })
+ db.notices||=[]
+ const day=today()
+ let created=0,skipped=0
+ for(const [store,idxs] of byStore.entries()){
+  const mgrIdx=people.findIndex(p=>p[2]===store&&p[1]==='门店店长')
+  const recipient=mgrIdx>=0?mgrIdx:(roles.hq?.[2]??10)
+  const dup=db.notices.some(n=>n.kind==='doc_mgr_remind'&&+n.docId===+a.id&&n.store===store&&n.at===day)
+  if(dup){skipped++;continue}
+  const names=idxs.slice(0,4).map(i=>people[i]?.[0]||'员工').join('、')+(idxs.length>4?'等':'')
+  db.notices.unshift({text:`【门店催办 · ${store}】《${a.title}》仍有 ${idxs.length} 人未读（${names}），请跟进完成`,recipient,id:a.id,page:'lib',kind:'doc_mgr_remind',docId:a.id,store,at:day})
+  created++
+ }
+ if(created)save()
+ const msg=`已按店长聚合发出 ${created} 条门店汇总催办（覆盖 ${byStore.size} 店 / ${unread.length} 人 · 同日已发跳过 ${skipped} 店）`
+ toast(msg)
+ view.docReadMsg={docId:a.id,kind:'remind',text:msg}
+ refreshDocReadDrawer()
+ return {created,skipped,stores:byStore.size,people:unread.length}
+}
 function docSourceColor(src){return {'AI搜问':'blue','知识中心':'teal','定向必签':'red','学习项目':'purple','首页推荐':'orange'}[src]||'gray'}
 function docSourceHex(src){return {'AI搜问':'#285ef5','知识中心':'#0cad8f','定向必签':'#d94342','学习项目':'#805aed','首页推荐':'#ed8b2d'}[src]||'#98a2b3'}
 
@@ -623,7 +691,10 @@ function docReadDrawerHtml(docId){
    <select data-k="docReadProvince" aria-label="按省份筛选">${s.provinceOptions.map(v=>`<option value="${esc(v)}" ${s.filters.province===v?'selected':''}>${v==='全部'?'全部省份':esc(v)}</option>`).join('')}</select>
    <select data-k="docReadStore" aria-label="按门店筛选">${s.storeOptions.map(v=>`<option value="${esc(v)}" ${s.filters.store===v?'selected':''}>${v==='全部'?'全部门店':esc(v)}</option>`).join('')}</select>
    <select data-k="docReadPos" aria-label="按岗位筛选">${s.posOptions.map(v=>`<option value="${esc(v)}" ${s.filters.pos===v?'selected':''}>${v==='全部'?'全部岗位':esc(v)}</option>`).join('')}</select>
-   <form class="inlineform" data-f="docReadSearch">${input('q',s.filters.q,'搜姓名 / 门店 / 岗位')}<button aria-label="搜索">${ic('search')}</button></form>
+   <select data-k="docReadChannel" aria-label="按渠道筛选"><option value="全部" ${(view.docReadChannel||'全部')==='全部'?'selected':''}>全部渠道</option><option value="direct" ${view.docReadChannel==='direct'?'selected':''}>直营</option><option value="authorized" ${view.docReadChannel==='authorized'?'selected':''}>授权</option></select>
+   <select data-k="docReadStoreType" aria-label="按门店类型筛选"><option value="全部" ${(view.docReadStoreType||'全部')==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${view.docReadStoreType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select>
+   <select data-k="docReadSort" aria-label="快捷排序"><option value="default" ${(view.docReadSort||'default')==='default'?'selected':''}>默认排序</option><option value="unread_desc" ${view.docReadSort==='unread_desc'?'selected':''}>未读人数降序</option><option value="rate_asc" ${view.docReadSort==='rate_asc'?'selected':''}>覆盖率升序</option></select>
+   <form class="inlineform" data-f="docReadSearch">${input('q',s.filters.q,'搜姓名 / 工号 / 门店 / 岗位')}<button aria-label="搜索">${ic('search')}</button></form>
   </div>
   <div class="row">${(isHQ()||isManager()||isRegional())?btn('exportDocReadCsv','导出 CSV','file-spreadsheet','outline slim',docId):''}</div>
  </div>`
@@ -632,17 +703,23 @@ function docReadDrawerHtml(docId){
  const pctTag=(ratePct,total)=>total?(ratePct>=50?tag(ratePct+'%','teal'):tag(ratePct+'%','orange')):'<span class="muted">—</span>'
  let content=''
  if(viewTab==='province'){
-  content=s.provinceRows.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th>省份（所属大区）</th><th>应覆盖人数</th><th>已读人数</th><th>未读人数</th><th>覆盖率</th><th>累计浏览次</th></tr></thead><tbody>${s.provinceRows.map(r=>`<tr><td><b>${esc(r.province)}</b> <small class="muted">${esc(r.region)}</small></td><td>${r.target}</td><td>${r.read}</td><td>${r.unread?tag(r.unread+' 人','orange'):'<span class="muted">0</span>'}</td><td>${pctTag(r.ratePct,r.target)}</td><td>${r.views}</td></tr>`).join('')}</tbody></table></div>`:empty('暂无省份汇总数据','请调整筛选条件')
+  const pg=paginate(s.provinceRows,'drProvPg',10)
+  content=pg.slice.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th class="col-sticky">省份（所属大区）</th><th>应覆盖人数</th><th>已读人数</th><th>未读人数</th><th>覆盖率</th><th>累计浏览次</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td class="col-sticky"><b>${esc(r.province)}</b> <small class="muted">${esc(r.region)}</small></td><td>${r.target}</td><td>${r.read}</td><td>${r.unread?tag(r.unread+' 人','orange'):'<span class="muted">0</span>'}</td><td>${pctTag(r.ratePct,r.target)}</td><td>${r.views}</td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂无省份汇总数据','请调整筛选条件')
  }else if(viewTab==='store'){
-  content=s.storeRows.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th>门店（省 / 市）</th><th>应覆盖人数</th><th>已读人数</th><th>未读人数</th><th>覆盖率</th><th>累计浏览次</th></tr></thead><tbody>${s.storeRows.map(r=>`<tr><td><b>${esc(r.store)}</b><div class="muted" style="font-size:12px">${esc(r.province)} · ${esc(r.city)}</div></td><td>${r.target}</td><td>${r.read}</td><td>${r.unread?tag(r.unread+' 人','orange'):'<span class="muted">0</span>'}</td><td>${pctTag(r.ratePct,r.target)}</td><td>${r.views}</td></tr>`).join('')}</tbody></table></div>`:empty('暂无门店汇总数据','请调整筛选条件')
+  const pg=paginate(s.storeRows,'drStorePg',10)
+  content=pg.slice.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th class="col-sticky">门店（省 / 市）</th><th>应覆盖人数</th><th>已读人数</th><th>未读人数</th><th>覆盖率</th><th>累计浏览次</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td class="col-sticky"><b>${esc(r.store)}</b><div class="muted" style="font-size:12px">${esc(r.province)} · ${esc(r.city)}</div></td><td>${r.target}</td><td>${r.read}</td><td>${r.unread?tag(r.unread+' 人','orange'):'<span class="muted">0</span>'}</td><td>${pctTag(r.ratePct,r.target)}</td><td>${r.views}</td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂无门店汇总数据','请调整筛选条件')
  }else if(viewTab==='read'){
-  content=s.readRows.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th>姓名 / 岗位</th><th>省 · 店</th><th>最近阅读时间</th><th>累计浏览</th><th>入口来源</th><th>文档版本</th></tr></thead><tbody>${s.readRows.map(r=>`<tr><td><b>${esc(r.name)}</b><div class="muted" style="font-size:12px">${esc(r.pos)}</div></td><td><div>${esc(r.store)}</div><small class="muted">${esc(r.province)} · ${esc(r.city)}</small></td><td>${esc(r.lastAt||'—')}</td><td>${r.views} 次</td><td>${tag(r.source,docSourceColor(r.source))}</td><td>v${esc(r.docVersion)}</td></tr>`).join('')}</tbody></table></div>`:empty('当前筛选范围内暂无已读人员')
+  const pg=paginate(s.readRows,'drReadPg',10)
+  content=pg.slice.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th class="col-sticky">姓名 / 岗位</th><th>省 · 店</th><th>最近阅读时间</th><th>累计浏览</th><th>入口来源</th><th>文档版本</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td class="col-sticky"><b>${esc(r.name)}</b><div class="muted" style="font-size:12px">${esc(r.pos)}</div></td><td><div>${esc(r.store)}</div><small class="muted">${esc(r.province)} · ${esc(r.city)}</small></td><td>${esc(r.lastAt||'—')}</td><td>${r.views} 次</td><td>${tag(r.source,docSourceColor(r.source))}</td><td>v${esc(r.docVersion)}</td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('当前筛选范围内暂无已读人员')
  }else{
   const canSign=guardAction('signoffDocUnread',+docId)
   const canRemind=guardAction('remindDocUnread',+docId)
+  const unreadStoreCnt=new Set(s.unreadRows.map(r=>r.store).filter(Boolean)).size
+  const unreadProvCnt=new Set(s.unreadRows.map(r=>r.province).filter(Boolean)).size
   const msg=view.docReadMsg&&+view.docReadMsg.docId===+docId?`<div class="doc-read-result">${tag(view.docReadMsg.kind==='signoff'?'定向必签结果':'催读提醒结果',view.docReadMsg.kind==='signoff'?'blue':'teal')}<span>${esc(view.docReadMsg.text)}</span></div>`:''
-  const actions=`<div class="between wrap doc-read-actions" style="gap:8px"><div class="row wrap" style="gap:8px">${canSign?btn('signoffDocUnread','对未读人员发起定向必签','badge-check','primary slim',docId):''}${canRemind?btn('remindDocUnread','发送催读提醒','bell','light slim',docId):''}<small class="muted">按当前筛选的未读名单精准写入；已签 / 已发自动跳过</small></div></div>${msg}`
-  const table=s.unreadRows.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th>姓名 / 岗位</th><th>省 · 店</th><th>岗位</th><th>最近活跃时间</th><th>阅读状态</th></tr></thead><tbody>${s.unreadRows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td><div>${esc(r.store)}</div><small class="muted">${esc(r.province)} · ${esc(r.city)}</small></td><td>${esc(r.pos)}</td><td>${esc(r.lastActive||'暂无阅读记录')}</td><td>${tag('未读','orange')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted" style="padding:10px 0">当前筛选范围内没有未读人员，覆盖率已达标 ✓</p>'
+  const actions=`<div class="between wrap doc-read-actions" style="gap:8px"><div class="row wrap" style="gap:8px">${canSign?btn('signoffDocUnread','对未读人员发起定向必签','badge-check','primary slim',docId):''}${canRemind?btn('remindDocUnread','发送催读提醒','bell','light slim',docId):''}${canRemind?btn('remindDocUnreadByManager','按店长聚合催办','building-2','outline slim',docId):''}<small class="muted">汇总命中 <b>${s.unreadRows.length}</b> 人 · 跨 <b>${unreadStoreCnt}</b> 店 / <b>${unreadProvCnt}</b> 省（同店多人合并为 1 条店长催办；已签/已发自动跳过）</small></div></div>${msg}`
+  const pg=paginate(s.unreadRows,'drUnreadPg',10)
+  const table=pg.slice.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th class="col-sticky">姓名 / 岗位</th><th>省 · 店</th><th>岗位</th><th>最近活跃时间</th><th>阅读状态</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td class="col-sticky"><b>${esc(r.name)}</b></td><td><div>${esc(r.store)}</div><small class="muted">${esc(r.province)} · ${esc(r.city)}</small></td><td>${esc(r.pos)}</td><td>${esc(r.lastActive||'暂无阅读记录')}</td><td>${tag('未读','orange')}</td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:'<p class="muted" style="padding:10px 0">当前筛选范围内没有未读人员，覆盖率已达标 ✓</p>'
   content=actions+table
  }
  return `<div class="doc-read-head"><div class="row wrap" style="gap:6px">${tag('KB-'+a.id,'blue')}${tag(tplOf(a).badge,tplOf(a).color)}${tag(scopeLabelOfDoc(a),'gray')}</div><h3 class="doc-read-title">${esc(a.title)}</h3><small class="muted doc-read-scope-note">受众范围：${actorScopeTxt} · 仅统计在岗目标人群 · 口径基准日 ${today()} · 口径说明：内容管理覆盖率按目标岗位在岗受众统计，学情看板阅读数含全部浏览留痕</small></div>`+

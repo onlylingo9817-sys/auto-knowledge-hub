@@ -1011,25 +1011,55 @@ function formatPushScope(sc){
  if(sc.people?.length)parts.push('个人:'+sc.people.length+'人')
  return parts.length?parts.join(' · '):'全员（按岗位）'
 }
+function pushScopeReachPreview(formEl){
+ if(!formEl)return {count:0,stores:0}
+ const mode=formEl.querySelector('input[name="mode"]:checked')?.value||'all'
+ const regs=[...formEl.querySelectorAll('input[name^="reg_"]:checked')].map(el=>el.name.slice(4))
+ const provs=[...formEl.querySelectorAll('input[name^="prov_"]:checked')].map(el=>el.name.slice(5))
+ const ch=formEl.querySelector('[name="psChannel"]')?.value||'全部'
+ const stType=formEl.querySelector('[name="psStoreType"]')?.value||'全部'
+ const stores=[...formEl.querySelectorAll('input[name^="st_"]:checked')].map(el=>el.name.slice(3))
+ const ppl=[...formEl.querySelectorAll('input[name^="per_"]:checked')].map(el=>+el.name.slice(4))
+ const pasteTokens=String(formEl.querySelector('[name="psPaste"]')?.value||'').split(/[\n,，;\s]+/).map(s=>s.trim()).filter(Boolean)
+ const matched=people.map((p,i)=>({p,i})).filter(({p,i})=>{
+  if(p[1]==='总部运营'||p[1]==='区域培训老师')return false
+  if(mode!=='custom')return true
+  const sm=typeof storeMetaOf==='function'?storeMetaOf(p[2]):{region:cityToRegion(p[3]),province:personProvince(i),channel:'direct',storeType:'experience',code:''}
+  const eid=typeof empIdFor==='function'?empIdFor(i):''
+  if(pasteTokens.some(tk=>tk===eid||tk===p[0]||tk===sm.code||tk===p[2]))return true
+  if(ppl.includes(i)||stores.includes(p[2]))return true
+  if(regs.length&&regs.includes(sm.region))return true
+  if(provs.length&&provs.includes(sm.province))return true
+  if((ch!=='全部'||stType!=='全部')&&(ch==='全部'||sm.channel===ch)&&(stType==='全部'||sm.storeType===stType))return true
+  return false
+ })
+ return {count:matched.length,stores:new Set(matched.map(x=>x.p[2]).filter(Boolean)).size}
+}
 function openPushScopeModal(kind,id){
  const item=kind==='c'?classOf(+id):drillById(id)
  if(!item||!canPublishAsset(item))return toast('无权调整该内容的推送范围')
- const sc=item.pushScope||{mode:'all',regions:[],stores:[],people:[]}
+ const sc=item.pushScope||{mode:'all',regions:[],provinces:[],channel:'全部',storeType:'全部',stores:[],people:[],paste:''}
  const stores=storeCatalog()
  const staff=people.map((p,i)=>({p,i})).filter(({p})=>p[1]!=='总部运营'&&p[1]!=='区域培训老师')
- openModal('配置推送可见范围 · '+item.title,`<form data-f="savePushScope"><input type="hidden" name="kind" value="${esc(kind)}"><input type="hidden" name="id" value="${esc(id)}"><div class="row spacing" style="margin-top:0"><label class="chkchip"><input type="radio" name="mode" value="all" ${sc.mode!=='custom'?'checked':''}>全员（按岗位默认）</label><label class="chkchip"><input type="radio" name="mode" value="custom" ${sc.mode==='custom'?'checked':''}>指定范围（区域 / 门店 / 个人）</label></div><p class="muted" style="font-size:12px;margin-bottom:10px">默认全员零配置；仅需定向灰度或单店补训时勾选「指定范围」，三层取并集生效。</p>${field('1. 按大区',`<div class="row wrap">${REGION_LIST.map(r=>`<label class="chkchip"><input type="checkbox" name="reg_${esc(r)}" ${(sc.regions||[]).includes(r)?'checked':''}>${esc(r)}</label>`).join('')}</div>`)}${field('2. 按门店',`<div class="row wrap">${stores.map(s=>`<label class="chkchip"><input type="checkbox" name="st_${esc(s.store)}" ${(sc.stores||[]).includes(s.store)?'checked':''}>${esc(s.store)}（${esc(s.region)}）</label>`).join('')}</div>`)}${field('3. 按个人（MID / 姓名）',`<div class="row wrap">${staff.map(({p,i})=>`<label class="chkchip"><input type="checkbox" name="per_${i}" ${(sc.people||[]).includes(i)?'checked':''}>${esc(p[0])}·${esc(p[1])}</label>`).join('')}</div>`)}<button class="primary full spacing">保存推送可见范围</button></form>`,true)
+ const allProvs=[...new Set(staff.map(({i})=>personProvince(i)).filter(Boolean))]
+ const initCnt=staff.length,initStores=new Set(staff.map(x=>x.p[2]).filter(Boolean)).size
+ openModal('配置推送可见范围 · '+item.title,`<form data-f="savePushScope" class="ps-form"><input type="hidden" name="kind" value="${esc(kind)}"><input type="hidden" name="id" value="${esc(id)}"><div class="row spacing" style="margin-top:0"><label class="chkchip"><input type="radio" name="mode" data-k="psRule" value="all" ${sc.mode!=='custom'?'checked':''}>全员（按岗位默认）</label><label class="chkchip"><input type="radio" name="mode" data-k="psRule" value="custom" ${sc.mode==='custom'?'checked':''}>条件规则圈人 + 微调</label></div><div id="psReachBar" class="scope-reach" style="margin-bottom:10px">实时预计命中：<b>${initCnt}</b> 人 · <b>${initStores}</b> 家门店（直营/授权按下方规则生效）</div><div class="ps-custom-body">${field('1. 按大区 / 省分',`<div class="row wrap">${REGION_LIST.map(r=>`<label class="chkchip"><input type="checkbox" data-k="psRule" name="reg_${esc(r)}" ${(sc.regions||[]).includes(r)?'checked':''}>${esc(r)}</label>`).join('')}</div><div class="row wrap" style="margin-top:6px">${allProvs.map(pr=>`<label class="chkchip"><input type="checkbox" data-k="psRule" name="prov_${esc(pr)}" ${(sc.provinces||[]).includes(pr)?'checked':''}>${esc(pr)}</label>`).join('')}</div>`)}${field('2. 按渠道 / 门店类型',`<div class="twocol"><select name="psChannel" data-k="psRule"><option value="全部" ${(sc.channel||'全部')==='全部'?'selected':''}>全部渠道（直营 + 授权）</option><option value="direct" ${sc.channel==='direct'?'selected':''}>仅直营门店</option><option value="authorized" ${sc.channel==='authorized'?'selected':''}>仅授权经销</option></select><select name="psStoreType" data-k="psRule"><option value="全部" ${(sc.storeType||'全部')==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${sc.storeType===k?'selected':''}>${esc(v.label)}</option>`).join('')}</select></div>`)}${field('3. 批量粘贴工号 / 门店编码（支持逗号/换行分隔，自动并集命中）',`<textarea name="psPaste" data-k="psRule" rows="2" placeholder="例如：MI-10001, SH-JA-001, HZ-BJ-002">${esc(sc.paste||'')}</textarea>`)}${field('4. 搜索微调门店 / 人员（仅展示匹配项，告别全量平铺）',`<input type="search" data-k="psFilter" placeholder="输入店名、姓名、工号或城市过滤…" style="margin-bottom:6px"><div class="ps-mini-list"><div class="muted" style="font-size:11.5px;margin-bottom:4px">门店（${stores.length} 家）</div><div class="row wrap ps-pick-grid" data-ps-grid="store">${stores.map(s=>`<label class="chkchip" data-ps-lbl="${esc(norm(s.store+' '+s.city+' '+s.province+' '+s.region))}"><input type="checkbox" data-k="psRule" name="st_${esc(s.store)}" ${(sc.stores||[]).includes(s.store)?'checked':''}>${esc(s.store)}</label>`).join('')}</div><div class="muted" style="font-size:11.5px;margin:8px 0 4px">人员（${staff.length} 人）</div><div class="row wrap ps-pick-grid" data-ps-grid="person">${staff.map(({p,i})=>{const eid=typeof empIdFor==='function'?empIdFor(i):'';return `<label class="chkchip" data-ps-lbl="${esc(norm(p[0]+' '+eid+' '+p[1]+' '+p[2]))}"><input type="checkbox" data-k="psRule" name="per_${i}" ${(sc.people||[]).includes(i)?'checked':''}>${esc(p[0])}·${esc(p[1])}</label>`}).join('')}</div></div>`)}</div><button class="primary full spacing">保存推送可见范围</button></form>`,true)
 }
 function savePushScope(f,formEl){
  const item=f.kind==='c'?classOf(+f.id):drillById(f.id)
  if(!item||!canPublishAsset(item))return toast('无权修改')
  if(f.mode!=='custom'){
-  item.pushScope={mode:'all',regions:[],stores:[],people:[]}
+  item.pushScope={mode:'all',regions:[],provinces:[],channel:'全部',storeType:'全部',stores:[],people:[],paste:''}
  }else{
   const regions=REGION_LIST.filter(r=>formEl.querySelector(`input[name="reg_${CSS.escape(r)}"]`)?.checked)
+  const provinces=[...formEl.querySelectorAll('input[name^="prov_"]:checked')].map(el=>el.name.slice(5))
+  const channel=f.psChannel||'全部'
+  const storeType=f.psStoreType||'全部'
+  const paste=(f.psPaste||'').trim()
   const stores=storeCatalog().map(s=>s.store).filter(st=>formEl.querySelector(`input[name="st_${CSS.escape(st)}"]`)?.checked)
   const ppl=people.map((_,i)=>i).filter(i=>formEl.querySelector(`input[name="per_${i}"]`)?.checked)
-  if(!regions.length&&!stores.length&&!ppl.length)return toast('指定范围至少勾选 1 个大区、门店或个人')
-  item.pushScope={mode:'custom',regions,stores,people:ppl}
+  if(!regions.length&&!provinces.length&&channel==='全部'&&storeType==='全部'&&!paste&&!stores.length&&!ppl.length)return toast('指定范围至少设置 1 项条件（大区/省分/渠道/门店类型/名单）')
+  item.pushScope={mode:'custom',regions,provinces,channel,storeType,stores,people:ppl,paste}
  }
  save();closeModal();render(true);toast('已更新推送可见范围：'+formatPushScope(item.pushScope))
 }
@@ -1535,7 +1565,19 @@ function projectFormPage(){
  const typeSubs=trainSubsOf(F.type)
  const projTpls=projectTemplatesAll()
  const offNode=pfOfflineNode()
- const estPeople=Math.max(12,F.regions.length*18+F.positions.length*6+(F.useMid?F.mids.split(/[\n,，\s]+/).filter(Boolean).length:0))
+ const realHitPeople=people.map((p,i)=>({p,i})).filter(({p,i})=>{
+  if(p[1]==='总部运营'||p[1]==='区域培训老师')return false
+  if((F.positions||[]).length&&!F.positions.includes(p[1]))return false
+  const sm=typeof storeMetaOf==='function'?storeMetaOf(p[2]):{region:cityToRegion(p[3]),channel:'direct',storeType:'experience'}
+  if((F.regions||[]).length&&!F.regions.includes(sm.region))return false
+  if((F.stores||[]).length&&!F.stores.includes(p[2]))return false
+  if(F.channel&&F.channel!=='全部'&&sm.channel!==F.channel)return false
+  if(F.storeType&&F.storeType!=='全部'&&sm.storeType!==F.storeType)return false
+  if(F.staffTag&&F.staffTag!=='全员'&&F.staffTag.includes('新人')&&!(+p[4]<=90))return false
+  return true
+ })
+ const realHitStores=new Set(realHitPeople.map(x=>x.p[2]).filter(Boolean)).size
+ const estPeople=realHitPeople.length
  const targetCount=offNode&&offNode.signup=='报名制'?+offNode.quota||0:estPeople
  const maxLoad=Math.min(14,db.projects.filter(p=>p.status!='已结项').length+1)
  const limit=db.cfg?.limit||10
@@ -1585,7 +1627,7 @@ function projectFormPage(){
    <div class="pf-full"><div class="field"><span>指定门店（可搜索按大区 / 城市多选；不选则覆盖所选大区全部门店）</span>${cascadePickerHtml('pfStore',pfStoreTreeHtml(F),F.stores||[],'pfstore_','搜索并选择门店…','',{hint:'按大区与城市分组；勾选后保持弹层打开可连续多选',doneHint:'支持跨区连续点选'})}</div></div>
    <div class="pf-full"><label class="row" style="font-size:13px"><input type="checkbox" data-pf="useMid" ${F.useMid?'checked':''}><span>另外指定人员 MID 名单</span></label>${F.useMid?`<textarea data-pf="mids" rows="2" style="margin-top:8px" placeholder="输入 MID，逗号或换行分隔…">${esc(F.mids)}</textarea>`:''}</div>
   </div>
-  <div class="row spacing" style="margin-bottom:0">${tag(`预估受训 ${targetCount} 人`,targetCount>=20?'teal':'orange')}${tag(`最忙门店叠加在途 ${maxLoad} 项（上限 ${limit}）`,maxLoad>limit?'red':'teal')}</div>
+  <div class="row spacing" style="margin-bottom:0">${tag(`真实命中 ${estPeople} 人 · ${realHitStores} 家门店`,estPeople>0?'teal':'orange')}${offNode&&offNode.signup=='报名制'?tag(`在训席位上限 ${targetCount} 人`,'blue'):''}${tag(`最忙门店叠加在途 ${maxLoad} 项（上限 ${limit}）`,maxLoad>limit?'red':'teal')}</div>
  </section>`
 
  const sec3=`<div class="pf-grid">
@@ -1979,10 +2021,11 @@ function rolePermOverviewHtml(){
    hasCfg?tag('全局设置','orange'):'',
    mods.length===1?tag('纯前台一线视野','gray'):''
   ].filter(Boolean).join(' ')
-  return `<tr><td><b>${esc(info[0])}</b></td><td>${tag(info[3],info[3]==='L1'?'orange':info[3]==='L2'?'purple':info[3]==='L3'?'blue':'gray')}</td><td>${mods.map(m=>tag(m,'blue')).join(' ')}</td><td>${tags||'<span class="muted">区域/门店治理与培训管理</span>'}</td></tr>`
+  const scopeDesc=typeof actorScopeDescriptor==='function'?actorScopeDescriptor(rk):{label:'—'}
+  return `<tr><td><b>${esc(info[0])}</b></td><td>${tag(info[3],info[3]==='L1'?'orange':info[3]==='L2'?'purple':info[3]==='L3'?'blue':'gray')}</td><td><small>${esc(scopeDesc.label)}</small></td><td>${mods.map(m=>tag(m,'blue')).join(' ')}</td><td>${tags||'<span class="muted">区域/门店治理与培训管理</span>'}</td></tr>`
  })
  db.actor=orig
- return section('11 角色权限与前后台隔离概览',`<p class="muted" style="margin-top:0">前后台彻底分离：一线岗位顶栏仅展示「工作台」，治理与培训后台按岗位职责精准放权。</p><div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:160px">角色名称</th><th style="width:80px">层级</th><th style="width:220px">顶栏可见模块</th><th>关键后台权限</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`)
+ return section('11 角色权限与前后台隔离概览',`<p class="muted" style="margin-top:0">前后台彻底分离：一线岗位顶栏仅展示「工作台」，治理与培训后台按岗位职责精准放权。</p><div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:155px">角色名称</th><th style="width:68px">层级</th><th style="width:155px">组织覆盖口径</th><th style="width:205px">顶栏可见模块</th><th>关键后台权限</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`)
 }
 
 function configPage(){

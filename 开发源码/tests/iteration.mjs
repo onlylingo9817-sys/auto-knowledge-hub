@@ -4962,6 +4962,808 @@ async function run() {
     fail('FIX-5', '盲审遗留 5 处细节修复回归', e.message);
   }
 
+  // XM-B1: Batch 1 主数据（7 大区/省分/db.stores）+ 7 大域×32 个标准 KP 初始化与三视口验收
+  try {
+    const xmErrBase = errors.length;
+    const xmCheck = await page.evaluate(() => {
+      const origIds = ['KP-P01','KP-P02','KP-S01','KP-T01','KP-D01','KP-D02','KP-A01','KP-B01','KP-O01'];
+      const validTypes = ['experience','integrated','delivery','service','bodyshop'];
+      const validCh = ['direct','authorized'];
+      const validSt = ['operating','preparing','closed'];
+      const storesOk = Array.isArray(db.stores) && db.stores.length === 7 && db.stores.every(s =>
+        s.code && s.name && s.region && s.province && s.city &&
+        validTypes.includes(s.storeType) && validCh.includes(s.channel) && validSt.includes(s.status)
+      );
+      const regionsOk = Array.isArray(REGION_LIST) && REGION_LIST.length === 7 && ['华东','华北','华南','西南','西北','华中','东北'].every(r => REGION_LIST.includes(r));
+      const provOk = cityToProvince('南京') === '江苏省' && cityToProvince('武汉') === '湖北省' && cityToProvince('沈阳') === '辽宁省' && cityToProvince('兰州') === '甘肃省' && cityToProvince('上海') === '上海市';
+      const empOk = typeof empIdFor === 'function' && empIdFor(0) === 'MI-10001' && empIdFor(10) === 'MI-10011';
+      const vm = statsViewModel({ actor: 'hq', range: 'all' });
+      const statsOk = vm.allProvinces.length === 4 && vm.allStores.length === 7 && vm.allPeople.length === 10;
+
+      const domains = [...new Set(db.kps.map(k => k.domain))];
+      const hasAllOrig = origIds.every(id => db.kps.some(k => k.id === id));
+      const noP03 = !db.kps.some(k => k.id === 'KP-P03');
+      const splitCnt = db.kps.filter(k => k.channelScope === 'split').length;
+      const lvCounts = {
+        redline: db.kps.filter(k => k.level === 'redline').length,
+        core: db.kps.filter(k => k.level === 'core').length,
+        elective: db.kps.filter(k => k.level === 'elective').length
+      };
+      const kpsOk = db.kps.length === 32 && domains.length === 7 && hasAllOrig && noP03 && splitCnt === 6 && lvCounts.redline === 7 && lvCounts.core === 23 && lvCounts.elective === 2;
+
+      // 旧工作区无损升级幂等测试
+      const legacy = {
+        kps: [
+          { id: 'KP-P01', name: '用户自定义标题', domain: '产品与人车家生态', cars: ['新一代 SU7'], positions: ['零售顾问'], owner: '产品营销部', passScore: 88, subPoints: ['自定义细项'] }
+        ]
+      };
+      syncDictDefaults(legacy);
+      const upgradedOnce = { kpsLen: legacy.kps.length, storesLen: legacy.stores.length, keptName: legacy.kps.find(k => k.id === 'KP-P01')?.name, keptPass: legacy.kps.find(k => k.id === 'KP-P01')?.passScore, noP03: !legacy.kps.some(k => k.id === 'KP-P03') };
+      syncDictDefaults(legacy);
+      const upgradeOk = upgradedOnce.kpsLen === 32 && legacy.kps.length === 32 && upgradedOnce.storesLen === 7 && upgradedOnce.keptName === '用户自定义标题' && upgradedOnce.keptPass === 88 && upgradedOnce.noP03;
+
+      // O1：旧工作区 9 个既有 KP（旧 5 域默认名）升级后平滑映射至新 7 大域，不得裂变成 12 域；自定义域名保持不动
+      const legacy9 = { kps: [
+        { id: 'KP-P01', name: 'SU7 代际识别与续航选装口径', domain: '产品与车型', positions: ['零售顾问'], passScore: 80 },
+        { id: 'KP-P02', name: 'YU7 空间配置与 SU7 Ultra 选装口径', domain: '产品与车型', positions: ['零售顾问'], passScore: 80 },
+        { id: 'KP-S01', name: '锁单权益、金融贴息与地补合规边界', domain: '销售与商政', positions: ['零售顾问'], passScore: 85 },
+        { id: 'KP-T01', name: '试驾安全核验与辅助驾驶答复红线', domain: '销售与商政', positions: ['试驾专员'], passScore: 90 },
+        { id: 'KP-D01', name: '新车交付六步验车与异常处理阻断', domain: '交付与上牌', positions: ['交付专员'], passScore: 85 },
+        { id: 'KP-D02', name: 'App 数字钥匙开通与家充报装指引', domain: '交付与上牌', positions: ['交付专员'], passScore: 80 },
+        { id: 'KP-A01', name: 'OTA 推送、座舱互联与远程控车排查', domain: '售后与备件', positions: ['服务顾问'], passScore: 80 },
+        { id: 'KP-B01', name: '备件加急调拨与三包索赔协同', domain: '售后与备件', positions: ['备件专员'], passScore: 80 },
+        { id: 'KP-O01', name: '门店晨会带教与知识纠错治理', domain: '运营与合规', positions: ['门店店长'], passScore: 80 }
+      ] };
+      syncDictDefaults(legacy9);
+      const legacy9Domains = [...new Set(legacy9.kps.map(k => k.domain))];
+      const legacy9MapOk =
+        ['KP-P01', 'KP-P02'].every(id => legacy9.kps.find(k => k.id === id)?.domain === '产品与人车家生态') &&
+        legacy9.kps.find(k => k.id === 'KP-S01')?.domain === '商政、金融与渠道政策' &&
+        legacy9.kps.find(k => k.id === 'KP-T01')?.domain === '试驾安全与辅助驾驶合规' &&
+        ['KP-D01', 'KP-D02'].every(id => legacy9.kps.find(k => k.id === id)?.domain === '交付、上牌与家充') &&
+        ['KP-A01', 'KP-B01'].every(id => legacy9.kps.find(k => k.id === id)?.domain === '售后、技术与备件') &&
+        legacy9.kps.find(k => k.id === 'KP-O01')?.domain === '门店运营、带教与合规';
+      const legacyCustom = { kps: [{ id: 'KP-P01', name: '自定义域KP', domain: '我的自定义能力域', positions: ['零售顾问'] }] };
+      syncDictDefaults(legacyCustom);
+      const legacyCustomKept = legacyCustom.kps.find(k => k.id === 'KP-P01')?.domain === '我的自定义能力域' && legacyCustom.kps.length === 32;
+
+      // R1：旧 v7 工作区（无 schemaVersion、仅 9 个旧 KP 旧 5 域、无 db.stores）执行 migrateWorkspace 不得回滚，幂等补齐为 32 KP / 7 大域 / 7 店
+      const oldDomainById = { 'KP-P01': '产品与车型', 'KP-P02': '产品与车型', 'KP-S01': '销售与商政', 'KP-T01': '销售与商政', 'KP-D01': '交付与上牌', 'KP-D02': '交付与上牌', 'KP-A01': '售后与备件', 'KP-B01': '售后与备件', 'KP-O01': '运营与合规' };
+      const r1OldKps = legacy9.kps.filter(k => origIds.includes(k.id)).map(k => ({
+        id: k.id, name: k.id === 'KP-P01' ? '自定义KP-P01名称' : k.name, domain: oldDomainById[k.id],
+        positions: [...(k.positions || ['零售顾问'])], passScore: k.passScore || 80, subPoints: ['自定义细项']
+      }));
+      const r1BakKey = primaryKey + '.bak.v7', r1PrevBak = localStorage.getItem(r1BakKey);
+      let r1Mig = null, r1Err = '';
+      try { r1Mig = migrateWorkspace({ docs: [{ id: 9001, title: '旧 v7 自定义文档' }], kps: r1OldKps, classes: [], tasks: { services: ['旧v7服务记录'] } }); }
+      catch (err) { r1Err = String(err?.message || err); }
+      finally { if (r1PrevBak !== null) localStorage.setItem(r1BakKey, r1PrevBak); else localStorage.removeItem(r1BakKey); }
+      const r1Domains = [...new Set((r1Mig?.kps || []).map(k => k.domain))];
+      const r1 = {
+        err: r1Err, sv: r1Mig?.schemaVersion, kps: r1Mig?.kps?.length || 0, domains: r1Domains.length,
+        stores: r1Mig?.stores?.length || 0, keptName: r1Mig?.kps?.find(k => k.id === 'KP-P01')?.name || '',
+        docs: r1Mig?.docs?.length || 0
+      };
+      const r1Ok = !r1.err && r1.sv === 8 && r1.kps === 32 && r1.domains === 7 && r1.stores === 7 && r1.keptName === '自定义KP-P01名称' && r1.docs === 1;
+
+      return { storesOk, regionsOk, provOk, empOk, statsOk, kpsOk, upgradeOk, legacy9Len: legacy9.kps.length, legacy9DomainsLen: legacy9Domains.length, legacy9MapOk, legacyCustomKept, r1Ok, r1, domainsLen: domains.length, kpsLen: db.kps.length, splitCnt, lvCounts, upgradedOnce };
+    });
+    assert(xmCheck.storesOk, `db.stores 校验失败：${JSON.stringify(xmCheck)}`);
+    assert(xmCheck.regionsOk && xmCheck.provOk && xmCheck.empOk, `大区/省份/工号字典校验失败：${JSON.stringify(xmCheck)}`);
+    assert(xmCheck.statsOk, `stats 口径必须保持 4省/7店/10人：${JSON.stringify(xmCheck)}`);
+    assert(xmCheck.kpsOk, `db.kps 必须为 7大域×32KP（避让KP-P03，6区分/7红线/23核心/2进阶）：${JSON.stringify(xmCheck)}`);
+    assert(xmCheck.upgradeOk, `旧工作区幂等升级失败：${JSON.stringify(xmCheck.upgradedOnce)}`);
+    assert(xmCheck.legacy9Len === 32 && xmCheck.legacy9DomainsLen === 7 && xmCheck.legacy9MapOk && xmCheck.legacyCustomKept, `O1 旧工作区 9 个旧 KP 域名应平滑映射为 7 大域且保留自定义域名（${JSON.stringify({ len: xmCheck.legacy9Len, domains: xmCheck.legacy9DomainsLen, mapOk: xmCheck.legacy9MapOk, customKept: xmCheck.legacyCustomKept })}）`);
+    assert(xmCheck.r1Ok, `R1 旧 v7 工作区迁移被误判回滚或未补齐为 32KP/7大域/7店：${JSON.stringify(xmCheck.r1)}`);
+
+    // 三视口验收：1440×900 / 1280×800+手机分屏 / 390×844
+    await page.evaluate(() => {
+      switchActor('hq');
+      splitPhone = false;
+      document.body.classList.remove('split-open');
+      nav('kp', { kpId: 'KP-A03', kpTab: 'docs' });
+    });
+    const kpText = await page.evaluate(() => document.querySelector('.kp-hero-panel')?.innerText || '');
+    assert(!/NaN|undefined/.test(kpText), `KP-A03 详情区出现 NaN/undefined：${kpText}`);
+    assert(kpText.includes('红线强控') && kpText.includes('4 维备料建议'), `KP-A03 缺少等级或备料建议徽标：${kpText}`);
+
+    const viewports = [
+      { w: 1440, h: 900, split: false, label: '1440x900' },
+      { w: 1280, h: 800, split: true, label: '1280x800+split' },
+      { w: 390, h: 844, split: false, label: '390x844' }
+    ];
+    for (const vp of viewports) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.evaluate((s) => {
+        splitPhone = s;
+        document.body.classList.toggle('split-open', s);
+        nav('kp', { kpId: 'KP-A03', kpTab: 'docs' });
+      }, vp.split);
+      await page.waitForTimeout(80);
+      const ov = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert(ov <= 1, `XM-B1 kp 页在 ${vp.label} 出现水平溢出：${ov}px`);
+    }
+    await page.evaluate(() => { splitPhone = false; document.body.classList.remove('split-open'); });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert(errors.length === xmErrBase, `XM-B1 期间出现控制台/页面报错：${errors.slice(xmErrBase).join(' | ')}`);
+    pass('XM-B1', 'Batch 1 主数据（7 大区/31 省分/7 家 db.stores）+ 7 大域×32 个标准 KP（避让 KP-P03）与三视口零溢出');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { splitPhone = false; document.body.classList.remove('split-open'); try { switchActor('hq'); } catch (_) {} nav('home'); }).catch(() => {});
+    fail('XM-B1', 'Batch 1 主数据与 7 大域×32 KP 初始化验收', e.message);
+  }
+
+  // XM-B2: Batch 2 高频大规模交互改造（分页/规则圈人/多班次折叠/分业态体检项/渠道与门店类型筛选）与三视口验收
+  try {
+    const b2ErrBase = errors.length;
+    const b2Core = await page.evaluate(() => {
+      switchActor('hq');
+      // 1) stats 筛选与分页
+      nav('stats', { statSub: 'store' });
+      const stHasPager = !!document.querySelector('.pager');
+      const stHasFilters = !!document.querySelector('[data-k="statChannel"]') && !!document.querySelector('[data-k="statStoreType"]');
+      const stHasSticky = !!document.querySelector('.stat-table .col-sticky');
+
+      // 2) docReadDrawer 筛选/排序/分页/汇总
+      openDocReadDrawer(101);
+      view.docReadView = 'unread'; refreshDocReadDrawer();
+      const drHasControls = !!document.querySelector('.modal [data-k="docReadChannel"]') && !!document.querySelector('.modal [data-k="docReadStoreType"]') && !!document.querySelector('.modal [data-k="docReadSort"]');
+      const drHasSummary = (document.querySelector('.modal .doc-read-actions')?.innerText || '').includes('汇总命中');
+      closeModal();
+
+      // 3) projects:calendar 分页与筛选
+      nav('projects', { sub: 'calendar' });
+      const calOk = !!document.querySelector('[data-k="calRegion"]') && !!document.querySelector('[data-k="calChannel"]') && !!document.querySelector('[data-k="calOverOnly"]') && !!document.querySelector('.pager');
+
+      // 4) signoffPage 筛选/分页/未签排行
+      nav('signoff');
+      const sigOk = !!document.querySelector('[data-a="sigStatus"]') && !!document.querySelector('[data-k="sigUrgent"]') && !!document.querySelector('.pager') && !!document.querySelector('.sig-drill');
+
+      // 5) openPushScopeModal 规则圈人 + 实时命中 + 批量粘贴
+      const pubCls = db.classes.find(c => canPublishAsset(c));
+      if (!pubCls) throw new Error('未找到可配置推送范围的场景课');
+      openPushScopeModal('c', pubCls.id);
+      const psOk = !!document.querySelector('.modal #psReachBar') && !!document.querySelector('.modal [name="psChannel"]') && !!document.querySelector('.modal [name="psPaste"]') && !!document.querySelector('.modal [data-k="psFilter"]');
+      const form = document.querySelector('.modal form[data-f="savePushScope"]');
+      if (!form) throw new Error('openPushScopeModal 未打开表单');
+      form.querySelector('input[name="mode"][value="custom"]').checked = true;
+      form.querySelector('[name="psPaste"]').value = 'MI-10001, HZ-BJ-002';
+      const psReach = pushScopeReachPreview(form);
+      closeModal();
+
+      // 6) openSignCreateModal 规则圈人
+      const signDoc = live().find(signSource);
+      openSignCreateModal(signDoc?.id || '');
+      const sgOk = !!document.querySelector('.modal #sgReachPreview') && !!document.querySelector('.modal [name="sgChannel"]') && !!document.querySelector('.modal [name="sgStoreType"]');
+      closeModal();
+
+      // 7) learnerControl & newRemModal 搜索过滤
+      nav('learn');
+      const lcOk = !!document.querySelector('[data-k="learnerFilter"]') && !!document.querySelector('select[data-k="person"]');
+      newRemModal();
+      const remOk = !!document.querySelector('.modal [data-k="remPersonQ"]') && !!document.querySelector('.modal [data-rem-person-sel]');
+      closeModal();
+
+      // 8) coachChecksForStore 分业态体检项
+      const expChecks = coachChecksForStore('experience');
+      const delChecks = coachChecksForStore('delivery');
+      const bdyChecks = coachChecksForStore('bodyshop');
+      const checksOk = expChecks.length === 6 && expChecks[0].k === 'tel2h' &&
+        delChecks.some(x => x.k === 'pdi' && x.defKp === 'KP-D01') &&
+        bdyChecks.some(x => x.k === 'ehs' && x.defKp === 'KP-A03');
+
+      // 9) CLASS_AREA_KEYWORDS 覆盖华中 / 东北 / 省市
+      const kwOk = classRegionGroupOf('武汉') === '华中' && classRegionGroupOf('沈阳') === '东北' && classRegionGroupOf('苏州') === '华东' && classRegionGroupOf('江苏') === '华东';
+
+      // 10) 多班次 >4 默认折叠
+      const tmpId = 'PRJ-XM-B2-CLS';
+      db.projects.unshift({ id: tmpId, name: '多班次折叠测试', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], hasOffline: true, classPub: true, classes: ['华东1班','华北1班','华南1班','西南1班','华中1班','东北1班'], classCaps: {}, approver: '总部运营', status: '进行中', due: addDays(today(), 10), log: [] });
+      const tmpP = db.projects.find(x => x.id === tmpId);
+      view.clsOvExpanded = false;
+      const barCollapsed = classOverviewBarHtml(tmpP, {});
+      const collapseOk = barCollapsed.includes('展开全部 6 个班次') && !barCollapsed.includes('cls-overview-list');
+      db.projects = db.projects.filter(x => x.id !== tmpId);
+
+      // 11) coachHistory 范围隔离 + 分页
+      const chHtml = coachHistory(true);
+      const chOk = typeof chHtml === 'string';
+
+      return { stHasPager, stHasFilters, stHasSticky, drHasControls, drHasSummary, calOk, sigOk, psOk, psReach, sgOk, lcOk, remOk, checksOk, kwOk, collapseOk, chOk };
+    });
+    assert(b2Core.stHasPager && b2Core.stHasFilters && b2Core.stHasSticky, `stats 分页/筛选/冻结列校验失败：${JSON.stringify(b2Core)}`);
+    assert(b2Core.drHasControls && b2Core.drHasSummary, `docReadDrawer 筛选/排序/汇总校验失败：${JSON.stringify(b2Core)}`);
+    assert(b2Core.calOk && b2Core.sigOk, `calendar 或 signoffPage 筛选/分页/未签排行失败：${JSON.stringify(b2Core)}`);
+    assert(b2Core.psOk && b2Core.psReach.count >= 2 && b2Core.sgOk, `推送范围/必签规则圈人与批量粘贴失败：${JSON.stringify(b2Core)}`);
+    assert(b2Core.lcOk && b2Core.remOk, `learnerControl/newRemModal 搜索器缺失：${JSON.stringify(b2Core)}`);
+    assert(b2Core.checksOk && b2Core.kwOk && b2Core.collapseOk && b2Core.chOk, `分业态体检项/7大区匹配/多班次折叠失败：${JSON.stringify(b2Core)}`);
+
+    // 三视口零溢出校验
+    const vps = [
+      { w: 1440, h: 900, split: false, label: '1440x900' },
+      { w: 1280, h: 800, split: true, label: '1280x800+split' },
+      { w: 390, h: 844, split: false, label: '390x844' }
+    ];
+    for (const vp of vps) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      for (const route of [
+        { p: 'stats', statSub: 'store' },
+        { p: 'projects', sub: 'calendar' },
+        { p: 'signoff' },
+        { p: 'storeCoach' }
+      ]) {
+        await page.evaluate(({ r, s }) => {
+          splitPhone = s;
+          document.body.classList.toggle('split-open', s);
+          nav(r.p, r);
+        }, { r: route, s: vp.split });
+        await page.waitForTimeout(40);
+        const ov = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert(ov <= 1, `XM-B2 ${route.p} 在 ${vp.label} 水平溢出：${ov}px`);
+      }
+    }
+    await page.evaluate(() => { splitPhone = false; document.body.classList.remove('split-open'); closeModal(); nav('home'); });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert(errors.length === b2ErrBase, `XM-B2 期间出现控制台/页面报错：${errors.slice(b2ErrBase).join(' | ')}`);
+    pass('XM-B2', 'Batch 2 大规模交互改造（分页/规则圈人/多班次折叠/7大区匹配/分业态体检项/渠道与门店类型筛选）与三视口零溢出');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { db.projects = (db.projects || []).filter(x => x.id !== 'PRJ-XM-B2-CLS'); splitPhone = false; document.body.classList.remove('split-open'); closeModal(); try { switchActor('hq'); } catch (_) {} nav('home'); }).catch(() => {});
+    fail('XM-B2', 'Batch 2 大规模交互改造验收', e.message);
+  }
+
+  // XM-B3: Batch 3 统一组织范围选择器 / 树搜索 150ms 防抖 / 按店长聚合催办 / 多店店长与组织口径
+  try {
+    const b3ErrBase = errors.length;
+    const b3Core = await page.evaluate(() => {
+      switchActor('hq');
+      nav('stats', { statSub: 'store' });
+      const regSel = document.querySelector('[data-k="scopeRegion"]');
+      const chSel = document.querySelector('[data-k="scopeChannel"]');
+      const stSel = document.querySelector('[data-k="scopeStoreType"]');
+      const regOpts = regSel ? [...regSel.options].map(o => o.value) : [];
+      const barOk = regOpts.length === 8 && ['全国','华东','华北','华南','西南','西北','华中','东北'].every(r => regOpts.includes(r)) && !!chSel && !!stSel;
+
+      // R1 联动校验：切换华东再切换华中，清空越界 statRegion
+      view.statRegion = '华北'; view.statProvince = '北京市'; view.statStore = '北京朝阳合生汇店';
+      handle('setRegionScope', '华东');
+      const r1East = { regScope: view.regScope, statRegion: view.statRegion, statProvince: view.statProvince, statStore: view.statStore, len: statsViewModel({ actor: 'hq' }).storeRows.length };
+      handle('setRegionScope', '华中');
+      const r1Central = { regScope: view.regScope, statRegion: view.statRegion };
+      handle('setRegionScope', '全国');
+
+      // 按店长聚合催办 + 同日去重（不影响逐人 remindDocUnread）
+      db.notices = (db.notices || []).filter(n => n.kind !== 'doc_mgr_remind' && n.kind !== 'sign_mgr_remind');
+      const dm1 = remindDocUnreadByManager(101);
+      const dm2 = remindDocUnreadByManager(101);
+      const mgrNotices = (db.notices || []).filter(n => n.kind === 'doc_mgr_remind' && +n.docId === 101);
+      const dmOk = dm1.created >= 0 && dm1.stores === dm1.created && dm2.created === 0 && dm2.skipped === dm1.stores && mgrNotices.length === dm1.created;
+
+      // actorScopeDescriptor 覆盖全部 11 个角色
+      const allRoles = Object.keys(roles);
+      const descs = allRoles.map(r => actorScopeDescriptor(r));
+      const descOk = allRoles.length === 11 && descs.every(d => d && d.level && d.label);
+
+      // 配置中心角色权限概览展示「组织覆盖口径」
+      nav('config', { cfgSub: 'data' });
+      const cfgOk = (document.querySelector('main')?.innerText || '').includes('组织覆盖口径');
+
+      // 店长驾驶舱无写死门店回退验证（仅使用 managerStore / managerStores）
+      const mgrSrcOk = typeof managerStores === 'function' && managerStores().length >= 1 && !managerCockpitHtml.toString().includes('上海静安体验店');
+
+      return { barOk, r1East, r1Central, dm1, dm2, dmOk, descOk, cfgOk, mgrSrcOk };
+    });
+    assert(b3Core.barOk, `统一组织范围选择器缺少 7 大区或渠道/门店类型筛选：${JSON.stringify(b3Core)}`);
+    assert(b3Core.r1East.regScope === '华东' && b3Core.r1East.statRegion === '' && b3Core.r1East.len > 0 && b3Core.r1Central.regScope === '华中' && b3Core.r1Central.statRegion === '', `setRegionScope 联动清空失败：${JSON.stringify(b3Core)}`);
+    assert(b3Core.dmOk, `按店长聚合催办或同日去重失败：${JSON.stringify(b3Core)}`);
+    assert(b3Core.descOk && b3Core.cfgOk && b3Core.mgrSrcOk, `actorScopeDescriptor 或店长驾驶舱校验失败：${JSON.stringify(b3Core)}`);
+
+    // 树搜索 150ms 防抖与保持焦点验收
+    await page.evaluate(() => { switchActor('hq'); nav('kp', { kpId: 'KP-P01' }); });
+    const kpInp = page.locator('[data-k="kpTreeQ"]');
+    await kpInp.fill('A03');
+    await page.waitForTimeout(260);
+    const debounceRes = await page.evaluate(() => ({
+      val: document.querySelector('[data-k="kpTreeQ"]')?.value || '',
+      focused: document.activeElement?.dataset?.k === 'kpTreeQ',
+      nodes: [...document.querySelectorAll('.kp-node')].map(n => n.dataset.v)
+    }));
+    assert(debounceRes.val === 'A03' && debounceRes.focused && debounceRes.nodes.includes('KP-A03'), `kpTreeQ 防抖后过滤或焦点恢复失败：${JSON.stringify(debounceRes)}`);
+    await page.evaluate(() => { view.kpTreeQ = ''; });
+
+    // F1–F5：权限白名单 / 范围收敛 / 统一范围条 / 必签页范围 / 跨页保持
+    const f1f5 = await page.evaluate(() => {
+      const toastTxt = () => document.getElementById('toast')?.textContent || '';
+      const cleanSignNotices = () => { db.notices = (db.notices || []).filter(n => n.kind !== 'sign_mgr_remind'); };
+      const cleanDocNotices = id => { db.notices = (db.notices || []).filter(n => !((n.kind === 'doc_remind' || n.kind === 'doc_mgr_remind') && +n.docId === +id)); };
+      const out = {};
+
+      // ===== F1：remindSignoffByManager 白名单 + 范围 =====
+      out.f1Roles = ['sales', 'tech', 'support'].map(role => {
+        switchActor(role);
+        cleanSignNotices();
+        const guard = guardAction('remindSignoffByManager', 'SG-01|上海静安体验店');
+        const html = signoffPage();
+        const btnCnt = (html.match(/data-a="remindSignoffByManager"/g) || []).length;
+        const r = remindSignoffByManager('SG-01', '上海静安体验店');
+        const directToast = toastTxt();
+        const directNotices = db.notices.filter(n => n.kind === 'sign_mgr_remind').length;
+        handle('remindSignoffByManager', 'SG-01|上海静安体验店');
+        const handleToast = toastTxt();
+        const handleNotices = db.notices.filter(n => n.kind === 'sign_mgr_remind').length;
+        return { role, guard, btnCnt, r, directToast, directNotices, handleToast, handleNotices };
+      });
+
+      switchActor('regional');
+      cleanSignNotices();
+      const regOutStore = remindSignoffByManager('SG-01', '北京朝阳合生汇店');
+      const regOutNotices = db.notices.filter(n => n.kind === 'sign_mgr_remind').length;
+      cleanSignNotices();
+      const regAll = remindSignoffByManager('SG-01');
+      const regNotices = db.notices.filter(n => n.kind === 'sign_mgr_remind').map(n => n.store);
+      const regPgF1 = signProgress(db.signoffs.find(s => s.id === 'SG-01'));
+      out.f1Regional = {
+        outCreated: regOutStore.created, outNotices: regOutNotices,
+        allCreated: regAll.created, stores: regNotices,
+        targetStores: [...new Set(regPgF1.targets.map(t => people[t.i]?.[2]))],
+        targetRegions: [...new Set(regPgF1.targets.map(t => cityToRegion(people[t.i]?.[3] || '')))],
+      };
+      cleanSignNotices();
+
+      switchActor('manager');
+      cleanSignNotices();
+      const mgrOutStore = remindSignoffByManager('SG-01', '北京朝阳合生汇店');
+      const mgrOutNotices = db.notices.filter(n => n.kind === 'sign_mgr_remind').length;
+      cleanSignNotices();
+      const mgrAll = remindSignoffByManager('SG-01');
+      const mgrNotices = db.notices.filter(n => n.kind === 'sign_mgr_remind').map(n => n.store);
+      out.f1Manager = { outCreated: mgrOutStore.created, outNotices: mgrOutNotices, allCreated: mgrAll.created, stores: mgrNotices };
+      cleanSignNotices();
+
+      // ===== F5：signoffPage 按区域/门店收敛 =====
+      switchActor('hq');
+      const hqPg = signProgress(db.signoffs.find(s => s.id === 'SG-01'));
+      const hqNames = hqPg.targets.map(t => t.name);
+      switchActor('regional');
+      const regPg5 = signProgress(db.signoffs.find(s => s.id === 'SG-01'));
+      nav('signoff');
+      const regMain = document.querySelector('main')?.innerText || '';
+      out.f5Regional = {
+        hqHasOutside: hqNames.includes('顾宁') || hqNames.includes('唐宁') || hqNames.includes('林清'),
+        targets: regPg5.targets.length, hqTargets: hqPg.targets.length,
+        allInRegion: regPg5.targets.every(t => cityToRegion(people[t.i]?.[3] || '') === '华东'),
+        rate: regPg5.rate, rateShown: regMain.includes(regPg5.rate + '% 完成'),
+        leaks: ['顾宁', '唐宁', '林清', '北京朝阳合生汇店', '成都太古里体验店'].filter(n => regMain.includes(n)),
+        btnCnt: document.querySelectorAll('main [data-a="remindSignoffByManager"]').length,
+      };
+      switchActor('manager');
+      const mgrPg5 = signProgress(db.signoffs.find(s => s.id === 'SG-01'));
+      nav('signoff');
+      const mgrMain = document.querySelector('main')?.innerText || '';
+      out.f5Manager = {
+        targets: mgrPg5.targets.length,
+        allOwnStore: mgrPg5.targets.every(t => people[t.i]?.[2] === managerStore()),
+        rate: mgrPg5.rate, rateShown: mgrMain.includes(mgrPg5.rate + '% 完成'),
+        leaks: ['顾宁', '唐宁', '林清', '周航', '林悦', '北京朝阳合生汇店', '成都太古里体验店'].filter(n => mgrMain.includes(n)),
+        btnCnt: document.querySelectorAll('main [data-a="remindSignoffByManager"]').length,
+      };
+
+      // ===== F2：催读提醒白名单 + 失效文档拦截 =====
+      out.f2Roles = ['tech', 'support'].map(role => {
+        switchActor(role);
+        cleanDocNotices(125); cleanDocNotices(129);
+        const g1 = guardAction('remindDocUnreadByManager', 125);
+        const g2 = guardAction('remindDocUnread', 125);
+        remindDocUnreadByManager(125);
+        const t1 = toastTxt();
+        const n1 = db.notices.filter(n => (n.kind === 'doc_mgr_remind' || n.kind === 'doc_remind') && +n.docId === 125).length;
+        handle('remindDocUnreadByManager', 125);
+        const th = toastTxt();
+        remindDocUnread(125);
+        const t2 = toastTxt();
+        const n2 = db.notices.filter(n => (n.kind === 'doc_mgr_remind' || n.kind === 'doc_remind') && +n.docId === 125).length;
+        return { role, g1, g2, t1, n1, th, t2, n2 };
+      });
+      switchActor('hq');
+      cleanDocNotices(129);
+      remindDocUnread(129);
+      const expT1 = toastTxt();
+      remindDocUnreadByManager(129);
+      const expT2 = toastTxt();
+      const expNotices = db.notices.filter(n => (n.kind === 'doc_remind' || n.kind === 'doc_mgr_remind') && +n.docId === 129).length;
+      out.f2Expired = { scope125: doc(125)?.scope, expired129: !valid(doc(129)), expT1, expT2, expNotices };
+
+      // ===== F3：manager / regional 范围越界（补训、入店辅导、演练回复） =====
+      switchActor('manager');
+      const mgrStore = managerStore();
+      const mgrOutPersons = people.map((p, i) => ({ i, name: p[0], store: p[2] })).filter(x => !personInScope(x.i)).map(x => x.name);
+      newRemModal();
+      const remOptsMgr = [...document.querySelectorAll('.modal [data-rem-person-sel] option')].map(o => o.textContent);
+      closeModal();
+      const remCount0 = db.remedials.length;
+      const addOutToasts = ['3', '8', '1'].map(pid => { addRem({ person: pid, kp: 'KP-P01', src: '错题专项', reason: '越界补训', due: today() }); return toastTxt(); });
+      const remCount1 = db.remedials.length;
+      newCoachCaseModal();
+      const caseOptsMgr = [...document.querySelectorAll('.modal select[name="storePick"] option')].map(o => o.value).filter(v => v !== '__custom__');
+      closeModal();
+      const caseCount0 = db.storeCases.length;
+      saveNewCoachCase({ storePick: '武汉光谷体验中心', city: '武汉' });
+      const caseOutToast1 = toastTxt();
+      saveNewCoachCase({ storePick: '__custom__', customStore: '北京朝阳合生汇店', city: '北京' });
+      const caseOutToast2 = toastTxt();
+      const caseCount1 = db.storeCases.length;
+      addCoachLogModal();
+      const logStoresMgr = [...document.querySelectorAll('#coachStoreList option')].map(o => o.value);
+      closeModal();
+      const logCount0 = db.storeCoaching.length;
+      saveCoachLog({ store: '北京朝阳合生汇店', target: '顾宁（零售顾问）', cat: '能力与话术', kp: '', obs: '越界观察', action: '无', date: today(), status: '已跟进' });
+      const logOutToast1 = toastTxt();
+      saveCoachLog({ store: '武汉光谷体验中心', target: '某员工', cat: '能力与话术', kp: '', obs: '越界观察', action: '无', date: today(), status: '已跟进' });
+      const logOutToast2 = toastTxt();
+      const logCount1 = db.storeCoaching.length;
+      closeModal();
+      addCoachLogModal('edit:SC-02');
+      const editOutToast = toastTxt();
+      const editOutModal = !!document.querySelector('.modal');
+      closeModal();
+      viewCoachLog('SC-02');
+      const viewOutToast = toastTxt();
+      const viewOutModal = !!document.querySelector('.modal');
+      closeModal();
+      const prevCoaching = db.coaching;
+      const drillV = drillById('DR-01')?.v || '';
+      db.coaching = [
+        { id: 99001, drillId: 'DR-01', i: 0, person: 0, v: drillV, date: today(), answers: ['', ''], score: 88, shared: true, reply: '' },
+        { id: 99002, drillId: 'DR-01', i: 0, person: 3, v: drillV, date: today(), answers: ['', ''], score: 80, shared: true, reply: '' },
+        { id: 99003, drillId: 'DR-01', i: 0, person: 8, v: drillV, date: today(), answers: ['', ''], score: 80, shared: true, reply: '' },
+      ];
+      view.chStatus = '全部'; view.chStore = '全部';
+      const mgrCoachHtml = coachHistory(true);
+      coachReply({ id: 99002, reply: '越界点评' });
+      const mgrReplyOutToast = toastTxt();
+      const mgrOutReply = db.coaching.find(x => x.id === 99002)?.reply || '';
+      recordCoach(99002, true);
+      const mgrRecordOutToast = toastTxt();
+      const mgrRecordOutModal = !!document.querySelector('.modal');
+      closeModal();
+      coachReply({ id: 99001, reply: '本店带教点评' });
+      const mgrOwnReplyOk = db.coaching.find(x => x.id === 99001)?.reply === '本店带教点评';
+      db.notices = (db.notices || []).filter(n => !String(n.text || '').includes('陈晓 的演练已收到店长点评'));
+      out.f3Manager = {
+        mgrStore, mgrOutPersons,
+        remOptsOk: remOptsMgr.length > 0 && remOptsMgr.every(t => t.includes(mgrStore)) && !remOptsMgr.some(t => /顾宁|唐宁|林悦|周航|许工|林清/.test(t)),
+        remBlocked: remCount1 === remCount0 && addOutToasts.every(t => t.includes('管理范围')),
+        caseOptsMgr, caseBlocked: caseCount1 === caseCount0 && caseOutToast1.includes('仅可') && caseOutToast2.includes('仅可'),
+        logStoresMgr, logBlocked: logCount1 === logCount0 && logOutToast1.includes('仅可') && logOutToast2.includes('仅可'),
+        editOutBlocked: !editOutModal && editOutToast.includes('无权编辑'),
+        viewOutBlocked: !viewOutModal && viewOutToast.includes('仅可查看'),
+        coachHistoryOk: mgrCoachHtml.includes('陈晓') && !mgrCoachHtml.includes('顾宁') && !mgrCoachHtml.includes('唐宁'),
+        replyOutBlocked: mgrOutReply === '' && mgrReplyOutToast.includes('仅可点评'),
+        recordOutBlocked: !mgrRecordOutModal && mgrRecordOutToast.includes('仅可查看'),
+        ownReplyOk: mgrOwnReplyOk,
+      };
+      delete db.coaching;
+
+      switchActor('regional');
+      newRemModal();
+      const remOptsReg = [...document.querySelectorAll('.modal [data-rem-person-sel] option')].map(o => o.textContent);
+      closeModal();
+      const remReg0 = db.remedials.length;
+      const addRegOutToasts = ['3', '5', '8'].map(pid => { addRem({ person: pid, kp: 'KP-P01', src: '错题专项', reason: '越区补训', due: today() }); return toastTxt(); });
+      const remReg1 = db.remedials.length;
+      newCoachCaseModal();
+      const caseOptsReg = [...document.querySelectorAll('.modal select[name="storePick"] option')].map(o => o.value).filter(v => v !== '__custom__');
+      closeModal();
+      const caseReg0 = db.storeCases.length;
+      saveNewCoachCase({ storePick: '武汉光谷体验中心', city: '武汉' });
+      const caseRegToast = toastTxt();
+      const caseReg1 = db.storeCases.length;
+      addCoachLogModal();
+      const logStoresReg = [...document.querySelectorAll('#coachStoreList option')].map(o => o.value);
+      closeModal();
+      const logReg0 = db.storeCoaching.length;
+      saveCoachLog({ store: '北京朝阳合生汇店', target: '顾宁（零售顾问）', cat: '能力与话术', kp: '', obs: '越区观察', action: '无', date: today(), status: '已跟进' });
+      const logRegToast = toastTxt();
+      const logReg1 = db.storeCoaching.length;
+      db.coaching = [
+        { id: 99001, drillId: 'DR-01', i: 0, person: 0, v: drillV, date: today(), answers: ['', ''], score: 88, shared: true, reply: '' },
+        { id: 99002, drillId: 'DR-01', i: 0, person: 3, v: drillV, date: today(), answers: ['', ''], score: 80, shared: true, reply: '' },
+        { id: 99003, drillId: 'DR-01', i: 0, person: 8, v: drillV, date: today(), answers: ['', ''], score: 80, shared: true, reply: '' },
+      ];
+      view.chStatus = '全部'; view.chStore = '全部';
+      const regCoachHtml = coachHistory(true);
+      coachReply({ id: 99002, reply: '越区点评' });
+      const regReplyToast1 = toastTxt();
+      coachReply({ id: 99003, reply: '越区点评' });
+      const regReplyToast2 = toastTxt();
+      recordCoach(99002, true);
+      const regRecordToast = toastTxt();
+      const regRecordModal = !!document.querySelector('.modal');
+      closeModal();
+      delete db.coaching;
+      const regStoresAllowed = ['上海静安体验店', '杭州滨江交付中心', '上海浦东服务中心', '华东技术支持中心', '苏州园区中心店', '南京新街口体验店'];
+      out.f3Regional = {
+        remOptsOk: remOptsReg.length > 0 && remOptsReg.every(t => regStoresAllowed.some(st => t.includes(st))) && !remOptsReg.some(t => /顾宁|唐宁|林清/.test(t)) && remOptsReg.some(t => t.includes('林悦')),
+        remBlocked: remReg1 === remReg0 && addRegOutToasts.every(t => t.includes('管理范围')),
+        caseOptsReg,
+        caseOptsOk: caseOptsReg.every(v => regStoresAllowed.includes(v)) && regStoresAllowed.every(v => caseOptsReg.includes(v)),
+        caseBlocked: caseReg1 === caseReg0 && caseRegToast.includes('仅可'),
+        logStoresReg,
+        logStoresOk: logStoresReg.every(v => regStoresAllowed.includes(v)) && regStoresAllowed.every(v => logStoresReg.includes(v)),
+        logBlocked: logReg1 === logReg0 && logRegToast.includes('仅可'),
+        coachHistoryOk: regCoachHtml.includes('陈晓') && !regCoachHtml.includes('顾宁') && !regCoachHtml.includes('唐宁'),
+        replyOutBlocked: regReplyToast1.includes('仅可点评') && regReplyToast2.includes('仅可点评') && db.coaching === undefined,
+        recordOutBlocked: !regRecordModal && regRecordToast.includes('仅可查看'),
+      };
+      if (prevCoaching === undefined) delete db.coaching; else db.coaching = prevCoaching;
+
+      // ===== F4：统一范围条渠道/门店类型真实过滤 + 跨页保持 =====
+      switchActor('hq');
+      handle('setRegionScope', '全国');
+      nav('stats', { statSub: 'store' });
+      handle('setRegionScope', '华东');
+      const stSel = document.querySelector('[data-k="scopeStoreType"]');
+      stSel.value = 'service';
+      stSel.dispatchEvent(new Event('change', { bubbles: true }));
+      const vm4 = statsViewModel({ actor: 'hq' });
+      const rows4 = [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v);
+      const state4a = { regScope: view.regScope, channel: view.scopeChannel, storeType: view.scopeStoreType };
+      nav('storeCoach', { scTab: 'cases', caseStage: 'all' });
+      const state4b = { p: view.p, regScope: view.regScope, channel: view.scopeChannel, storeType: view.scopeStoreType };
+      const scTxt4 = document.querySelector('main')?.innerText || '';
+      const scCases4 = (db.storeCases || []).filter(coachingInScope).map(c => c.store);
+      const scLogs4 = (db.storeCoaching || []).filter(coachingInScope).length;
+      nav('projects', { sub: 'calendar' });
+      const state4c = { p: view.p, regScope: view.regScope, channel: view.scopeChannel, storeType: view.scopeStoreType };
+      const prjTxt4 = document.querySelector('main')?.innerText || '';
+      nav('stats', { statSub: 'store' });
+      const rows4b = [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v);
+      handle('setRegionScope', '全国');
+      nav('stats', { statSub: 'store' });
+      const vmReset = statsViewModel({ actor: 'hq' });
+      out.f4 = {
+        state4a, rows4, vmStores: vm4.allStores.map(s => s.store), vmPeople: vm4.allPeople.length,
+        state4b, scTxtOk: scTxt4.includes('上海浦东服务中心') && !scTxt4.includes('上海静安体验店') && !scTxt4.includes('杭州滨江交付中心'),
+        scCases4, scLogs4,
+        state4c, prjTxtOk: prjTxt4.includes('上海浦东服务中心') && prjTxt4.includes('华东技术支持中心') && !prjTxt4.includes('上海静安体验店'),
+        rows4b, resetStores: vmReset.allStores.length, resetStoreType: view.scopeStoreType,
+      };
+
+      switchActor('hq');
+      nav('home');
+      return out;
+    });
+
+    for (const r of f1f5.f1Roles) {
+      assert(r.guard === false && r.btnCnt === 0 && r.directNotices === 0 && r.handleNotices === 0 && r.directToast.includes('无权限') && r.handleToast.includes('暂无该项操作权限'), `F1 ${r.role} 调 remindSignoffByManager 未被拦截或按钮泄露（${JSON.stringify(r)}）`);
+    }
+    assert(f1f5.f1Regional.outCreated === 0 && f1f5.f1Regional.outNotices === 0 && f1f5.f1Regional.allCreated >= 1 && f1f5.f1Regional.stores.every(st => ['上海静安体验店', '上海浦东服务中心'].includes(st)) && f1f5.f1Regional.targetStores.every(st => ['上海静安体验店', '杭州滨江交付中心', '上海浦东服务中心', '华东技术支持中心'].includes(st)) && f1f5.f1Regional.targetRegions.every(rg => rg === '华东'), `F1 regional 催办范围未严格限本大区（${JSON.stringify(f1f5.f1Regional)}）`);
+    assert(f1f5.f1Manager.outCreated === 0 && f1f5.f1Manager.outNotices === 0 && f1f5.f1Manager.allCreated >= 1 && f1f5.f1Manager.stores.every(st => st === '上海静安体验店'), `F1 manager 催办范围未严格限本店（${JSON.stringify(f1f5.f1Manager)}）`);
+    assert(f1f5.f5Regional.hqHasOutside && f1f5.f5Regional.targets < f1f5.f5Regional.hqTargets && f1f5.f5Regional.allInRegion && f1f5.f5Regional.rateShown && f1f5.f5Regional.leaks.length === 0 && f1f5.f5Regional.btnCnt > 0, `F5 regional 必签页未按大区收敛或完成率异常（${JSON.stringify(f1f5.f5Regional)}）`);
+    assert(f1f5.f5Manager.targets < f1f5.f5Regional.targets && f1f5.f5Manager.allOwnStore && f1f5.f5Manager.rateShown && f1f5.f5Manager.leaks.length === 0 && f1f5.f5Manager.btnCnt > 0, `F5 manager 必签页未按本店收敛或完成率异常（${JSON.stringify(f1f5.f5Manager)}）`);
+    for (const r of f1f5.f2Roles) {
+      assert(r.g1 === false && r.g2 === false && r.n1 === 0 && r.n2 === 0 && r.t1.includes('无权限') && r.t2.includes('无权限') && r.th.includes('暂无该项操作权限'), `F2 ${r.role} 催读提醒穿透联合文档或按钮未被拦截（${JSON.stringify(r)}）`);
+    }
+    assert(f1f5.f2Expired.scope125 === 'joint' && f1f5.f2Expired.expired129 && f1f5.f2Expired.expT1.includes('仅已生效文档可发起催办') && f1f5.f2Expired.expT2.includes('仅已生效文档可发起催办') && f1f5.f2Expired.expNotices === 0, `F2 失效文档催办未拦截（${JSON.stringify(f1f5.f2Expired)}）`);
+    const f3m = f1f5.f3Manager, f3r = f1f5.f3Regional;
+    assert(f3m.remOptsOk && f3m.remBlocked && JSON.stringify(f3m.caseOptsMgr) === JSON.stringify(['上海静安体验店']) && f3m.caseBlocked && JSON.stringify(f3m.logStoresMgr) === JSON.stringify(['上海静安体验店']) && f3m.logBlocked && f3m.editOutBlocked && f3m.viewOutBlocked && f3m.coachHistoryOk && f3m.replyOutBlocked && f3m.recordOutBlocked && f3m.ownReplyOk, `F3 manager 范围越界拦截失败（${JSON.stringify(f3m)}）`);
+    assert(f3r.remOptsOk && f3r.remBlocked && f3r.caseOptsOk && f3r.caseBlocked && f3r.logStoresOk && f3r.logBlocked && f3r.coachHistoryOk && f3r.replyOutBlocked && f3r.recordOutBlocked, `F3 regional 范围越界拦截失败（${JSON.stringify(f3r)}）`);
+    const f4 = f1f5.f4;
+    assert(f4.state4a.regScope === '华东' && f4.state4a.storeType === 'service' && f4.rows4.length === 2 && JSON.stringify(f4.rows4) === JSON.stringify(f4.vmStores) && f4.vmPeople === 3 && f4.vmStores.every(st => ['上海浦东服务中心', '华东技术支持中心'].includes(st)) && !f4.rows4.includes('上海静安体验店'), `F4 统一范围条未真实过滤 stats 数据（${JSON.stringify(f4)}）`);
+    assert(f4.state4b.p === 'storeCoach' && f4.state4b.regScope === '华东' && f4.state4b.storeType === 'service' && f4.state4b.channel === '全部' && f4.scTxtOk && JSON.stringify(f4.scCases4) === JSON.stringify(['上海浦东服务中心']) && f4.scLogs4 === 0, `F4 范围态跨页到 storeCoach 丢失或台账未收敛（${JSON.stringify(f4)}）`);
+    assert(f4.state4c.p === 'projects' && f4.state4c.regScope === '华东' && f4.state4c.storeType === 'service' && f4.prjTxtOk && JSON.stringify(f4.rows4b) === JSON.stringify(f4.rows4) && f4.resetStores === 7 && f4.resetStoreType === '全部', `F4 范围态跨页到 projects 丢失或重置异常（${JSON.stringify(f4)}）`);
+
+    // F6 / F7：弹窗死筛选清理 + 搜索/筛选重置页码
+    const f6f7 = await page.evaluate(() => {
+      const toastTxt = () => document.getElementById('toast')?.textContent || '';
+      const out = {};
+      switchActor('hq');
+      // ===== F6：manageClassesModal / viewProjectDetail 无死 clsOvQ，clsMgrQ 过滤正常 =====
+      const f6Id = 'PRJ-F6-CLS';
+      db.projects = (db.projects || []).filter(p => p.id !== f6Id);
+      db.projects.unshift({ id: f6Id, name: 'F6 多班次死筛选回归', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], hasOffline: true, classPub: true, classes: ['华东1班', '华东2班', '华东3班', '华北1班', '华南1班', '成都1班'], classCaps: {}, approver: '总部运营', status: '进行中', due: addDays(today(), 10), log: [], modules: ['线下'] });
+      save();
+      view.clsOvQ = ''; view.clsMgrQ = '';
+      manageClassesModal(f6Id);
+      const mHasOvQ = !!document.querySelector('.modal [data-k="clsOvQ"]');
+      const mHasMgrQ = !!document.querySelector('.modal [data-k="clsMgrQ"]');
+      const mRows0 = document.querySelectorAll('.modal .cls-row').length;
+      const mgrInp = document.querySelector('.modal [data-k="clsMgrQ"]');
+      mgrInp.value = '华东';
+      mgrInp.dispatchEvent(new Event('input', { bubbles: true }));
+      const mRows1 = document.querySelectorAll('.modal .cls-row').length;
+      const mRowsTxt = [...document.querySelectorAll('.modal .cls-row')].map(r => r.dataset.clsRow);
+      const mFilterTxt = document.querySelector('.modal')?.innerText || '';
+      closeModal();
+      viewProjectDetail(f6Id);
+      const dHasOvQ = !!document.querySelector('.modal [data-k="clsOvQ"]');
+      const dTxt = document.querySelector('.modal')?.innerText || '';
+      closeModal();
+      const ovHtmlHidden = classOverviewBarHtml(db.projects.find(p => p.id === f6Id), { hideOpen: true });
+      db.projects = db.projects.filter(p => p.id !== f6Id);
+      view.clsOvQ = ''; view.clsMgrQ = '';
+      save();
+      out.f6 = { mHasOvQ, mHasMgrQ, mRows0, mRows1, mRowsTxt, mFilterTxtOk: mFilterTxt.includes('3/6 班'), dHasOvQ, dTxtOk: dTxt.includes('班次与容量概览'), ovHtmlHidden: !ovHtmlHidden.includes('clsOvQ') };
+
+      // ===== F7：manage 搜索/筛选与学情搜索重置页码 =====
+      nav('manage');
+      handle('setPage', 'mgPg:2');
+      const onPg2 = view.mgPg === 2;
+      let form = document.querySelector('main form[data-f="words"]');
+      form.elements.q.value = 'SU7';
+      form.requestSubmit();
+      const afterSearchPg = view.mgPg;
+      const afterSearchRows = document.querySelectorAll('.cms-table tbody tr').length;
+      form = document.querySelector('main form[data-f="words"]');
+      form.elements.q.value = '';
+      form.requestSubmit();
+      const afterClearPg = view.mgPg;
+      handle('setPage', 'mgPg:2');
+      const tplSel = document.querySelector('main [data-k="tplFilter"]');
+      tplSel.value = 'qa';
+      tplSel.dispatchEvent(new Event('change', { bubbles: true }));
+      const afterTplPg = view.mgPg;
+      const tplSel2 = document.querySelector('main [data-k="tplFilter"]');
+      tplSel2.value = '全部类型';
+      tplSel2.dispatchEvent(new Event('change', { bubbles: true }));
+      handle('setPage', 'mgPg:2');
+      handle('tab', '已发布');
+      const afterTabPg = view.mgPg;
+      handle('tab', '全部');
+      view.words = '';
+
+      nav('stats', { statSub: 'store' });
+      view.statStoreQ = ''; view.stStorePg = 2; render(true);
+      form = document.querySelector('main form[data-f="statStoreSearch"]');
+      form.elements.q.value = '上海';
+      form.requestSubmit();
+      const statStorePg = view.stStorePg;
+      form = document.querySelector('main form[data-f="statStoreSearch"]');
+      form.elements.q.value = '';
+      form.requestSubmit();
+      const statStorePgClear = view.stStorePg;
+      nav('stats', { statSub: 'people' });
+      view.statPplQ = ''; view.stPplPg = 2; render(true);
+      form = document.querySelector('main form[data-f="statPplSearch"]');
+      form.elements.q.value = '陈';
+      form.requestSubmit();
+      const statPplPg = view.stPplPg;
+      form = document.querySelector('main form[data-f="statPplSearch"]');
+      form.elements.q.value = '';
+      form.requestSubmit();
+
+      openDocReadDrawer(105);
+      view.docReadView = 'unread'; view.drUnreadPg = 2; refreshDocReadDrawer();
+      form = document.querySelector('.modal form[data-f="docReadSearch"]');
+      form.elements.q.value = '陈';
+      form.requestSubmit();
+      const drUnreadPg = view.drUnreadPg;
+      closeModal();
+      out.f7 = { onPg2, afterSearchPg, afterSearchRows, afterClearPg, afterTplPg, afterTabPg, statStorePg, statStorePgClear, statPplPg, drUnreadPg };
+
+      view.words = ''; view.tplFilter = '全部类型'; view.gran = '全部粒度'; view.statStoreQ = ''; view.statPplQ = ''; view.docReadQ = '';
+      closeModal(); dirty = false; switchActor('hq'); nav('home');
+      return out;
+    });
+    const f6 = f6f7.f6, f7 = f6f7.f7;
+    assert(!f6.mHasOvQ && f6.mHasMgrQ && f6.mRows0 === 6 && f6.mRows1 === 3 && JSON.stringify(f6.mRowsTxt) === JSON.stringify(['华东1班', '华东2班', '华东3班']) && f6.mFilterTxtOk && !f6.dHasOvQ && f6.dTxtOk && f6.ovHtmlHidden, `F6 弹窗内仍渲染死 clsOvQ 或 clsMgrQ 过滤异常（${JSON.stringify(f6)}）`);
+    assert(f7.onPg2 && f7.afterSearchPg === 1 && f7.afterSearchRows > 0 && f7.afterClearPg === 1 && f7.afterTplPg === 1 && f7.afterTabPg === 1 && f7.statStorePg === 1 && f7.statStorePgClear === 1 && f7.statPplPg === 1 && f7.drUnreadPg === 1, `F7 搜索/筛选未重置页码（${JSON.stringify(f7)}）`);
+
+    // R2 / R3：动作级越界写拦截 + 门店归属忽略脏 city + 新建档案城市推断
+    const r2r3 = await page.evaluate(() => {
+      const toastTxt = () => document.getElementById('toast')?.textContent || '';
+      const out = {};
+
+      // ===== R2：manager 外店 coachLogStatus / 他人 shareCoach 均拦截零变化 =====
+      switchActor('manager');
+      const sc02 = db.storeCoaching.find(x => x.id === 'SC-02');
+      const sc02Before = sc02?.status || '';
+      handle('coachLogStatus', 'SC-02:待复查');
+      const statusOutToast = toastTxt();
+      const statusOutBlocked = (sc02?.status || '') === sc02Before && statusOutToast.includes('暂无该项操作权限');
+      const sc01 = db.storeCoaching.find(x => x.id === 'SC-01');
+      const sc01Before = sc01?.status || '';
+      if (sc01) sc01.status = '已跟进';
+      handle('coachLogStatus', 'SC-01:待复查');
+      const statusOwnOk = (sc01?.status || '') === '待复查';
+      if (sc01) sc01.status = sc01Before;
+      save();
+      const prevCoaching = db.coaching;
+      const drillV = drillById('DR-01')?.v || '';
+      const noticesBefore = (db.notices || []).length;
+      db.coaching = [
+        { id: 99101, drillId: 'DR-01', i: 0, person: 0, v: drillV, date: today(), answers: ['', ''], score: 88, shared: false, reply: '' },
+        { id: 99102, drillId: 'DR-01', i: 0, person: 6, v: drillV, date: today(), answers: ['', ''], score: 85, shared: false, reply: '' }
+      ];
+      handle('shareCoach', 99101);
+      const shareOutToast = toastTxt();
+      const shareOutBlocked = db.coaching.find(x => x.id === 99101)?.shared === false && shareOutToast.includes('暂无该项操作权限');
+      handle('shareCoach', 99102);
+      const shareOwnOk = db.coaching.find(x => x.id === 99102)?.shared === true;
+      if ((db.notices || []).length > noticesBefore) db.notices.splice(0, (db.notices || []).length - noticesBefore);
+      if (prevCoaching === undefined) delete db.coaching; else db.coaching = prevCoaching;
+      out.r2 = { sc02Before, sc02After: sc02?.status, statusOutToast, statusOutBlocked, statusOwnOk, shareOutToast, shareOutBlocked, shareOwnOk };
+
+      // ===== R3：选武汉自动归武汉；强造 city=杭州 切 regional（华东）仍不可见不可打开 =====
+      switchActor('hq');
+      newCoachCaseModal();
+      const cityOpts = [...document.querySelectorAll('.modal select[name="city"] option')].map(o => o.value);
+      const storeSel = document.querySelector('.modal select[name="storePick"]');
+      storeSel.value = '武汉光谷体验中心';
+      storeSel.dispatchEvent(new Event('change', { bubbles: true }));
+      const cityAfterPick = document.querySelector('.modal select[name="city"]')?.value || '';
+      closeModal();
+      saveNewCoachCase({ storePick: '武汉光谷体验中心', city: '杭州' });
+      const created = db.storeCases.find(c => c.store === '武汉光谷体验中心');
+      const createdId = created?.id || '';
+      const savedCity = created?.city || '';
+      const savedProvince = created?.province || '';
+      if (created) created.city = '杭州';
+      save();
+      switchActor('regional');
+      const regCases = (db.storeCases || []).filter(coachingInScope);
+      const regVisible = regCases.some(c => c.id === createdId);
+      const regStoreScope = typeof coachStoreInScope === 'function' ? coachStoreInScope('武汉光谷体验中心') : null;
+      const regGuard = guardAction('setCaseCheck', createdId + '|tel2h|ok');
+      nav('storeCoach', { scMain: 'coach', caseId: createdId });
+      const txt1 = document.querySelector('main')?.innerText || '';
+      handle('openCoachCase', createdId);
+      const txt2 = document.querySelector('main')?.innerText || '';
+      const notOpened = !txt1.includes('4 步完成单店辅导') && !txt1.includes('武汉光谷体验中心') && !txt2.includes('4 步完成单店辅导') && !txt2.includes('武汉光谷体验中心');
+      out.r3 = {
+        createdId, cityOptsOk: ['武汉', '重庆', '天津', '广州', '深圳'].every(c => cityOpts.includes(c)),
+        cityAfterPick, savedCity, savedProvince, regVisible, regStoreScope, regGuard, notOpened
+      };
+      db.storeCases = (db.storeCases || []).filter(c => c.id !== createdId);
+      view.caseId = ''; view.caseViewStage = ''; save();
+      closeModal(); dirty = false; switchActor('hq'); nav('home');
+      return out;
+    });
+    const r2 = r2r3.r2, r3 = r2r3.r3;
+    assert(r2.statusOutBlocked && r2.statusOwnOk && r2.shareOutBlocked && r2.shareOwnOk, `R2 coachLogStatus / shareCoach 越界写拦截或本店本人放行异常（${JSON.stringify(r2)}）`);
+    assert(!!r3.createdId && r3.cityOptsOk && r3.cityAfterPick === '武汉' && r3.savedCity === '武汉' && r3.savedProvince === '湖北省' && r3.regVisible === false && r3.regStoreScope === false && r3.regGuard === false && r3.notOpened, `R3 新建档案城市推断或跨区脏 city 隔离失败（${JSON.stringify(r3)}）`);
+
+    // 三视口零溢出校验
+    const vps = [
+      { w: 1440, h: 900, split: false, label: '1440x900' },
+      { w: 1280, h: 800, split: true, label: '1280x800+split' },
+      { w: 390, h: 844, split: false, label: '390x844' }
+    ];
+    for (const vp of vps) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      for (const route of [
+        { p: 'stats', statSub: 'store' },
+        { p: 'signoff' },
+        { p: 'config', cfgSub: 'data' }
+      ]) {
+        await page.evaluate(({ r, s }) => {
+          splitPhone = s;
+          document.body.classList.toggle('split-open', s);
+          nav(r.p, r);
+        }, { r: route, s: vp.split });
+        await page.waitForTimeout(40);
+        const ov = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert(ov <= 1, `XM-B3 ${route.p} 在 ${vp.label} 水平溢出：${ov}px`);
+      }
+      // manager 驾驶舱三视口检查
+      await page.evaluate((s) => {
+        splitPhone = s;
+        document.body.classList.toggle('split-open', s);
+        switchActor('manager'); nav('home');
+      }, vp.split);
+      await page.waitForTimeout(40);
+      const ovMgr = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert(ovMgr <= 1, `XM-B3 manager 驾驶舱在 ${vp.label} 水平溢出：${ovMgr}px`);
+    }
+    await page.evaluate(() => { splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert(errors.length === b3ErrBase, `XM-B3 期间出现控制台/页面报错：${errors.slice(b3ErrBase).join(' | ')}`);
+    pass('XM-B3', 'Batch 3 统一组织范围选择器/树搜索 150ms 防抖/按店长聚合催办/多店店长与组织口径及三视口零溢出');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { view.kpTreeQ = ''; splitPhone = false; document.body.classList.remove('split-open'); try { switchActor('hq'); } catch (_) {} nav('home'); }).catch(() => {});
+    fail('XM-B3', 'Batch 3 统一组织范围选择器与收尾改造验收', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');
