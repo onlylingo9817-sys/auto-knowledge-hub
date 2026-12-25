@@ -93,7 +93,7 @@ function desk(){
  const menuRow=view.mgRowMenu?pg.slice.find(a=>+a.id===+view.mgRowMenu):null
  const menuItems=menuRow?mgRowMenuItems(menuRow):[]
  const mgMenuHtml=menuItems.length?`<div class="mg-more-pop" role="menu" aria-label="更多操作">${menuItems.map(m=>`<button type="button" role="menuitem" data-a="${m.act}" data-v="${menuRow.id}" class="mg-more-item${m.danger?' is-danger':''}">${ic(m.icon,14)}<span>${m.label}</span></button>`).join('')}</div>`:''
- const colgroup=`<colgroup>${audit?'':'<col style="width:30px">'}<col style="width:24%"><col style="width:14.5%"><col style="width:12%"><col style="width:13.5%"><col style="width:11%"><col style="width:9%"><col style="width:12%"></colgroup>`
+ const colgroup=`<colgroup>${audit?'':'<col style="width:30px">'}<col style="width:22.5%"><col style="width:17%"><col style="width:11.5%"><col style="width:12.5%"><col style="width:10.5%"><col style="width:9%"><col style="width:12%"></colgroup>`
 
  const tableView=pg.slice.length?`<div class="tblwrap table-wrap"><table class="cms-table manage-table">${colgroup}<thead><tr>${audit?'':'<th style="padding-left:8px;padding-right:4px"><input type="checkbox" data-k="bulkAll" '+(allChecked?'checked':'')+' aria-label="全选当前页"></th>'}<th>知识标题 / 编号 / 类型</th><th>归属目录</th><th>车型与岗位</th><th>版本 / 生失效</th><th>阅读覆盖</th><th>状态 / 范围</th><th style="text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(a=>{
   const pending=a.status=='待审核',liveDoc=mgIsLiveRow(a)
@@ -2085,7 +2085,7 @@ async function decide(id,ok){
  closeModal();render(true)
  if(doSign&&link&&canEdit(doc(id))){
   return openModal('发布成功 · 后续任务',row(btn('openSignCreate','发起定向必签','badge-check','primary',id),
-   affected.length?btn('renewCourse','复核关联课程','refresh-cw','outline',affected[0].id):btn('buildCourse','新建课程','plus','outline',id))+'<p class="muted">课程可在反馈与到期中复核，必签可由知识详情发起。</p>')
+   affected.length?btn('renewCourse','复核关联课程','refresh-cw','outline',affected[0].id):btn('buildCourse','新建课程','plus','outline',id))+'<p class="muted">课程可在反馈与工单中复核，必签可由知识详情发起。</p>')
  }
  if(doSign)return openSignCreateModal(+id)
  if(link&&canEdit(doc(id)))return buildCourse(+id,affected[0]?.id)

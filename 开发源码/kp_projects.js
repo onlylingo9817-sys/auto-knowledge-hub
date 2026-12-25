@@ -1451,7 +1451,7 @@ function statsPage(){
  const staffList=allStaff.filter(({idx})=>personInScope(idx))
  const tabKeys=statsRoleTabKeys(actor)
  const tabLabel=k=>(STATS_TAB_DEFS.find(x=>x[0]===k)||[k,k])[1]
- const readTipTxt='内容管理覆盖率按目标岗位在岗受众统计，学情看板阅读数含全部浏览留痕'
+ const readTipTxt='知识库管理覆盖率按目标岗位在岗受众统计，学情看板阅读数含全部浏览留痕'
  const tabBar=`<div class="panel stat-tab-bar"><div class="row wrap" style="gap:6px">${tabKeys.map(k=>btn('statSub',tabLabel(k),'','chip '+(sub===k?'selected':''),k)).join('')}</div></div>`
  const rangeBar=(sub==='province'||sub==='store'||sub==='people')?`<div class="panel stat-range-bar"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px"><span class="muted" style="font-weight:600">阅读与活跃时间范围</span><span class="mg-help stat-help" tabindex="0" title="${esc(readTipTxt)}" aria-label="${esc(readTipTxt)}">?</span><select data-k="statRange" aria-label="阅读与活跃时间范围">${[['all','全部时间'],['7d','近 7 天'],['30d','近 30 天']].map(([v,l])=>`<option value="${v}" ${range===v?'selected':''}>${l}</option>`).join('')}</select><small class="muted">口径基准日 ${today()}${range==='all'?'':' · 自 '+statsRangeCutoff(range)+' 起（含今日）'}；篇数按文档去重、次数按阅读留痕累计</small></div>${statsBreadcrumbHtml(sub,vm)}</div></div>`:''
  const pctCell=(n,d)=>d?(Math.round(100*n/d)+'%'):'—'
@@ -1590,7 +1590,7 @@ function statsPage(){
   )+
   section('群体 5 维双圈能力雷达与均值对比',`<div class="between wrap" style="margin-bottom:10px"><small class="muted">对比当前筛选人员与全国 / ${isMgr?'本店':'本区'}实战均值，快速定位门店薄弱人</small><div class="row">${radarBaseBtns}</div></div><div class="radar-grid">${renderDualRadarSvg(grpRadar,{w:300,h:255,r:88,baseLabel})}${dimScoreTableHtml(grpRadar,baseLabel)}</div>`,isHQ()?btn('goCfgDims','调整维度权重','settings-2','link blueText'):'')
  }
- return pageHead('人员能力与效果','按省份 / 门店 / 人员三级下钻与项目效果走势追踪学情，阅读与活跃口径按角色自动隔离。',row(go('topics','课题池','lightbulb','outline'),['hq','regional','manager','tech','support'].includes(actor)?btn('statSub','按知识点','network',sub==='kp'?'primary slim':'outline slim','kp'):'',isHQ()?btn('statSub','知识运营通晒','bar-chart-3','outline slim','kbops'):'',go('projects','学习项目','briefcase-business','primary')))+
+ return pageHead('学情与效果','按省份 / 门店 / 人员三级下钻与项目效果走势追踪学情，阅读与活跃口径按角色自动隔离。',row(go('topics','课题池','lightbulb','outline'),['hq','regional','manager','tech','support'].includes(actor)?btn('statSub','按知识点','network',sub==='kp'?'primary slim':'outline slim','kp'):'',isHQ()?btn('statSub','知识运营通晒','bar-chart-3','outline slim','kbops'):'',go('projects','学习项目','briefcase-business','primary')))+
  regionScopeBarHtml()+
  tabBar+
  (sub==='kbops'?`<div class="panel" style="padding:10px 16px">${btn('statSub','← 返回项目效果走势','arrow-left','outline slim','effect')}</div>`:sub==='kp'?`<div class="panel" style="padding:10px 16px">${btn('statSub','← 返回学情排行','arrow-left','outline slim',actor==='manager'?'people':'province')}</div>`:'')+

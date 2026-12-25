@@ -740,7 +740,7 @@ function catalogCfgPage(){
    <div class="panel cat-card">
     <div class="between" style="margin-bottom:8px">
      <b style="font-size:15px">本目录生效知识（${liveDocs.length}）</b>
-     ${btn('go','前往内容管理筛选 →','','link blueText','manage')}
+     ${btn('go','前往知识库管理筛选 →','','link blueText','manage')}
     </div>
     ${liveDocs.length?liveDocs.slice(0,5).map(a=>{
      const tpl=tplOf(a)
@@ -881,7 +881,7 @@ function catalogCfgPage(){
    <button type="button" class="${sub==='tags'?'chosen':''}" data-a="cfgTab" data-v="tags">${ic('tags',15)}自定义标签 <small>(${tagTrees.length} 专题 · ${totalTags} 项)</small></button>
    <button type="button" class="${sub==='pos'?'chosen':''}" data-a="cfgTab" data-v="pos">${ic('users',15)}岗位权限反查 <small>(${ORG_TOTAL_POS} 岗)</small></button>
   </div>
-  ${btn('go','前往内容管理 '+ic('chevron-right',14),'','link subtle','manage')}
+  ${btn('go','前往知识库管理 '+ic('chevron-right',14),'','link subtle','manage')}
  </div>`+
  mainBody
 }
@@ -909,8 +909,8 @@ function trainHomePage(){
   ['02 知识备料','知识点与备料',`${db.kps.length} 点`,`${gapKps.length} 个有缺口`,'kp'],
   ...(maySeePage('publish')?[['03 定稿上架','上架发布队列',`${pubCnt} 已上架`,`${unpubCls.length+unpubDr.length} 待上架`,'publish']]:[]),
   ['04 组织实施','学习项目',`${db.projects.length} 项目`,`${pendApps.length} 待审 · ${openRem.length} 补训`,'projects'],
-  ['05 门店落地','门店辅导与带教',`${(db.storeCases||[]).filter(coachingInScope).filter(c=>c.stage!=='已结项').length} 家在途`,`${coachScope.length} 条观察`,'storeCoach'],
-  ['06 效果闭环','人员能力与效果',`${db.projects.filter(p=>p.status=='已结项').length} 已结项`,`${waitClose.length} 待结项`,'stats']
+  ['05 门店落地','门店辅导',`${(db.storeCases||[]).filter(coachingInScope).filter(c=>c.stage!=='已结项').length} 家在途`,`${coachScope.length} 条观察`,'storeCoach'],
+  ['06 效果闭环','学情与效果',`${db.projects.filter(p=>p.status=='已结项').length} 已结项`,`${waitClose.length} 待结项`,'stats']
  ]
 
  const topTabsBar=`<div class="panel sub-nav-bar"><div class="between wrap" style="gap:8px"><div class="tabs">${[
@@ -919,7 +919,7 @@ function trainHomePage(){
  ].map(([k,l])=>btn('thMain',l,'',mainTab===k?'chosen':'',k)).join('')}</div><small class="muted">${mainTab==='topics'?'汇聚区域高频搜索、讲车盲区与工单问题，评估后一键转项目或补 QA':'串联课题发现、备料上架、项目实施、门店辅导与效果闭环'}</small></div></div>`
 
  if(mainTab==='topics'){
-  return pageHead('培训总览与课题','汇聚场景化讲车、区域高频搜索、新人训成绩与一线盲区问题，评估后转为学习项目或知识补齐。',row(isHQ()?btn('newTopicModal','提报课题','plus','primary'):'',isHQ()?btn('newProjModal','新建学习项目','plus','outline'):''))+
+  return pageHead('培训总览','汇聚场景化讲车、区域高频搜索、新人训成绩与一线盲区问题，评估后转为学习项目或知识补齐。',row(isHQ()?btn('newTopicModal','提报课题','plus','primary'):'',isHQ()?btn('newProjModal','新建学习项目','plus','outline'):''))+
   regionScopeBarHtml()+
   topTabsBar+
   topicsContentHtml()
@@ -960,14 +960,14 @@ function trainHomePage(){
   section('知识点备料健康度一览',`<div class="table-wrap"><table class="cms-table"><thead><tr><th>知识点</th><th style="width:66px">知识</th><th style="width:108px">课程/项目</th><th style="width:66px">题库</th><th style="width:66px">演练</th><th style="width:138px">状态</th><th style="width:86px;text-align:right">操作</th></tr></thead><tbody>${db.kps.map(k=>{const a=kpAssets(k.id);const cTotal=a.cls.length+a.prjs.length;const confQs=a.qs.filter(q=>q.reviewStatus!=='pending').length;const redGap=k.level==='redline'&&(!a.docs.length||!confQs);const stHtml=k.status==='planned'?tag('规划中','gray'):redGap?tag('红线待补','red'):a.missing.length?tag(a.missing.join('·'),'orange'):tag('齐全','teal');return `<tr><td><div class="row wrap" style="gap:6px">${tag(k.id,'purple')}<b>${esc(k.name)}</b></div></td><td>${a.docs.length}</td><td title="课程 ${a.cls.length} · 项目 ${a.prjs.length}"><b>${cTotal}</b> <small class="muted">(${a.cls.length}+${a.prjs.length})</small></td><td>${a.qs.length}</td><td>${a.drills.length}</td><td>${stHtml}</td><td style="text-align:right">${btn('openKp','管理','arrow-up-right','outline slim',k.id)}</td></tr>`}).join('')}</tbody></table></div>`)
  }else{
   body=section('知识 / 课件与备料 / 学习项目边界',`<div class="twocol">
-   <div class="subcard"><h4>1. 知识（KB · 归属知识治理）</h4><p class="muted" style="margin-top:6px">面向一线随时查用的单一事实来源（SOP、政策、高频 QA、话术卡、产品手册）。按 5×19 归口目录维护，分 Minor/Major 版本发布。</p></div>
+   <div class="subcard"><h4>1. 知识（KB · 归属知识管理）</h4><p class="muted" style="margin-top:6px">面向一线随时查用的单一事实来源（SOP、政策、高频 QA、话术卡、产品手册）。按 5×19 归口目录维护，分 Minor/Major 版本发布。</p></div>
    <div class="subcard"><h4>2. 教学备料（课程 / 题库 / 演练 · 挂在 KP 下）</h4><p class="muted" style="margin-top:6px">基于源知识加工出的教学与考核资产，全部挂在知识点（KP）下并绑定源知识版本，需在「知识点与备料 → 上架发布队列」确认上架后一线可见。</p></div>
    <div class="subcard"><h4>3. 学习项目（Project · 组织实施与效果闭环）</h4><p class="muted" style="margin-top:6px">统一承载新人训、新品认证、专题考评与课程下发实施，按需组合「学习 / 练习 / 考试 / 检核 / 报名分班 / 情景演练」6 类节点。</p></div>
    <div class="subcard"><h4>4. 双圈雷达评估与人 × KP 补训核销</h4><p class="muted" style="margin-top:6px">5 大能力维度对比理论学考（蓝外圈）与实战开口（橙内圈），识别凹角短板并派发补训，复测达标后自动核销。</p></div>
   </div>`)
  }
 
- return pageHead('培训总览与课题','串联课题发现、备料上架、项目实施、门店辅导与效果闭环。',row(isHQ()?btn('newTopicModal','提报课题','plus','outline'):'',isHQ()?btn('newProjModal','新建学习项目','plus','primary'):''))+
+ return pageHead('培训总览','串联课题发现、备料上架、项目实施、门店辅导与效果闭环。',row(isHQ()?btn('newTopicModal','提报课题','plus','outline'):'',isHQ()?btn('newProjModal','新建学习项目','plus','primary'):''))+
  regionScopeBarHtml()+
  topTabsBar+
  `<section class="panel"><div class="chain-bar">${chainNodes.map(([step,name,num,subt,pg])=>`<button type="button" class="chain-step" data-a="go" data-v="${pg}"><small>${step}</small><b>${name}</b><strong>${num}</strong><span>${subt}</span></button>`).join('')}</div></section>`+
@@ -1967,10 +1967,10 @@ function kbConfigPage(){
  }else{
   body=`<div class="column" style="gap:14px">${vehTplConfigPanel()}${dictsConfigPanel()}</div>`
  }
- return pageHead('知识与检索配置','集中管理知识正文模板、AI 搜问加权规则与评测集，以及车型中台映射模板与能源字典。',
+ return pageHead('检索与配置','集中管理知识正文模板、AI 搜问加权规则与评测集，以及车型中台映射模板与能源字典。',
   row(go('catalogCfg','管理知识目录 →','list-tree','outline'),go('config','全局设置','settings-2','outline slim'))
  )+
- `<div class="panel cfg-groups"><div class="cfg-grp"><span class="cfg-grp-lbl">知识治理配置</span><div class="row wrap" style="gap:6px">${tabs.map(([k,l])=>btn('kbCfgSub',l,'','chip '+(sub==k?'selected':''),k)).join('')}</div></div></div>`+body
+ `<div class="panel cfg-groups"><div class="cfg-grp"><span class="cfg-grp-lbl">知识管理配置</span><div class="row wrap" style="gap:6px">${tabs.map(([k,l])=>btn('kbCfgSub',l,'','chip '+(sub==k?'selected':''),k)).join('')}</div></div></div>`+body
 }
 
 // 5B. 培训 → 培训规则与配置（trainConfig）
@@ -2025,7 +2025,7 @@ function trainConfigPage(){
   section('效果对照方式与可信度',`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:55px">代号</th><th style="width:130px">对照方式</th><th style="width:72px">可信度</th><th>说明</th><th style="width:95px;text-align:right">操作</th></tr></thead><tbody>${Object.entries(relMap).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v.n)}</td><td>${tag(v.trust,v.trust=='高'?'teal':v.trust=='中'?'blue':'red')}</td><td class="muted" style="font-size:12px">${esc(v.why)}</td><td style="text-align:right">${row(btn('editRelMethodModal','编辑','','link blueText',k),!REL_METHOD[k]?btn('delRelMethod','删除','','link err',k):'')}</td></tr>`).join('')}</tbody></table></div>`,btn('newRelMethodModal','新增对照方式','plus','outline slim'))+
   `</div>`
  }
- return pageHead('培训规则与配置','集中维护考核阈值与指标库、学习项目模板、智能出题规则及培训类型与模块字典，修改后即时生效。',
+ return pageHead('培训配置','集中维护考核阈值与指标库、学习项目模板、智能出题规则及培训类型与模块字典，修改后即时生效。',
   go('config','全局设置','settings-2','outline slim')
  )+
  `<div class="panel cfg-groups"><div class="cfg-grp"><span class="cfg-grp-lbl">培训配置项</span><div class="row wrap" style="gap:6px">${tabs.map(([k,l])=>btn('trainCfgSub',l,'','chip '+(sub==k?'selected':''),k)).join('')}</div></div></div>`+body
@@ -2043,7 +2043,7 @@ function rolePermOverviewHtml(){
   const hasVehAdmin=maySeePage('vehAdmin')
   const tags=[
    hasVehAdmin?tag('车型后台维护','blue'):'',
-   hasKbCfg?tag('知识与检索配置','purple'):'',
+   hasKbCfg?tag('检索与配置','purple'):'',
    hasTrCfg?tag('培训规则配置','teal'):'',
    hasCfg?tag('全局设置','orange'):'',
    mods.length===1?tag('纯前台一线视野','gray'):''
@@ -2064,14 +2064,14 @@ function configPage(){
  const shortcuts=`<div class="cfg-shortcuts-grid">
   <div class="panel cfg-shortcut-card">
    <div class="between wrap" style="gap:8px">
-    <div class="row" style="gap:8px">${ic('shield-check',18,'blueText')}<b>知识与检索配置</b>${tag('归属：知识治理','blue')}</div>
+    <div class="row" style="gap:8px">${ic('shield-check',18,'blueText')}<b>检索与配置</b>${tag('归属：知识管理','blue')}</div>
     ${btn('go','前往配置 →','arrow-right','outline slim','kbConfig')}
    </div>
    <p class="muted" style="margin:6px 0 0;font-size:12.5px">维护知识正文模板、单句搜问实测与 12 条语料评测集、车型中台映射与能源字典。</p>
   </div>
   <div class="panel cfg-shortcut-card">
    <div class="between wrap" style="gap:8px">
-    <div class="row" style="gap:8px">${ic('award',18,'blueText')}<b>培训规则与配置</b>${tag('归属：培训','teal')}</div>
+    <div class="row" style="gap:8px">${ic('award',18,'blueText')}<b>培训配置</b>${tag('归属：培训管理','teal')}</div>
     ${btn('go','前往配置 →','arrow-right','outline slim','trainConfig')}
    </div>
    <p class="muted" style="margin:6px 0 0;font-size:12.5px">维护考核阈值与指标库、能力评价维度、学习项目模板、智能出题规则与培训字典。</p>

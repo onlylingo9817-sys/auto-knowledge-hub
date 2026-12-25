@@ -1719,7 +1719,7 @@ async function run() {
       iaA.badCoachBtns.length === 0 &&
       iaA.hasCoachJump &&
       iaA.jumpedKpDrill &&
-      iaA.editBtnText.includes('去知识治理编辑') &&
+      iaA.editBtnText.includes('去知识管理编辑') &&
       iaA.editInGov,
       `IA-A 工作台纯前台化验收失败（${JSON.stringify(iaA)}）`
     );
@@ -4889,7 +4889,7 @@ async function run() {
     const aOpt = Object.fromEntries(fx.perm.assignOpts.map(o => [o.v, o]));
     const rOpt = Object.fromEntries(fx.perm.reassignOpts.map(o => [o.v, o]));
     assert(aOpt['满班A']?.d === true && aOpt['满班B']?.d === true && aOpt['空闲班']?.d === false && aOpt['满班A']?.t.includes('已满') && fx.perm.assignWarn.includes('已满班次') && rOpt['满班B']?.d === true && rOpt['空闲班']?.d === false && !('满班A' in rOpt) && fx.perm.fullBackend.cls === '' && fx.perm.fullBackend.toast.includes('已满'), `满班下拉禁用或后端拦截异常（${JSON.stringify(fx.perm)}）`);
-    const tipTxt = '内容管理覆盖率按目标岗位在岗受众统计，学情看板阅读数含全部浏览留痕';
+    const tipTxt = '知识库管理覆盖率按目标岗位在岗受众统计，学情看板阅读数含全部浏览留痕';
     assert(fx.stats.tipTitle.includes(tipTxt) && fx.stats.drawerHead.includes(tipTxt), `学情口径提示或抽屉副标缺失（${JSON.stringify({ tip: fx.stats.tipTitle, head: fx.stats.drawerHead })}）`);
     assert(JSON.stringify(fx.stats.mgrRadarBefore.btns) === JSON.stringify(['对比全国均值', '对比本店均值']) && fx.stats.mgrRadarBefore.legend.includes('全国均值') && fx.stats.mgrRadarBefore.polygons >= 5 && JSON.stringify(fx.stats.mgrRadarAfter.btns) === JSON.stringify(['对比全国均值', '对比本店均值']) && fx.stats.mgrRadarAfter.sel[1] === true && fx.stats.mgrRadarAfter.legend.includes('本店均值') && fx.stats.mgrRadarAfter.head.includes('本店均值') && JSON.stringify(fx.stats.mgrRadarAfter.targets) === JSON.stringify(fx.stats.storeTargets) && JSON.stringify(fx.stats.hqBtns) === JSON.stringify(['对比全国均值']), `店长雷达按钮重名或对比口径不一致（${JSON.stringify(fx.stats)}）`);
 
@@ -6144,6 +6144,30 @@ async function run() {
         await page.waitForTimeout(80);
         const ov = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert(ov <= 1, `CMP-BENCH ${mode} 在 ${vp.label} 出现水平溢出：${ov}px`);
+        if (mode === 'ai_modal') {
+          const chkGeom = await page.evaluate(() => {
+            const modal = document.querySelector('.cmp-page-card');
+            if (!modal) return { ok: false, bad: ['missing cmp-page-card'] };
+            const bad = [];
+            const labels = [...modal.querySelectorAll('label.cmp-fchk, label.cmp-target-chk, label')];
+            for (const lbl of labels) {
+              const txt = (lbl.textContent || '').replace(/\s+/g, ' ').trim();
+              if (!txt || txt.length > 16) continue;
+              const inp = lbl.querySelector('input[type="checkbox"]');
+              if (!inp) continue;
+              const span = lbl.querySelector('span');
+              const rect = (span || lbl).getBoundingClientRect();
+              const inpRect = inp.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0) {
+                if (rect.height > 36 || rect.width < 18 || (txt.length >= 4 && rect.width < 34) || inpRect.width > 20) {
+                  bad.push({ txt, w: Math.round(rect.width), h: Math.round(rect.height), inpW: Math.round(inpRect.width) });
+                }
+              }
+            }
+            return { ok: bad.length === 0, bad };
+          });
+          assert(chkGeom.ok, `CMP-BENCH ${mode} 在 ${vp.label} 存在 checkbox label 竖排塌缩：${JSON.stringify(chkGeom.bad)}`);
+        }
       }
     }
 
@@ -6399,6 +6423,220 @@ async function run() {
       nav('home');
     }).catch(() => {});
     fail('PDF-SRC-POLISH', 'PDF 纯净预览与依据来源专项验收', e.message);
+  }
+
+  // VEH-SCHEMA: Item 23 车型三层字段体系 + 模板驱动竞品 AI 采集 + 对比页降噪 + 权限与三视口防塌缩
+  try {
+    const vsErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const backupState = await page.evaluate(() => {
+      switchActor('hq');
+      return JSON.stringify({ vehicles: db.vehicles, vehicleFieldTemplates: db.vehicleFieldTemplates, competitors: db.competitors, _item23Seeded: db._item23Seeded });
+    });
+
+    // 1. L1 默认锁死、覆写、模拟中台同步不静默覆盖覆写/L3字段、恢复中台值
+    const l1Check = await page.evaluate(() => {
+      nav('vehAdmin', { modelId: '新一代 SU7' });
+      const htmlInit = document.querySelector('main')?.innerHTML || '';
+      const hasMasterBadge = htmlInit.includes('中台') && htmlInit.includes('覆写');
+      const v = vehRecordByName('新一代 SU7');
+      const origPrice = v.priceRange;
+      saveL1Override({ carName: '新一代 SU7', fieldKey: 'priceRange', value: '21.99万 - 29.99万（测试覆写）', caliber: '限时权益价', ttlDays: '30' });
+      const customBefore = (v.customFields || []).length;
+      simulateL1MasterSync('新一代 SU7');
+      const afterSyncVal = v.fieldOverrides?.priceRange?.value || '';
+      const hasPending = !!v.fieldOverrides?.priceRange?.pendingMasterVal;
+      const customAfter = (v.customFields || []).length;
+      const htmlAfterSync = document.querySelector('main')?.innerHTML || '';
+      restoreL1Master('新一代 SU7|priceRange');
+      const restored = !v.fieldOverrides?.priceRange && v.priceRange === origPrice;
+      return { hasMasterBadge, afterSyncVal, hasPending, customKept: customAfter === customBefore && customAfter > 0, hasPendingUi: htmlAfterSync.includes('中台有更新'), restored };
+    });
+    assert(l1Check.hasMasterBadge, `L1 中台默认只读锁/覆写徽标缺失: ${JSON.stringify(l1Check)}`);
+    assert(l1Check.afterSyncVal.includes('测试覆写') && l1Check.hasPending && l1Check.hasPendingUi, `模拟中台同步未保护已覆写 L1 字段或未标黄提示: ${JSON.stringify(l1Check)}`);
+    assert(l1Check.customKept && l1Check.restored, `L3 自定义字段丢失或恢复中台值失败: ${JSON.stringify(l1Check)}`);
+
+    // 2. L2 条件模板按动力/品类严格隔离（BEV 不出现油箱/亏电油耗；EREV 出现）
+    const l2Check = await page.evaluate(() => {
+      const su7 = vehRecordByName('新一代 SU7');
+      const ultra = vehRecordByName('SU7 Ultra');
+      const erev = vehRecordByName('大型增程 SUV（示范）');
+      const su7Grps = matchingFieldTemplateGroups(su7).map(g => g.id);
+      const ultraGrps = matchingFieldTemplateGroups(ultra).map(g => g.id);
+      const erevGrps = matchingFieldTemplateGroups(erev).map(g => g.id);
+      nav('vehAdmin', { modelId: '新一代 SU7' });
+      const su7Text = document.querySelector('.vf-layers-card')?.textContent || '';
+      nav('vehAdmin', { modelId: '大型增程 SUV（示范）' });
+      const erevText = document.querySelector('.vf-layers-card')?.textContent || '';
+      return {
+        su7Grps, ultraGrps, erevGrps,
+        su7HasErevLeak: su7Text.includes('油箱容积') || su7Text.includes('亏电油耗'),
+        su7HasPerfLeak: su7Text.includes('碳陶') || su7Text.includes('零百加速'),
+        erevHasFields: erevText.includes('油箱容积') && erevText.includes('亏电油耗')
+      };
+    });
+    assert(!l2Check.su7Grps.includes('grp-erev') && !l2Check.su7HasErevLeak && !l2Check.su7HasPerfLeak, `BEV 普通轿车出现不应出现的条件模板字段: ${JSON.stringify(l2Check)}`);
+    assert(l2Check.ultraGrps.includes('grp-perf') && l2Check.erevGrps.includes('grp-erev') && l2Check.erevHasFields, `性能版/增程版条件模板未正确挂载: ${JSON.stringify(l2Check)}`);
+
+    // 3. L3 单车自定义字段 + ≥2 台同类车同名触发「一键沉淀为分类模板」并无缝迁移值
+    const l3Check = await page.evaluate(() => {
+      nav('vehAdmin', { modelId: '' });
+      const beforeCands = detectPromotableCustomFields().map(c => c.label);
+      const bannerBefore = document.querySelector('.vf-promote-banner')?.textContent || '';
+      // 新增一个单车字段测试零配置即填即用
+      saveL3CustomField({ carName: '新一代 SU7', label: '测试专属字段X', value: '标配测试', unit: '', caliber: '标配/选装', visibility: 'public', scope: 'car' });
+      const su7HasNew = vehRecordByName('新一代 SU7').customFields.some(f => f.label === '测试专属字段X');
+      // 触发预置「座椅通风按摩」沉淀为 grp-bev 分类模板
+      promoteCustomFieldToTemplate('grp-bev|座椅通风按摩');
+      const bevGrp = ensureVehicleFieldTemplates(db).find(g => g.id === 'grp-bev');
+      const promotedField = bevGrp.fields.find(f => f.label === '座椅通风按摩');
+      const su7Moved = !!promotedField && !!vehRecordByName('新一代 SU7').tplFieldValues?.[promotedField.key]?.value && !vehRecordByName('新一代 SU7').customFields.some(f => f.label === '座椅通风按摩');
+      const ultraMoved = !!promotedField && !!vehRecordByName('SU7 Ultra').tplFieldValues?.[promotedField.key]?.value && !vehRecordByName('SU7 Ultra').customFields.some(f => f.label === '座椅通风按摩');
+      return { beforeCands, bannerBefore, su7HasNew, su7Moved, ultraMoved };
+    });
+    assert(l3Check.beforeCands.includes('座椅通风按摩') && l3Check.bannerBefore.includes('一键沉淀为分类模板'), `未自动发现同类车同名自定义字段提示: ${JSON.stringify(l3Check)}`);
+    assert(l3Check.su7HasNew && l3Check.su7Moved && l3Check.ultraMoved, `L3 新增或一键沉淀迁移失败: ${JSON.stringify(l3Check)}`);
+
+    // 4. 竞品 N:M 对标话术隔离 + 模板驱动 AI 提取（缺值待核实、口径差异黄标、额外亮点补入我方模板）
+    const cmpAiCheck = await page.evaluate(() => {
+      const c1 = db.competitors.find(c => c.id === 'CMP-01');
+      const pairDiff = c1?.pairLinks?.['新一代 SU7']?.focusTip !== c1?.pairLinks?.['第一代 SU7']?.focusTip;
+      openCompAiImportModal();
+      loadCompAiSample('l6');
+      const s1Text = document.querySelector('#compStep1UnionPreview')?.textContent || '';
+      runCompAiExtract();
+      const s2Html = document.querySelector('.cmp-page-card')?.innerHTML || '';
+      const hasUnverified = s2Html.includes('待核实');
+      const hasCalMismatch = s2Html.includes('口径差异');
+      const hasChargeCalFix = s2Html.includes('官方标称/高压架构');
+      const hasExtra = s2Html.includes('发现竞品额外亮点');
+      // 勾选一项额外亮点并设为补入我方分类模板，然后保存上线
+      const exChk = document.querySelector('[data-comp-extra-pick="0"]');
+      const exAct = document.querySelector('[data-comp-extra-act="0"]');
+      if (exChk) exChk.checked = true;
+      if (exAct) exAct.value = 'promote';
+      const tplBefore = ensureVehicleFieldTemplates(db).reduce((s, g) => s + g.fields.length, 0);
+      saveCompetitorFromModal('draft');
+      const tplAfter = ensureVehicleFieldTemplates(db).reduce((s, g) => s + g.fields.length, 0);
+      return { pairDiff, s1HasUnion: s1Text.includes('项并集'), hasUnverified, hasCalMismatch, hasChargeCalFix, hasExtra, promotedToTpl: tplAfter > tplBefore };
+    });
+    assert(cmpAiCheck.pairDiff, `CMP-01 未实现 N:M 对标话术隔离: ${JSON.stringify(cmpAiCheck)}`);
+    assert(cmpAiCheck.s1HasUnion && cmpAiCheck.hasUnverified && cmpAiCheck.hasCalMismatch && cmpAiCheck.hasChargeCalFix && cmpAiCheck.hasExtra && cmpAiCheck.promotedToTpl, `模板驱动竞品 AI 导入关键能力缺失: ${JSON.stringify(cmpAiCheck)}`);
+
+    // 5. compare 页降噪（仅看差异 / 隐藏空项 / 可对客视角隐藏仅内部字段 / 更多参数折叠 / 口径不同）
+    const cmpPageCheck = await page.evaluate(() => {
+      switchActor('sales');
+      const su7Idx = variants.findIndex(v => v[0] === '新一代 SU7');
+      nav('compare', { cmpCols: [su7Idx >= 0 ? su7Idx : 0, 'cmp:CMP-01'], diff: false, hideEmpty: false, cmpViewMode: 'internal', cmpShowMore: false });
+      const internalText = document.querySelector('main')?.textContent || '';
+      view.cmpViewMode = 'public';
+      view.hideEmpty = true;
+      render(true);
+      const publicText = document.querySelector('main')?.textContent || '';
+      view.cmpShowMore = true;
+      render(true);
+      const moreText = document.querySelector('main')?.textContent || '';
+      return {
+        internalHasRedline: internalText.includes('合规红线提醒'),
+        publicHidesRedline: !publicText.includes('合规红线提醒') && publicText.includes('已隐藏内部字段'),
+        hasMoreToggle: internalText.includes('展开更多参数'),
+        moreExpanded: moreText.includes('收起更多参数')
+      };
+    });
+    assert(cmpPageCheck.internalHasRedline && cmpPageCheck.publicHidesRedline && cmpPageCheck.hasMoreToggle && cmpPageCheck.moreExpanded, `compare 降噪或可对客视角切换失败: ${JSON.stringify(cmpPageCheck)}`);
+
+    // 6. 旧工作区无新字段幂等升级不丢数据
+    const migCheck = await page.evaluate(() => {
+      const oldWs = { schemaVersion: 8, vehicles: [{ spuCode: 'SPU-LEGACY', name: '旧车测试', powertrain: 'bev', bodyType: '纯电轿车', trims: [] }], competitors: [{ id: 'CMP-OLD', brand: 'Old', name: 'Car', status: 'online' }], docs: [], kps: [], classes: [], dicts: {} };
+      syncDictDefaults(oldWs);
+      return {
+        hasTpls: Array.isArray(oldWs.vehicleFieldTemplates) && oldWs.vehicleFieldTemplates.length >= 4,
+        hasVehLayers: Array.isArray(oldWs.vehicles[0].customFields) && typeof oldWs.vehicles[0].fieldOverrides === 'object',
+        hasCompSchema: typeof oldWs.competitors[0].stdFields === 'object' && typeof oldWs.competitors[0].pairLinks === 'object'
+      };
+    });
+    assert(migCheck.hasTpls && migCheck.hasVehLayers && migCheck.hasCompSchema, `旧工作区无损升级失败: ${JSON.stringify(migCheck)}`);
+
+    // 7. isOwner() 权限防线（非运营角色无法调用任何新增写操作或直跳新子页）+ 子页导航高亮校验 + 模板字段编辑闭环
+    const permCheck = await page.evaluate(() => {
+      const writeActs = ['vehL1OverrideModal', 'vehL1Restore', 'vehAdoptPending', 'vehSimMasterSync', 'vehL2EditModal', 'vehAddL3FieldModal', 'vehL3Del', 'vehPromoteCustomField', 'vehFieldTplMgr', 'vehFieldTplTab', 'vehFieldTplDelField', 'vehFieldTplEditField', 'vehAnchorModal', 'compSwitchPair'];
+      const badRoles = [];
+      ['sales', 'manager', 'regional', 'delivery', 'service'].forEach(r => {
+        switchActor(r);
+        if (writeActs.some(a => guardAction(a, '', null, '新一代 SU7|priceRange'))) badRoles.push(r);
+        if (['cmpEdit', 'cmpAiImport', 'vehTplMgr'].some(p => maySeePage(p))) badRoles.push(r + ':page');
+        nav('cmpEdit');
+        if (view.p !== 'home') badRoles.push(r + ':nav-cmpEdit');
+      });
+      switchActor('hq');
+      // 校验 3 个新子页在侧栏均保持「车型与竞品」高亮
+      const activeChecks = {};
+      ['cmpEdit', 'cmpAiImport', 'vehTplMgr'].forEach(p => {
+        nav(p);
+        activeChecks[p] = !!document.querySelector('aside [data-a="go"][data-v="vehAdmin"].active');
+      });
+      // 校验 vehTplMgr 内既有字段编辑闭环（无弹窗）
+      nav('vehTplMgr', { tplGrpId: 'grp-bev', tplEditKey: 'hv_platform' });
+      const hasInlineEdit = !!document.querySelector('form[data-f="editFieldTplRow"]') && !document.querySelector('.modal');
+      editFieldTplRow({ groupId: 'grp-bev', fieldKey: 'hv_platform', label: '高压平台架构', unit: 'V', caliber: '标称电压', visibility: 'public', ttlDays: '180' });
+      const editedUnit = ensureVehicleFieldTemplates(db).find(g => g.id === 'grp-bev').fields.find(f => f.key === 'hv_platform')?.unit;
+      return { badRoles, activeChecks, hasInlineEdit, editedUnit };
+    });
+    assert(permCheck.badRoles.length === 0, `非运营角色穿透了三层字段/竞品/新子页权限: ${JSON.stringify(permCheck)}`);
+    assert(permCheck.activeChecks.cmpEdit && permCheck.activeChecks.cmpAiImport && permCheck.activeChecks.vehTplMgr, `新子页侧栏未保持「车型与竞品」高亮: ${JSON.stringify(permCheck.activeChecks)}`);
+    assert(permCheck.hasInlineEdit && permCheck.editedUnit === 'V', `分类模板管理页内编辑闭环失败: ${JSON.stringify(permCheck)}`);
+
+    // 8. 三视口防塌缩与 0px 水平溢出检查（独立子页模式）
+    for (const vp of [
+      { label: '1440x900', width: 1440, height: 900, split: false },
+      { label: '1280x800+split', width: 1280, height: 800, split: true },
+      { label: '390x844', width: 390, height: 844, split: false }
+    ]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.evaluate(({ split }) => {
+        splitPhone = !!split;
+        document.body.classList.toggle('split-open', !!split);
+        openCompAiImportModal();
+        loadCompAiSample('l6');
+        runCompAiExtract();
+      }, vp);
+      const geom = await page.evaluate(() => {
+        const ov = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+        const badChk = [];
+        document.querySelectorAll('.cmp-page-card input[type="checkbox"], .cmp-page-card input[type="radio"]').forEach(el => {
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) return;
+          if (r.width > 24) badChk.push({ cls: el.className, w: Math.round(r.width) });
+        });
+        return { ov, badChk };
+      });
+      assert(geom.ov <= 1, `VEH-SCHEMA AI 导入子页在 ${vp.label} 水平溢出 ${geom.ov}px`);
+      assert(geom.badChk.length === 0, `VEH-SCHEMA AI 导入子页在 ${vp.label} checkbox 宽度异常: ${JSON.stringify(geom.badChk)}`);
+    }
+
+    // 恢复备份状态
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate((bk) => {
+      closeModal();
+      splitPhone = false;
+      document.body.classList.remove('split-open');
+      const parsed = JSON.parse(bk);
+      db.vehicles = parsed.vehicles;
+      db.vehicleFieldTemplates = parsed.vehicleFieldTemplates;
+      db.competitors = parsed.competitors;
+      db._item23Seeded = parsed._item23Seeded;
+      syncVehicleRegistries();
+      save();
+      switchActor('hq');
+      nav('home');
+    }, backupState);
+
+    assert(errors.length === vsErrBase, `VEH-SCHEMA 期间出现控制台/页面报错：${errors.slice(vsErrBase).join(' | ')}`);
+    pass('VEH-SCHEMA', 'Item 23 车型三层字段体系 / 模板驱动竞品 AI 采集 / 对比页降噪 / 权限与三视口零塌缩');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('VEH-SCHEMA', 'Item 23 车型三层字段体系专项验收', e.message);
   }
 
   // I18: 零控制台报错

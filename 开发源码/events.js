@@ -16,7 +16,7 @@ function changePage(p){
 }
 function archive(id){
  if(byId(id))return toast('已有在途修订，请先完成审核')
- openModal('确认归档',`<p>归档《${esc(doc(id).title)}》后，一线搜索和 AI 问答将停止引用。可从内容管理恢复修订并重新发布。</p><div class="row spacing">${btn('confirmArchive','确认归档','archive','danger',id)}${btn('close','取消','','outline')}</div>`)
+ openModal('确认归档',`<p>归档《${esc(doc(id).title)}》后，一线搜索和 AI 问答将停止引用。可从知识库管理恢复修订并重新发布。</p><div class="row spacing">${btn('confirmArchive','确认归档','archive','danger',id)}${btn('close','取消','','outline')}</div>`)
 }
 function convert(t,orig){
  const a=doc(t.doc)
@@ -159,13 +159,34 @@ function handle(act,v){
  case 'compLoadSample':return loadCompAiSample(v)
  case 'compExtract':return runCompAiExtract()
  case 'compBackToStep1':return openCompAiImportModal()
- case 'compAddObj':{syncCompModalStateFromDom();if(compModalState){compModalState.objections=compModalState.objections||[];compModalState.objections.push({q:'',a:''});renderCompEditorModal()}return}
- case 'compDelObj':{syncCompModalStateFromDom();if(compModalState&&Array.isArray(compModalState.objections)){compModalState.objections.splice(+v,1);renderCompEditorModal()}return}
+ case 'compAddObj':{syncCompModalStateFromDom();if(compModalState){const pk=compModalState.activePairKey||'__default__';if(pk!=='__default__'){compModalState.pairLinks=compModalState.pairLinks||{};const pl=compModalState.pairLinks[pk]||{myAdvantages:[],cmpAdvantages:[],focusTip:'',objectionScripts:[]};pl.objectionScripts=pl.objectionScripts||[];pl.objectionScripts.push({q:'',a:''});compModalState.pairLinks[pk]=pl}else{compModalState.objections=compModalState.objections||[];compModalState.objections.push({q:'',a:''})}renderCompEditorModal()}return}
+ case 'compDelObj':{syncCompModalStateFromDom();if(compModalState){const pk=compModalState.activePairKey||'__default__';if(pk!=='__default__'&&Array.isArray(compModalState.pairLinks?.[pk]?.objectionScripts)){compModalState.pairLinks[pk].objectionScripts.splice(+v,1)}else if(Array.isArray(compModalState.objections)){compModalState.objections.splice(+v,1)}renderCompEditorModal()}return}
+ case 'compSwitchPair':{syncCompModalStateFromDom();if(compModalState){compModalState.activePairKey=v||'__default__';renderCompEditorModal()}return}
+ case 'cmpBackToAdmin':compModalState=null;return nav('vehAdmin',{vehAdminTab:'comp'})
+ case 'cmpBackToAdminOwn':view.tplEditKey='';view.tplAddingField='';return nav('vehAdmin',{vehAdminTab:'own'})
  case 'compSaveDraft':return saveCompetitorFromModal('draft')
  case 'compSaveOnline':return saveCompetitorFromModal('online')
  case 'compToggleStatus':return toggleCompetitorStatus(v)
  case 'compDelete':return deleteCompetitor(v)
  case 'compCopyScript':return copyText(v)
+ case 'cmpViewMode':view.cmpViewMode=v==='public'?'public':'internal';break
+ case 'cmpToggleMore':view.cmpShowMore=!view.cmpShowMore;break
+ case 'vehL1OverrideModal':return openL1OverrideModal(v)
+ case 'vehL1Restore':return restoreL1Master(v)
+ case 'vehAdoptPending':return adoptL1PendingMaster(v)
+ case 'vehSimMasterSync':return simulateL1MasterSync(v)
+ case 'vehL2EditModal':return openL2FieldModal(v)
+ case 'vehAddL3FieldModal':return openAddL3FieldModal(v)
+ case 'vehInlineClose':view.vehInlineEdit=null;break
+ case 'vehL3Del':return delL3CustomField(v)
+ case 'vehPromoteCustomField':return promoteCustomFieldToTemplate(v)
+ case 'vehFieldTplMgr':return openFieldTplMgrModal(v)
+ case 'vehFieldTplTab':view.tplGrpId=v||'';view.tplEditKey='';view.tplAddingField='';break
+ case 'vehFieldTplToggleAdd':view.tplEditKey='';view.tplAddingField=view.tplAddingField===v?'':(v||'');break
+ case 'vehFieldTplEditField':{const [gid,fkey]=String(v||'').split('|');view.tplGrpId=gid||'';view.tplAddingField='';view.tplEditKey=view.tplEditKey===fkey?'':fkey;break}
+ case 'vehFieldTplCancelEdit':view.tplEditKey='';view.tplAddingField='';break
+ case 'vehFieldTplDelField':return delFieldTplRow(v)
+ case 'vehAnchorModal':return openVehAnchorModal(v)
  case 'compareWithComp':{
   const [mn,cid]=String(v||'').split('|')
   const vi=variants.findIndex(x=>x[0]===mn)
@@ -1741,6 +1762,12 @@ document.addEventListener('submit',e=>{
  if(f=='vehQaSearch'){view.vehQaQuery=(x.q||'').trim();render(true);return}
  if(f=='modelSearch'){view.modelQuery=(x.q||'').trim();render(true);return}
  if(f=='compSearch'){view.compQuery=(x.q||'').trim();render(true);return}
+if(f=='saveL1Override')return saveL1Override(x)
+if(f=='saveL2FieldVal')return saveL2FieldVal(x)
+if(f=='saveL3CustomField')return saveL3CustomField(x)
+if(f=='addFieldTplRow')return addFieldTplRow(x)
+if(f=='editFieldTplRow')return editFieldTplRow(x)
+if(f=='saveVehAnchor')return saveVehAnchor(x)
  if(f=='taskSearch'){view.taskQ=(x.q||'').trim();view.taskPg=1;render(true);return}
  if(f=='taskNew')return saveNewManualTask(x)
  if(f=='taskComplete')return completeTask(x.id,x.evidence||'')
@@ -2338,6 +2365,7 @@ document.addEventListener('change',e=>{
  else if(k=='compStatusFilter'){view.compStatusFilter=v;return render(true)}
  else if(k=='compFreshFilter'){view.compFreshFilter=v;return render(true)}
  else if(k=='diff')view.diff=el.checked
+else if(k=='hideEmpty')view.hideEmpty=el.checked
  else if(k=='l'||k=='r'){
   const i=el.selectedIndex,[l,r]=comparisonIds()
   if(k=='l'&&i==r)view.r=l
@@ -2419,6 +2447,13 @@ document.addEventListener('compositionend',e=>{
  },150)
 })
 document.addEventListener('input',e=>{if(e.target.id=='search'&&!e.isComposing)showMatches(e.target)})
+document.addEventListener('change',e=>{
+ if(e.target?.matches?.('[data-comp-s1-target]')){
+  const sel=$$('[data-comp-s1-target]').filter(el=>el.checked).map(el=>el.dataset.compS1Target)
+  if(compModalState)compModalState.step1Targets=sel
+  if(typeof renderCompStep1UnionPreview==='function')renderCompStep1UnionPreview(sel)
+ }
+})
 document.addEventListener('compositionend',e=>{if(e.target.id=='search')showMatches(e.target)})
 document.addEventListener('focusin',e=>{if(e.target.id=='search')showMatches(e.target);else if(!e.target.closest('#matches'))hideMatches()})
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#matches,.qbox'))hideMatches()})

@@ -787,7 +787,7 @@ function docReadDrawerHtml(docId){
   const table=pg.slice.length?`<div class="table-wrap"><table class="cms-table doc-read-table"><thead><tr><th class="col-sticky">姓名 / 岗位</th><th>省 · 店</th><th>岗位</th><th>最近活跃时间</th><th>阅读状态</th></tr></thead><tbody>${pg.slice.map(r=>`<tr><td class="col-sticky"><b>${esc(r.name)}</b></td><td><div>${esc(r.store)}</div><small class="muted">${esc(r.province)} · ${esc(r.city)}</small></td><td>${esc(r.pos)}</td><td>${esc(r.lastActive||'暂无阅读记录')}</td><td>${tag('未读','orange')}</td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:'<p class="muted" style="padding:10px 0">当前筛选范围内没有未读人员，覆盖率已达标 ✓</p>'
   content=actions+table
  }
- return `<div class="doc-read-head"><div class="row wrap" style="gap:6px">${tag('KB-'+a.id,'blue')}${tag(tplOf(a).badge,tplOf(a).color)}${tag(scopeLabelOfDoc(a),'gray')}</div><h3 class="doc-read-title">${esc(a.title)}</h3><small class="muted doc-read-scope-note">受众范围：${actorScopeTxt} · 仅统计在岗目标人群 · 口径基准日 ${today()} · 口径说明：内容管理覆盖率按目标岗位在岗受众统计，学情看板阅读数含全部浏览留痕</small></div>`+
+ return `<div class="doc-read-head"><div class="row wrap" style="gap:6px">${tag('KB-'+a.id,'blue')}${tag(tplOf(a).badge,tplOf(a).color)}${tag(scopeLabelOfDoc(a),'gray')}</div><h3 class="doc-read-title">${esc(a.title)}</h3><small class="muted doc-read-scope-note">受众范围：${actorScopeTxt} · 仅统计在岗目标人群 · 口径基准日 ${today()} · 口径说明：知识库管理覆盖率按目标岗位在岗受众统计，学情看板阅读数含全部浏览留痕</small></div>`+
   kpi+srcHtml+
   `<div class="panel doc-read-tabs-bar"><div class="row wrap" style="gap:6px">${tabs}</div></div>`+
   filterHtml+

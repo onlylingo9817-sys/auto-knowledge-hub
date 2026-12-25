@@ -295,7 +295,7 @@ function signoffPage(){
   const drillHtml=pendingTargets.length?`<details class="sig-drill"><summary>按省分 / 门店查看未签排行（${pendingTargets.length} 人 · ${storeRank.length} 家门店）</summary><div class="sig-rank-list">${storeRank.slice(0,20).map(st=>`<div class="between wrap sig-rank-row"><span><b>${esc(st.store)}</b> <small class="muted">${esc(st.province)} · 未签 ${st.cnt} 人（${esc(st.names.slice(0,4).join('、'))}${st.names.length>4?'…':''}）</small></span>${canMgrRemind?btn('remindSignoffByManager','按店长催办','building-2','light slim',s.id+'|'+st.store):''}</div>`).join('')}</div></details>`:''
   return `<div class="record"><div><div class="row">${tag(isTask?'任务到人':'已知悉通知',isTask?'purple':'blue')}${tag(pg.rate+'% 完成',pg.rate>=80?'teal':'orange')}${urgentTag}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))}${s.ruleMeta?` · 范围：${esc([s.ruleMeta.region!=='全部'?s.ruleMeta.region:'',s.ruleMeta.province!=='全部'?s.ruleMeta.province:'',s.ruleMeta.channel!=='全部'?channelShort(s.ruleMeta.channel):'',s.ruleMeta.storeType!=='全部'?storeTypeShort(s.ruleMeta.storeType):''].filter(Boolean).join(' / ')||'全国')}`:''} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已完成</p><div class="progress"><i style="width:${pg.rate}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无完成记录'}</p>${drillHtml}${subList}</div><div class="row">${signCurrent(s)?btn('openSignRead','预览/处理','eye','outline',s.id):tag('旧版已停签')}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${isOwner()&&pg.done.length<pg.targets.length?row(btn('remindSignoff','飞书催办','bell','light slim',s.id),btn('signToProject','未签转速通训','briefcase-business','light slim',s.id)):''}</div></div>`
  }).join('')
- return pageHead('定向必签管理','下发重要政策“已知悉”必签或“任务到人”交付物核验，监控全店签收率与临期催办。',row(btn('go','我的必签（消费视角）','eye','outline slim','mySignoff'),isHQ()?btn('openSignCreate','发起定向必签 / 任务','plus','primary'):''))+
+ return pageHead('必签管理','下发重要政策“已知悉”必签或“任务到人”交付物核验，监控全店签收率与临期催办。',row(btn('go','我的必签（消费视角）','eye','outline slim','mySignoff'),isHQ()?btn('openSignCreate','发起定向必签 / 任务','plus','primary'):''))+
  section('全部定向必签与全店签收率监控',filterBarHtml+(rowsHtml||empty('暂无匹配必签任务'))+sgPg.barHtml)
 }
 
@@ -426,7 +426,7 @@ function tickets(){
    return `<div class="record"><div><div class="row wrap">${tag('换版待复核','orange')}${tag('复核负责人：'+own.assignee,'purple')}${openTkCnt?tag(`任务待办 ${openTkCnt} 条`,'blue'):''}<b>${esc(a.title)} · v${esc(a.v)}</b></div><p class="muted">关联知识点：${esc(affKp)} · 待复核：课程 ${ra.courses.length} / 题目 ${ra.questions.length} / 演练 ${ra.drills.length}（总关联课程 ${affCls.length} 门）</p></div><div class="row wrap">${isHQ()||canEdit(a)?btn('assignReviewModal','分派复核人','user-round','outline slim',a.id):''}${reviewActions(a)}</div></div>`
   }).join(''):empty('暂无待复核的换版知识'))
  }
- return pageHead('反馈与到期','按严重度自动排序处理一线搜问盲区、内容纠错、临期与换版复核。',row(btn('feishuDigest','飞书待办摘要','send','outline'),go('topics','培训课题池','lightbulb','outline'),btn('fb','提交反馈','plus','outline'),isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','primary'):''))+
+ return pageHead('反馈与工单','按严重度自动排序处理一线搜问盲区、内容纠错、临期与换版复核。',row(btn('feishuDigest','飞书待办摘要','send','outline'),go('topics','培训课题池','lightbulb','outline'),btn('fb','提交反馈','plus','outline'),isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','primary'):''))+
  regionScopeBarHtml()+
  `<div class="panel">${row(...tabs.map(([k,label,n])=>btn('hubSub',`${label}${n?' ('+n+')':''}`,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
 }

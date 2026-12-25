@@ -476,7 +476,7 @@ function articleBodyHtml(a,inlineWiki=false){
  const bodyHtml=richRead(a,'article')
  const hasSayInBody=/data-doc-sec="say"/.test(bodyHtml)
  const quickRelBtn=actionFor(a)
- return `<article class="panel article"><div class="between wrap">${row(tag(tpl.badge,tpl.color),tag(authorityMeta(a).label,authorityMeta(a).color),tag(folderName(a.folder),'blue'),scopeTag(a),importBadge)}<div class="row">${favBtn(a)}${inlineWiki?btn('doc','全屏打开','maximize-2','outline slim',a.id):''}${canEdit(a)?(a.archived?btn('restoreArchived','恢复为草稿','rotate-ccw','outline slim',a.id):row(btn('edit','去知识治理编辑 ↗','arrow-up-right','outline slim',a.id),btn('recall','熔断下架','triangle-alert','danger slim',a.id))):''}</div></div>
+ return `<article class="panel article"><div class="between wrap">${row(tag(tpl.badge,tpl.color),tag(authorityMeta(a).label,authorityMeta(a).color),tag(folderName(a.folder),'blue'),scopeTag(a),importBadge)}<div class="row">${favBtn(a)}${inlineWiki?btn('doc','全屏打开','maximize-2','outline slim',a.id):''}${canEdit(a)?(a.archived?btn('restoreArchived','恢复为草稿','rotate-ccw','outline slim',a.id):row(btn('edit','去知识管理编辑 ↗','arrow-up-right','outline slim',a.id),btn('recall','熔断下架','triangle-alert','danger slim',a.id))):''}</div></div>
  <h1>${esc(a.title)}</h1>
  <div class="muted">KB-${a.id} · ${esc(tpl.name)} · ${esc(a.owner)} · 车型：${esc((a.cars||[a.m]).join('/'))} · ${esc(effSpan)} · v${esc(a.v)} · 下次复核：${esc(a.nextReviewAt||'—')} · ${a.hits} 次浏览${a.down?' · 👎 '+a.down:''}</div>
  ${isStale(a)?`<div class="warn"><div class="between wrap"><span>本知识已超过计划复核日（${esc(a.nextReviewAt)}），请确认口径是否仍然有效。</span>${canEdit(a)?btn('confirmFresh','确认仍有效','check','outline slim',a.id):''}</div></div>`:''}

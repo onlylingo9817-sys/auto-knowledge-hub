@@ -2011,11 +2011,222 @@ function csvSafeCell(v){
  const safe=/^[=+\-@\t\r]/.test(s)?"'"+s:s
  return `"${safe.replace(/"/g,'""')}"`
 }
+const DEFAULT_VEHICLE_FIELD_TEMPLATES=[
+ {
+  id:'grp-bev',name:'纯电 BEV',powertrain:'bev',
+  desc:'纯电车型专属参数（增程/燃油车不显示）',
+  match:{powertrain:['bev']},
+  fields:[
+   {key:'hv_platform',label:'高压平台架构',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180},
+   {key:'fast_charge_10_80',label:'10%-80% 快充时长',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90},
+   {key:'cold_range_retention',label:'低温续航保持率',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90}
+  ]
+ },
+ {
+  id:'grp-erev',name:'增程 EREV',powertrain:'erev',
+  desc:'增程车型专属参数（纯电车绝不显示）',
+  match:{powertrain:['erev']},
+  fields:[
+   {key:'fuel_tank',label:'油箱容积',unit:'L',caliber:'标称容积',visibility:'public',ttlDays:180},
+   {key:'ev_range_cltc',label:'CLTC 纯电续航',unit:'km',caliber:'CLTC',visibility:'public',ttlDays:90},
+   {key:'deficit_fuel',label:'亏电油耗',unit:'L/100km',caliber:'WLTC',visibility:'public',ttlDays:90},
+   {key:'extender_power',label:'增程器功率',unit:'kW',caliber:'最大净功率',visibility:'public',ttlDays:180}
+  ]
+ },
+ {
+  id:'grp-perf',name:'性能版',powertrain:'any',
+  desc:'性能/赛道版车型自动挂载（普通轿车不显示）',
+  match:{keywords:['Ultra','GT','性能','赛道']},
+  fields:[
+   {key:'zero_to_100',label:'零百加速',unit:'s',caliber:'官方标称',visibility:'public',ttlDays:180},
+   {key:'top_speed',label:'最高车速',unit:'km/h',caliber:'官方标称',visibility:'public',ttlDays:180},
+   {key:'brake_100_0',label:'100-0 制动距离',unit:'m',caliber:'干地标称',visibility:'public',ttlDays:180},
+   {key:'aero_brake',label:'空气动力学/刹车配置',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:180}
+  ]
+ },
+ {
+  id:'grp-family',name:'家庭 SUV/MPV',powertrain:'any',
+  desc:'SUV / MPV 车型自动挂载家庭空间与舒适配置',
+  match:{keywords:['SUV','MPV','家庭','六座','七座']},
+  fields:[
+   {key:'seat_layout',label:'座椅布局',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:180},
+   {key:'row23_space',label:'二/三排空间',unit:'',caliber:'官方/实测',visibility:'public',ttlDays:180},
+   {key:'trunk_vol',label:'后备厢容积',unit:'L',caliber:'常规/放倒',visibility:'public',ttlDays:180},
+   {key:'comfort_opts',label:'舒适选配',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90}
+  ]
+ }
+]
+const FIELD_SOURCE_LABELS={master:'中台',ai:'AI',ai_import:'AI',manual:'人工',override:'覆写'}
+function fieldFreshness(meta){
+ const ttl=Math.max(1,Number(meta?.ttlDays)||90)
+ const dtStr=String(meta?.updatedAt||today()).slice(0,10)
+ const parseD=s=>{const p=String(s||'').split('-').map(Number);return p.length===3?Date.UTC(p[0],p[1]-1,p[2]):Date.now()}
+ const nowMs=parseD(today())
+ const daysAgo=Math.max(0,Math.floor((nowMs-parseD(dtStr))/86400000))
+ const remainDays=ttl-daysAgo
+ if(daysAgo>ttl)return {state:'stale',daysAgo,remainDays,ttl,label:'待复核'}
+ if(remainDays<=7)return {state:'soon',daysAgo,remainDays,ttl,label:`剩${remainDays}天`}
+ return {state:'fresh',daysAgo,remainDays,ttl,label:`${ttl}天有效`}
+}
+function ensureVehicleFieldTemplates(d){
+ const target=d&&typeof d==='object'?d:(typeof db!=='undefined'?db:null)
+ if(!target)return structuredClone(DEFAULT_VEHICLE_FIELD_TEMPLATES)
+ if(!Array.isArray(target.vehicleFieldTemplates)||!target.vehicleFieldTemplates.length){
+  target.vehicleFieldTemplates=structuredClone(DEFAULT_VEHICLE_FIELD_TEMPLATES)
+ }else{
+  const seen=new Set(target.vehicleFieldTemplates.map(g=>g?.id))
+  DEFAULT_VEHICLE_FIELD_TEMPLATES.forEach(g=>{if(!seen.has(g.id))target.vehicleFieldTemplates.push(structuredClone(g))})
+ }
+ return target.vehicleFieldTemplates
+}
+function matchingFieldTemplateGroups(veh,d){
+ const groups=ensureVehicleFieldTemplates(d)
+ if(!veh)return []
+ const ptRaw=String(veh.powertrain||'').trim().toLowerCase()
+ const pt=ptRaw.includes('增程')||ptRaw==='erev'?'erev':ptRaw.includes('燃油')||ptRaw==='ice'?'ice':'bev'
+ const hay=[veh.name,veh.gen,veh.bodyType,veh.category,Array.isArray(veh.tags)?veh.tags.join(' '):(veh.tags||'')].join(' ')
+ return groups.filter(g=>{
+  const m=g?.match||{}
+  const hasPt=Array.isArray(m.powertrain)&&m.powertrain.length>0
+  const hasKw=Array.isArray(m.keywords)&&m.keywords.length>0
+  if(hasPt&&!m.powertrain.includes(pt))return false
+  if(hasKw&&!m.keywords.some(kw=>kw&&hay.toLowerCase().includes(String(kw).toLowerCase())))return false
+  return hasPt||hasKw
+ })
+}
+function ensureVehicleLayerFields(v){
+ if(!v||typeof v!=='object')return v
+ if(!v.fieldOverrides||typeof v.fieldOverrides!=='object')v.fieldOverrides={}
+ if(!v.fieldMeta||typeof v.fieldMeta!=='object')v.fieldMeta={}
+ if(!v.tplFieldValues||typeof v.tplFieldValues!=='object')v.tplFieldValues={}
+ if(!Array.isArray(v.customFields))v.customFields=[]
+ if(typeof v.anchorTrim!=='string')v.anchorTrim=''
+ return v
+}
+function ensureCompetitorSchema(c){
+ if(!c||typeof c!=='object')return c
+ if(typeof c.anchorTrim!=='string')c.anchorTrim=''
+ if(!c.stdFields||typeof c.stdFields!=='object'){
+  const src=c.fieldSources?.specs==='ai_import'?'ai':'manual'
+  const dt=c.collectedAt||today()
+  c.stdFields={
+   priceRange:{label:'公开参考价',value:c.priceRange||'',unit:'',caliber:'指导价',source:src,updatedAt:dt,ttlDays:30,visibility:'public'},
+   publicPromo:{label:'公开权益政策',value:c.publicPromo||'',unit:'',caliber:'限时权益价',source:src,updatedAt:dt,ttlDays:30,visibility:'public'},
+   cltc:{label:'续航参考',value:c.specs?.cltc||'',unit:'',caliber:'CLTC',source:src,updatedAt:dt,ttlDays:90,visibility:'public'},
+   charge:{label:'补能架构',value:c.specs?.charge||'',unit:'',caliber:'官方标称',source:src,updatedAt:dt,ttlDays:90,visibility:'public'},
+   cockpit:{label:'智能座舱',value:c.specs?.cockpit||'',unit:'',caliber:'标配/选装',source:src,updatedAt:dt,ttlDays:180,visibility:'public'},
+   adas:{label:'辅助驾驶',value:c.specs?.adas||'',unit:'',caliber:'标配/选装',source:src,updatedAt:dt,ttlDays:180,visibility:'public'},
+   space:{label:'车身尺寸',value:c.specs?.space||'',unit:'',caliber:'长×宽×高',source:src,updatedAt:dt,ttlDays:180,visibility:'public'}
+  }
+ }
+ if(!c.pairLinks||typeof c.pairLinks!=='object')c.pairLinks={}
+ if(!Array.isArray(c.extraHighlights))c.extraHighlights=[]
+ return c
+}
+function seedItem23DemoData(d){
+ if(!d||typeof d!=='object')return
+ ensureVehicleFieldTemplates(d)
+ if(Array.isArray(d.vehicles)&&d.vehicles.length){
+  d.vehicles.forEach(ensureVehicleLayerFields)
+  if(!d._item23Seeded){
+   const byName=n=>d.vehicles.find(v=>v?.name===n)
+   const su7=byName('新一代 SU7')
+   if(su7){
+    if(!su7.anchorTrim)su7.anchorTrim='SU7 Pro'
+    Object.assign(su7.tplFieldValues,{
+     hv_platform:{value:'800V 碳化硅高压平台（Max）/ 400V（标准/Pro）',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     fast_charge_10_80:{value:'15',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-12'},
+     cold_range_retention:{value:'71',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-08'}
+    })
+    su7.fieldMeta.priceRange=su7.fieldMeta.priceRange||{source:'master',caliber:'指导价',visibility:'public',ttlDays:30,updatedAt:'2026-12-18'}
+    if(!su7.customFields.some(f=>f.label==='座椅通风按摩')){
+     su7.customFields.push({id:'cf-su7-seat',key:'seat_vent_massage',label:'座椅通风按摩',value:'前排标配 / 后排选配',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-18'})
+    }
+   }
+   const ultra=byName('SU7 Ultra')
+   if(ultra){
+    if(!ultra.anchorTrim)ultra.anchorTrim='SU7 Ultra 标准版'
+    Object.assign(ultra.tplFieldValues,{
+     hv_platform:{value:'800V 高功率碳化硅平台',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     fast_charge_10_80:{value:'11',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10'},
+     cold_range_retention:{value:'69',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-11'},
+     zero_to_100:{value:'1.98',unit:'s',caliber:'官方标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     top_speed:{value:'350',unit:'km/h',caliber:'官方标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     brake_100_0:{value:'30.8',unit:'m',caliber:'干地标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     aero_brake:{value:'碳陶瓷制动盘 / 固定式大尾翼（选装）',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:180,source:'manual',updatedAt:'2026-12-12'}
+    })
+    if(!ultra.customFields.some(f=>f.label==='座椅通风按摩')){
+     ultra.customFields.push({id:'cf-ultra-seat',key:'seat_vent_massage',label:'座椅通风按摩',value:'前排 Alcantara 运动座椅标配',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-19'})
+    }
+   }
+   const yu7=byName('YU7')
+   if(yu7){
+    if(!yu7.anchorTrim)yu7.anchorTrim='YU7 Max'
+    Object.assign(yu7.tplFieldValues,{
+     hv_platform:{value:'800V 碳化硅高压平台',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     fast_charge_10_80:{value:'16',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-15'},
+     seat_layout:{value:'大五座',unit:'',caliber:'标配',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     row23_space:{value:'二排腿部充裕，支持靠背电动调节',unit:'',caliber:'实测/官方',visibility:'public',ttlDays:180,source:'manual',updatedAt:'2026-12-14'},
+     trunk_vol:{value:'678 / 1758',unit:'L',caliber:'常规/放倒',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     comfort_opts:{value:'零重力座椅 / 车载冷暖箱（选装）',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-11-10'}
+    })
+    // 演示分字段 30 天保鲜期提醒（仅价格/权益区待复核，不影响整车使用）
+    yu7.fieldMeta.priceRange=yu7.fieldMeta.priceRange||{source:'master',caliber:'指导价',visibility:'public',ttlDays:30,updatedAt:'2026-11-10'}
+    if(!yu7.customFields.some(f=>f.label==='内部暗降预警备注')){
+     yu7.customFields.push({id:'cf-yu7-int',key:'internal_discount_tip',label:'内部暗降预警备注',value:'关注季度末竞品金融贴息变动，严禁对客口头承诺未公布政策',unit:'',caliber:'内部提示',visibility:'internal',ttlDays:30,source:'manual',updatedAt:'2026-11-10'})
+    }
+   }
+   const erev=byName('大型增程 SUV（示范）')
+   if(erev){
+    if(!erev.anchorTrim)erev.anchorTrim='增程 Max 六座'
+    Object.assign(erev.tplFieldValues,{
+     fuel_tank:{value:'65',unit:'L',caliber:'标称容积',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     ev_range_cltc:{value:'320',unit:'km',caliber:'CLTC',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10'},
+     deficit_fuel:{value:'5.8',unit:'L/100km',caliber:'WLTC',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10'},
+     extender_power:{value:'115',unit:'kW',caliber:'最大净功率',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     seat_layout:{value:'2+2+2 六座',unit:'',caliber:'标配',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
+     trunk_vol:{value:'520 / 1890',unit:'L',caliber:'常规/放倒',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'}
+    })
+   }
+   d._item23Seeded=true
+  }
+ }
+ if(Array.isArray(d.competitors)){
+  d.competitors.forEach(ensureCompetitorSchema)
+  const cmp01=d.competitors.find(c=>c?.id==='CMP-01')
+  if(cmp01){
+   if(!cmp01.anchorTrim)cmp01.anchorTrim='Model 3 长续航全轮驱动版'
+   if(!Array.isArray(cmp01.targetVehicles))cmp01.targetVehicles=['新一代 SU7']
+   if(!cmp01.targetVehicles.includes('第一代 SU7'))cmp01.targetVehicles.push('第一代 SU7')
+   if(!Object.keys(cmp01.pairLinks||{}).length){
+    cmp01.pairLinks={
+     '新一代 SU7':{
+      myAdvantages:['800V 高压平台快充效率领先','人车家全生态与 HUD/实体按键体验','底盘运动调校与座椅支撑'],
+      cmpAdvantages:['全球超充网络成熟','能耗控制口碑扎实'],
+      focusTip:'重点带客户对比 800V 补能速度、HUD 与手机互联体验',
+      objectionScripts:[{q:'Model 3 更省电、品牌更老牌，为什么要选新一代 SU7？',a:'两台都是优秀纯电轿跑。新一代 SU7 在 800V 快充、HUD 仪表和人车家生态体验上更有优势，建议试驾对比通勤补能与操控手感。'}]
+     },
+     '第一代 SU7':{
+      myAdvantages:['入门权益性价比与保有口碑','成熟车机生态与实体操控体验'],
+      cmpAdvantages:['焕新版座椅舒适性与隔音升级','超充网络覆盖广'],
+      focusTip:'突出第一代 SU7 保有性价比与售后配件成熟度',
+      objectionScripts:[{q:'老款 SU7 和 Model 3 焕新版怎么选？',a:'如果您更看重成熟口碑与性价比，第一代 SU7 保有车源与维护体系很完善；也欢迎了解新一代 SU7 的全面升级体验。'}]
+     }
+    }
+   }
+  }
+  const cmp03=d.competitors.find(c=>c?.id==='CMP-03')
+  if(cmp03&&!cmp03.anchorTrim)cmp03.anchorTrim='Model Y 长续航全轮驱动版'
+  const cmp04=d.competitors.find(c=>c?.id==='CMP-04')
+  if(cmp04&&!cmp04.anchorTrim)cmp04.anchorTrim='问界 M7 Ultra 五座版'
+ }
+}
 function ensureCompetitors(d){
  if(!d||typeof d!=='object')return []
  if(!Array.isArray(d.competitors)){
   d.competitors=structuredClone(DEFAULT_COMPETITORS)
  }
+ d.competitors.forEach(ensureCompetitorSchema)
  return d.competitors
 }
 function competitorFreshness(c){
@@ -2053,6 +2264,7 @@ function syncDictDefaults(d){
  ensureDefaultStores(d)
  ensureXiaomiKpsCompat(d)
  ensureWorkspaceProvinces(d)
+ seedItem23DemoData(d)
 }
 
 function migrateWorkspace(d){
@@ -2259,27 +2471,32 @@ const popular=['SU7 Pro 续航是多少？','新一代 SU7 选装 20寸轮毂续
 
 const names={
  access:'可见范围',coach:'情景演练',learn:'我的学习',course:'场景训练',
- training:'门店日常带教',storeCoach:'门店辅导与带教',home:'工作台',ai:'AI 搜问',lib:'知识中心',models:'车型库',fav:'我的收藏',
- manage:'内容管理',review:'审核发布',vehAdmin:'车型档案管理',catalogCfg:'目录与标签',ticket:'反馈与到期',stats:'人员能力与效果',plan:'方案说明',
+ training:'门店日常带教',storeCoach:'门店辅导',home:'工作台',ai:'AI 搜问',lib:'知识中心',models:'车型库',fav:'我的收藏',
+ manage:'知识库管理',review:'审核发布',vehAdmin:'车型与竞品',cmpEdit:'编辑竞品对标',cmpAiImport:'AI 导入竞品',vehTplMgr:'分类模板管理',catalogCfg:'目录与标签',ticket:'反馈与工单',stats:'学情与效果',plan:'方案说明',
  detail:'知识详情',edit:'编辑知识',compare:'车型对比',check:'模拟交付实操',trouble:'服务排查',
  zone:'业务专区',recent:'最近浏览',inbox:'消息中心',guide:'演示指南',search:'搜索结果',
- kp:'知识点与备料',projects:'学习项目',projectForm:'新建学习项目',signoff:'定向必签管理',mySignoff:'我的必签',
- trainHome:'培训总览与课题',topics:'课题池',publish:'上架发布',kbConfig:'知识与检索配置',trainConfig:'培训规则与配置',config:'全局设置',tasks:'任务中心'
+ kp:'知识点与备料',projects:'学习项目',projectForm:'新建学习项目',signoff:'必签管理',mySignoff:'我的必签',
+ trainHome:'培训总览',topics:'课题池',publish:'上架发布',kbConfig:'检索与配置',trainConfig:'培训配置',config:'全局设置',tasks:'任务中心'
 }
 
-// 顶部一级模块导航（工作台 / 知识治理 / 培训） + 左侧按模块分流（前后台彻底分离，L4 一线仅见工作台）
+// 顶部一级模块导航（工作台 / 知识管理 / 培训管理） + 左侧按模块分流（前后台彻底分离，L4 一线仅见工作台）
 const TOP_MODULES=[
  {id:'workhub',label:'工作台',icon:'layout-dashboard',home:'home',
+  groups:[
+   {label:'查与比',items:['home','ai','lib','models','compare']},
+   {label:'学与练',items:['coach','mySignoff','learn']},
+   {label:'待办',items:['tasks']}
+  ],
   items:[['home','layout-dashboard'],['ai','sparkles'],['lib','library-big'],['models','car-front'],['compare','git-compare-arrows'],['coach','messages-square'],['mySignoff','badge-check'],['learn','book-marked'],['tasks','clipboard-check']]},
- {id:'gov',label:'知识治理',icon:'shield-check',home:'manage',
+ {id:'gov',label:'知识管理',icon:'shield-check',home:'manage',
   items:[['manage','files'],['review','circle-check-big'],['vehAdmin','car-front'],['catalogCfg','list-tree'],['signoff','badge-check'],['access','shield-check'],['ticket','inbox'],['kbConfig','settings-2']]},
- {id:'train',label:'培训',icon:'award',home:'trainHome',
+ {id:'train',label:'培训管理',icon:'award',home:'trainHome',
   items:[['trainHome','compass'],['kp','network'],['projects','briefcase-business'],['storeCoach','building-2'],['stats','chart-no-axes-combined'],['trainConfig','settings-2']]}
 ]
 
 function moduleOfPage(p){
  if(p==='config')return 'gov'
- const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',training:'storeCoach'})[p]||p
+ const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[p]||p
  for(const m of TOP_MODULES){if(m.items.some(([k])=>k==mapped))return m.id}
  return 'workhub'
 }

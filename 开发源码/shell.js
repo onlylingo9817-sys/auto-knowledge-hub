@@ -157,10 +157,18 @@ function side(){
  const curModId=moduleOfPage(view.p)
  const curMod=TOP_MODULES.find(m=>m.id==curModId)||TOP_MODULES[0]
  const visMods=visibleTopModules()
- let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',training:'storeCoach'})[view.p]||view.p
+ let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[view.p]||view.p
  const visItems=curMod.items.filter(([p])=>maySeePage(p))
  const mobileSwitch=visMods.length>1?`<div class="side-mod-switch">${visMods.map(m=>btn('switchModule',m.label,m.icon,m.id==curModId?'active':'',m.id)).join('')}</div>`:''
- return `<aside>${brand}${mobileSwitch}<div class="side-scroll"><div class="navgroup"><small>${curMod.label}</small>${visItems.map(([p,icon])=>{const n=badgeFor(p);return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,names[p])}).join('')}</div></div><div class="side-bottom side-pair">${isHQ()?btn('go','<span>方案</span>','book-open-text',view.p=='plan'?'active':'','plan','方案说明'):''}${btn('go','<span>指南</span>','circle-question-mark',view.p=='guide'?'active':'','guide','演示指南')}</div><div class="profile" data-a="roleDialog" title="切换岗位身份"><span class="avatar">${roles[whoAmI()][0][0]}</span><div><b>${roles[whoAmI()][0]}</b><small>${roles[whoAmI()][3]} · 切换身份</small></div>${ic('chevrons-up-down',15)}</div></aside>`
+ const renderNavBtn=([p,icon])=>{const n=badgeFor(p);return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,names[p])}
+ const navBody=Array.isArray(curMod.groups)&&curMod.groups.length
+  ? curMod.groups.map((g,gi)=>{
+     const gItems=visItems.filter(([p])=>g.items.includes(p))
+     if(!gItems.length)return ''
+     return `${gi>0?'<div class="nav-sub-sep"></div>':''}<small class="nav-sub-label ${gi===0?'first':''}">${g.label}</small>${gItems.map(renderNavBtn).join('')}`
+    }).join('')
+  : `<small>${curMod.label}</small>${visItems.map(renderNavBtn).join('')}`
+ return `<aside>${brand}${mobileSwitch}<div class="side-scroll"><div class="navgroup">${navBody}</div></div><div class="side-bottom side-pair">${isHQ()?btn('go','<span>方案</span>','book-open-text',view.p=='plan'?'active':'','plan','方案说明'):''}${btn('go','<span>指南</span>','circle-question-mark',view.p=='guide'?'active':'','guide','演示指南')}</div><div class="profile" data-a="roleDialog" title="切换岗位身份"><span class="avatar">${roles[whoAmI()][0][0]}</span><div><b>${roles[whoAmI()][0]}</b><small>${roles[whoAmI()][3]} · 切换身份</small></div>${ic('chevrons-up-down',15)}</div></aside>`
 }
 
 function header(){
@@ -179,7 +187,7 @@ function header(){
 
 function footnav(){return `<nav class="footnav">${[['home','house','工作台'],['lib','library-big','知识'],['ai','sparkles','AI 搜问'],['learn','book-marked','学习'],['more','menu','更多']].map(([p,i,n])=>btn(p=='more'?'menu':'go',n,i,view.p==p?'current':'',p)).join('')}</nav>`}
 
-const renderers={home,access:accessPage,coach:coachingPage,learn:learning,training,storeCoach:storeCoachPage,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,vehAdmin:vehAdminPage,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,mySignoff:mySignoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,kbConfig:kbConfigPage,trainConfig:trainConfigPage,config:configPage,tasks:taskCenterPage}
+const renderers={home,access:accessPage,coach:coachingPage,learn:learning,training,storeCoach:storeCoachPage,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,vehAdmin:vehAdminPage,cmpEdit:cmpEditPage,cmpAiImport:cmpAiImportPage,vehTplMgr:vehTplMgrPage,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,mySignoff:mySignoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,kbConfig:kbConfigPage,trainConfig:trainConfigPage,config:configPage,tasks:taskCenterPage}
 
 function render(keep=false){
  if(typeof rt!=='undefined'&&rt){rt.destroy();rt=null}

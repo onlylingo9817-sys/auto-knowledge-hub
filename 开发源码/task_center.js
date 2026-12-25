@@ -54,7 +54,7 @@ function taskJumpBtn(t,asPrimary=false){
  const cls=asPrimary?'primary slim':'outline slim'
  if(t.objectType==='vehicle'&&t.objectId)return btn(isOwner()?'openVehAdminModel':'openModel','去维护车型','car-front',cls,t.objectId)
  if(t.objectType==='vehicle_template')return btn('taskJump','去配置模板','settings-2',cls,'kbConfig|vehTpl')
- if(t.objectType==='kb_config'||t.objectType==='search_config')return btn('taskJump','去知识与检索配置','settings-2',cls,'kbConfig|'+(t.sub||'searchCfg'))
+ if(t.objectType==='kb_config'||t.objectType==='search_config')return btn('taskJump','去检索与配置','settings-2',cls,'kbConfig|'+(t.sub||'searchCfg'))
  if(t.objectType==='train_config')return btn('taskJump','去培训规则配置','settings-2',cls,'trainConfig|'+(t.sub||'rules'))
  if(t.objectType==='ticket'&&t.objectId)return btn('taskJump','去处理工单','inbox',cls,'ticket|'+t.objectId)
  if(t.objectType==='dir'&&t.objectId)return btn('taskJump','去核验目录','list-tree',cls,'catalogCfg|'+t.objectId)

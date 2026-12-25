@@ -401,7 +401,7 @@ function storeCoachPage(){
  const coachList=(db.storeCoaching||[]).filter(coachingInScope)
  const activeCase=scMain==='coach'&&view.caseId?casesList.find(c=>c.id===view.caseId):null
  if(activeCase){
-  return pageHead('门店辅导与带教 · '+activeCase.store,'4 步完成单店辅导：1. 摸底诊断 → 2. 定整改项 → 3. 30 天陪跑 → 4. 结项汇报。',btn('openCoachCase','返回门店列表','arrow-left','outline',''))+
+  return pageHead('门店辅导 · '+activeCase.store,'4 步完成单店辅导：1. 摸底诊断 → 2. 定整改项 → 3. 30 天陪跑 → 4. 结项汇报。',btn('openCoachCase','返回门店列表','arrow-left','outline',''))+
   renderCoachCaseDetail(activeCase)
  }
  const mainTabsBar=`<div class="panel sub-nav-bar"><div class="between wrap" style="gap:8px"><div class="tabs">${[
@@ -410,7 +410,7 @@ function storeCoachPage(){
  ].map(([k,l])=>btn('scMain',l,'',scMain===k?'chosen':'',k)).join('')}</div><small class="muted">${scMain==='daily'?'管理场景课程、每日 10 分钟投屏晨会带教与学员演练点评':'重辅导走「30 天入店辅导」按阶段闭环，日常巡店走「巡店随手记」随手归档'}</small></div></div>`
 
  if(scMain==='daily'){
-  return pageHead('门店辅导与带教','统一管理门店 30 天入店辅导档案、巡店观察、10 分钟晨会带教与演练点评。',row(go('learn','学员视角','book-marked','outline'),isOwner()?btn('buildCourse','创建课程','plus','primary'):''))+
+  return pageHead('门店辅导','统一管理门店 30 天入店辅导档案、巡店观察、10 分钟晨会带教与演练点评。',row(go('learn','学员视角','book-marked','outline'),isOwner()?btn('buildCourse','创建课程','plus','primary'):''))+
   regionScopeBarHtml()+
   mainTabsBar+
   trainingContentHtml()
@@ -508,7 +508,7 @@ function storeCoachPage(){
   )
  }
 
- return pageHead('门店辅导与带教','重辅导走「30 天入店辅导」按阶段闭环，日常巡店走「巡店随手记」随手归档，并支持日常晨会带教。',row(canCoachManage()?btn('addCoachLogModal','快速记观察','notebook-pen','light'):'',canCoachManage()?btn('newCoachCaseModal','新建门店辅导','plus','primary'):''))+
+ return pageHead('门店辅导','重辅导走「30 天入店辅导」按阶段闭环，日常巡店走「巡店随手记」随手归档，并支持日常晨会带教。',row(canCoachManage()?btn('addCoachLogModal','快速记观察','notebook-pen','light'):'',canCoachManage()?btn('newCoachCaseModal','新建门店辅导','plus','primary'):''))+
  regionScopeBarHtml()+
  mainTabsBar+
  `<div class="case-kpi3"><section class="panel"><div class="muted">当前在途门店</div><h1>${activeCount} <small class="muted" style="font-size:14px;font-weight:500">家</small></h1><small class="muted">默认仅展示在途，历史已结项自动归档</small></section><section class="panel"><div class="muted">临期 / 逾期预警</div><h1 style="color:${warnCount?'#d94342':''}">${warnCount} <small class="muted" style="font-size:14px;font-weight:500">家</small></h1><small class="muted">30 天陪跑已逾期或 7 天内到期</small></section><section class="panel"><div class="muted">已结项达标率</div><h1 style="color:#0cad8f">${metRate}</h1><small class="muted">${closedMet} / ${closedCases.length} 家结项门店达成核心指标目标</small></section></div>`+
