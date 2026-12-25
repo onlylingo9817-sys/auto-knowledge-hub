@@ -507,14 +507,18 @@ function enrollmentChange(id,action,value){
    msg=`已为 ${e.name} 完成线下点名签到`
   }
   if(action==='grade'){
-   e.score=+value;e.grad=e.score>=(db.cfg.passScore??80)
-   const mainKp=(p.kps||[])[0]
-   if(mainKp){
-    const th=db.kps.find(k=>k.id===mainKp)?.passScore??(db.cfg.passScore??80)
+   const projPass=projExamPassScore(p)
+   e.score=+value;e.grad=e.score>=projPass
+   const pKps=[...new Set((p.kps||[]).filter(Boolean))]
+   if(pKps.length){
     const items=(p.paperQIds||[]).map(qid=>db.diagQuestions.find(q=>q.id===qid)).filter(Boolean).map(q=>({id:q.id,questionVersion:q.version||1,kb:q.kb,v:q.v,answer:null,ok:e.grad}))
-    db.attemptLog.push({id:'pg-'+p.id+'-'+e.id+'-'+Date.now(),person:e.person,kp:mainKp,position:e.pos||people[e.person]?.[1]||'',source:'proj_grade',projId:p.id,startedAt:today(),at:today(),items,tasks:[],score:e.score,threshold:th,passed:e.grad})
     const ready=db.readiness[e.person]??={scores:{}}
-    ready.takenAt=today();ready.scores[mainKp]=Math.max(ready.scores[mainKp]||0,e.score)
+    ready.takenAt=today()
+    const ts=Date.now()
+    pKps.forEach(kid=>{
+     db.attemptLog.push({id:'pg-'+p.id+'-'+e.id+'-'+ts+'-'+kid,person:e.person,kp:kid,position:e.pos||people[e.person]?.[1]||'',source:'proj_grade',projId:p.id,startedAt:today(),at:today(),items,tasks:[],score:e.score,threshold:projPass,passed:e.grad})
+     ready.scores[kid]=Math.max(ready.scores[kid]||0,e.score)
+    })
    }
    if(e.grad)syncProjectGoal(p)
   }

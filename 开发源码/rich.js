@@ -71,7 +71,8 @@ function richRead(a,mode='article',actor=whoAmI()){
   const sayOps=(mode=='article'&&isSay&&!a?.internalOnly&&!isRestricted(a))
    ?(card?row(btn('customer','对客展示','expand','link blueText',a.id),btn('copy','复制话术','copy','link blueText',card.body)):(a?.say?btn('copy','复制话术','copy','link blueText',a.say):''))
    :''
-  return `<div class="rblock ${b.excluded&&mode=='review'?'is-excluded':''}" ${secType?`data-doc-sec="${secType}"`:''}><div class="between wrap" style="gap:6px;margin-bottom:8px">${row('<strong>'+esc(b.label||'正文')+'</strong>',b.excluded&&mode=='review'?tag('已排除','gray'):'',rulesOf(b).length||mode=='review'?tag(ruleName(b),'purple'):'')}${sayOps}</div>${proofImg}<div class="rtext">${safeHtml}</div>${b.reviewNote?`<div class="imp-review-note"><b>校对补充：</b>${esc(b.reviewNote)}</div>`:''}${b.source&&mode=='review'?'<small>'+esc(b.source)+'</small>':''}</div>`
+  const bodyContent=proofImg?(mode==='article'?'':importTextFold(safeHtml)):`<div class="rtext">${safeHtml}</div>`
+  return `<div class="rblock ${b.excluded&&mode=='review'?'is-excluded':''}" ${secType?`data-doc-sec="${secType}"`:''}><div class="between wrap" style="gap:6px;margin-bottom:8px">${row('<strong>'+esc(b.label||'正文')+'</strong>',b.excluded&&mode=='review'?tag('已排除','gray'):'',rulesOf(b).length||mode=='review'?tag(ruleName(b),'purple'):'')}${sayOps}</div>${proofImg}${bodyContent}${b.reviewNote?`<div class="imp-review-note"><b>校对补充：</b>${esc(b.reviewNote)}</div>`:''}${b.source&&mode=='review'?'<small>'+esc(b.source)+'</small>':''}</div>`
  }).join('')
  return mode=='teacher'?'<details class="privateHandout"><summary>'+title+'</summary>'+body+'</details>':'<div class="rread"><h3>'+title+'</h3>'+lead+body+'</div>'
 }
@@ -156,6 +157,11 @@ function clearPendingAiBlocks(){
 }
 
 /* ========== 双形态画布：手工录入连贯编辑器 / 导入原件只读预览窗 ========== */
+function importTextFold(rawHtml){
+ const cleaned=String(rawHtml||'').replace(/<img\b[^>]*>/gi,'')
+ if(!readPlain(cleaned).trim())return ''
+ return `<details class="imp-ocr-fold"><summary>查看 / 校对 AI 检索文本（不对一线展示）</summary><div class="rtext">${cleaned}</div></details>`
+}
 function richPanel(){
  const a=view.data||{},ro=!!a.readOnly
  if(a.contentMode==='import'){
@@ -167,8 +173,7 @@ function richPanel(){
     <div class="row" style="gap:6px">${b.needsReview&&!b.excluded?`${tag('扫描件 · 待核对','orange')}${ro?'':btn('clearNeedsReview','标记已校对','check','outline slim',bi)}`:''}${rulesOf(b).length?tag('🔒 '+ruleName(b),'purple'):''}${ro?'':`<button type="button" class="link ${b.excluded?'blueText':'subtle'}" data-a="toggleImportExclude" data-v="${bi}">${b.excluded?'恢复此页':'排除此页'}</button>`}</div>
    </div>
    ${b.excluded?'<small class="muted">该页已标记排除（如封面/目录/空白页），阅读与 AI 检索将自动跳过。</small>':`
-   ${b.proof?`<div class="imp-pv-img"><img src="${esc(b.proof)}" alt="导入页面原图"></div>`:''}
-   <div class="rtext">${stripEditorMeta(b.html||'<p></p>')}</div>
+   ${b.proof?`<div class="imp-pv-img"><img src="${esc(b.proof)}" alt="导入页面原图"></div>${importTextFold(stripEditorMeta(b.html||''))}`:`<div class="rtext">${stripEditorMeta(b.html||'<p></p>')}</div>`}
    ${(b.needsReview||b.reviewNote)&&!ro?`<div class="imp-review-edit"><label>补充校对文字（保留原件并提升 AI 识别）</label><input type="text" data-imp-note="${bi}" value="${esc(b.reviewNote||'')}" placeholder="扫描页若识别模糊，可在此补充关键文字或数字…"></div>`:(b.reviewNote?`<div class="imp-review-note"><b>校对补充：</b>${esc(b.reviewNote)}</div>`:'')}`}
   </div>`).join('')
   return `<div class="writing-flow">

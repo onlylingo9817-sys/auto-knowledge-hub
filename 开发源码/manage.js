@@ -947,7 +947,7 @@ function renderUnifiedPreviewModal(){
     if(isRedlineHeading(b.label)&&!/data-type="feishu-callout"/i.test(bodyHtml))bodyHtml=`<div data-type="feishu-callout" data-theme="danger" data-icon="⚠️" class="fc-callout">${bodyHtml}</div>`
     else if(isSayHeading(b.label)&&!/data-type="feishu-callout"/i.test(bodyHtml))bodyHtml=`<div data-type="feishu-callout" data-theme="speech" data-icon="💬" class="fc-callout">${bodyHtml}</div>`
     const proofImg=a.contentMode==='import'&&b.proof?`<div class="imp-pv-img"><img src="${esc(b.proof)}" alt="导入页面原图"></div>`:''
-    return `<div class="rblock">${row('<strong>'+esc(b.label||'正文')+'</strong>',rulesOf(b).length?tag('🔒 '+ruleName(b),'purple'):'')}${proofImg}<div class="rtext">${bodyHtml}</div>${b.reviewNote?`<div class="tipinline">📝 补充批注：${esc(b.reviewNote)}</div>`:''}</div>`
+    return `<div class="rblock">${row('<strong>'+esc(b.label||'正文')+'</strong>',rulesOf(b).length?tag('🔒 '+ruleName(b),'purple'):'')}${proofImg?proofImg:`<div class="rtext">${bodyHtml}</div>`}${b.reviewNote?`<div class="tipinline">📝 补充批注：${esc(b.reviewNote)}</div>`:''}</div>`
    }).join('')
    const impTopTag=a.importInfo?tag((a.importInfo.kind==='feishu'?'🔗 引用飞书':'📄 导入原件')+' · '+a.importInfo.name.slice(0,20),'blue'):''
    const effDateText=(a.start?a.start+' ~ ':'')+(a.end?('有效至 '+a.end):'长期有效')
@@ -1152,6 +1152,20 @@ function applySkeletonTypeDirect(targetTplId){
 }
 
 /* ========== WP7：实时「还差 N 项」增量校验引擎（顶栏 / 弹窗 / 审核共用） ========== */
+function hasImportSource(a){
+ return !!(a?.importInfo?.name?.trim()||a?.importInfo?.url?.trim())
+}
+function isRefRequired(a){
+ if(!a||hasImportSource(a))return false
+ if(authorityOf(a)!=='official')return false
+ return tplOf(a).id==='policy'||!!dirRuleOf(a.folder).requireRef
+}
+function effectiveDocRef(a){
+ const raw=(a?.ref||'').trim()
+ if(raw)return raw
+ if(a?.importInfo?.kind==='feishu')return a.importInfo.url?.trim()||a.importInfo.name?.trim()||''
+ return a?.importInfo?.name?.trim()||''
+}
 function getReadinessChecks(a,actor=whoAmI()){
  const checks=[]
  if(!a)return checks
@@ -1180,8 +1194,8 @@ function getReadinessChecks(a,actor=whoAmI()){
  if((tpl.id==='policy'||dirR.requireEndDate)&&!a.end){
   checks.push({id:'C07',level:'block',message:dirR.requireEndDate?'该目录要求填写失效时间':'政策需要填写失效时间',anchor:{field:'end'}})
  }
- if((tpl.id==='policy'||dirR.requireRef)&&!a.ref?.trim()){
-  checks.push({id:'C08',level:'block',message:dirR.requireRef?'该目录要求注明依据来源':'政策需要注明依据来源',anchor:{field:'ref'}})
+ if(isRefRequired(a)&&!effectiveDocRef(a)){
+  checks.push({id:'C08',level:'block',message:'官方强制口径需要注明依据来源',anchor:{field:'ref'}})
  }
  if(a.start&&a.end&&a.end<a.start){
   checks.push({id:'C07b',level:'block',message:'失效时间不能早于生效时间',anchor:{field:'end'}})
@@ -1426,7 +1440,11 @@ function editor(){
  const sims=!a.id?similarDocs(a.title,a.id,bodyTxt):[]
  const cars=a.cars?.length?a.cars:(a.m&&a.m!='通用'?[a.m]:['全车系'])
  const showCarsDirectly=dirR.enableCars||!(cars.length===1&&cars[0]==='全车系')
- const refRequired=tpl.id==='policy'||dirR.requireRef
+ const refRequired=isRefRequired(a)
+ const impHasSrc=hasImportSource(a)
+ const refDisplayVal=a.ref||(impHasSrc?effectiveDocRef(a):'')
+ const refTipText=impHasSrc?'已复用顶部原件来源，可按需补充备注':(refRequired?'请填发文公告号 / 归口部门 / 原创制定':'选填；原创经验可留空或填归口部门')
+ const refPlaceholder=impHasSrc?'已复用原件来源，可补充备注':(refRequired?'例如：发文公告号 / 归口部门 / 原创制定':'选填；可填归口部门或留空')
  const endRequired=tpl.id==='policy'||dirR.requireEndDate
  const simQs=a.similarQs?.length?a.similarQs:[]
  const aiMarks=new Set(a.aiMarks||[])
@@ -1504,7 +1522,7 @@ function editor(){
    <div class="field" id="edField_start" style="margin-top:0"><span>生效时间</span><input type="date" name="start" value="${esc(effStart)}" ${ro?'disabled':''}><small class="muted" style="font-size:10.5px">留空立即生效</small></div>
    <div class="field" id="edField_end" style="margin-top:0"><span>失效时间 ${endRequired?'*':''}</span><input type="date" name="end" value="${esc(effEnd)}" ${ro?'disabled':''}><small class="muted" style="font-size:10.5px">留空长期有效</small></div>
   </div>`,
-  ref:`<div class="field" id="edField_ref"><span>依据来源 ${refRequired?'*':''}</span><input type="text" name="ref" value="${esc(a.ref)}" placeholder="例如：交付手册 2026 第 4 章" ${ro?'disabled':''}></div>`,
+  ref:`<div class="field ed-field-ref" id="edField_ref"><span id="refLabel">依据来源${refRequired?' *':''}</span><input type="text" name="ref" value="${esc(refDisplayVal)}" placeholder="${esc(refPlaceholder)}" ${ro?'disabled':''}><small class="muted" id="refTip" style="font-size:11px;display:block;margin-top:4px">${esc(refTipText)}</small></div>`,
   reviewCycle:field('复核周期',`<select name="reviewCycle" data-k="reviewCycleEdit" ${ro?'disabled':''}>${[[30,'每 30 天'],[90,'每 90 天'],[180,'每 180 天']].map(([d,l])=>`<option value="${d}" ${(a.reviewCycle||tpl.reviewCycle)==d?'selected':''}>${l}</option>`).join('')}</select>`),
   owner:field('内容负责人',`<input type="text" name="owner" value="${esc(a.owner||teams[a.d]||'总部运营')}" ${ro?'disabled':''}>`)
  }
@@ -1858,7 +1876,7 @@ function applyPreflightModalInputs(a){
  const dirR=dirRuleOf(a.folder),tpl=tplOf(a)
  if(!a.folder)return '请先选择归属目录'
  if((tpl.id==='policy'||dirR.requireEndDate)&&!a.end)return '请填写失效时间'
- if((tpl.id==='policy'||dirR.requireRef)&&!a.ref?.trim())return '请填写依据来源'
+ if(isRefRequired(a)&&!effectiveDocRef(a))return '请填写依据来源'
  if($('.modal [name=pfConfirmLongTerm]')&&!a.end&&!pfLong)return '请设置失效时间，或勾选「确认长期有效」'
  return ''
 }
@@ -1933,7 +1951,9 @@ function previewArticle(a,withAuditAnnotate=false){
   let bodyHtml=stripEditorMeta(b.html)
   if(isRedlineHeading(b.label)&&!/data-type="feishu-callout"/i.test(bodyHtml))bodyHtml=`<div data-type="feishu-callout" data-theme="danger" data-icon="⚠️" class="fc-callout">${bodyHtml}</div>`
   else if(isSayHeading(b.label)&&!/data-type="feishu-callout"/i.test(bodyHtml))bodyHtml=`<div data-type="feishu-callout" data-theme="speech" data-icon="💬" class="fc-callout">${bodyHtml}</div>`
-  return `<div class="rblock">${row('<strong>'+esc(b.label||'正文')+'</strong>',rulesOf(b).length?tag(ruleName(b),'purple'):'',withAuditAnnotate?`<button type="button" class="link blueText" style="font-size:11.5px" data-a="addAuditComment" data-v="${esc(a.id+':'+bi)}">💬 加批注</button>`:'')}<div class="rtext">${bodyHtml}</div></div>`
+  const proofImg=a.contentMode==='import'&&b.proof?`<div class="imp-pv-img"><img src="${esc(b.proof)}" alt="导入页面原图"></div>`:''
+  const bodyPart=proofImg?`${proofImg}${typeof importTextFold==='function'?importTextFold(bodyHtml):''}`:`<div class="rtext">${bodyHtml}</div>`
+  return `<div class="rblock">${row('<strong>'+esc(b.label||'正文')+'</strong>',rulesOf(b).length?tag(ruleName(b),'purple'):'',withAuditAnnotate?`<button type="button" class="link blueText" style="font-size:11.5px" data-a="addAuditComment" data-v="${esc(a.id+':'+bi)}">💬 加批注</button>`:'')}${bodyPart}</div>`
  }).join('')
  const richSection=blocksHtml?`<div class="rread"><h3>正文审核 · 含受限内容</h3>${blocksHtml}</div>`:richRead(a,'review')
  const commentsHtml=(a.reviewComments||[]).length?`<div class="subcard spacing"><b>💬 段落批注 (${a.reviewComments.length})</b>${a.reviewComments.map(c=>`<div style="margin-top:6px;padding:6px 8px;border-radius:7px;background:#fffaf2;border:1px solid #ffe4b5;font-size:12px"><div class="between"><b>${esc(c.sectionLabel||'正文')} · ${esc(c.author)}</b>${tag(c.status==='resolved'?'已解决':'待处理',c.status==='resolved'?'teal':'orange')}</div><p style="margin:3px 0 0">${esc(c.body)}</p>${c.reply?`<p style="margin:3px 0 0;color:#0a7c66">作者回复：${esc(c.reply)}</p>`:''}</div>`).join('')}</div>`:''

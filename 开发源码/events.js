@@ -150,6 +150,27 @@ function handle(act,v){
  case 'goVehAdmin':return nav('vehAdmin',{modelId:v||''})
  case 'openVehAdminModel':window.scrollTo(0,0);if(view.p!=='vehAdmin')return nav('vehAdmin',{modelId:v||''});view.modelId=v||'';view.modelDocType='全部';delete view.vehEditMode;delete view.vehSpecOpen;delete view.vehQaOpen;delete view.vehQaCat;delete view.vehQaQuery;delete view.vehShowAllRedlines;delete view.vehDrawer;break
  case 'setVehAdminStatus':view.vehAdminStatus=v;break
+ case 'setVehAdminTab':view.vehAdminTab=v==='comp'?'comp':'own';break
+ case 'goVehAdminComp':return nav('vehAdmin',{vehAdminTab:'comp'})
+ case 'compFilterReset':view.compTargetFilter='all';view.compStatusFilter='all';view.compFreshFilter='all';view.compQuery='';break
+ case 'compNew':return openCompEditModal('')
+ case 'compEdit':return openCompEditModal(v)
+ case 'compAiImport':return openCompAiImportModal()
+ case 'compLoadSample':return loadCompAiSample(v)
+ case 'compExtract':return runCompAiExtract()
+ case 'compBackToStep1':return openCompAiImportModal()
+ case 'compAddObj':{syncCompModalStateFromDom();if(compModalState){compModalState.objections=compModalState.objections||[];compModalState.objections.push({q:'',a:''});renderCompEditorModal()}return}
+ case 'compDelObj':{syncCompModalStateFromDom();if(compModalState&&Array.isArray(compModalState.objections)){compModalState.objections.splice(+v,1);renderCompEditorModal()}return}
+ case 'compSaveDraft':return saveCompetitorFromModal('draft')
+ case 'compSaveOnline':return saveCompetitorFromModal('online')
+ case 'compToggleStatus':return toggleCompetitorStatus(v)
+ case 'compDelete':return deleteCompetitor(v)
+ case 'compCopyScript':return copyText(v)
+ case 'compareWithComp':{
+  const [mn,cid]=String(v||'').split('|')
+  const vi=variants.findIndex(x=>x[0]===mn)
+  return nav('compare',{cmpCols:[vi>=0?vi:0,'cmp:'+cid],diff:true})
+ }
  case 'goTrainDrillAdmin':return nav('kp',{kpTab:'drill'})
  case 'setModelFilter':view.modelFilter=v;break
  case 'setModelPt':view.modelPt=v;break
@@ -976,8 +997,8 @@ function handle(act,v){
  case 'hubSub':view.sub=v;break
  case 'newTopicModal':return newTopicModal()
  case 'ticketToTopic':return ticketToTopic(id)
- case 'topicAdopt':{const tp=db.topicsPool.find(x=>x.id==v);return newProjModal({topicId:tp.id,name:tp.title,kps:[tp.kp],positions:tp.positions,goalName:tp.metric})}
- case 'topicToQa':{const tp=db.topicsPool.find(x=>x.id==v);return edit(null,{tpl:'qa',granularity:'qa',type:'高频 QA',title:tp.title,kps:[tp.kp],positions:tp.positions,topicId:tp.id,note:'源自课题 '+tp.id})}
+ case 'topicAdopt':{const tp=db.topicsPool.find(x=>x.id==v);if(!tp)return;if(!tp.kp)return assignTopicKpModal(tp.id);return newProjModal({topicId:tp.id,name:tp.title,kps:tp.kp?[tp.kp]:[],positions:tp.positions,goalName:tp.metric})}
+ case 'topicToQa':{const tp=db.topicsPool.find(x=>x.id==v);if(!tp)return;if(!tp.kp)return assignTopicKpModal(tp.id);return edit(null,{tpl:'qa',granularity:'qa',type:'高频 QA',title:tp.title,kps:tp.kp?[tp.kp]:[],positions:tp.positions,topicId:tp.id,note:'源自课题 '+tp.id})}
  case 'topicIgnore':{const tp=db.topicsPool.find(x=>x.id==v);if(tp){tp.flow='已忽略';save();toast('已暂缓该课题')};break}
  case 'clearReviewFlag':{const a=doc(id);if(!valid(a)||!(canEdit(a)||(typeof canHandleReviewAsset==='function'&&canHandleReviewAsset(a,null)))||reviewAssets(a).pending)return toast('请先完成关联资产复核');if(typeof canHandleReviewAsset==='function'&&!canHandleReviewAsset(a,null))return toast('该换版复核已分派给其他责任人');if(a){a.trainReviewPending=false;if(typeof syncDocReviewTaskDone==='function')syncDocReviewTaskDone(a.id,'','','确认关联课程与 KP 口径一致');save();toast('已确认关联课程与 KP 口径一致 ✓')};break}
  case 'assignReviewModal':return openAssignReviewModal(id)
@@ -1151,6 +1172,8 @@ function handle(act,v){
  case 'revokeGrad':return revokeProjectGrad(v)
  case 'submitProjectForm':return submitProjectForm()
  case 'statSub':view.statSub=v;break
+ case 'statKpFilter':view.statKpFilter=v;view.stKpPg=1;break
+ case 'assignTopicKpModal':return assignTopicKpModal(v)
  case 'statSort':{
   const [stab,skey]=String(v||'').split(':')
   const cur=view.statSort&&view.statSort.tab===stab?view.statSort:null
@@ -1680,6 +1703,7 @@ document.addEventListener('submit',e=>{
  if(f=='addTopic')return addTopic(x)
  if(f=='addKp')return addKp(x)
  if(f=='saveEditKp')return saveEditKp(x)
+ if(f=='saveTopicKp')return saveTopicKp(x)
  if(f=='caseSearch'){view.caseQ=x.q;view.casePg=1;render(true);return}
  if(f=='logSearch'){view.logQ=x.q;view.logPg=1;render(true);return}
  if(f=='saveKpDocs')return saveKpDocs(x,e.target)
@@ -1716,6 +1740,7 @@ document.addEventListener('submit',e=>{
  if(f=='submitVehPublish')return submitVehPublish(x)
  if(f=='vehQaSearch'){view.vehQaQuery=(x.q||'').trim();render(true);return}
  if(f=='modelSearch'){view.modelQuery=(x.q||'').trim();render(true);return}
+ if(f=='compSearch'){view.compQuery=(x.q||'').trim();render(true);return}
  if(f=='taskSearch'){view.taskQ=(x.q||'').trim();view.taskPg=1;render(true);return}
  if(f=='taskNew')return saveNewManualTask(x)
  if(f=='taskComplete')return completeTask(x.id,x.evidence||'')
@@ -2058,6 +2083,19 @@ document.addEventListener('change',e=>{
  if(k==='aiPickFld'){if(view.vehDrawer?.mode==='aiExtract'&&Array.isArray(view.vehDrawer.pickFields))view.vehDrawer.pickFields[+el.dataset.idx]=el.checked;return}
  if(k==='aiPickHl'){if(view.vehDrawer?.mode==='aiExtract'&&Array.isArray(view.vehDrawer.pickHighlights))view.vehDrawer.pickHighlights[+el.dataset.idx]=el.checked;return}
  if(k==='aiPickRl'){if(view.vehDrawer?.mode==='aiExtract'&&Array.isArray(view.vehDrawer.pickRules))view.vehDrawer.pickRules[+el.dataset.idx]=el.checked;return}
+ if(k==='compAiFile'){
+  const file=el.files?.[0]
+  if(!file)return
+  const reader=new FileReader()
+  reader.onload=()=>{
+   const ta=$('#compAiRaw')
+   if(ta)ta.value=String(reader.result||'')
+   if(compModalState)compModalState.sourceFile=file.name
+   toast('已读取文件：'+file.name+'，点击「AI 智能提取候选」进入二次确认')
+  }
+  reader.readAsText(file)
+  return
+ }
  if(k==='vehCfgFile'){
   const file=el.files?.[0],carName=el.dataset.car
   if(!file||!carName)return
@@ -2246,6 +2284,10 @@ document.addEventListener('change',e=>{
   if(view.data){view.data.authority=v;view.data.hasUserModified=true}
   if($('#authTip'))$('#authTip').textContent=meta.tip
   if($('#edMetaAuthText'))$('#edMetaAuthText').textContent=meta.label
+  const refReq=typeof isRefRequired==='function'?isRefRequired(view.data):v==='official'
+  const impSrc=typeof hasImportSource==='function'?hasImportSource(view.data):false
+  if($('#refLabel'))$('#refLabel').textContent='依据来源'+(refReq?' *':'')
+  if($('#refTip'))$('#refTip').textContent=impSrc?'已复用顶部原件来源，可按需补充备注':(refReq?'请填发文公告号 / 归口部门 / 原创制定':'选填；原创经验可留空或填归口部门')
   dirty=true
   if(typeof scheduleReadiness==='function')scheduleReadiness(true)
   return
@@ -2291,7 +2333,10 @@ document.addEventListener('change',e=>{
  else if(k=='courseDoc'){const a=doc(v);$('#courseRoster').innerHTML=rosterFields(a);el.form.elements.role.value=a.scope=='tech'?'技术专员':a.scope=='support'?'客服专员':a.positions?.[0]||'全员';$('#sampleSource').innerHTML=esc(a.answer)+'<p>'+esc((a.steps||[]).join('　'))+'</p>';el.form.elements.title.value=a.title;el.form.elements.verified.checked=false;return}
  else if(k=='step')toggle(task().done,+v)
  else if(k=='car'){task().model=v;save()}
- else if(k=='cmpCol'){const cols=comparisonCols();cols[+el.dataset.col]=+el.value;view.cmpCols=cols}
+ else if(k=='cmpCol'){const cols=comparisonCols();cols[+el.dataset.col]=String(el.value).startsWith('cmp:')?String(el.value):+el.value;view.cmpCols=cols}
+ else if(k=='compTargetFilter'){view.compTargetFilter=v;return render(true)}
+ else if(k=='compStatusFilter'){view.compStatusFilter=v;return render(true)}
+ else if(k=='compFreshFilter'){view.compFreshFilter=v;return render(true)}
  else if(k=='diff')view.diff=el.checked
  else if(k=='l'||k=='r'){
   const i=el.selectedIndex,[l,r]=comparisonIds()
@@ -2413,3 +2458,6 @@ document.addEventListener('drop',e=>{
  if(grp&&dragFolderId){e.preventDefault();moveChildFolder(dragFolderId,grp.dataset.dropParent);dragFolderId=null}
 })
 document.addEventListener('dragend',()=>{dragFolderId=null;$$('.cfg-grp-node.is-drop-over').forEach(x=>x.classList.remove('is-drop-over'))})
+document.addEventListener('input',e=>{
+ if(e.target?.matches?.('[data-comp-scan]'))updateCompRedlineBanner()
+})

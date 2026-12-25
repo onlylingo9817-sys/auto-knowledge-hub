@@ -187,8 +187,73 @@ function statsRoleTabKeys(actor=whoAmI()){
 function statsResolveSub(raw,actor=whoAmI()){
  const keys=statsRoleTabKeys(actor)
  if(raw==='kbops'&&actor==='hq')return 'kbops'
+ if(raw==='kp'&&['hq','regional','manager','tech','support'].includes(actor))return 'kp'
  if(raw&&keys.includes(raw))return raw
  return actor==='manager'?'people':keys[0]
+}
+function statsKpRows(opt={}){
+ const actor=opt.actor||whoAmI()
+ const filter=opt.filter||view.statKpFilter||'active'
+ const isScoped=idx=>{
+  if(actor==='manager')return people[idx]?.[2]===managerStore()
+  if(actor==='regional')return typeof learnerInRegion==='function'?learnerInRegion(idx):personInScope(idx)
+  return personInScope(idx)
+ }
+ const staffIdx=people.map((p,i)=>({p,i})).filter(({p,i})=>!['总部运营','区域培训老师'].includes(p[1])&&isScoped(i)).map(x=>x.i)
+ const dims=typeof evalDimsOf==='function'?evalDimsOf():(db.evalDims||[])
+ const rows=(db.kps||[]).map(k=>{
+  const a=typeof kpAssets==='function'?kpAssets(k.id):{docs:[],qs:[],cls:[],prjs:[],drills:[],missing:[]}
+  const confQs=(a.qs||[]).filter(q=>q.reviewStatus!=='pending')
+  const courseCnt=(a.cls||[]).length+(a.prjs||[]).length
+  const redlineGap=k.level==='redline'&&(!a.docs.length||!confQs.length)
+  // 外圈学考均分：仅统计范围内已有真实 readiness[person].scores[k.id] 分数的人员，严禁假兜底
+  const learnVals=staffIdx.map(i=>db.readiness?.[i]?.scores?.[k.id]).filter(v=>typeof v==='number'&&Number.isFinite(v))
+  const learnCount=learnVals.length
+  const learnAvg=learnCount?Math.round(learnVals.reduce((s,v)=>s+v,0)/learnCount):null
+  // 内圈实战均分：取关联能力维度的 fieldScores，无映射时回退到真实 practice attemptLog，严禁假兜底
+  const matchDims=dims.filter(d=>(d.kps||[]).includes(k.id))
+  let fieldVals=[]
+  if(matchDims.length){
+   staffIdx.forEach(i=>{
+    const fs=db.fieldScores?.[i]
+    if(!fs)return
+    matchDims.forEach(d=>{
+     const v=fs[d.dk]
+     if(typeof v==='number'&&Number.isFinite(v))fieldVals.push(v)
+    })
+   })
+  }
+  const pracVals=(db.attemptLog||[]).filter(at=>at.practice&&at.kp===k.id&&typeof at.score==='number'&&isScoped(+at.person)).map(at=>at.score)
+  if(!fieldVals.length&&pracVals.length)fieldVals=pracVals
+  const fieldAvg=fieldVals.length?Math.round(fieldVals.reduce((s,v)=>s+v,0)/fieldVals.length):null
+  // 未巩固错题 / 待补训 / 课题与辅导需求（均按当前范围过滤）
+  const openMistakes=staffIdx.reduce((s,i)=>s+(db.mistakes?.[i]||[]).filter(m=>!m.fixed&&m.kp===k.id).length,0)
+  const openRemedials=(db.remedials||[]).filter(r=>!r.done&&r.kp===k.id&&isScoped(+r.person)).length
+  const topicDemand=(db.topicsPool||[]).filter(t=>t.kp===k.id).length
+  const coachDemand=(db.storeCoaching||[]).filter(c=>c.kp===k.id&&(!['manager','regional'].includes(actor)||coachingInScope(c))).length
+  const pdcaDemand=(db.storeCases||[]).filter(c=>!['manager','regional'].includes(actor)||coachingInScope(c)).reduce((s,c)=>s+(c.pdcas||[]).filter(p=>p.kp===k.id).length,0)
+  const demand=topicDemand+coachDemand+pdcaDemand
+  const status=k.status==='planned'?'planned':'active'
+  return {
+   kp:k,id:k.id,name:k.name,domain:k.domain||'',level:k.level||'core',status,
+   docs:a.docs.length,cls:a.cls.length,prjs:a.prjs.length,courseCnt,qs:a.qs.length,confQs:confQs.length,drills:a.drills.length,
+   missing:a.missing||[],redlineGap,
+   learnCount,learnAvg,fieldAvg,openMistakes,openRemedials,demand,topicDemand,coachDemand:coachDemand+pdcaDemand
+  }
+ })
+ if(filter==='weak'){
+  return [...rows].sort((a,b)=>{
+   const av=a.learnAvg,bv=b.learnAvg
+   if(av!=null&&bv!=null&&av!==bv)return av-bv
+   if(av!=null&&bv==null)return -1
+   if(av==null&&bv!=null)return 1
+   return (b.openMistakes-a.openMistakes)||(b.openRemedials-a.openRemedials)||a.id.localeCompare(b.id)
+  })
+ }
+ if(filter==='need_gap'){
+  return rows.filter(r=>(r.demand>0||r.openMistakes>0)&&(!r.docs||!r.confQs)).sort((a,b)=>(b.demand+b.openMistakes)-(a.demand+a.openMistakes)||a.id.localeCompare(b.id))
+ }
+ return rows.filter(r=>r.status!=='planned')
 }
 function statsSortState(tab,defaultKey,defaultDir){
  const st=view.statSort

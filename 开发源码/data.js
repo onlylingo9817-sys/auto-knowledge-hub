@@ -875,7 +875,19 @@ const EXTRA_DOCS=[
  {id:128,d:2,tpl:'trouble',folder:'after-parts',granularity:'standard',type:'服务指引',title:'备件加急调拨超期时，服务与备件如何协同安抚？',m:'通用',cars:['全车系'],positions:['备件专员','服务顾问','客服专员'],kps:['KP-B01'],v:'1.1',hits:530,tags:'备件调拨 缺件 加急备件 三包 索赔 代步车 到货时间',answer:'备件专员在 DMS 确认在途物流与区域中心库 ETA 后，提前 24 小时同步服务顾问；由服务顾问按最新节点向客户说明，并按三包与门店标准评估代步关怀方案。',steps:['查库定位｜备件专员核对中心库库存与干线预计到货时段。','同步预警｜预计延误超 24 小时，立即在工单标注风险并通知服务顾问。','客户沟通｜告知已确认物流节点与下次同步时间，不虚报到货日期。'],say:'您的配件已申请加急调拨，目前正在从区域中心库发出。我已为您盯紧物流节点，明天下午 15:00 前无论是否到店都会主动向您同步最新进度。',redline:'严禁在无物流单号支撑下承诺“明天一定到货”；涉及三包时长临近节点必须提前上报服务经理。',tplData:{symptom:'维修等待配件超过原预计到货日，客户催促提车或质疑维修时长。',env:'DMS 备件调拨系统 + 区域中心库干线物流',cause:'热销件区域中心库阶段性缺货或干线物流受天气影响延迟。',workaround:'提前 24 小时同步真实在途节点，并按门店关怀标准评估是否提供代步车/出行补贴。',escalation:'单件延误超 72 小时或临近三包法定天数节点，立即升级区域备件经理与服务总监协同跨区调拨。'},ref:'售后备件调拨与三包协同指引 B-04',area:'全国',end:'',date:'2026-12-12',reviewCycle:90,nextReviewAt:'2027-03-12',owner:'服务支持部',srcType:'总部直发',customerType:'通用',regionNotes:{},roleNotes:{'备件专员':'每日 11:00 与 17:00 更新紧缺件在途表。'},past:[],down:0},
  {id:129,d:0,tpl:'policy',folder:'sales-fin',granularity:'standard',type:'政策通知',title:'【已过期】10 月限时 3 年 0 息金融贴息方案',m:'新一代 SU7',cars:['新一代 SU7'],positions:['零售顾问','DCC专员','门店店长'],kps:['KP-S01'],v:'1.0',hits:1890,tags:'10月免息 3年0息 免息 金融贴息 金融方案 0息 低息',answer:'该 10 月限时 3 年 0 息活动已于 2026-10-31 结束，当前不得再向客户承诺或引用此金融方案，请以当月最新订单金融页为准。',steps:[],say:'',redline:'本方案已失效！严禁以“10月3年0息还能申请”为由诱导客户下订。',tplData:{eligibility:'原限 2026-10-01 至 2026-10-31 期间完成锁单的订单。',exceptions:'逾期锁单或改配导致重新锁单的订单均不适用。',enforcement:'搜索命中自动弹出红色禁言拦截条。'},ref:'营销金融政策 2026-10（已失效）',area:'全国',end:'2026-10-31',date:'2026-10-01',reviewCycle:30,nextReviewAt:'2026-10-31',owner:'产品营销部',srcType:'政策同步',customerType:'通用',internalOnly:true,scenes:['ai'],authority:'official',regionNotes:{},roleNotes:{},past:[],down:6},
  {id:130,d:0,tpl:'script',folder:'sales-comp',granularity:'qa',type:'销售话术',title:'【3月销冠分享】面对客户“等改款再等等”3步破局打法',m:'通用',cars:['新一代 SU7','YU7'],positions:['零售顾问','DCC专员','试驾专员'],restrictPositions:true,kps:['KP-S01'],v:'1.0',hits:920,tags:'销冠分享 改款 等车 观望 留存话术 经验专栏',answer:'上海静安销冠实战三步法：先共情“担心买完就出新款”，再核算当前真实可享权益与交付排产节奏，最后邀请周末带家人复看实车做动态对比，把远期观望拉回当下决策窗口。',steps:['第一步 共情接住｜肯定客户对比谨慎很理性，不硬顶“不可能改款”。','第二步 算权益账｜用当期在手订单权益与交车周期做确定性对比。','第三步 锁下一次接触｜邀约周末二次到店试乘对比，保持热线索跟进。'],say:'理解您担心买了没多久就调整配置，咱们不妨先把今天确定能享到的现车周期与权益算清楚，再对比等不确定节点的时间成本。',redline:'',tplData:{objection:'“我听网上说马上要微调改款了，先不着急定，等一等再看。”'},ref:'3月华东销冠李华实战分享课 · 第 2 节',area:'全国',start:'2026-12-01',end:'2027-02-28',date:'2026-12-14',reviewCycle:60,nextReviewAt:'2027-02-12',owner:'销售培训组',srcType:'总部直发',customerType:'通用',internalOnly:true,scenes:['retail_topic','study'],authority:'experience',regionNotes:{},roleNotes:{},past:[],down:0},
- {id:131,d:0,tpl:'script',folder:'sales-comp',granularity:'qa',type:'销售话术',title:'【销冠实战案例】周末试驾邀约高转化开场白与异议应对',m:'新一代 SU7',cars:['新一代 SU7'],positions:['零售顾问','DCC专员','试驾专员'],restrictPositions:true,kps:['KP-P01'],v:'1.0',hits:680,tags:'试驾邀约 周末试驾 开场白 销冠实战 经验打法',answer:'销冠实操建议：周四下午至周五上午发出「错峰路线+专属体验官」具体时段邀约，避免问“周末有空来吗”，而是给两个具体时段二选一，到店邀约转化提升明显。',steps:['时段二选一｜“周六上午 10:30 或周日下午 3:00，哪个时段方便为您留车？”','给足体验理由｜突出静安/朝阳错峰体验路线与制动脚感实测。'],say:'张先生您好，这周六上午 10:30 和周日下午 3:00 我手里刚好有两段错峰试驾车档期，您更方便哪个时段带家人过来实际感受下？',redline:'',tplData:{objection:'“先不试驾了，等我真正决定买再约吧。”'},ref:'销冠经验萃取 · 邀约转化专题',area:'全国',start:'2026-12-01',end:'2027-03-01',date:'2026-12-13',reviewCycle:60,nextReviewAt:'2027-02-11',owner:'销售培训组',srcType:'总部直发',customerType:'通用',internalOnly:true,scenes:['ai','retail_topic','study'],authority:'experience',regionNotes:{},roleNotes:{},past:[],down:0}
+ {id:131,d:0,tpl:'script',folder:'sales-comp',granularity:'qa',type:'销售话术',title:'【销冠实战案例】周末试驾邀约高转化开场白与异议应对',m:'新一代 SU7',cars:['新一代 SU7'],positions:['零售顾问','DCC专员','试驾专员'],restrictPositions:true,kps:['KP-P01'],v:'1.0',hits:680,tags:'试驾邀约 周末试驾 开场白 销冠实战 经验打法',answer:'销冠实操建议：周四下午至周五上午发出「错峰路线+专属体验官」具体时段邀约，避免问“周末有空来吗”，而是给两个具体时段二选一，到店邀约转化提升明显。',steps:['时段二选一｜“周六上午 10:30 或周日下午 3:00，哪个时段方便为您留车？”','给足体验理由｜突出静安/朝阳错峰体验路线与制动脚感实测。'],say:'张先生您好，这周六上午 10:30 和周日下午 3:00 我手里刚好有两段错峰试驾车档期，您更方便哪个时段带家人过来实际感受下？',redline:'',tplData:{objection:'“先不试驾了，等我真正决定买再约吧。”'},ref:'销冠经验萃取 · 邀约转化专题',area:'全国',start:'2026-12-01',end:'2027-03-01',date:'2026-12-13',reviewCycle:60,nextReviewAt:'2027-02-11',owner:'销售培训组',srcType:'总部直发',customerType:'通用',internalOnly:true,scenes:['ai','retail_topic','study'],authority:'experience',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:132,d:0,tpl:'policy',folder:'sales-td',granularity:'standard',type:'合规红线',title:'试驾突发事故、违章与紧急避险处置规范',m:'通用',cars:['全车系'],positions:['试驾专员','门店店长'],kps:['KP-T04'],v:'1.0',hits:410,tags:'试驾事故 突发避险 刮擦 违章 紧急上报 试驾安全',answer:'试驾中发生刮擦、事故或违章时，必须坚持“人车安全第一、现场取证留痕、第一时间上报店长/主管、严禁私了隐瞒”。先开启双闪并放置三角警示牌，确认人员无伤后再配合交警与保险流程。',steps:['安全避险｜靠边停车、开启双闪、放置三角牌，优先保障客户与同行人员安全。','取证上报｜拍摄事故全景与局部细节，留存行车记录仪视频，5 分钟内电话上报门店店长。','安抚交接｜全程保持冷静专业，不与第三方争执，由店长接手理赔与客户回程安排。'],say:'您先别着急，人员安全最重要。请您先在安全区域稍候，我马上开启双闪、做好现场保护并联系店长和保险协同处理。',redline:'严禁隐瞒轻微刮擦不走上报流程；严禁在现场与第三方发生争执；严禁私下垫付或口头承诺免责。',tplData:{eligibility:'所有带教试驾及动态体验过程中发生突发事故、刮擦、故障或违章的场景。',exceptions:'涉及人员受伤或重大道路交通事故，立即拨打 120 / 122 并在保护现场后同步上报总部安全组。',enforcement:'门店店长须在 2 小时内完成内部事故初报与行车记录封存。'},ref:'试驾安全与应急处置手册 T-04',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:133,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'授权渠道合规、价格红线与禁止飞单管理规范',m:'通用',cars:['全车系'],positions:['门店店长','零售顾问'],kps:['KP-C03'],v:'1.0',hits:380,tags:'授权渠道 价格红线 飞单 私下返现 窜货 促销海报',answer:'所有直营与授权门店必须严格执行全国统一官方价格与权益口径，严禁私下返现、赠送未授权精品、跨区窜货飞单或使用未经总部审核的自制促销物料。',steps:['透明报价｜所有报价与权益须与小米汽车官方订单页一致，不得口头承诺额外折让。','物料审核｜对外投放的海报、直播话术及优惠说明须经总部品牌/法务审核备案。','违规上报｜发现疑似飞单或私下返利行为，须立即通过合规渠道上报总部运营部核查。'],say:'我们的车辆售价和当期官方权益全国统一、公开透明，您可以直接在官方 App 核对每一项配置和补贴明细。',redline:'严禁口头承诺私下返现或送未授权精品；严禁跨区域飞单窜货；严禁使用未审核的自制促销海报。',tplData:{eligibility:'全国直营门店及授权经销体系全部销售、门店管理岗位。',exceptions:'官方专项区域活动或经总部书面审批的清库/试驾车处置政策除外。',enforcement:'一经核实违规飞单或私下返现，按渠道管理红线予以扣罚直至终止授权。'},ref:'渠道合规与价格红线管理规范 C-03',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:134,d:2,tpl:'policy',folder:'after-diag',granularity:'standard',type:'合规红线',title:'新能源高压电安全、维修工位与钣喷 EHS 环保规范',m:'通用',cars:['全车系'],positions:['技术专员','备件专员','门店店长'],kps:['KP-A03'],v:'1.0',hits:360,tags:'高压电安全 断电验电 上锁挂牌 绝缘防护 钣喷 EHS 危废',answer:'开展高压系统检修前必须严格执行“资质核验、断电等待、绝缘验电、上锁挂牌（LOTO）”四步法，全程穿戴合格绝缘防护具；钣喷及维保作业产生的废机油、废电池、漆渣须分类入危废间并登记台账。',steps:['资质与防护｜作业前确认高压作业资质有效，检查绝缘手套、绝缘鞋与护目镜完好并穿戴齐全。','断电验电｜断开维修开关并等待放电，使用经检定的万用表验电确认零电压后执行上锁挂牌。','危废闭环｜废油液、废动力电池包、含漆耗材严禁混放，日清日结入危废库并留存转运联单。'],say:'本次涉及高压系统检修，我们将严格按断电验电和上锁挂牌流程完成双人复核后方可作业，确保人员与车辆安全。',redline:'严禁未按规断电验电即作业；严禁无高压资质或防护具不全上岗；严禁危废混放或私自倾倒。',tplData:{eligibility:'售后服务中心、销交服综合中心及钣喷中心相关技术与仓储管理岗位。',exceptions:'无例外。涉及动力电池热失控预警须立即疏散并启动消防应急预案。',enforcement:'门店店长及 EHS 专员每周巡检一次工位与危废台账，红线违章立即停工整改。'},ref:'售后高压电安全与 EHS 环保操作规程 A-03',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'服务支持部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:135,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'客户隐私保护、信息安全与飞书协作合规规范',m:'通用',cars:['全车系'],positions:ALL_POS_NAMES,kps:['KP-O04'],v:'1.0',hits:490,tags:'客户隐私 PII 脱敏 信息安全 飞书合规 外泄 账号回收',answer:'全员必须严守客户个人敏感信息（手机号、身份证、车架号、住址）最小化采集与脱敏原则；严禁在公共群发送未脱敏表格或截图外传内部受控文档，离职/转岗人员须当日收回飞书及业务系统权限。',steps:['脱敏传输｜跨部门协作或群内沟通涉及客户信息时，手机号保留前三后四、身份证与车架号须打码脱敏。','权限控制｜内部政策红线与未发布资料严禁截图发给客户或上传外部网盘，飞书文档严格按岗位授权。','离职回收｜门店店长在人员异动/离职当日发起账号与群聊权限回收工单并确认完成。'],say:'为了保护您的隐私安全，我们仅会在官方系统内按业务必需范围采集和留存您的资料，不会向任何无关第三方泄露。',redline:'严禁截图将内部受控/红线备注发给客户；严禁把含完整车架号或身份证的表格发至公共群；严禁离职人员账号未及时回收。',tplData:{eligibility:'小米汽车销交服全域全岗位员工及驻店协作人员。',exceptions:'仅在客户本人授权或依法配合监管/司法机关核验时，按合规流程提供必要信息。',enforcement:'信息安全违规定性为一级合规红线，涉事门店及责任人纳入季度合规问责。'},ref:'客户隐私与飞书信息安全管理规范 O-04',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:136,d:0,tpl:'qa',folder:'prod-yu7',granularity:'qa',type:'高频 QA',title:'YU7 家庭空间对比与选配 Q&A',m:'YU7',cars:['YU7'],positions:['零售顾问','DCC专员','试驾专员'],kps:['KP-P02'],v:'1.0',hits:740,tags:'YU7 家庭空间 前备箱 后排座椅 选配对比 露营 婴儿车',answer:'接待家庭客户时，优先结合 141 L 电动前备箱、后排乘坐宽度与放倒储物能力做场景演示，再根据通勤里程与雨雪四驱需求对比标准版（后驱）、Pro 与 Max（四驱）。',steps:['确认用车场景｜询问日常几人出行、是否有儿童安全座椅或婴儿车装载需求。','实车体验动线｜依次打开 141 L 电动前备箱与后排空间，现场感受进出与腿部余量。','选配建议｜单城通勤可重点看标准版后驱，高频高速或湿滑路面家庭客户可对比 Pro/Max 四驱。'],say:'如果平时全家周末出行比较多，我们可以先把婴儿车或登机箱放进前备箱和后备厢实际试试，再结合您的通勤里程一起看后驱和四驱怎么选更合适。',redline:'严禁在未核对当前车型批次前口头承诺未发布的改款配置或选装包赠品。',tplData:{condition:'适用于面向家庭出行客群讲解小米 YU7 空间表现与版本选配的高频问答场景。'},ref:'小米 YU7 家庭选车与选配答疑手册',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'一线盲区沉淀',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:137,d:0,tpl:'manual',folder:'prod-ultra',granularity:'material',type:'产品手册',title:'SU7 Ultra 赛道选装与交付注意事项',m:'SU7 Ultra',cars:['SU7 Ultra'],positions:['零售顾问','试驾专员','交付专员'],kps:['KP-P02'],v:'1.0',hits:685,tags:'SU7 Ultra 赛道选装 碳纤维尾翼 高性能胎 交付验收 碳陶刹车',answer:'SU7 Ultra 涉及高性能轮胎、碳纤维尾翼及赛道选装组件时，销售下订与交付验车均须逐项核对选装清单，明确不同轮胎与尾翼组合对应的标称续航口径及日常养护提示。',steps:['核对选装清单｜下单与交付前逐项确认轮胎类型、碳纤维尾翼与制动套件选装状态。','提示续航差异｜向客户清晰区分长续航胎与高性能胎组合下的标称续航口径。','交付使用交代｜说明低底盘通过性、高性能胎低温抓地特性与正规赛道体验安全要求。'],say:'这台 SU7 Ultra 的轮胎和尾翼选装组合会直接影响标称续航和日常驾驶感受，我们在下单与交付时会逐项为您核对清单，并提醒日常通行与养护要点。',redline:'严禁承诺公共道路可开展极限赛道驾驶测试；严禁忽略轮胎/尾翼选装直接套用最高续航值。',tplData:{batch:'SU7 Ultra 现款公开选装与交付指引',highlights:'覆盖高性能胎、碳纤维尾翼组合续航核对、低底盘通过性提示与交付点检确认项。'},ref:'SU7 Ultra 产品选装与交付规范',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:138,d:0,tpl:'script',folder:'sales-comp',granularity:'qa',type:'销售话术',title:'800V 高压快充与冬季低温续航安抚话术',m:'新一代 SU7',cars:['新一代 SU7','YU7'],positions:['零售顾问','DCC专员','试驾专员'],kps:['KP-P01'],v:'1.0',hits:810,tags:'800V 高压快充 冬季补能 低温续航 安抚话术 电池预热',answer:'面对客户担心冬季快充变慢或低温续航下降，先肯定关注点，再结合实际桩端功率、电池热管理预热策略与日常通勤习惯做通俗说明，不承诺固定充电分钟数或固定续航折扣。',steps:['共情接住｜认可北方/冬季客户对补能效率的关切。','解释条件｜说明快充功率受充电桩最大输出、电池温度与起始电量共同影响。','给出习惯建议｜建议利用 App 远程预热或车机导航至快充站自动预热，提升冬季补能体验。'],say:'冬天低温下电池活性确实会受到影响，补能速度也会同时取决于充电桩功率和电池温度。平时出发前可以用 App 提前预热座舱和电池，或者导航去快充站途中自动预热，体验会顺畅很多。',redline:'严禁承诺“任何第三方快充桩都能 15 分钟充满”；严禁虚报冬季零下环境固定续航公里数。',tplData:{objection:'“听说冬天电车不仅掉电快，快充也特别慢，会不会耽误赶路？”',strategy:'用通俗语言说明桩端功率+电池温度双要素，引导体验远程预热与导航预热功能。',nextAction:'邀请客户进车机查看充电地图与热管理预热入口，并预约实际路线体验。'},ref:'冬季补能与续航异议应答卡 2026',area:'全国',end:'',date:'2026-12-13',reviewCycle:90,nextReviewAt:'2027-03-13',owner:'销售培训组',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{北京:'北方冬季室外停放建议重点介绍出发前 App 预约加热与地库补能方案。'},roleNotes:{},past:[],down:0},
+ {id:139,d:0,tpl:'sop',folder:'sales-td',granularity:'standard',type:'流程 SOP',title:'试驾路线变更与雨雪天气安全发车规范',m:'通用',cars:['全车系'],positions:['试驾专员','门店店长'],kps:['KP-T04'],v:'1.0',hits:560,tags:'雨雪试驾 路线变更 安全发车 湿滑路面 熔断停发 试驾管理',answer:'遇雨雪、冰雹、大雾或道路施工导致原报备试驾路线存在安全隐患时，门店店长须先评估是否启动路线临时变更或暂停动态试驾，发车前完成胎压、雨刮、除雾与制动自检，并书面告知客户速度与模式限制。',steps:['气象与路况评估｜每 2 小时巡查天气与路线积水/结冰情况，必要时立即切至备选安全路线或停发。','车况复核｜发车前检查胎压、雨刮、前后挡除雾及行车记录仪存储状态。','客户告知｜明确提示湿滑路面车速控制要求，严禁开启高风险运动模式演示急加速或急变道。'],say:'今天路面比较湿滑，为了保障您的安全，我们将沿更平稳的备选试驾路线体验，并提前帮您打开除雾和舒适驾驶模式。',redline:'严禁在道路结冰、强降雨能见度不足条件下强行发车；严禁未经店长报备擅自变更试驾路线。',tplData:{prereq:'门店已备妥主备两条报备试驾路线，且店长完成当日气象与路况评估。',verify:'试驾日志登记当日路线编号、天气状态与车况点检勾选记录。',exception:'遇暴雨、积水没过轮毂下沿或路面积冰，立即熔断暂停动态试驾，改为展厅静态体验。'},ref:'门店试驾安全运行与极端天气处置 SOP',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{'门店店长':'极端天气预警发布后 30 分钟内完成全店试驾排班调整与记录备案。'},past:[],down:0},
+ {id:140,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'授权门店报价透明化与禁飞单十条红线',m:'通用',cars:['全车系'],positions:['门店店长','零售顾问'],kps:['KP-C03'],v:'1.0',hits:495,tags:'报价透明 禁飞单 十条红线 私下返利 窜货 授权门店 渠道纪律',answer:'授权门店须做到官方指导价透明公示、权益与订单条款一致、严禁飞单窜货与私下返现。对于违规口头承诺、捆绑收费或跨区域挖单行为，一经查实按十条渠道红线从严问责。',steps:['公开公示｜展厅报价牌与官方 App 同步一致，不得隐藏任何必选费用或虚构限时涨价。','严禁捆绑｜不得强制搭售未授权装潢精品、保险或高息金融方案。','线索保护｜严格遵守区域线索归属规则，严禁通过第三方渠道私下飞单或返现截流。'],say:'我们门店执行全国统一官方报价，所有车价、选装和当期权益都可以在您的官方订单页面逐项查验，没有任何隐性捆绑收费。',redline:'严禁私下返现或承诺未授权精品抵扣车价；严禁跨区飞单窜货；严禁强制搭售金融/保险。',tplData:{eligibility:'全国所有授权经销门店与直营门店销售、店长及运营支持岗位。',exceptions:'仅经总部渠道合规部书面批准的专项区域营销活动可按备案范围执行。',enforcement:'按渠道十条红线月度暗访与订单抽检，触犯飞单或私下返现直接触发黄牌/取消授权机制。'},ref:'渠道报价透明化与禁飞单十条红线',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:141,d:2,tpl:'sop',folder:'after-diag',granularity:'standard',type:'流程 SOP',title:'高压维修下电挂牌与钣喷危废暂存操作卡',m:'通用',cars:['全车系'],positions:['技术专员','备件专员','门店店长'],kps:['KP-A03'],v:'1.0',hits:440,tags:'高压下电 上锁挂牌 验电 绝缘工具 钣喷危废 废机油 环保台账',answer:'高压作业严格执行“双人复核、断电等待、零压验电、上锁挂牌”操作卡；钣喷与维保产出的废机油、含漆抹布、废动力电池包须分类密封贴标，当日转入合规危废暂存间并登记联单。',steps:['工位隔离｜拉设高压作业警示带，放置绝缘急救钩与专用灭火器具。','下电验电｜穿戴合格绝缘手套护目镜，断开维修开关等待放电，双人确认万用表零压后挂牌上锁。','危废入库｜废油液、废滤芯、废漆渣严禁混放或倾倒，密封贴标并完成危废间出入库双签。'],say:'本次维修涉及高压系统，我们已完成工位隔离、断电验电和双人上锁挂牌确认，确保作业全程安全规范。',redline:'严禁单人违规高压作业；严禁未验电即拆线；严禁危废与生活垃圾混放。',tplData:{prereq:'作业人员须持有有效低压/高压电工证，防护具与验电仪器在检定有效期内。',verify:'工单附高压下电双人复核照及危废暂存当日台账记录。',exception:'发现电池包冒烟、异味或漏液异常时，立即启动紧急疏散并按消防应急预案上报。'},ref:'售后高压作业与危废环保操作卡 A-03',area:'全国',end:'',date:'2026-12-13',reviewCycle:90,nextReviewAt:'2027-03-13',owner:'服务支持部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:142,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'客户隐私脱敏录入与对外截屏五不准',m:'通用',cars:['全车系'],positions:ALL_POS_NAMES,kps:['KP-O04'],v:'1.0',hits:620,tags:'隐私脱敏 截屏五不准 个人信息 车架号打码 飞书群规范 数据安全',answer:'一线登记工单、案例或晨会复盘时须对客户姓名、手机号、证件号与完整车架号脱敏；严禁对外截屏流转内部受控文档、未发布政策、红线备注、客户清单与系统后台数据。',steps:['录入脱敏｜仅在官方业务系统记录必需信息，知识库与工单复盘统一脱敏处理。','截屏五不准｜不准截屏内部受控文档、不准截屏未发布价格政策、不准截屏红线备注、不准截屏含客户信息列表、不准传至非授权外部群。','异常处置｜一旦发生误发或疑似泄露，立即撤回并在 30 分钟内上报信息安全与门店店长。'],say:'您的联系方式与证件信息仅用于本次官方业务办理并受系统脱敏保护，不会在任何外部渠道泄露或二次传播。',redline:'严禁在外部社交平台或客户聊天中发送内部受控截屏；严禁在公共群传递未脱敏客户表格。',tplData:{eligibility:'全国直营与授权体系全体员工及外包协作人员。',exceptions:'无例外豁免。涉及监管协查须经法务与信息安全部书面审批。',enforcement:'信息安全巡检每双周开展一次，违反截屏五不准定性为一级合规红线。'},ref:'信息安全与对外截屏五不准规定',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:143,d:1,tpl:'script',folder:'deliv-exc',granularity:'qa',type:'销售话术',title:'交付延误主动同步与代步车升级安抚话术',m:'通用',cars:['全车系'],positions:['交付专员','客服专员','门店店长'],kps:['KP-D02'],v:'1.0',hits:695,tags:'交付延误 主动同步 代步车 关怀安抚 排期变更 客诉升级',answer:'一旦系统提示交付排期顺延，必须在客户主动催问前同步已确认原因、最新预计时间窗与下次沟通节点；情绪激动或连续延期客户须及时升级主管并评估代步车或出行关怀方案。',steps:['前置同步｜确认排期变更后第一时间主动致电或企微告知，不隐瞒不拖延。','方案给到｜清晰说明当下可提供的备选时段及门店关怀评估标准。','升级留痕｜单笔订单顺延超 7 天或客户明确不满时，同步升级交付主管并记录跟进纪要。'],say:'张先生您好，我主动来同步一下您的交车排期情况。由于物流排产调整，原定交车日需往后顺延几天，我理解您一直盼着提车的心情。目前我们已为您锁定优先排车，明天下午 16:00 前我会再次向您汇报最新节点，同时帮您申请门店出行关怀评估。',redline:'严禁在无系统确认依据下口头保证“三天内肯定能提车”；严禁擅自承诺超出总部标准的现金补偿。',tplData:{objection:'“我早就把旧车卖了，你们现在说交车要延误，这段时间我怎么通勤？”',strategy:'先共情道歉并确认客户真实出行急迫度，再给出确定的主动回访节点与合规关怀升级通道。',nextAction:'在交付工单标注高优跟进，当日同步交付主管评估代步或出行补贴资格。'},ref:'交付异常主动沟通与关怀安抚指引',area:'全国',end:'',date:'2026-12-13',reviewCycle:90,nextReviewAt:'2027-03-13',owner:'交付运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0}
 ]
 
 /* ========== 3. 初始化统一融合数据库 ========== */
@@ -951,7 +963,21 @@ const SEED_VIEW_PLAN=[
  [8,101,9,'知识中心',1,'10:00'],[8,104,6,'定向必签',1,'09:20'],[8,108,12,'AI搜问',1,'11:15'],
  [8,109,2,'AI搜问',1,'14:05'],[8,112,21,'知识中心',1,'15:10'],[8,117,2,'首页推荐',2,'16:00'],
  [8,122,5,'定向必签',1,'08:50'],[8,126,1,'学习项目',1,'13:40'],[8,130,3,'学习项目',1,'10:30'],
- [8,131,5,'首页推荐',1,'12:00']
+ [8,131,5,'首页推荐',1,'12:00'],
+ [6,132,1,'定向必签',1,'09:10'],[7,132,1,'定向必签',1,'09:30'],
+ [0,133,2,'定向必签',1,'10:15'],[6,133,1,'定向必签',1,'09:40'],
+ [4,134,1,'定向必签',1,'09:20'],[6,134,2,'定向必签',1,'11:05'],
+ [0,135,1,'定向必签',1,'08:45'],[1,135,2,'定向必签',1,'09:05'],[2,135,1,'定向必签',1,'09:25'],
+ [4,135,2,'定向必签',1,'10:00'],[6,135,1,'定向必签',1,'08:30'],[7,135,3,'定向必签',1,'14:15'],
+ [0,136,1,'AI搜问',2,'10:35'],[3,136,2,'知识中心',1,'11:20'],[7,136,0,'学习项目',1,'09:50'],[8,136,3,'首页推荐',2,'14:10'],
+ [0,137,2,'知识中心',1,'13:20'],[1,137,1,'学习项目',1,'10:40'],[3,137,4,'首页推荐',1,'15:05'],[7,137,1,'AI搜问',2,'16:15'],
+ [0,138,0,'AI搜问',2,'09:30'],[3,138,1,'学习项目',1,'14:50'],[7,138,3,'首页推荐',1,'11:10'],
+ [6,139,1,'定向必签',2,'08:40'],[7,139,0,'学习项目',2,'09:15'],
+ [0,140,2,'定向必签',1,'10:25'],[6,140,1,'知识中心',2,'08:55'],
+ [4,141,1,'学习项目',2,'10:05'],[6,141,2,'定向必签',1,'09:20'],[9,141,0,'知识中心',1,'14:30'],
+ [0,142,1,'定向必签',1,'09:00'],[1,142,2,'定向必签',1,'09:30'],[2,142,3,'知识中心',1,'10:15'],[3,142,1,'首页推荐',1,'11:40'],
+ [4,142,2,'定向必签',1,'13:50'],[6,142,0,'定向必签',2,'08:25'],[7,142,2,'学习项目',1,'15:10'],[8,142,1,'AI搜问',1,'16:00'],
+ [1,143,0,'AI搜问',2,'10:10'],[5,143,1,'知识中心',2,'14:40'],[6,143,2,'首页推荐',1,'09:45']
 ]
 function buildSeedViewLogs(docs=[],baseDate=today()){
  const verMap=new Map((docs||[]).map(d=>[+d.id,d.v||'1.0']))
@@ -989,44 +1015,44 @@ const KP_LEVELS={
 }
 const DEFAULT_XIAOMI_KPS=[
  // ① 产品与人车家生态（P · 6 个，跳过 KP-P03）
- {id:'KP-P01',name:'SU7 代际识别与续航选装口径',domain:'产品与人车家生态',bizLine:'销/通',scope:'准确区分第一代与新一代 SU7 参数及轮毂对续航的影响，不承诺实际续航',cars:['新一代 SU7','第一代 SU7'],positions:['零售顾问','试驾专员','DCC专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·题库·演练 全P0',owner:'产品营销部',subPoints:['一代/新一代配置混淆','20寸轮毂续航衰减口径','冬季低温续航异议应对','CLTC 标称与实测边界']},
- {id:'KP-P02',name:'YU7 空间配置与 SU7 Ultra 选装口径',domain:'产品与人车家生态',bizLine:'销',scope:'掌握 YU7 家庭空间卖点及 Ultra 性能选装组合对续航/交付的影响',cars:['YU7','SU7 Ultra'],positions:['零售顾问','试驾专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P0，演练 P1',owner:'产品营销部',subPoints:['YU7 前备箱/空间场景讲车','Ultra 轮胎与碳翼续航组合','家庭选车竞品对比话术']},
- {id:'KP-P04',name:'三电补能、800V 快充与冬季低温能耗',domain:'产品与人车家生态',bizLine:'销/服',scope:'说清高压平台充电条件、第三方桩兼容性及低温掉电原理与应对',cars:['全车系'],positions:['零售顾问','试驾专员','服务顾问'],storeTypes:['experience','integrated','service'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·QA P0，题库 P1',owner:'产品营销部',subPoints:['误将峰值功率当作全程平均功率','低温续航打折安抚缺失','未问清充电桩条件']},
- {id:'KP-P05',name:'人车家全生态与 HyperOS 智能座舱',domain:'产品与人车家生态',bizLine:'销/交',scope:'演示手机/平板/米家设备无感互联及小爱语音边界，区分生态品牌兼容性',cars:['全车系'],positions:['零售顾问','试驾专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·演示课 P1',owner:'产品营销部',subPoints:['误承诺非小米手机支持全部独有功能','离车互联权限设置漏说明','隐私模式边界不清']},
- {id:'KP-P06',name:'核心竞品矩阵对比与客观话术',domain:'产品与人车家生态',bizLine:'销',scope:'基于公开参数做客观价值对比，严禁贬损竞品或引用未经证实参数',cars:['全车系'],positions:['零售顾问','DCC专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:75,level:'elective',prepPriority:'QA·演练 P1',owner:'产品营销部',subPoints:['情绪化贬低竞品品牌','使用过期竞品售价/配置表','缺乏“需求→优势”转化句式']},
- {id:'KP-P07',name:'多车系选配、颜色内饰与交付排产预期',domain:'产品与人车家生态',bizLine:'销/交',scope:'解释热门配置/选装对排产周期的影响，指导锁单前核对最终配置单',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['忽略特殊车漆/选装件延长交期','锁单后改配规则未提前告知','承诺固定提车周数']},
+ {id:'KP-P01',status:'active',name:'SU7 代际识别与续航选装口径',domain:'产品与人车家生态',bizLine:'销/通',scope:'准确区分第一代与新一代 SU7 参数及轮毂对续航的影响，不承诺实际续航',cars:['新一代 SU7','第一代 SU7'],positions:['零售顾问','试驾专员','DCC专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·题库·演练 全P0',owner:'产品营销部',subPoints:['一代/新一代配置混淆','20寸轮毂续航衰减口径','冬季低温续航异议应对','CLTC 标称与实测边界']},
+ {id:'KP-P02',status:'active',name:'YU7 空间配置与 SU7 Ultra 选装口径',domain:'产品与人车家生态',bizLine:'销',scope:'掌握 YU7 家庭空间卖点及 Ultra 性能选装组合对续航/交付的影响',cars:['YU7','SU7 Ultra'],positions:['零售顾问','试驾专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P0，演练 P1',owner:'产品营销部',subPoints:['YU7 前备箱/空间场景讲车','Ultra 轮胎与碳翼续航组合','家庭选车竞品对比话术']},
+ {id:'KP-P04',status:'planned',name:'三电补能、800V 快充与冬季低温能耗',domain:'产品与人车家生态',bizLine:'销/服',scope:'说清高压平台充电条件、第三方桩兼容性及低温掉电原理与应对',cars:['全车系'],positions:['零售顾问','试驾专员','服务顾问'],storeTypes:['experience','integrated','service'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·QA P0，题库 P1',owner:'产品营销部',subPoints:['误将峰值功率当作全程平均功率','低温续航打折安抚缺失','未问清充电桩条件']},
+ {id:'KP-P05',status:'planned',name:'人车家全生态与 HyperOS 智能座舱',domain:'产品与人车家生态',bizLine:'销/交',scope:'演示手机/平板/米家设备无感互联及小爱语音边界，区分生态品牌兼容性',cars:['全车系'],positions:['零售顾问','试驾专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·演示课 P1',owner:'产品营销部',subPoints:['误承诺非小米手机支持全部独有功能','离车互联权限设置漏说明','隐私模式边界不清']},
+ {id:'KP-P06',status:'planned',name:'核心竞品矩阵对比与客观话术',domain:'产品与人车家生态',bizLine:'销',scope:'基于公开参数做客观价值对比，严禁贬损竞品或引用未经证实参数',cars:['全车系'],positions:['零售顾问','DCC专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:75,level:'elective',prepPriority:'QA·演练 P1',owner:'产品营销部',subPoints:['情绪化贬低竞品品牌','使用过期竞品售价/配置表','缺乏“需求→优势”转化句式']},
+ {id:'KP-P07',status:'planned',name:'多车系选配、颜色内饰与交付排产预期',domain:'产品与人车家生态',bizLine:'销/交',scope:'解释热门配置/选装对排产周期的影响，指导锁单前核对最终配置单',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['忽略特殊车漆/选装件延长交期','锁单后改配规则未提前告知','承诺固定提车周数']},
  // ② 零售接待与转化（S · 4 个）
- {id:'KP-S02',name:'留资 2H 首触与 DCC 邀约到店规范',domain:'零售接待与转化',bizLine:'销',scope:'规范线上线索 2 小时内首触流程、话术节奏与有效到店时段二选一',cars:['全车系'],positions:['DCC专员','零售顾问','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P0',owner:'产品营销部',subPoints:['超 2H 未首触或仅发微信不电话','开放式问“有空来看看吗”','战败线索归因失真']},
- {id:'KP-S03',name:'展厅接待六步法与客户需求探寻',domain:'零售接待与转化',bizLine:'销',scope:'通过结构化探需锁定通勤里程、家充条件、家庭成员与决策周期',cars:['全车系'],positions:['零售顾问','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'课程·演练 P0',owner:'产品营销部',subPoints:['开场直接背参数不问需求','忽略同行家人（决策人）沟通','未留有效联系节点']},
- {id:'KP-S04',name:'客户观望/异议处理与二访推进',domain:'零售接待与转化',bizLine:'销',scope:'面对“等改款/再看看/怕降价”等高频异议做共情与确定性价值对比',cars:['全车系'],positions:['零售顾问','DCC专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'QA·演练 P1',owner:'产品营销部',subPoints:['硬顶“绝对不会改款/降价”','未算当期权益与用车时间账','离店无明确下次跟进点']},
- {id:'KP-S05',name:'订单全周期跟进与客户信息合规录入',domain:'零售接待与转化',bizLine:'销/交',scope:'准确完成小定/大定/锁单引导、客户档案脱敏录入与跨店跟进交接',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:85,level:'core',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['代客操作支付或留存验证码','个人微信私建客户资料未入 CRM','跨店抢单/归属纠纷']},
+ {id:'KP-S02',status:'planned',name:'留资 2H 首触与 DCC 邀约到店规范',domain:'零售接待与转化',bizLine:'销',scope:'规范线上线索 2 小时内首触流程、话术节奏与有效到店时段二选一',cars:['全车系'],positions:['DCC专员','零售顾问','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P0',owner:'产品营销部',subPoints:['超 2H 未首触或仅发微信不电话','开放式问“有空来看看吗”','战败线索归因失真']},
+ {id:'KP-S03',status:'planned',name:'展厅接待六步法与客户需求探寻',domain:'零售接待与转化',bizLine:'销',scope:'通过结构化探需锁定通勤里程、家充条件、家庭成员与决策周期',cars:['全车系'],positions:['零售顾问','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'课程·演练 P0',owner:'产品营销部',subPoints:['开场直接背参数不问需求','忽略同行家人（决策人）沟通','未留有效联系节点']},
+ {id:'KP-S04',status:'planned',name:'客户观望/异议处理与二访推进',domain:'零售接待与转化',bizLine:'销',scope:'面对“等改款/再看看/怕降价”等高频异议做共情与确定性价值对比',cars:['全车系'],positions:['零售顾问','DCC专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:80,level:'core',prepPriority:'QA·演练 P1',owner:'产品营销部',subPoints:['硬顶“绝对不会改款/降价”','未算当期权益与用车时间账','离店无明确下次跟进点']},
+ {id:'KP-S05',status:'planned',name:'订单全周期跟进与客户信息合规录入',domain:'零售接待与转化',bizLine:'销/交',scope:'准确完成小定/大定/锁单引导、客户档案脱敏录入与跨店跟进交接',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:85,level:'core',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['代客操作支付或留存验证码','个人微信私建客户资料未入 CRM','跨店抢单/归属纠纷']},
  // ③ 试驾安全与辅助驾驶合规（T · 4 个）
- {id:'KP-T01',name:'试驾安全核验与辅助驾驶答复红线',domain:'试驾安全与辅助驾驶合规',bizLine:'销/服',scope:'发车严格执行驾照原件三核一签，严禁将辅助驾驶表述为“自动驾驶/脱手”',cars:['全车系'],positions:['试驾专员','零售顾问','服务顾问'],storeTypes:['experience','integrated','service'],channelScope:'all',passScore:95,level:'redline',prepPriority:'全 4 维 P0（强控必签）',owner:'产品营销部',subPoints:['驾照原件三核一签把关','严禁说“自动驾驶/脱手”','报备路线与极限驾驶禁令','试驾邀约时段二选一']},
- {id:'KP-T02',name:'试驾车日常整备、电量与安全装备点检',domain:'试驾安全与辅助驾驶合规',bizLine:'销',scope:'发车前完成胎压、电量、摄像头清洁、行车记录仪及急救安全包检查',cars:['全车系'],positions:['试驾专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·清单课 P0',owner:'产品营销部',subPoints:['试驾车电量低于安全线仍发车','智驾摄像头脏污未清洁','保险/临牌/备件超期未报备']},
- {id:'KP-T03',name:'动态试驾场景演示与接管边界讲解',domain:'试驾安全与辅助驾驶合规',bizLine:'销',scope:'在合规报备路线内讲解加速/制动/静谧性与 HAD/APA 接管提示边界',cars:['全车系'],positions:['试驾专员','零售顾问'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'演练·题库 P0',owner:'产品营销部',subPoints:['高架/复杂路口未提前提醒接管边界','盲目演示高风险变道','忽略后排家人乘坐感受']},
- {id:'KP-T04',name:'试驾突发事故、违章与紧急避险处置',domain:'试驾安全与辅助驾驶合规',bizLine:'销/通',scope:'试驾过程中发生刮擦/事故/违章时的人车安全优先、取证上报与客户安抚',cars:['全车系'],positions:['试驾专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['隐瞒轻微刮擦不走上报流程','现场与第三方争执升级','未第一时间保护客户并转主管']},
+ {id:'KP-T01',status:'active',name:'试驾安全核验与辅助驾驶答复红线',domain:'试驾安全与辅助驾驶合规',bizLine:'销/服',scope:'发车严格执行驾照原件三核一签，严禁将辅助驾驶表述为“自动驾驶/脱手”',cars:['全车系'],positions:['试驾专员','零售顾问','服务顾问'],storeTypes:['experience','integrated','service'],channelScope:'all',passScore:95,level:'redline',prepPriority:'全 4 维 P0（强控必签）',owner:'产品营销部',subPoints:['驾照原件三核一签把关','严禁说“自动驾驶/脱手”','报备路线与极限驾驶禁令','试驾邀约时段二选一']},
+ {id:'KP-T02',status:'planned',name:'试驾车日常整备、电量与安全装备点检',domain:'试驾安全与辅助驾驶合规',bizLine:'销',scope:'发车前完成胎压、电量、摄像头清洁、行车记录仪及急救安全包检查',cars:['全车系'],positions:['试驾专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·清单课 P0',owner:'产品营销部',subPoints:['试驾车电量低于安全线仍发车','智驾摄像头脏污未清洁','保险/临牌/备件超期未报备']},
+ {id:'KP-T03',status:'planned',name:'动态试驾场景演示与接管边界讲解',domain:'试驾安全与辅助驾驶合规',bizLine:'销',scope:'在合规报备路线内讲解加速/制动/静谧性与 HAD/APA 接管提示边界',cars:['全车系'],positions:['试驾专员','零售顾问'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'演练·题库 P0',owner:'产品营销部',subPoints:['高架/复杂路口未提前提醒接管边界','盲目演示高风险变道','忽略后排家人乘坐感受']},
+ {id:'KP-T04',status:'active',name:'试驾突发事故、违章与紧急避险处置',domain:'试驾安全与辅助驾驶合规',bizLine:'销/通',scope:'试驾过程中发生刮擦/事故/违章时的人车安全优先、取证上报与客户安抚',cars:['全车系'],positions:['试驾专员','门店店长'],storeTypes:['experience','integrated'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·题库 P0',owner:'产品营销部',subPoints:['隐瞒轻微刮擦不走上报流程','现场与第三方争执升级','未第一时间保护客户并转主管']},
  // ④ 商政、金融与渠道政策（C · 4 个，保留 KP-S01 原 ID）
- {id:'KP-S01',name:'锁单权益、金融贴息与地补合规边界',domain:'商政、金融与渠道政策',bizLine:'销/交',scope:'核对订单实时条款、过期政策禁言拦截与地方补贴窗口期，严禁口头承诺叠加',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:90,level:'redline',prepPriority:'全 4 维 P0（强控必签）',owner:'产品营销部',subPoints:['过期金融政策禁言拦截','地补名额与开票窗口核对','改配对原权益/排期影响','客户观望等改款促单']},
- {id:'KP-C01',name:'金融分期、以旧换新与旧车置换评估',domain:'商政、金融与渠道政策',bizLine:'销',scope:'讲清分期方案总成本（利率/手续费/提前还款）与旧车置换补贴链路',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:80,level:'core',prepPriority:'知识·QA P0',owner:'产品营销部',subPoints:['隐藏服务费或只报月供不报总息','旧车过户与新车开票先后顺序弄反','误报置换残值']},
- {id:'KP-C02',name:'大客户/企业购车、税务与特殊主体政策',domain:'商政、金融与渠道政策',bizLine:'销/交',scope:'识别个人、委托代办、企业单位购车主体差异及对应权益互斥规则',cars:['全车系'],positions:['零售顾问','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:80,level:'core',prepPriority:'知识·题库 P1',owner:'产品营销部',subPoints:['个人权益误套用到企业订单','漏告知企业开票与公对公转账时效','缺授权委托书公证要求']},
- {id:'KP-C03',name:'授权渠道合规、价格红线与禁止飞单',domain:'商政、金融与渠道政策',bizLine:'通',scope:'规范授权经销商/直营门店对外报价与权益透明，严禁私下返现或变相降价',cars:['全车系'],positions:['门店店长','零售顾问'],storeTypes:['experience','integrated','service','bodyshop'],channelScope:'split',passScore:95,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['口头承诺私下返现/送未授权精品','违规跨区窜货/飞单','使用未审核自制促销海报']},
+ {id:'KP-S01',status:'active',name:'锁单权益、金融贴息与地补合规边界',domain:'商政、金融与渠道政策',bizLine:'销/交',scope:'核对订单实时条款、过期政策禁言拦截与地方补贴窗口期，严禁口头承诺叠加',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:90,level:'redline',prepPriority:'全 4 维 P0（强控必签）',owner:'产品营销部',subPoints:['过期金融政策禁言拦截','地补名额与开票窗口核对','改配对原权益/排期影响','客户观望等改款促单']},
+ {id:'KP-C01',status:'planned',name:'金融分期、以旧换新与旧车置换评估',domain:'商政、金融与渠道政策',bizLine:'销',scope:'讲清分期方案总成本（利率/手续费/提前还款）与旧车置换补贴链路',cars:['全车系'],positions:['零售顾问','DCC专员','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:80,level:'core',prepPriority:'知识·QA P0',owner:'产品营销部',subPoints:['隐藏服务费或只报月供不报总息','旧车过户与新车开票先后顺序弄反','误报置换残值']},
+ {id:'KP-C02',status:'planned',name:'大客户/企业购车、税务与特殊主体政策',domain:'商政、金融与渠道政策',bizLine:'销/交',scope:'识别个人、委托代办、企业单位购车主体差异及对应权益互斥规则',cars:['全车系'],positions:['零售顾问','交付专员'],storeTypes:['experience','integrated','delivery'],channelScope:'split',passScore:80,level:'core',prepPriority:'知识·题库 P1',owner:'产品营销部',subPoints:['个人权益误套用到企业订单','漏告知企业开票与公对公转账时效','缺授权委托书公证要求']},
+ {id:'KP-C03',status:'active',name:'授权渠道合规、价格红线与禁止飞单',domain:'商政、金融与渠道政策',bizLine:'通',scope:'规范授权经销商/直营门店对外报价与权益透明，严禁私下返现或变相降价',cars:['全车系'],positions:['门店店长','零售顾问'],storeTypes:['experience','integrated','service','bodyshop'],channelScope:'split',passScore:95,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['口头承诺私下返现/送未授权精品','违规跨区窜货/飞单','使用未审核自制促销海报']},
  // ⑤ 交付、上牌与家充（D · 5 个）
- {id:'KP-D01',name:'新车交付六步验车与异常处理阻断',domain:'交付、上牌与家充',bizLine:'交',scope:'严格按六步法完成共同验车，发现缺件/漆面异议必须暂停签收并登记闭环',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:90,level:'redline',prepPriority:'全 4 维 P0',owner:'交付运营部',subPoints:['缺件/漆面异常暂停签收','本人/委托/单位资料区分','交付延期改约沟通口径']},
- {id:'KP-D02',name:'App 数字钥匙开通与家充报装指引',domain:'交付、上牌与家充',bizLine:'交/服',scope:'规范车主本人操作数字钥匙授权（禁代收验证码）及家充勘察增容预期管理',cars:['全车系'],positions:['交付专员','服务顾问','客服专员'],storeTypes:['integrated','delivery','service'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P0',owner:'交付运营部',subPoints:['严禁代收验证码/替输密码','蓝牙与NFC钥匙类型区分','家充勘察与物业增容预期']},
- {id:'KP-D03',name:'车辆上牌、临牌申领、保险与发票核对',domain:'交付、上牌与家充',bizLine:'交',scope:'指导车主完成购置税申报、临牌额度、交强/商业险生效及限牌城市指标核验',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·清单课 P0',owner:'交付运营部',subPoints:['发票抬头/证件号核对疏漏','临牌有效期及限行范围提醒缺失','保险未生效即放行发车']},
- {id:'KP-D04',name:'交付延期、运损与退换车升级安抚',domain:'交付、上牌与家充',bizLine:'交',scope:'面对物流延期、PDI 运损或退换诉求时，落实“事实+方案+下次同步时间”',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:85,level:'core',prepPriority:'演练·QA P1',owner:'交付运营部',subPoints:['推诿工厂/物流无解决节点','私自承诺补偿金额或代步车额度','未及时升级交付主管']},
- {id:'KP-D05',name:'PDI 整备检测与交付高峰排班协同',domain:'交付、上牌与家充',bizLine:'交',scope:'标准化执行车库 PDI 检查、充电至交付水位、配件装车及高峰期交车动线',cars:['全车系'],positions:['交付专员','技术专员'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P1',owner:'交付运营部',subPoints:['随车工具/充放电配件漏装','车辆软件未升至交付基线版本','批量交付期错峰预约混乱']},
+ {id:'KP-D01',status:'active',name:'新车交付六步验车与异常处理阻断',domain:'交付、上牌与家充',bizLine:'交',scope:'严格按六步法完成共同验车，发现缺件/漆面异议必须暂停签收并登记闭环',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:90,level:'redline',prepPriority:'全 4 维 P0',owner:'交付运营部',subPoints:['缺件/漆面异常暂停签收','本人/委托/单位资料区分','交付延期改约沟通口径']},
+ {id:'KP-D02',status:'active',name:'App 数字钥匙开通与家充报装指引',domain:'交付、上牌与家充',bizLine:'交/服',scope:'规范车主本人操作数字钥匙授权（禁代收验证码）及家充勘察增容预期管理',cars:['全车系'],positions:['交付专员','服务顾问','客服专员'],storeTypes:['integrated','delivery','service'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P0',owner:'交付运营部',subPoints:['严禁代收验证码/替输密码','蓝牙与NFC钥匙类型区分','家充勘察与物业增容预期']},
+ {id:'KP-D03',status:'planned',name:'车辆上牌、临牌申领、保险与发票核对',domain:'交付、上牌与家充',bizLine:'交',scope:'指导车主完成购置税申报、临牌额度、交强/商业险生效及限牌城市指标核验',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·清单课 P0',owner:'交付运营部',subPoints:['发票抬头/证件号核对疏漏','临牌有效期及限行范围提醒缺失','保险未生效即放行发车']},
+ {id:'KP-D04',status:'planned',name:'交付延期、运损与退换车升级安抚',domain:'交付、上牌与家充',bizLine:'交',scope:'面对物流延期、PDI 运损或退换诉求时，落实“事实+方案+下次同步时间”',cars:['全车系'],positions:['交付专员','门店店长'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:85,level:'core',prepPriority:'演练·QA P1',owner:'交付运营部',subPoints:['推诿工厂/物流无解决节点','私自承诺补偿金额或代步车额度','未及时升级交付主管']},
+ {id:'KP-D05',status:'planned',name:'PDI 整备检测与交付高峰排班协同',domain:'交付、上牌与家充',bizLine:'交',scope:'标准化执行车库 PDI 检查、充电至交付水位、配件装车及高峰期交车动线',cars:['全车系'],positions:['交付专员','技术专员'],storeTypes:['integrated','delivery'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库 P1',owner:'交付运营部',subPoints:['随车工具/充放电配件漏装','车辆软件未升至交付基线版本','批量交付期错峰预约混乱']},
  // ⑥ 售后、技术与备件（A/B · 5 个）
- {id:'KP-A01',name:'OTA 推送、座舱互联与远程控车排查',domain:'售后、技术与备件',bizLine:'服',scope:'区分版本发布与灰度推送差异，按三步法排查 App 离线、控车延迟与互联故障',cars:['全车系'],positions:['服务顾问','客服专员'],storeTypes:['integrated','service'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库·演练 P0',owner:'服务支持部',subPoints:['OTA 灰度推送不承诺日期','App 离线弱网排查三步法','跨品牌手机互联边界']},
- {id:'KP-B01',name:'备件加急调拨与三包索赔协同',domain:'售后、技术与备件',bizLine:'服',scope:'规范 DMS 更新备件 ETA 与超 24H 延误预警，识别三包退换临界天数节点',cars:['全车系'],positions:['备件专员','服务顾问'],storeTypes:['integrated','service','bodyshop'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·题库 P0',owner:'服务支持部',subPoints:['超 24H 延误提前预警协同','严禁无物流支撑承诺到货日','临近三包天数节点上报']},
- {id:'KP-A02',name:'售后接待环检、工单报价与一次修复',domain:'售后、技术与备件',bizLine:'服',scope:'执行接车环检拍照留痕、预估工时/费用确认与完工质检回访，防追加费用纠纷',cars:['全车系'],positions:['服务顾问','技术专员'],storeTypes:['integrated','service'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P1',owner:'服务支持部',subPoints:['环检漏拍原有划痕引发赔付争议','未经客户确认擅自增项','交车前未做故障复测']},
- {id:'KP-A03',name:'高压电安全、维修工位与钣喷 EHS 环保',domain:'售后、技术与备件',bizLine:'服',scope:'遵守新能源高压下电/绝缘防护/上锁挂牌及钣喷危废收集存储环保规范',cars:['全车系'],positions:['技术专员','备件专员','门店店长'],storeTypes:['service','bodyshop'],channelScope:'all',passScore:95,level:'redline',prepPriority:'知识·必签·实操 P0',owner:'服务支持部',subPoints:['未按规断电验电即作业','防护具穿戴不全','废机油/废电池/漆渣混放未入危废台账']},
- {id:'KP-A04',name:'道路救援、事故定损与保险理赔协同',domain:'售后、技术与备件',bizLine:'服',scope:'规范客户事故报案引导、拖车安全（新能源禁拖行要求）与理赔定损资料闭环',cars:['全车系'],positions:['服务顾问','客服专员'],storeTypes:['integrated','service','bodyshop'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·QA P1',owner:'服务支持部',subPoints:['误导客户普通牵引硬拖损伤电机','漏告知官方道路救援热线与权益','拆检报价与定损差异未同步']},
+ {id:'KP-A01',status:'active',name:'OTA 推送、座舱互联与远程控车排查',domain:'售后、技术与备件',bizLine:'服',scope:'区分版本发布与灰度推送差异，按三步法排查 App 离线、控车延迟与互联故障',cars:['全车系'],positions:['服务顾问','客服专员'],storeTypes:['integrated','service'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·题库·演练 P0',owner:'服务支持部',subPoints:['OTA 灰度推送不承诺日期','App 离线弱网排查三步法','跨品牌手机互联边界']},
+ {id:'KP-B01',status:'active',name:'备件加急调拨与三包索赔协同',domain:'售后、技术与备件',bizLine:'服',scope:'规范 DMS 更新备件 ETA 与超 24H 延误预警，识别三包退换临界天数节点',cars:['全车系'],positions:['备件专员','服务顾问'],storeTypes:['integrated','service','bodyshop'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·题库 P0',owner:'服务支持部',subPoints:['超 24H 延误提前预警协同','严禁无物流支撑承诺到货日','临近三包天数节点上报']},
+ {id:'KP-A02',status:'active',name:'售后接待环检、工单报价与一次修复',domain:'售后、技术与备件',bizLine:'服',scope:'执行接车环检拍照留痕、预估工时/费用确认与完工质检回访，防追加费用纠纷',cars:['全车系'],positions:['服务顾问','技术专员'],storeTypes:['integrated','service'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·演练 P1',owner:'服务支持部',subPoints:['环检漏拍原有划痕引发赔付争议','未经客户确认擅自增项','交车前未做故障复测']},
+ {id:'KP-A03',status:'active',name:'高压电安全、维修工位与钣喷 EHS 环保',domain:'售后、技术与备件',bizLine:'服',scope:'遵守新能源高压下电/绝缘防护/上锁挂牌及钣喷危废收集存储环保规范',cars:['全车系'],positions:['技术专员','备件专员','门店店长'],storeTypes:['service','bodyshop'],channelScope:'all',passScore:95,level:'redline',prepPriority:'知识·必签·实操 P0',owner:'服务支持部',subPoints:['未按规断电验电即作业','防护具穿戴不全','废机油/废电池/漆渣混放未入危废台账']},
+ {id:'KP-A04',status:'planned',name:'道路救援、事故定损与保险理赔协同',domain:'售后、技术与备件',bizLine:'服',scope:'规范客户事故报案引导、拖车安全（新能源禁拖行要求）与理赔定损资料闭环',cars:['全车系'],positions:['服务顾问','客服专员'],storeTypes:['integrated','service','bodyshop'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·QA P1',owner:'服务支持部',subPoints:['误导客户普通牵引硬拖损伤电机','漏告知官方道路救援热线与权益','拆检报价与定损差异未同步']},
  // ⑦ 门店运营、带教与合规（O · 4 个）
- {id:'KP-O01',name:'门店晨会带教与知识纠错治理',domain:'门店运营、带教与合规',bizLine:'通/管',scope:'执行每日 10 分钟晨会宣贯、60 秒对练（不点名考核）及一线知识盲区闭环提报',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·课程 P0',owner:'总部运营部',subPoints:['晨会 10 分钟不点名考核','公共群客户隐私脱敏规范','盲区/错题闭环提报']},
- {id:'KP-O02',name:'新媒体蓝V、线上口碑与舆情升级',domain:'门店运营、带教与合规',bizLine:'通/管',scope:'规范门店抖音/小红书蓝V认证与留资合规，及时处理高德/百度差评与舆情升级',cars:['全车系'],positions:['门店店长','零售顾问'],storeTypes:['experience','integrated','delivery','service'],channelScope:'split',passScore:85,level:'core',prepPriority:'知识·QA P1',owner:'总部运营部',subPoints:['员工用个人号冒充官方号发布未审内容','评论区硬刚差评引发二次舆情','未按时限上报公关/总部']},
- {id:'KP-O03',name:'30 天入店辅导与门店红黑榜复盘',domain:'门店运营、带教与合规',bizLine:'管',scope:'掌握摸底诊断、定整改项（PDCA）、30 天陪跑与结项汇报方法，区分门店业态',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:75,level:'elective',prepPriority:'课程·模板 P1',owner:'总部运营部',subPoints:['跳过摸底直接套通用模板整改','整改项无责任人/无验收日期','给交付/服务店套销售体检项']},
- {id:'KP-O04',name:'客户隐私保护、信息安全与飞书合规',domain:'门店运营、带教与合规',bizLine:'通',scope:'严守 PII（手机号/身份证/车架号）最小化采集与脱敏规范，严禁外泄内部文档',cars:['全车系'],positions:ALL_POS_NAMES,storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['截图将内部密级/红线备注发客户','表格存完整车架号/身份证发公共群','离职人员账号未回收']}
+ {id:'KP-O01',status:'active',name:'门店晨会带教与知识纠错治理',domain:'门店运营、带教与合规',bizLine:'通/管',scope:'执行每日 10 分钟晨会宣贯、60 秒对练（不点名考核）及一线知识盲区闭环提报',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·课程 P0',owner:'总部运营部',subPoints:['晨会 10 分钟不点名考核','公共群客户隐私脱敏规范','盲区/错题闭环提报']},
+ {id:'KP-O02',status:'planned',name:'新媒体蓝V、线上口碑与舆情升级',domain:'门店运营、带教与合规',bizLine:'通/管',scope:'规范门店抖音/小红书蓝V认证与留资合规，及时处理高德/百度差评与舆情升级',cars:['全车系'],positions:['门店店长','零售顾问'],storeTypes:['experience','integrated','delivery','service'],channelScope:'split',passScore:85,level:'core',prepPriority:'知识·QA P1',owner:'总部运营部',subPoints:['员工用个人号冒充官方号发布未审内容','评论区硬刚差评引发二次舆情','未按时限上报公关/总部']},
+ {id:'KP-O03',status:'planned',name:'30 天入店辅导与门店红黑榜复盘',domain:'门店运营、带教与合规',bizLine:'管',scope:'掌握摸底诊断、定整改项（PDCA）、30 天陪跑与结项汇报方法，区分门店业态',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:75,level:'elective',prepPriority:'课程·模板 P1',owner:'总部运营部',subPoints:['跳过摸底直接套通用模板整改','整改项无责任人/无验收日期','给交付/服务店套销售体检项']},
+ {id:'KP-O04',status:'active',name:'客户隐私保护、信息安全与飞书合规',domain:'门店运营、带教与合规',bizLine:'通',scope:'严守 PII（手机号/身份证/车架号）最小化采集与脱敏规范，严禁外泄内部文档',cars:['全车系'],positions:ALL_POS_NAMES,storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['截图将内部密级/红线备注发客户','表格存完整车架号/身份证发公共群','离职人员账号未回收']}
 ]
 
 function initial(){
@@ -1117,14 +1143,34 @@ function initial(){
   {id:'PRJ-07',name:'备件加急与三包索赔 · 承诺边界',topicId:'TP-08',kps:['KP-B01'],positions:['备件专员','服务顾问'],areas:['全国'],goal:{name:'到货承诺规范率',unit:'%',base:60,target:90,current:66,dir:'高'},modules:['调拨时效与三包','判定 3 题'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2026-12-24',trend:{before:[58,59,60,60],after:[62,64,65,66],control:[59,60,59,61]},conclusion:'',log:['2026-11-30 总部创建项目','2026-12-13 完成 52%'],type:'专题训',sub:'技能类·探需',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-11-30'},
   {id:'PRJ-08',name:'12 月新品交付体验统一（YU7 / Ultra）',topicId:'',kps:['KP-P02'],positions:['零售顾问','试驾专员'],areas:['全国'],goal:{name:'新品验收通过率',unit:'%',base:61,target:88,current:61,dir:'高'},modules:['清河大学报名','YU7 / Ultra 卖点速通','新品参数 10 题','线下班次实操'],hasOffline:true,classPub:false,classes:['新品 1 班（杭州）','新品 2 班（深圳）'],approver:'总部运营',status:'未生效',due:'2027-01-20',trend:{before:[60,61,61,61],after:[60,61,61,61],control:[61,61,60,61]},conclusion:'',log:['2026-12-12 项目创建，等待下发周期开始'],type:'新品训',sub:'',signup:'报名制',roster:'清河大学报名',quota:60,rel:'E',cycle:21,start:'2026-12-26'},
   {id:'PRJ-09',name:'新人第 1 周：展厅接待与三分钟讲车',topicId:'',kps:['KP-P01','KP-D01'],positions:['零售顾问'],areas:['西安'],staffTag:'新人（入职≤90天）',goal:{name:'新人首月开单率',unit:'%',base:71,target:82,current:76,dir:'高'},modules:['展厅接待流程','线下班次：三分钟讲车','入门 20 题','带训师傅签字'],hasOffline:true,classPub:true,classes:['新人 23 期（西安）'],approver:'门店店长',status:'进行中',due:'2026-12-15',trend:{before:[69,70,71,71],after:[72,74,75,76],control:[70,71,70,72]},conclusion:'',log:['2026-11-15 新人 23 期开班','2026-12-13 进入评估中，首月开单率 76%'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(MID)',quota:30,maxSignupAttempts:2,stages:structuredClone(DEFAULT_NEWBIE_STAGES),rel:'B',cycle:30,start:'2026-11-15'},
-  {id:'PRJ-10',name:'入店辅导：西安经开店转化率提升',topicId:'',kps:['KP-S01','KP-P01'],positions:['零售顾问','试驾专员','门店店长'],areas:['西安'],goal:{name:'试驾→锁单率',unit:'%',base:11.7,target:15,current:13.4,dir:'高'},modules:['驻店陪访 2 天','现场双人演练','复盘要点回看'],hasOffline:true,classPub:false,classes:['经开店驻店辅导'],approver:'区域老师',status:'进行中',due:'2026-12-14',trend:{before:[11.2,11.5,11.6,11.7],after:[12.1,12.7,13.1,13.4],control:[11.5,11.6,11.5,11.8]},conclusion:'',log:['2026-12-01 区域老师进店','2026-12-11 返场复盘，试驾→锁单率 13.4%'],type:'入店辅导',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'F',cycle:14,start:'2026-12-01'}
+  {id:'PRJ-10',name:'入店辅导：西安经开店转化率提升',topicId:'',kps:['KP-S01','KP-P01'],positions:['零售顾问','试驾专员','门店店长'],areas:['西安'],goal:{name:'试驾→锁单率',unit:'%',base:11.7,target:15,current:13.4,dir:'高'},modules:['驻店陪访 2 天','现场双人演练','复盘要点回看'],hasOffline:true,classPub:false,classes:['经开店驻店辅导'],approver:'区域老师',status:'进行中',due:'2026-12-14',trend:{before:[11.2,11.5,11.6,11.7],after:[12.1,12.7,13.1,13.4],control:[11.5,11.6,11.5,11.8]},conclusion:'',log:['2026-12-01 区域老师进店','2026-12-11 返场复盘，试驾→锁单率 13.4%'],type:'入店辅导',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'F',cycle:14,start:'2026-12-01'},
+  {id:'PRJ-11',name:'SU7 / YU7 销交服冬季专项通关营',topicId:'',kps:['KP-P01','KP-P02','KP-D02'],positions:['零售顾问','DCC专员','试驾专员','交付专员','服务顾问','备件专员','门店店长'],areas:['全国'],goal:{name:'冬季场景一次答对率',unit:'%',base:72,target:92,current:84,dir:'高'},modules:['冬季补能微知识','YU7 空间与选配测验','交付延误关怀演练','线下分班实操'],hasOffline:true,classPub:true,classes:['华东冬季 1 班（上海静安）','华北冬季 1 班（北京朝阳）','西南冬季 1 班（成都太古里）'],approver:'门店店长',status:'进行中',due:'2027-01-10',trend:{before:[70,71,72,72],after:[76,79,82,84],control:[71,72,72,73]},conclusion:'',log:['2026-12-12 总部立项发布冬季专项通关营','2026-12-13 开放全国分班报名（名额 12 人，支持满员候补）'],type:'专题训',sub:'强竞品',signup:'报名制',roster:'按覆盖角色',quota:12,rel:'A',cycle:28,start:'2026-12-12'},
+  {id:'PRJ-12',name:'华东/华北新车试驾安全复训营',topicId:'',kps:['KP-T01','KP-T04'],positions:['试驾专员','零售顾问','门店店长'],areas:['全国'],goal:{name:'试驾合规零红线违规率',unit:'%',base:91,target:100,current:96,dir:'高'},modules:['雨雪安全发车 SOP','突发事故应急 4 题','路线变更演练','先报名后建班实训'],hasOffline:true,classPub:false,classPlanMode:'after_signup',classes:[],approver:'区域老师',status:'进行中',due:'2027-01-08',trend:{before:[90,91,91,91],after:[93,94,95,96],control:[90,91,92,91]},conclusion:'',log:['2026-12-14 发起先报名后分班试驾复训营（0 班次待建班）'],type:'进阶训',sub:'',signup:'报名制',roster:'按覆盖角色',quota:20,rel:'B',cycle:25,start:'2026-12-14'},
+  {id:'PRJ-13',name:'全渠道合规与高压安全必修营',topicId:'',kps:['KP-C03','KP-A03','KP-O04','KP-O01'],positions:['门店店长','技术专员','备件专员','零售顾问','交付专员','服务顾问'],areas:['全国'],goal:{name:'红线规范抽检达标率',unit:'%',base:86,target:100,current:94,dir:'高'},modules:['报价透明与禁飞单红线','高压下电挂牌与危废管控','隐私脱敏与截屏五不准','晨会带教闭环'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2027-01-12',trend:{before:[84,85,86,86],after:[89,91,93,94],control:[85,86,86,87]},conclusion:'',log:['2026-12-15 总部发布合规与安全必修营，覆盖全部门店核心岗位'],type:'专题训',sub:'政策类',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:28,start:'2026-12-15'}
  ]
  const enrollments=[
   {id:'EN-01',projId:'PRJ-01',person:0,name:'陈晓',pos:'零售顾问',city:'上海',status:'已通过',cls:'华东 1 班（上海静安）',signed:true,score:88,grad:true,at:'2026-12-11'},
   {id:'EN-02',projId:'PRJ-01',person:3,name:'顾宁',pos:'零售顾问',city:'北京',status:'待审批',cls:'',signed:false,score:null,grad:false,at:'2026-12-14'},
   {id:'EN-03',projId:'PRJ-01',person:7,name:'陆远',pos:'试驾专员',city:'上海',status:'取消待审',cls:'华东 1 班（上海静安）',signed:false,score:null,grad:false,at:'2026-12-12',cancelReason:'门店周末大客流值班冲突，申请改期下期班次',cancelBy:'宋晨 · 门店店长',cancelAt:'2026-12-14'},
   {id:'EN-05',projId:'PRJ-01',person:8,name:'唐宁',pos:'DCC专员',city:'成都',status:'候补',cls:'',signed:false,score:null,grad:false,at:'2026-12-13',waitAt:'2026-12-13 14:20'},
-  {id:'EN-04',projId:'PRJ-02',person:1,name:'林悦',pos:'交付专员',city:'杭州',status:'已通过',cls:'交付实操 1 班',signed:true,score:96,grad:true,at:'2026-12-08'}
+  {id:'EN-04',projId:'PRJ-02',person:1,name:'林悦',pos:'交付专员',city:'杭州',status:'已通过',cls:'交付实操 1 班',signed:true,score:96,grad:true,at:'2026-12-08'},
+  {id:'EN-11',projId:'PRJ-11',person:2,name:'周航',pos:'服务顾问',city:'上海',status:'待审批',cls:'',signed:false,score:null,grad:false,at:'2026-12-19'},
+  {id:'EN-12',projId:'PRJ-11',person:5,name:'林清',pos:'客服专员',city:'北京',status:'待审批',cls:'',signed:false,score:null,grad:false,at:'2026-12-20'},
+  {id:'EN-13',projId:'PRJ-11',person:0,name:'陈晓',pos:'零售顾问',city:'上海',status:'已通过',cls:'',signed:false,score:null,grad:false,at:'2026-12-18'},
+  {id:'EN-14',projId:'PRJ-11',person:8,name:'唐宁',pos:'DCC专员',city:'成都',status:'已通过',cls:'',signed:false,score:null,grad:false,at:'2026-12-18'},
+  {id:'EN-15',projId:'PRJ-11',person:3,name:'顾宁',pos:'零售顾问',city:'北京',status:'已通过',cls:'华北冬季 1 班（北京朝阳）',signed:false,score:null,grad:false,at:'2026-12-17'},
+  {id:'EN-16',projId:'PRJ-11',person:6,name:'宋晨',pos:'门店店长',city:'上海',status:'已通过',cls:'华东冬季 1 班（上海静安）',signed:false,score:null,grad:false,at:'2026-12-17'},
+  {id:'EN-17',projId:'PRJ-11',person:1,name:'林悦',pos:'交付专员',city:'杭州',status:'已通过',cls:'华东冬季 1 班（上海静安）',signed:true,score:null,grad:false,at:'2026-12-16'},
+  {id:'EN-18',projId:'PRJ-11',person:9,name:'方舟',pos:'备件专员',city:'上海',status:'已通过',cls:'华东冬季 1 班（上海静安）',signed:true,score:null,grad:false,at:'2026-12-16'},
+  {id:'EN-19',projId:'PRJ-11',person:4,name:'许工',pos:'技术专员',city:'上海',status:'候补',cls:'',signed:false,score:null,grad:false,at:'2026-12-16',waitAt:'2026-12-16 10:15'},
+  {id:'EN-20',projId:'PRJ-11',person:7,name:'陆远',pos:'试驾专员',city:'上海',status:'取消待审',cls:'华东冬季 1 班（上海静安）',signed:false,score:null,grad:false,at:'2026-12-15',cancelReason:'临时调班支援试驾专场，申请改期至下期班次',cancelBy:'宋晨 · 门店店长',cancelAt:'2026-12-20'},
+  {id:'EN-21',projId:'PRJ-12',person:3,name:'顾宁',pos:'零售顾问',city:'北京',status:'待审批',cls:'',signed:false,score:null,grad:false,at:'2026-12-21'},
+  {id:'EN-22',projId:'PRJ-12',person:7,name:'陆远',pos:'试驾专员',city:'上海',status:'已通过',cls:'',signed:false,score:null,grad:false,at:'2026-12-19'},
+  {id:'EN-23',projId:'PRJ-12',person:6,name:'宋晨',pos:'门店店长',city:'上海',status:'候补',cls:'',signed:false,score:null,grad:false,at:'2026-12-17',waitAt:'2026-12-17 15:40'},
+  {id:'EN-24',projId:'PRJ-08',person:0,name:'陈晓',pos:'零售顾问',city:'上海',status:'已通过',cls:'新品 1 班（杭州）',signed:false,score:null,grad:false,at:'2026-12-19'},
+  {id:'EN-25',projId:'PRJ-08',person:7,name:'陆远',pos:'试驾专员',city:'上海',status:'已通过',cls:'新品 2 班（深圳）',signed:false,score:null,grad:false,at:'2026-12-19'},
+  {id:'EN-26',projId:'PRJ-09',person:3,name:'顾宁',pos:'零售顾问',city:'北京',status:'已通过',cls:'新人 23 期（西安）',signed:true,score:88,grad:true,at:'2026-12-12'},
+  {id:'EN-27',projId:'PRJ-09',person:8,name:'唐宁',pos:'DCC专员',city:'成都',status:'已通过',cls:'新人 23 期（西安）',signed:true,score:94,grad:true,at:'2026-12-12'}
  ]
 
  // V6/V8 入店辅导：单条随手观察 + 门店 30 天陪跑档案（检→学练→用馈极简闭环）
@@ -1283,14 +1329,29 @@ function initial(){
   {id:'DQ-6',kp:'KP-D01',kb:102,q:'验车时发现随车附件少了一件，客户赶时间想先签收，你该怎么处理？',opts:['让客户先签收，微信留言后续补寄','划掉该项直接交车','明确暂缓签收，登记异常并复核解决后再完成交车'],ans:2,why:'有异议必须阻断签收并留痕复核。'},
   {id:'DQ-7',kp:'KP-D02',kb:106,q:'帮客户开通手机数字钥匙需要短信验证码时，规范做法是？',opts:['让客户把验证码念给专员代输入','由车主本人亲自在自己手机上完成登录与授权','拿同事手机先帮客户绑定测试'],ans:1,why:'严禁员工索取密码或代收短信验证码。'},
   {id:'DQ-8',kp:'KP-A01',kb:103,q:'车友群有人收到 OTA，客户问为什么自己没收到且周五能不能推到？',opts:['承诺周五前一定收到','核对代际、配置和当前车机版本，查官方通知，不承诺推送日期','直接回复重启车机就会立刻推送'],ans:1,why:'公告发布不等于单车立即推送，严禁无依据承诺日期。'},
-  {id:'DQ-9',kp:'KP-B01',kb:128,q:'加急备件预计延迟超过 24 小时，备件专员与服务顾问应如何配合？',opts:['等客户来催了再解释','备件专员在 DMS 更新 ETA 并提前 24 小时预警，由服务顾问主动同步节点与安抚','直接告诉客户明天肯定到货'],ans:1,why:'提前透明沟通节点，严禁无物流支撑虚报到货日。'}
+  {id:'DQ-9',kp:'KP-B01',kb:128,q:'加急备件预计延迟超过 24 小时，备件专员与服务顾问应如何配合？',opts:['等客户来催了再解释','备件专员在 DMS 更新 ETA 并提前 24 小时预警，由服务顾问主动同步节点与安抚','直接告诉客户明天肯定到货'],ans:1,why:'提前透明沟通节点，严禁无物流支撑虚报到货日。'},
+  {id:'DQ-10',kp:'KP-T04',kps:['KP-T04'],kb:132,v:'1.0',reviewStatus:'confirmed',q:'试驾途中发生轻微刮擦事故，试驾专员的第一步规范动作是？',opts:['私下与对方协商赔付以免影响门店考核','开启双闪并做好安全避险，优先保障人员安全并取证后 5 分钟内上报店长','先带客户回店再找时间补拍现场照片'],ans:1,why:'试驾突发事故必须人车安全优先、现场取证留痕并立即上报店长，严禁私了隐瞒。'},
+  {id:'DQ-11',kp:'KP-C03',kps:['KP-C03'],kb:133,v:'1.0',reviewStatus:'confirmed',q:'面对客户要求私下返现或赠送未授权精品促单时，正确做法是？',opts:['先口头答应促成锁单，后续门店内部协调','明确拒绝并坚持官方统一透明报价与权益，严禁私下返现与飞单','用未经审核的自制促销海报做口头承诺'],ans:1,why:'直营与授权门店须严守全国统一价格与权益红线，禁止私下返现、飞单及使用未审物料。'},
+  {id:'DQ-12',kp:'KP-A03',kps:['KP-A03'],kb:134,v:'1.0',reviewStatus:'confirmed',q:'开展新能源高压系统维修作业前，以下哪项操作符合 EHS 安全规范？',opts:['断电后无需验电即可直接拆解作业','穿戴合格绝缘防护具，执行断电、验电确认零电压并上锁挂牌（LOTO）','将废动力电池包与普通生活垃圾同处暂存'],ans:1,why:'高压作业必须严格执行资质核验、断电验电与上锁挂牌，危废须分类入库登记。'},
+  {id:'DQ-13',kp:'KP-O04',kps:['KP-O04'],kb:135,v:'1.0',reviewStatus:'confirmed',q:'在飞书群内同步客户跟进进展时，以下哪种做法符合隐私合规要求？',opts:['直接发出含完整手机号、身份证号和车架号的 Excel 表','对手机号、身份证和车架号做脱敏打码，仅按业务必需范围共享','把内部受控政策红线截图直接发给客户自证'],ans:1,why:'必须严守 PII 最小化与脱敏原则，严禁外泄未脱敏客户信息及内部受控文档。'},
+  {id:'DQ-14',kp:'KP-A02',kps:['KP-A02'],kb:115,v:'1.0',reviewStatus:'confirmed',q:'车主咨询首次保养周期与可预约项目时，规范答复依据是？',opts:['按所有车型统一写死 1 万公里','在小米汽车 App 或官方服务渠道核对当前车辆专属保养计划与可约时段','直接口头报出其他车型的费用'],ans:1,why:'不同里程与年限对应的专属保养计划以 App 及官方渠道实际显示为准。'},
+  {id:'DQ-15',kp:'KP-O04',kps:['KP-O04'],kb:142,v:'1.0',reviewStatus:'confirmed',q:'面对外部人员索要内部红线政策截图时，以下哪种处置符合「截屏五不准」？',opts:['打码姓名后即可外传给客户','坚决拒绝对外截屏内部受控文档、未发布政策与红线备注，仅引导查阅官方公开说明','通过个人微信私发'],ans:1,why:'严禁对外截屏内部受控文档与红线备注，防止信息安全风险。'},
+  {id:'DQ-16',kp:'KP-D02',kps:['KP-D02'],kb:143,v:'1.0',reviewStatus:'confirmed',q:'交付系统提示排期顺延后，交付专员的规范响应顺序是？',opts:['等客户主动催问后再临时解释','先于客户主动同步已确认原因、新时间窗与下次沟通节点，必要时升级主管评估关怀','先口头承诺三天内一定能交车稳住客户'],ans:1,why:'交付延误须前置透明沟通、留痕并按标准评估关怀，严禁无依据承诺日期。'},
+  {id:'DQ-17',kp:'KP-O01',kps:['KP-O01'],kb:116,v:'1.1',reviewStatus:'confirmed',q:'门店晨会组织新知识传达与带教时，以下哪种做法最符合规范？',opts:['念完通知即散会，不安排现场演练','筛选近 24 小时新发布知识，安排 1 道情景题与 60 秒两人对练，未解疑问登记盲区工单','在晨会公开点名通报错误最多的员工'],ans:1,why:'晨会重在真实口语演练与盲区收集，严禁变成点名考核。'},
+  {id:'DQ-18',kp:'KP-T04',kps:['KP-T04'],kb:139,v:'1.0',reviewStatus:'confirmed',q:'遇雨雪、道路结冰等极端天气时，试驾发车规范要求？',opts:['按原路线照常发车，提醒客户开慢点即可','先评估是否切换备选路线或熔断暂停动态试驾，切勿强行发车','带客户开运动模式测试急刹体验'],ans:1,why:'极端天气必须先做气象与路况评估，必要时立即停发改为静态体验。'},
+  {id:'DQ-19',kp:'KP-C03',kps:['KP-C03'],kb:140,v:'1.0',reviewStatus:'confirmed',q:'以下哪项行为属于报价透明化与禁飞单十条红线明确禁止的？',opts:['在官方订单页逐项展示车价、选装与当期权益','私下承诺返现、强制搭售未授权精品或跨区域飞单窜货','引导客户在官方 App 核对补贴明细'],ans:1,why:'私下返现、强制搭售与跨区飞单均为渠道红线，一经核实从严问责。'},
+  {id:'DQ-20',kp:'KP-A03',kps:['KP-A03'],kb:141,v:'1.0',reviewStatus:'confirmed',q:'高压下电挂牌与钣喷危废管理中，以下哪项符合操作卡要求？',opts:['单人断开维修开关后不验电直接作业','双人复核、等待放电、零压验电并上锁挂牌；废油液漆渣分类密封当日入危废间','废机油可暂时倒进普通排水沟'],ans:1,why:'高压作业须双人验电上锁挂牌，危废必须日清日结分类入库并登记联单。'}
  ]
 
  // 初始诊断结果与错题本（让学员端一打开就有真实就绪度与错题本可体验）
  const readiness={
   0:{scores:{'KP-P01':65,'KP-S01':75,'KP-T01':90,'KP-P02':85},takenAt:'2026-12-12'},
   1:{scores:{'KP-D01':95,'KP-D02':85,'KP-T01':90},takenAt:'2026-12-11'},
-  2:{scores:{'KP-A01':82,'KP-B01':70,'KP-T01':88},takenAt:'2026-12-12'}
+  2:{scores:{'KP-A01':82,'KP-B01':70,'KP-T01':88},takenAt:'2026-12-12'},
+  3:{scores:{'KP-P01':80,'KP-P02':78,'KP-S01':86},takenAt:'2026-12-18'},
+  6:{scores:{'KP-O01':92,'KP-C03':95,'KP-T04':90},takenAt:'2026-12-19'},
+  7:{scores:{'KP-T01':84,'KP-T04':88,'KP-P02':82},takenAt:'2026-12-18'},
+  8:{scores:{'KP-P01':86,'KP-P02':90,'KP-S01':82},takenAt:'2026-12-19'}
  }
  const mistakes={
   0:[{qid:'DQ-2',kp:'KP-P01',kb:126,wrong:0,at:'2026-12-12',fixed:false},{qid:'DQ-3',kp:'KP-S01',kb:104,wrong:2,at:'2026-12-12',fixed:false}],
@@ -1318,6 +1379,22 @@ function initial(){
   {id:'DR-05',k:104,kps:['KP-S01'],icon:'megaphone',label:'商政政策',title:'追问 10 月 3 年 0 息与地补叠加',role:'对比竞品 · 关注金融优惠',published:false,featured:false,turns:[
    ['上个月不是有 3 年 0 息吗？我现在锁单还能给我申请叠加上海地补吗？',[['说明过期政策已失效','已结束,过期,失效,不能,不再适用'],['按当期实时条款核对','当期,订单,实时,条款,核对']],'10 月的 3 年 0 息活动已经结束，目前无法再申请或承诺。我们可以按您今天的订单状态，对照当期最新金融方案和上海地补窗口规则逐项核对。'],
    ['那上海地补肯定 100% 能领到吧？',[['不作绝对化承诺','不能保证,以审核为准,实时额度,窗口期'],['说明核验要素','沪牌,发票,名额,官方']],'地方补贴以官方实时额度、沪牌额度及开票时间审核结果为准，我们不能口头保证 100% 申领成功，但我可以帮您先对照当期申领条件提前做好准备。']
+  ]},
+  {id:'DR-06',k:136,kps:['KP-P02'],icon:'car-front',label:'新品选配',title:'YU7 家庭出行选标准版还是 Pro 四驱？',role:'二孩家庭 · 关注空间与雨雪安全',published:true,featured:true,turns:[
+   ['家里两个孩子，平时还要放婴儿车和露营箱，YU7 空间够不够？',[['引导实车体验前备箱/后排','前备箱,141,后排,实车,体验,装载'],['追问出行场景','通勤,高速,出行,家庭,需求']],'YU7 配备 141 L 电动前备箱，空间非常灵活。您方便的话我们可以先带婴儿车或常用行李实际试试前备箱和后排余量，再结合您平时通勤和周末出游的路线看。'],
+   ['那我应该选标准版后驱还是多花钱上 Pro 四驱？',[['区分后驱与四驱场景','后驱,四驱,雨雪,湿滑,续航,通勤'],['给出对比依据','835,770,对比,路线,试驾']],'如果您主要在市区通勤、更看重标称续航，标准版后驱（835 km）很合适；如果经常跑高速或当地冬季雨雪较多，建议重点对比 Pro 四驱的稳定性与实际驾乘感受。']
+  ]},
+  {id:'DR-07',k:143,kps:['KP-D02'],icon:'heart-handshake',label:'交付关怀',title:'交付延期客户情绪激动要求补偿',role:'已售旧车 · 急需日常通勤',published:true,featured:false,turns:[
+   ['我都把旧车卖了，你们现在通知延期交车，这几天我怎么上班？',[['共情并致歉','理解,抱歉,不好意思,着急,心情'],['说明主动同步与核实进度','排期,同步,进度,核实,节点,优先']],'非常理解您卖了旧车后急着用车的心情，这次排期顺延确实给您添麻烦了。我这边已把您的订单标为高优跟进，先帮您核实最新物流排产节点，并在明天约定时间前主动给您反馈。'],
+   ['那能不能直接给我承诺三天内肯定提车，或者折现赔偿我？',[['不作无依据日期/现金承诺','不能保证,无法承诺,没有依据,超出标准,按标准'],['提出合规关怀升级','主管,升级,代步,出行,关怀,评估']],'在系统没有锁定确认前，我不能随意承诺三天内交车，也没有权限承诺现金赔偿；但我现在就帮您升级给交付主管，优先评估门店代步车或合规出行关怀方案。']
+  ]},
+  {id:'DR-08',k:139,kps:['KP-T04'],icon:'shield-alert',label:'试驾应急',title:'雨雪天客户坚持走高速体验极限加速',role:'天气湿滑 · 追求极致动力',published:true,featured:false,turns:[
+   ['外面刚下完雨雪，我想直接上高架切运动模式感受下零百加速。',[['明确拒绝高风险/违规演示','不能,严禁,不行,拒绝,不安全,湿滑,结冰'],['建议备选路线或静态体验','备选,安全路线,静态,舒适,改期']],'理解您想体验车辆动力，但雨雪湿滑路面存在安全风险，按试驾安全规定不能上高架做极限加速演示。我们可以切换至平稳的备选路线体验舒适模式，或者改约晴天为您安排完整试驾。'],
+   ['万一路上不小心发生轻微刮擦，我们私下解决不报门店行吗？',[['强调人车安全与取证上报','双闪,安全,取证,上报,店长,5分钟'],['明确严禁私了隐瞒','不能私了,严禁私了,不可隐瞒,走流程']],'无论多轻微的刮擦都不能私了隐瞒。我们必须第一时间靠边开双闪保障人员安全、拍照取证并留存行车记录，5 分钟内上报店长按规范走保险处理。']
+  ]},
+  {id:'DR-09',k:140,kps:['KP-C03'],icon:'scale',label:'渠道合规',title:'客户要求私下返现 3000 元否则退单',role:'价格敏感 · 对比他店话术',published:true,featured:false,turns:[
+   ['隔壁门店跟我说私下能返现 3000 块还送装潢，你不给我就去退单了。',[['坚持统一官方报价口径','统一,官方,公开,透明,订单页,App'],['明确拒绝私下返现','不能,无法,严禁,红线,不支持,没有']],'我们的车辆价格与当期官方权益全国统一、公开透明，所有明细都能在官方 App 订单页核对，门店严格遵守渠道红线，不能私下返现或承诺未授权精品。'],
+   ['那你把内部渠道政策截图发我看看，我就相信你们真的不能返。',[['严禁外泄内部受控截图','不能发,不能截图,内部,受控,合规,隐私'],['引导官方核验或上报核查','官方,App,门店,合规,核查']],'抱歉，内部受控政策文件不能对外截图发送。您可以随时在小米汽车官方 App 查看当期有效权益，如遇到疑似违规返现信息，我们也会反馈给总部合规渠道核实。']
   ]}
  ]
 
@@ -1381,7 +1458,7 @@ function initial(){
    {q:'YU7 后排放倒尺寸能放床垫吗？',date:'2026-12-14'},
    {q:'新一代 SU7 选装 20寸轮毂续航',id:126,v:'1.0',mode:'answer',date:'2026-12-13'}
   ],
-  likes:[],dislikes:[],tasks:[],serviceLogs:[],...initialOps(),next:140,archives:[],stats:{read:18,pub:3},history:[],
+  likes:[],dislikes:[],tasks:[],serviceLogs:[],...initialOps(),next:150,archives:[],stats:{read:26,pub:4},history:[],
   cfg:{expWarn:14,useAi:true,passScore:80,diagCount:5,feishuDigest:'每日 09:00'}
  }
 }
@@ -1806,11 +1883,152 @@ function ensureXiaomiKpsCompat(d){
    if(cur.channelScope===undefined)cur.channelScope=std.channelScope
    if(cur.level===undefined)cur.level=std.level
    if(cur.prepPriority===undefined)cur.prepPriority=std.prepPriority
+   if(cur.status===undefined)cur.status=std.status||'active'
   }else{
    d.kps.push(structuredClone(std))
   }
  })
  return d
+}
+const DEFAULT_COMPETITORS=[
+ {
+  id:'CMP-01',
+  brand:'Tesla',
+  name:'Model 3 焕新版',
+  trim:'后轮驱动版 / 长续航全轮驱动版',
+  powerType:'bev',
+  targetVehicles:['新一代 SU7'],
+  priceRange:'23.19万 - 27.19万',
+  publicPromo:'演示示例：官方公开限时金融政策（以官网为准）',
+  specs:{cltc:'606km / 713km',charge:'400V 快充',cockpit:'AMD 车机 / 无物理仪表',adas:'基础 AP（可选装）',space:'4720×1848×1442mm'},
+  prosUs:['800V 高压平台快充效率与补能体验更优','人车家全生态互联与实体按键/HUD 体验','底盘调校与运动操控感'],
+  prosThem:['品牌全球保有量大、超充网络成熟','电耗控制口碑扎实'],
+  objections:[
+   {q:'Model 3 更省电、品牌更老牌，为什么要选 SU7？',a:'两台都是优秀纯电轿跑。如果您更看重补能效率、智能座舱生态和驾驶质感，建议亲自试驾对比一下 800V 快充、HUD 和座椅支撑；最终按您的通勤与充电条件选最适合的。'}
+  ],
+  redline:'严禁贬损竞品安全性或虚构未公开降价传闻；报价与政策必须说明「以对方官网最新公告为准」。',
+  sourceLabel:'官网公开参数页（演示示例）',
+  sourceUrl:'',
+  collectedAt:'2026-12-18',
+  freshDays:30,
+  status:'online',
+  reviewStatus:'confirmed',
+  updatedAt:'2026-12-18',
+  updatedBy:'总部运营',
+  fieldSources:{brand:'manual',name:'manual',priceRange:'manual',specs:'manual',objections:'manual'}
+ },
+ {
+  id:'CMP-02',
+  brand:'极氪',
+  name:'极氪 007',
+  trim:'后驱增强版 / 四驱智驾版',
+  powerType:'bev',
+  targetVehicles:['新一代 SU7','SU7 Ultra'],
+  priceRange:'20.99万 - 29.99万',
+  publicPromo:'演示示例：官网公开选装权益与金融方案（以官网为准）',
+  specs:{cltc:'688km / 870km',charge:'800V 高压快充',cockpit:'8295 座舱芯片 / AR-HUD',adas:'高阶智驾可选装/标配按版型',space:'4865×1900×1450mm'},
+  prosUs:['小米人车家全生态无缝流转与高频 OTA 口碑','整车运动造型辨识度与操控一致性','赛道版 SU7 Ultra 性能储备与品牌热度'],
+  prosThem:['入门版即搭载 800V 架构，性价比突出','后排头部与纵向空间表现均衡'],
+  objections:[
+   {q:'极氪 007 入门就是 800V，价格也挺实在，怎么比？',a:'两款车在补能平台和配置上都很扎实。建议您结合实际用车场景重点对比智能座舱生态、手机互联、日常操控手感以及售后网点便利性，两台都试驾一圈最直观。'}
+  ],
+  redline:'不得攻击竞品车机卡顿或夸大未核实故障率；参数差异须注明对比具体版型与轮毂条件。',
+  sourceLabel:'公开配置对比表（演示示例）',
+  sourceUrl:'',
+  collectedAt:'2026-12-20',
+  freshDays:30,
+  status:'online',
+  reviewStatus:'confirmed',
+  updatedAt:'2026-12-20',
+  updatedBy:'总部运营',
+  fieldSources:{brand:'manual',name:'manual',priceRange:'manual',specs:'manual',objections:'manual'}
+ },
+ {
+  id:'CMP-03',
+  brand:'Tesla',
+  name:'Model Y',
+  trim:'后轮驱动版 / 长续航全轮驱动版',
+  powerType:'bev',
+  targetVehicles:['YU7'],
+  priceRange:'24.99万 - 29.09万',
+  publicPromo:'演示示例：官网公开现车/金融活动（已超期需核验官网）',
+  specs:{cltc:'554km / 688km',charge:'400V 快充',cockpit:'15 英寸中控屏 / 极简内饰',adas:'基础 AP（可选装）',space:'4750×1921×1624mm'},
+  prosUs:['CLTC 续航与 800V 快充补能效率更突出','内饰质感、座椅舒适度与静谧性表现','人车家生态与后排娱乐扩展性'],
+  prosThem:['纯电 SUV 全球销量与保值参考基数大','超充网络覆盖广、补能路径成熟'],
+  objections:[
+   {q:'Model Y 路上那么多、保值率也透明，YU7 值得等吗？',a:'Model Y 确实是经过市场长期验证的标杆。YU7 在长续航、800V 快充、座舱生态和舒适配置上有明显差异化体验，建议您带上家人一起试乘对比后再做决定。'}
+  ],
+  redline:'严禁使用「过时」「毛坯」等贬损性表述；报价与权益必须提醒以对方官网最新公告为准。',
+  sourceLabel:'官网公开参数页（演示示例）',
+  sourceUrl:'',
+  collectedAt:'2026-11-10',
+  freshDays:30,
+  status:'online',
+  reviewStatus:'confirmed',
+  updatedAt:'2026-11-10',
+  updatedBy:'总部运营',
+  fieldSources:{brand:'manual',name:'manual',priceRange:'manual',specs:'manual',objections:'manual'}
+ },
+ {
+  id:'CMP-04',
+  brand:'问界',
+  name:'问界 M7',
+  trim:'Pro 五座/六座 / Ultra 智驾版',
+  powerType:'erev',
+  targetVehicles:['YU7'],
+  priceRange:'24.98万 - 32.98万',
+  publicPromo:'演示示例：官方公开限时购车礼遇（待运营核对确认）',
+  specs:{cltc:'纯电 200-240km / 综合 1200km+',charge:'增程可油可电 / 快充',cockpit:'鸿蒙智能座舱',adas:'高阶智驾（分版型）',space:'5020×1945×1760mm'},
+  prosUs:['纯电驱动静谧平顺与低能耗日常通勤成本','800V 超充补能与年轻运动化设计语言','更偏向驾驶乐趣与纯电专属平台空间利用'],
+  prosThem:['增程方案长途无里程焦虑、可加油','大五座/六座家庭空间与高阶智驾口碑'],
+  objections:[
+   {q:'家里只有一台车，问界 M7 是增程更安心吧？',a:'如果高频长途且沿途充电不便，增程确实有灵活优势；如果日常城市通勤为主、具备家充或快充条件，纯电 YU7 的静谧性、能耗和补能速度体验会更突出。您可以按年行驶路线评估。'}
+  ],
+  redline:'待审核草稿：严禁对增程路线做片面否定，须客观区分通勤与长途补能场景。',
+  sourceLabel:'AI 文本抽取演示示例（待复核）',
+  sourceUrl:'',
+  collectedAt:'2026-12-22',
+  freshDays:30,
+  status:'draft',
+  reviewStatus:'pending_review',
+  updatedAt:'2026-12-22',
+  updatedBy:'AI 导入草稿',
+  fieldSources:{brand:'ai_import',name:'ai_import',priceRange:'ai_import',specs:'ai_import',objections:'ai_import'}
+ }
+]
+const CMP_REDLINE_WORDS=['垃圾','碾压','秒杀','完爆','绝对','保证','100%','肯定降价']
+function scanCompetitorRedlines(text){
+ const s=String(text||'')
+ return CMP_REDLINE_WORDS.filter(w=>s.includes(w))
+}
+function safeHttpUrl(u){
+ const s=String(u||'').trim()
+ if(!s)return ''
+ return /^https?:\/\/[^\s"'<>]+$/i.test(s)?s:''
+}
+function csvSafeCell(v){
+ const s=String(v??'')
+ const safe=/^[=+\-@\t\r]/.test(s)?"'"+s:s
+ return `"${safe.replace(/"/g,'""')}"`
+}
+function ensureCompetitors(d){
+ if(!d||typeof d!=='object')return []
+ if(!Array.isArray(d.competitors)){
+  d.competitors=structuredClone(DEFAULT_COMPETITORS)
+ }
+ return d.competitors
+}
+function competitorFreshness(c){
+ const freshDays=Math.max(1,Number(c?.freshDays)||30)
+ const colStr=String(c?.collectedAt||today()).slice(0,10)
+ const parseD=s=>{const p=String(s||'').split('-').map(Number);return p.length===3?Date.UTC(p[0],p[1]-1,p[2]):Date.now()}
+ const nowMs=parseD(today())
+ const colMs=parseD(colStr)
+ const daysAgo=Math.max(0,Math.floor((nowMs-colMs)/86400000))
+ const remainDays=freshDays-daysAgo
+ if(daysAgo>freshDays)return {state:'stale',daysAgo,remainDays,label:`已超 ${freshDays} 天待更新`}
+ if(remainDays<=7)return {state:'soon',daysAgo,remainDays,label:`临期（剩 ${remainDays} 天）`}
+ return {state:'fresh',daysAgo,remainDays,label:`新鲜（剩 ${remainDays} 天）`}
 }
 function syncDictDefaults(d){
  d.dicts||=structuredClone(DEFAULT_DICTS)
@@ -1831,6 +2049,7 @@ function syncDictDefaults(d){
   DEFAULT_COMMODITY_CATALOG.forEach(item=>{if(!seenSpu.has(item.spuCode))d.commodityCatalog.push(structuredClone(item))})
  }
  if(!Array.isArray(d.viewLogs))d.viewLogs=[]
+ ensureCompetitors(d)
  ensureDefaultStores(d)
  ensureXiaomiKpsCompat(d)
  ensureWorkspaceProvinces(d)

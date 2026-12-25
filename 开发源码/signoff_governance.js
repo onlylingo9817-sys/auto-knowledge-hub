@@ -440,10 +440,11 @@ function addTopic(f){
  save();closeModal();render(true);toast('已加入课题池')
 }
 function ticketToTopic(id){
+ if(!isHQ())return toast('仅总部运营可转课题')
  const t=db.tickets.find(x=>x.id==id)
  if(!t)return
  const tpId='TP-'+String(db.topicsPool.length+1).padStart(2,'0')
- db.topicsPool.unshift({id:tpId,title:t.msg.slice(0,36),src:'一线'+t.kind+' #'+t.id,kp:doc(t.doc)?.kps?.[0]||'KP-P01',positions:[t.pos||'零售顾问'],metric:'一线命中率与掌握度 ≥ 90%',priority:t.kind=='合规风险举报'?'高':'中',flow:'待评估',projectId:'',note:t.msg,date:today()})
+ db.topicsPool.unshift({id:tpId,title:t.msg.slice(0,36),src:'一线'+t.kind+' #'+t.id,kp:doc(t.doc)?.kps?.[0]||'',positions:[t.pos||'零售顾问'],metric:'一线命中率与掌握度 ≥ 90%',priority:t.kind=='合规风险举报'?'高':'中',flow:'待评估',projectId:'',note:t.msg,date:today()})
  t.state='处理中';t.response='已转入课题池 '+tpId+' 评估立项'
  if(typeof syncTicketTaskStatus==='function')syncTicketTaskStatus(id,'in_progress')
  save();nav('topics',{},true);toast('已转入培训课题池 '+tpId)

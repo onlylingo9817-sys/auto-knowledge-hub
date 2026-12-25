@@ -5764,6 +5764,643 @@ async function run() {
     fail('XM-B3', 'Batch 3 统一组织范围选择器与收尾改造验收', e.message);
   }
 
+  // KP-LINK: 知识点（KP）链路 5 项克制精修专项验收
+  try {
+    const klErrBase = errors.length;
+    const klCheck = await page.evaluate(() => {
+      switchActor('hq');
+      // 1. 4 个红线 KP（T04/C03/A03/O04）均已具备知识 + confirmed 考题，0 个空红线 KP
+      const targetRed = ['KP-T04', 'KP-C03', 'KP-A03', 'KP-O04'];
+      const redAssets = targetRed.map(id => {
+        const a = kpAssets(id);
+        const confQs = (a.qs || []).filter(q => q.reviewStatus !== 'pending');
+        return { id, docs: a.docs.length, confQs: confQs.length };
+      });
+      const allRedlineKps = db.kps.filter(k => k.level === 'redline');
+      const emptyRedlineKps = allRedlineKps.filter(k => {
+        const a = kpAssets(k.id);
+        return !a.docs.length || !(a.qs || []).some(q => q.reviewStatus !== 'pending');
+      }).map(k => k.id);
+
+      // 2. 规划中 KP status:'planned'，备料完整率分母排除 planned 并展示规划中数量
+      const plannedKps = db.kps.filter(k => k.status === 'planned');
+      const activeKps = db.kps.filter(k => k.status !== 'planned');
+      nav('trainHome', { thMain: 'home', thSub: 'overview' });
+      const ovTxt = document.querySelector('main')?.innerText || '';
+      const hasPlannedNote = ovTxt.includes(`另有 ${plannedKps.length} 个规划中`);
+      const activeComplete = activeKps.filter(k => kpAssets(k.id).missing.length === 0).length;
+      const expectedRate = Math.round(100 * activeComplete / Math.max(1, activeKps.length));
+      const hasRateText = ovTxt.includes(`${expectedRate}%`) && ovTxt.includes(`${activeComplete} / ${activeKps.length}`);
+      // 校验健康度表格「课程/项目」口径与 kpAssets 一致
+      const s01Assets = kpAssets('KP-S01');
+      const s01ExpectedTotal = s01Assets.cls.length + s01Assets.prjs.length;
+      const s01Row = [...document.querySelectorAll('table.cms-table tbody tr')].find(tr => tr.innerText.includes('KP-S01'));
+      const s01CourseCell = s01Row ? s01Row.querySelectorAll('td')[2]?.innerText.trim() || '' : '';
+      const courseHeaderOk = [...document.querySelectorAll('table.cms-table thead th')].some(th => th.innerText.includes('课程/项目'));
+
+      // 3. ticketToTopic 对 doc:0 盲区工单生成 kp === ''，不兜底 'KP-P01'
+      const prevTopicsLen = db.topicsPool.length;
+      const blindTicket = { id: 9901, doc: 0, v: '', kind: '搜问盲区', msg: '盲区测试：某新功能充电口盖板操作', by: '测试门店', pos: '零售顾问', region: '上海', hits: 1, state: '待受理', date: today() };
+      db.tickets.push(blindTicket);
+      ticketToTopic(9901);
+      const createdTopic = db.topicsPool[0];
+      const blindKpOk = db.topicsPool.length === prevTopicsLen + 1 && createdTopic.kp === '';
+      nav('topics');
+      const topicsTxt = document.querySelector('main')?.innerText || '';
+      const hasPendingAttrBadge = topicsTxt.includes('待归因 KP');
+      // 清理临时盲区工单和课题
+      db.topicsPool = db.topicsPool.filter(t => t.id !== createdTopic.id);
+      db.tickets = db.tickets.filter(t => t.id !== 9901);
+
+      // 4. enrollmentChange('grade') 达标线统一 & 回写全部 p.kps
+      const pTest = db.projects.find(p => p.id === 'PRJ-01');
+      const prevProjSnap = structuredClone(pTest);
+      const prevLogLen = db.attemptLog.length;
+      const prevRdySnap = structuredClone(db.readiness);
+      const prevEnrollSnap = structuredClone(db.enrollments);
+      pTest.status = '进行中';
+      pTest.start = '2026-12-01';
+      pTest.due = '2026-12-31';
+      pTest.hasOffline = true;
+      pTest.classPub = true;
+      pTest.classes = ['华东 1 班（上海静安）'];
+      pTest.nodeConfig = { ...(pTest.nodeConfig || {}), passScore: 86 };
+      const tempEnId = 'EN-KPLINK';
+      db.enrollments.push({ id: tempEnId, projId: 'PRJ-01', person: 9, name: '方舟', pos: '备件专员', city: '上海', status: '已通过', cls: '华东 1 班（上海静安）', signed: true, score: null, grad: false, at: today() });
+      const gradeRes = enrollmentChange(tempEnId, 'grade', '85');
+      const tempEn = db.enrollments.find(e => e.id === tempEnId);
+      const newGradeLogs = db.attemptLog.slice(prevLogLen);
+      const gradeOk = tempEn.score === 85 && tempEn.grad === false &&
+        newGradeLogs.length === pTest.kps.length &&
+        pTest.kps.every(kid => newGradeLogs.some(l => l.kp === kid && l.threshold === 86 && l.passed === false)) &&
+        pTest.kps.every(kid => db.readiness[9]?.scores?.[kid] === 85);
+      const gradeDbg = { score: tempEn.score, grad: tempEn.grad, logs: newGradeLogs.map(l => ({ kp: l.kp, th: l.threshold, passed: l.passed })), rdy9: db.readiness[9]?.scores, allowed: enrollmentAllowed(tempEn, pTest, 'grade'), gradeRes: !!gradeRes, kps: pTest.kps };
+      // 恢复
+      db.attemptLog.length = prevLogLen;
+      db.readiness = prevRdySnap;
+      db.enrollments = prevEnrollSnap;
+      Object.assign(pTest, prevProjSnap);
+
+      // 5. submitCoach 多 KP 剧本全量写 attemptLog(practice:true) 且不污染 readiness
+      const prevCoachLen = db.coaching.length;
+      const prevLogLen2 = db.attemptLog.length;
+      const prevRdySnap2 = structuredClone(db.readiness);
+      const prevFieldSnap = structuredClone(db.fieldScores);
+      const prevSessions = structuredClone(db.sessions || {});
+      const tempDrillId = 'DR-KPLINK';
+      const curP = db.person;
+      const doc101v = doc(101).v;
+      db.drills.push({
+        id: tempDrillId, k: 101, v: doc101v, kps: ['KP-P01', 'KP-T04'], icon: 'shield-check', label: '测试', title: '多KP演练测试', role: '测试', published: true,
+        turns: [['客户提问', [['关键点', '测试,安全']], '示范答复']]
+      });
+      const sessId = curP + '-' + tempDrillId;
+      db.sessions = { ...(db.sessions || {}), [sessId]: { drillId: tempDrillId, person: curP, v: doc101v, answers: [] } };
+      view.drillId = tempDrillId; view.session = sessId;
+      const beforeRdyCur = JSON.stringify(db.readiness[curP]);
+      submitCoach({ message: '我先确认测试安全并按流程处理' });
+      const newCoachLogs = db.attemptLog.slice(prevLogLen2);
+      const coachOk = newCoachLogs.length === 2 &&
+        ['KP-P01', 'KP-T04'].every(kid => newCoachLogs.some(l => l.practice === true && l.kp === kid && l.threshold === (db.kps.find(k => k.id === kid)?.passScore))) &&
+        JSON.stringify(db.readiness[curP]) === beforeRdyCur;
+      const coachDbg = { curP, len: newCoachLogs.length, logs: newCoachLogs, rdySame: JSON.stringify(db.readiness[curP]) === beforeRdyCur, avail: availableCase(drillById(tempDrillId)) };
+      // 恢复
+      closeModal();
+      db.drills = db.drills.filter(d => d.id !== tempDrillId);
+      db.coaching.length = prevCoachLen;
+      db.attemptLog.length = prevLogLen2;
+      db.readiness = prevRdySnap2;
+      db.fieldScores = prevFieldSnap;
+      db.sessions = prevSessions;
+
+      // 6. 新建项目选空 KP 出现非阻塞黄色提示
+      nav('projects');
+      initProjectForm({ name: '空KP提示测试' });
+      pfDraft.kps = ['KP-P04'];
+      view.p = 'projectForm'; render(true);
+      const emptyKpWarnTxt = document.querySelector('.pf-empty-kp-warn')?.innerText || '';
+      const hasEmptyKpWarn = emptyKpWarnTxt.includes('KP-P04') && emptyKpWarnTxt.includes('暂无已入库考题');
+      pfDraft = null;
+
+      // 7. stats(按知识点) 3 个快捷筛选、无假兜底分（空值显示 —）、角色隔离、去备料跳转
+      nav('stats', { statSub: 'kp', statKpFilter: 'active', stKpPg: 1 });
+      const kpFilterChips = [...document.querySelectorAll('.stat-kp-filters [data-a="statKpFilter"]')].map(b => b.textContent.trim());
+      const kpDashCount = [...document.querySelectorAll('.stat-kp-table tbody tr td')].filter(td => td.innerText.trim() === '—').length;
+      const kpTableRows = document.querySelectorAll('.stat-kp-table tbody tr').length;
+      const hasGoPrepBtn = !!document.querySelector('.stat-kp-table [data-a="openKp"]');
+      // 测试「有需求缺备料」与「最薄弱 Top」切换
+      view.statKpFilter = 'weak'; render(true);
+      const weakRows = document.querySelectorAll('.stat-kp-table tbody tr').length;
+      view.statKpFilter = 'need_gap'; render(true);
+      const needGapRows = document.querySelectorAll('.stat-kp-table tbody tr').length;
+      // 权限隔离：tech / support 不泄个人姓名；sales 不可进 stats
+      const staffNames = people.filter(p => !['总部运营', '区域培训老师'].includes(p[1])).map(p => p[0]);
+      switchActor('tech'); nav('stats', { statSub: 'kp', statKpFilter: 'active' });
+      const techMain = document.querySelector('main')?.innerText || '';
+      const techLeaked = staffNames.filter(n => techMain.includes(n));
+      const techHasKp = document.querySelectorAll('.stat-kp-table tbody tr').length > 0;
+      switchActor('support'); nav('stats', { statSub: 'kp', statKpFilter: 'active' });
+      const supMain = document.querySelector('main')?.innerText || '';
+      const supLeaked = staffNames.filter(n => supMain.includes(n));
+      switchActor('sales'); nav('stats', { statSub: 'kp' });
+      const salesBlocked = view.p === 'home';
+      switchActor('hq');
+
+      // 点击「去备料 ↗」直达对应 KP
+      nav('stats', { statSub: 'kp', statKpFilter: 'active', stKpPg: 1 });
+      const firstGoBtn = document.querySelector('.stat-kp-table [data-a="openKp"]');
+      const targetKpId = firstGoBtn?.dataset?.v || '';
+      firstGoBtn?.click();
+      const jumpedOk = view.p === 'kp' && view.kpId === targetKpId;
+
+      // 8. 阻断项 1 回归：待归因课题(kp==='')立项/补QA引导补选KP，initProjectForm/submitProjectForm 过滤/拦截空 KP
+      const unattrTp = { id: 'TP-KPLINK-EMPTY', title: '待归因测试课题', src: '盲区', kp: '', positions: ['零售顾问'], metric: '达标率>=90%', priority: '中', flow: '待评估', projectId: '', note: '测试', date: today() };
+      db.topicsPool.unshift(unattrTp);
+      const adoptBtnEl = document.createElement('button');
+      adoptBtnEl.dataset.a = 'topicAdopt'; adoptBtnEl.dataset.v = unattrTp.id;
+      handle('topicAdopt', unattrTp.id, adoptBtnEl, unattrTp.id);
+      const adoptOpenedAssign = !!document.querySelector('form[data-f="saveTopicKp"]') && view.p !== 'projectForm';
+      closeModal();
+      const qaBtnEl = document.createElement('button');
+      qaBtnEl.dataset.a = 'topicToQa'; qaBtnEl.dataset.v = unattrTp.id;
+      handle('topicToQa', unattrTp.id, qaBtnEl, unattrTp.id);
+      const qaOpenedAssign = !!document.querySelector('form[data-f="saveTopicKp"]') && view.p !== 'edit';
+      closeModal();
+      db.topicsPool = db.topicsPool.filter(t => t.id !== unattrTp.id);
+      // 强行传入 kps:['']
+      initProjectForm({ name: '空KP过滤测试', kps: [''] });
+      const initFilteredOk = !pfDraft.kps.includes('') && pfDraft.kps.length > 0 && db.kps.some(x => x.id === pfDraft.kps[0]);
+      pfDraft.kps = [''];
+      const prevProjLen = db.projects.length;
+      submitProjectForm();
+      const submitBlockedEmptyKp = db.projects.length === prevProjLen;
+      pfDraft = null;
+      const blocker1Ok = adoptOpenedAssign && qaOpenedAssign && initFilteredOk && submitBlockedEmptyKp;
+
+      // 9. 阻断项 2 回归：manager/regional/sales 全拦且零写入，tech/support 仍可维护 KP
+      const kpOrigName = db.kps.find(k => k.id === 'KP-P01')?.name;
+      const kpOrigLen = db.kps.length;
+      const tpOrigLen = db.topicsPool.length;
+      const roleGuardRes = {};
+      for (const r of ['manager', 'regional', 'sales']) {
+        switchActor(r);
+        const gEdit = guardAction('editKpModal', 'KP-P01') || guardAction('editKpSubModal', 'KP-P01') || guardAction('saveEditKp', 'KP-P01');
+        const gNew = guardAction('newKpModal') || guardAction('addKp') || guardAction('ticketToTopic', 3);
+        saveEditKp({ id: 'KP-P01', name: '越权篡改-' + r, domain: '产品与人车家生态', owner: '产品营销部', passScore: 10, subPoints: '' });
+        addKp({ name: '越权新增-' + r, domain: '产品与人车家生态', owner: '产品营销部', passScore: 10, subPoints: '' });
+        ticketToTopic(3);
+        roleGuardRes[r] = { blockedGuard: !gEdit && !gNew, noWrite: db.kps.find(k => k.id === 'KP-P01')?.name === kpOrigName && db.kps.length === kpOrigLen && db.topicsPool.length === tpOrigLen };
+      }
+      // tech / support 仍满足 isOwner() 可维护 KP，但不能 newKpModal/addKp/ticketToTopic
+      const ownerOk = {};
+      for (const r of ['tech', 'support']) {
+        switchActor(r);
+        ownerOk[r] = { canEditKp: guardAction('editKpModal', 'KP-P01') && guardAction('saveEditKp', 'KP-P01'), blockedHq: !guardAction('newKpModal') && !guardAction('addKp') && !guardAction('ticketToTopic', 3) };
+      }
+      switchActor('hq');
+      const blocker2Ok = ['manager', 'regional', 'sales'].every(r => roleGuardRes[r].blockedGuard && roleGuardRes[r].noWrite) &&
+        ['tech', 'support'].every(r => ownerOk[r].canEditKp && ownerOk[r].blockedHq);
+
+      return {
+        redAssets, emptyRedlineKps, plannedCount: plannedKps.length, activeCount: activeKps.length,
+        hasPlannedNote, hasRateText, expectedRate, s01ExpectedTotal, s01CourseCell, courseHeaderOk,
+        blindKpOk, hasPendingAttrBadge, gradeOk, gradeDbg, coachOk, coachDbg, hasEmptyKpWarn,
+        kpFilterChips, kpDashCount, kpTableRows, hasGoPrepBtn, weakRows, needGapRows,
+        techLeaked, techHasKp, supLeaked, salesBlocked, jumpedOk, targetKpId,
+        blocker1Ok, adoptOpenedAssign, qaOpenedAssign, initFilteredOk, submitBlockedEmptyKp,
+        blocker2Ok, roleGuardRes, ownerOk
+      };
+    });
+
+    assert(klCheck.redAssets.every(x => x.docs >= 1 && x.confQs >= 1) && klCheck.emptyRedlineKps.length === 0, `4 个红线 KP 必须均具备知识+已入库考题：${JSON.stringify({ redAssets: klCheck.redAssets, empty: klCheck.emptyRedlineKps })}`);
+    assert(klCheck.plannedCount === 18 && klCheck.activeCount === 14 && klCheck.hasPlannedNote && klCheck.hasRateText, `规划中 KP 与备料完整率口径异常：${JSON.stringify({ planned: klCheck.plannedCount, active: klCheck.activeCount, note: klCheck.hasPlannedNote, rate: klCheck.hasRateText, expected: klCheck.expectedRate })}`);
+    assert(klCheck.courseHeaderOk && klCheck.s01CourseCell.startsWith(String(klCheck.s01ExpectedTotal)), `健康度表课程/项目口径与 kpAssets 不一致：${JSON.stringify({ header: klCheck.courseHeaderOk, cell: klCheck.s01CourseCell, expected: klCheck.s01ExpectedTotal })}`);
+    assert(klCheck.blindKpOk && klCheck.hasPendingAttrBadge, `ticketToTopic 盲区工单 KP 归因异常：${JSON.stringify({ blindKpOk: klCheck.blindKpOk, badge: klCheck.hasPendingAttrBadge })}`);
+    assert(klCheck.gradeOk, `enrollmentChange(grade) 达标线未统一或未回写全部 p.kps: ${JSON.stringify(klCheck.gradeDbg)}`);
+    assert(klCheck.coachOk, `submitCoach 多 KP 剧本未全量写 attemptLog(practice:true) 或污染了 readiness: ${JSON.stringify(klCheck.coachDbg)}`);
+    assert(klCheck.hasEmptyKpWarn, '新建项目选空 KP 未出现非阻塞黄色提示');
+    assert(JSON.stringify(klCheck.kpFilterChips) === JSON.stringify(['全部活跃知识点', '最薄弱 Top', '有需求缺备料']) && klCheck.kpDashCount > 0 && klCheck.kpTableRows > 0 && klCheck.hasGoPrepBtn && klCheck.weakRows > 0, `stats(按知识点) 筛选/空值显示/按钮异常：${JSON.stringify({ chips: klCheck.kpFilterChips, dash: klCheck.kpDashCount, rows: klCheck.kpTableRows, weak: klCheck.weakRows })}`);
+    assert(klCheck.techHasKp && klCheck.techLeaked.length === 0 && klCheck.supLeaked.length === 0 && klCheck.salesBlocked, `stats(按知识点) 权限隔离异常：${JSON.stringify({ techHasKp: klCheck.techHasKp, techLeaked: klCheck.techLeaked, supLeaked: klCheck.supLeaked, salesBlocked: klCheck.salesBlocked })}`);
+    assert(klCheck.jumpedOk, `去备料 ↗ 跳转 KP 失败：${klCheck.targetKpId}`);
+    assert(klCheck.blocker1Ok, `阻断项 1 待归因课题空 KP 回归未修复：${JSON.stringify({ adopt: klCheck.adoptOpenedAssign, qa: klCheck.qaOpenedAssign, init: klCheck.initFilteredOk, submit: klCheck.submitBlockedEmptyKp })}`);
+    assert(klCheck.blocker2Ok, `阻断项 2 action/函数级权限防线异常：${JSON.stringify({ roleGuardRes: klCheck.roleGuardRes, ownerOk: klCheck.ownerOk })}`);
+
+    // 三视口验收：kp / stats(按知识点) / editKpModal
+    const vps = [
+      { w: 1440, h: 900, split: false, label: '1440x900' },
+      { w: 1280, h: 800, split: true, label: '1280x800+split' },
+      { w: 390, h: 844, split: false, label: '390x844' }
+    ];
+    for (const vp of vps) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      for (const mode of ['kp', 'stats_kp', 'edit_kp']) {
+        await page.evaluate(({ s, m }) => {
+          closeModal();
+          splitPhone = s;
+          document.body.classList.toggle('split-open', s);
+          switchActor('hq');
+          if (m === 'kp') nav('kp', { kpId: 'KP-T04', kpTab: 'docs' });
+          else if (m === 'stats_kp') nav('stats', { statSub: 'kp', statKpFilter: 'active', stKpPg: 1 });
+          else { nav('kp', { kpId: 'KP-T04', kpTab: 'docs' }); editKpModal('KP-T04'); }
+        }, { s: vp.split, m: mode });
+        await page.waitForTimeout(80);
+        const ov = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert(ov <= 1, `KP-LINK ${mode} 在 ${vp.label} 出现水平溢出：${ov}px`);
+      }
+    }
+    await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert(errors.length === klErrBase, `KP-LINK 期间出现控制台/页面报错：${errors.slice(klErrBase).join(' | ')}`);
+    pass('KP-LINK', '知识点链路 5 项克制精修（4 红线 KP 闭环/planned 口径/盲区归因/多 KP 达标线统一/stats 按知识点 + 三视口零溢出）', `active=${klCheck.activeCount}, planned=${klCheck.plannedCount}, rate=${klCheck.expectedRate}%`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); pfDraft = null; splitPhone = false; document.body.classList.remove('split-open'); try { switchActor('hq'); } catch (_) {} nav('home'); }).catch(() => {});
+    fail('KP-LINK', '知识点链路 5 项克制精修专项验收', e.message);
+  }
+
+  // CMP-BENCH: 车型库轻量「竞品对标」（AI 一键导入 + 运营二次确认 + 应对话术与保鲜期）
+  try {
+    const cmpErrBase = errors.length;
+    const initCheck = await page.evaluate(() => {
+      switchActor('hq');
+      syncDictDefaults(db);
+      const vehNames = (db.vehicles || []).map(v => v.name);
+      const catNames = (DEFAULT_COMMODITY_CATALOG || []).map(v => v.name);
+      const comps = allCompetitors();
+      const cmp03 = comps.find(c => c.id === 'CMP-03');
+      const cmp04 = comps.find(c => c.id === 'CMP-04');
+      const mixed = comps.some(c => vehNames.includes(c.name) || catNames.includes(c.name));
+      return {
+        count: comps.length,
+        mixed,
+        ids: comps.map(c => c.id),
+        cmp03State: cmp03 ? competitorFreshness(cmp03).state : '',
+        cmp04Draft: cmp04 ? (cmp04.status === 'draft' && cmp04.reviewStatus === 'pending_review') : false,
+        vehCount: vehNames.length
+      };
+    });
+    assert(!initCheck.mixed, '竞品严禁混入 db.vehicles 或 DEFAULT_COMMODITY_CATALOG');
+    assert(initCheck.count >= 4 && ['CMP-01','CMP-02','CMP-03','CMP-04'].every(id => initCheck.ids.includes(id)), `预置 4 款演示竞品缺失: ${JSON.stringify(initCheck)}`);
+    assert(initCheck.cmp03State === 'stale', `CMP-03 必须处于 stale 超期状态: ${initCheck.cmp03State}`);
+    assert(initCheck.cmp04Draft, 'CMP-04 必须为 draft + pending_review 草稿');
+
+    // vehAdmin 双 Tab 切换 + AI 一键导入端到端闭环（含红线违规拦截 → 修正 → 上线）
+    const aiFlow = await page.evaluate(() => {
+      switchActor('hq');
+      nav('vehAdmin', { vehAdminTab: 'own' });
+      const ownHasTabs = document.querySelectorAll('.cmp-admin-tabs .veh-tab-btn').length === 2;
+      view.vehAdminTab = 'comp';
+      render(true);
+      const hasTable = !!document.querySelector('.cmp-admin-table');
+      openCompAiImportModal();
+      loadCompAiSample('l6');
+      runCompAiExtract();
+      const alertBefore = document.querySelector('#compRedlineAlert')?.hidden;
+      // 注入红线违规词，验证实时拦截 + 阻止上线
+      const objA = document.querySelector('[data-comp-obj-a="0"]');
+      const origA = objA.value;
+      objA.value = '这车完全是垃圾，绝对秒杀竞品';
+      objA.dispatchEvent(new Event('input', { bubbles: true }));
+      const alertAfterBad = document.querySelector('#compRedlineAlert')?.hidden === false;
+      const beforeCount = allCompetitors().length;
+      saveCompetitorFromModal('online');
+      const blockedCount = allCompetitors().length === beforeCount;
+      // 修正违规词后确认上线
+      objA.value = origA;
+      objA.dispatchEvent(new Event('input', { bubbles: true }));
+      const alertCleared = document.querySelector('#compRedlineAlert')?.hidden === true;
+      saveCompetitorFromModal('online');
+      const afterList = allCompetitors();
+      const added = afterList.find(c => c.name === '理想 L6');
+      return {
+        ownHasTabs,
+        hasTable,
+        alertBefore,
+        alertAfterBad,
+        blockedCount,
+        alertCleared,
+        addedOk: !!added && added.status === 'online' && added.reviewStatus === 'confirmed' && added.fieldSources?.name === 'ai_import',
+        vehUnchanged: (db.vehicles || []).every(v => v.name !== '理想 L6')
+      };
+    });
+    assert(aiFlow.ownHasTabs && aiFlow.hasTable, `vehAdmin 双 Tab 或竞品表异常: ${JSON.stringify(aiFlow)}`);
+    assert(aiFlow.alertAfterBad && aiFlow.blockedCount && aiFlow.alertCleared && aiFlow.addedOk && aiFlow.vehUnchanged, `AI 导入红线拦截/上线闭环异常: ${JSON.stringify(aiFlow)}`);
+
+    // 权限隔离：sales / manager / regional 无法执行竞品写操作，前台仅见 online 竞品
+    const permCheck = await page.evaluate(() => {
+      const writeActs = ['compNew','compEdit','compAiImport','compToggleStatus','compDelete','compSaveOnline'];
+      const results = {};
+      for (const role of ['sales','manager','regional']) {
+        switchActor(role);
+        const anyAllowed = writeActs.some(a => guardAction(a, '', null, 'CMP-01'));
+        const frontYu7 = onlineCompetitorsFor('YU7').map(c => c.id);
+        results[role] = { blocked: !anyAllowed, seesDraft04: frontYu7.includes('CMP-04') };
+      }
+      switchActor('hq');
+      return results;
+    });
+    for (const [role, r] of Object.entries(permCheck)) {
+      assert(r.blocked && !r.seesDraft04, `角色 ${role} 竞品权限隔离失败: ${JSON.stringify(r)}`);
+    }
+
+    // 前台车型详情「竞品对标」Tab（含超期黄标）+ compare 页 PK 竞品参考
+    const frontCheck = await page.evaluate(() => {
+      switchActor('sales');
+      nav('models', { modelId: 'YU7', vehTab: 'comp' });
+      const html = document.body.innerText || '';
+      const hasCmp03 = html.includes('Model Y');
+      const hasStaleWarn = html.includes('待更新');
+      const hasRefBadge = html.includes('竞品参考');
+      const hasDraft04 = html.includes('问界 M7');
+      const hasCopyBtn = !!document.querySelector('[data-a="compCopyScript"]');
+      const yu7Idx = variants.findIndex(v => v[0] === 'YU7');
+      nav('compare', { cmpCols: [yu7Idx >= 0 ? yu7Idx : 0, 'cmp:CMP-03'], diff: true });
+      const cmpHtml = document.body.innerText || '';
+      const cmpHasRef = cmpHtml.includes('竞品参考') && cmpHtml.includes('Model Y');
+      const cmpHasOptGroup = document.querySelectorAll('select[data-k="cmpCol"] optgroup').length >= 2;
+      return { hasCmp03, hasStaleWarn, hasRefBadge, hasDraft04, hasCopyBtn, cmpHasRef, cmpHasOptGroup };
+    });
+    assert(frontCheck.hasCmp03 && frontCheck.hasStaleWarn && frontCheck.hasRefBadge && !frontCheck.hasDraft04 && frontCheck.hasCopyBtn, `前台车型详情竞品 Tab 异常: ${JSON.stringify(frontCheck)}`);
+    assert(frontCheck.cmpHasRef && frontCheck.cmpHasOptGroup, `compare 竞品 PK 异常: ${JSON.stringify(frontCheck)}`);
+
+    // 三视口验收：vehAdmin(竞品对标) / AI 导入确认弹窗 / 车型详情竞品 Tab / compare PK
+    const cmpVps = [
+      { w: 1440, h: 900, split: false, label: '1440x900' },
+      { w: 1280, h: 800, split: true, label: '1280x800+split' },
+      { w: 390, h: 844, split: false, label: '390x844' }
+    ];
+    for (const vp of cmpVps) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      for (const mode of ['admin_comp', 'ai_modal', 'detail_comp', 'compare_pk']) {
+        await page.evaluate(({ s, m }) => {
+          closeModal();
+          splitPhone = s;
+          document.body.classList.toggle('split-open', s);
+          if (m === 'admin_comp') { switchActor('hq'); nav('vehAdmin', { vehAdminTab: 'comp' }); }
+          else if (m === 'ai_modal') { switchActor('hq'); nav('vehAdmin', { vehAdminTab: 'comp' }); openCompAiImportModal(); loadCompAiSample('p7p'); runCompAiExtract(); }
+          else if (m === 'detail_comp') { switchActor('sales'); nav('models', { modelId: 'YU7', vehTab: 'comp' }); }
+          else { switchActor('sales'); const yi = variants.findIndex(v => v[0] === 'YU7'); nav('compare', { cmpCols: [yi >= 0 ? yi : 0, 'cmp:CMP-03'], diff: true }); }
+        }, { s: vp.split, m: mode });
+        await page.waitForTimeout(80);
+        const ov = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert(ov <= 1, `CMP-BENCH ${mode} 在 ${vp.label} 出现水平溢出：${ov}px`);
+      }
+    }
+
+    // 清理测试新增竞品，恢复现场
+    await page.evaluate(() => {
+      closeModal();
+      const idx = (db.competitors || []).findIndex(c => c.name === '理想 L6');
+      if (idx >= 0) db.competitors.splice(idx, 1);
+      save();
+      splitPhone = false;
+      document.body.classList.remove('split-open');
+      switchActor('hq');
+      nav('home');
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert(errors.length === cmpErrBase, `CMP-BENCH 期间出现控制台/页面报错：${errors.slice(cmpErrBase).join(' | ')}`);
+    pass('CMP-BENCH', '竞品对标（数据隔离/AI 导入二次确认/红线拦截/权限隔离/前台对比 PK + 三视口零溢出）', `init=${initCheck.count}, veh=${initCheck.vehCount}`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); try { switchActor('hq'); } catch (_) {} nav('home'); }).catch(() => {});
+    fail('CMP-BENCH', '竞品对标专项验收', e.message);
+  }
+
+  // PDF-SRC-POLISH: PDF 原件纯净预览 / OCR 默认折叠 / 编辑态三视口零裁切 / 依据来源按权威度分级 / 竞品名称去重与清空持久化
+  try {
+    const pspErrBase = errors.length;
+    const onePxPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const uniqToken = 'ZXQPDFOCR9876';
+    const testDocId = 999881;
+
+    await page.evaluate(({ onePxPng, uniqToken, testDocId }) => {
+      switchActor('hq');
+      const d = {
+        id: testDocId,
+        d: 0,
+        title: 'PDF 预览纯净度专项测试',
+        tpl: 'sop',
+        folder: 'sales-fin',
+        cars: ['全车系'],
+        authority: 'official',
+        contentMode: 'import',
+        importInfo: { kind: 'pdf', name: '专项手册31页.pdf', pagesCount: 1 },
+        ref: '',
+        answer: '测试摘要说明',
+        status: '已发布',
+        v: '1.0',
+        date: today(),
+        scenes: ['ai', 'study'],
+        blocks: [
+          {
+            uid: 'psp-b1',
+            label: '第 1 页',
+            kind: 'rich',
+            proof: onePxPng,
+            html: `<p><img src="${onePxPng}" alt="dup">破碎断行文本 ${uniqToken} 仅供检索</p>`,
+            access: 'inherit',
+            needsReview: false
+          }
+        ]
+      };
+      db.docs = [d, ...db.docs.filter(x => x.id !== testDocId)];
+      save();
+      readDoc(testDocId);
+    }, { onePxPng, uniqToken, testDocId });
+
+    // 1. 前台阅读页：仅原件图，不外露破碎纯文本；scored() 仍命中 block.html 独有关键词
+    const readCheck = await page.evaluate(({ uniqToken, testDocId }) => {
+      const a = doc(testDocId);
+      const rHtml = richRead(a, 'article');
+      const hits = scored(uniqToken, { pool: [a] });
+      const pvHtml = previewArticle(a, false);
+      const wrap = document.createElement('div');
+      wrap.innerHTML = pvHtml;
+      const pvFold = wrap.querySelector('details.imp-ocr-fold');
+      const pvImgs = wrap.querySelectorAll('.imp-pv-img img').length;
+      const pvDupImgs = wrap.querySelectorAll('img').length;
+      const rWrap = document.createElement('div');
+      rWrap.innerHTML = rHtml;
+      return {
+        readHasProofImg: rWrap.querySelectorAll('.imp-pv-img img').length,
+        readHasDupImg: rWrap.querySelectorAll('img').length,
+        readExposesToken: (rWrap.textContent || '').includes(uniqToken),
+        scoredHitCount: hits.length,
+        scoredHitId: hits[0]?.a?.id || null,
+        pvHasFold: !!pvFold,
+        pvFoldClosed: pvFold ? !pvFold.open : false,
+        pvImgCount: pvImgs,
+        pvTotalImgCount: pvDupImgs
+      };
+    }, { uniqToken, testDocId });
+
+    assert(readCheck.readHasProofImg === 1, `前台阅读页应渲染 1 张原件图，实际 ${readCheck.readHasProofImg}`);
+    assert(readCheck.readHasDupImg === 1, `前台阅读页不应重复渲染扫描图，实际 ${readCheck.readHasDupImg}`);
+    assert(!readCheck.readExposesToken, '前台阅读页不应把 block.html 破碎纯文本直接外露');
+    assert(readCheck.scoredHitCount === 1 && readCheck.scoredHitId === testDocId, 'scored() 仍必须能命中 block.html 中的独有关键词');
+    assert(readCheck.pvHasFold && readCheck.pvFoldClosed, '审核预览应将 OCR 文本包裹在默认闭合的 details.imp-ocr-fold 内');
+    assert(readCheck.pvImgCount === 1 && readCheck.pvTotalImgCount === 1, `审核预览不应重复渲染扫描图，实际 ${readCheck.pvTotalImgCount}`);
+
+    // 2. 后台编辑器 + 统一预览阅读 Tab + 三视口零裁切与零溢出
+    await page.evaluate(({ testDocId }) => {
+      edit(testDocId);
+    }, { testDocId });
+    await page.waitForSelector('.ed3-props');
+
+    const edCheck = await page.evaluate(({ uniqToken }) => {
+      const folds = [...document.querySelectorAll('.imp-ocr-fold')];
+      const imgs = document.querySelectorAll('.imp-pv-img img').length;
+      const allImgs = document.querySelectorAll('.imp-pv-sec img').length;
+      const refLbl = document.querySelector('#refLabel')?.textContent?.trim() || '';
+      const refVal = document.querySelector('#editor [name="ref"]')?.value || '';
+      const refTip = document.querySelector('#refTip')?.textContent?.trim() || '';
+      const c08 = getReadinessChecks(getDraft()).some(c => c.id === 'C08');
+      const refInputRect = document.querySelector('#editor [name="ref"]')?.getBoundingClientRect();
+      const rcLblRect = document.querySelector('#editor [name="reviewCycle"]')?.closest('.field')?.querySelector('span')?.getBoundingClientRect();
+      const gap = (refInputRect && rcLblRect) ? (rcLblRect.top - refInputRect.bottom) : -1;
+      return {
+        foldCount: folds.length,
+        foldClosed: folds.every(f => !f.open),
+        foldSummary: folds[0]?.querySelector('summary')?.textContent?.trim() || '',
+        foldHasToken: (folds[0]?.textContent || '').includes(uniqToken),
+        imgCount: imgs,
+        totalSecImgCount: allImgs,
+        refLbl,
+        refVal,
+        refTip,
+        c08,
+        gap
+      };
+    }, { uniqToken });
+
+    assert(edCheck.foldCount === 1 && edCheck.foldClosed, '后台编辑器 details.imp-ocr-fold 应默认闭合');
+    assert(edCheck.foldSummary.includes('查看 / 校对 AI 检索文本（不对一线展示）'), `OCR 折叠标题文案不符：${edCheck.foldSummary}`);
+    assert(edCheck.foldHasToken, 'OCR 折叠块内应保留文本供校对');
+    assert(edCheck.imgCount === 1 && edCheck.totalSecImgCount === 1, `后台编辑器不应重复渲染扫描图，实际 ${edCheck.totalSecImgCount}`);
+    assert(!edCheck.refLbl.includes('*'), `导入文档依据来源不应带 * 星号，实际：${edCheck.refLbl}`);
+    assert(edCheck.refVal.includes('专项手册31页.pdf'), `导入文档依据来源应复用原件名，实际：${edCheck.refVal}`);
+    assert(!edCheck.c08, '导入文档依据来源留空不应触发 C08 阻断');
+    assert(edCheck.gap >= 8, `依据来源输入框与复核周期标签垂直间距应 >=8px，实际 ${edCheck.gap}px`);
+
+    // 统一预览阅读 Tab
+    await page.evaluate(() => { openUnifiedPreview(); });
+    const modalCheck = await page.evaluate(({ uniqToken }) => {
+      const m = document.querySelector('.modal');
+      return {
+        imgCnt: m ? m.querySelectorAll('.imp-pv-img img').length : 0,
+        exposesToken: m ? (m.querySelector('.sample')?.textContent || '').includes(uniqToken) : true
+      };
+    }, { uniqToken });
+    await page.evaluate(() => closeModal());
+    assert(modalCheck.imgCnt === 1 && !modalCheck.exposesToken, `统一预览阅读 Tab 应纯净显示原件图且不外露 OCR 文本：${JSON.stringify(modalCheck)}`);
+
+    // 三视口导入 PDF 编辑态：.ed3-props 右侧在视口内且 0px 水平溢出
+    const vpList = [
+      { width: 1440, height: 900, split: false, label: '1440x900' },
+      { width: 1280, height: 800, split: true, label: '1280x800+split' },
+      { width: 390, height: 844, split: false, label: '390x844' }
+    ];
+    for (const vp of vpList) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.evaluate((split) => {
+        splitPhone = !!split;
+        document.body.classList.toggle('split-open', !!split);
+        render(true);
+      }, vp.split);
+      const metrics = await page.evaluate(() => {
+        const props = document.querySelector('.ed3-props');
+        const cs = props ? getComputedStyle(props) : null;
+        const rect = props ? props.getBoundingClientRect() : null;
+        return {
+          ov: Math.ceil(document.documentElement.scrollWidth - window.innerWidth),
+          innerWidth: window.innerWidth,
+          display: cs ? cs.display : 'none',
+          right: rect ? Math.ceil(rect.right) : 0
+        };
+      });
+      assert(metrics.ov <= 1, `PDF 编辑态在 ${vp.label} 出现水平溢出：${metrics.ov}px`);
+      if (metrics.display !== 'none') {
+        assert(metrics.right <= metrics.innerWidth + 1, `PDF 编辑态在 ${vp.label} 右侧属性栏超出视口：right=${metrics.right}, innerWidth=${metrics.innerWidth}`);
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { splitPhone = false; document.body.classList.remove('split-open'); });
+
+    // 3. 原创文档「依据来源」按权威度区分
+    const authRefCheck = await page.evaluate(() => {
+      const expDoc = { id: null, d: 0, title: '销冠实战经验', tpl: 'qa', folder: 'sales-fin', authority: 'experience', contentMode: 'manual', ref: '', blocks: [freshPage('<p>经验内容</p>', '核心经验')] };
+      const stdDoc = { ...expDoc, authority: 'standard' };
+      const offDoc = { ...expDoc, tpl: 'policy', authority: 'official', end: '2028-12-31' };
+      return {
+        expReq: isRefRequired(expDoc),
+        expC08: getReadinessChecks(expDoc).some(c => c.id === 'C08'),
+        stdReq: isRefRequired(stdDoc),
+        stdC08: getReadinessChecks(stdDoc).some(c => c.id === 'C08'),
+        offReq: isRefRequired(offDoc),
+        offC08: getReadinessChecks(offDoc).some(c => c.id === 'C08')
+      };
+    });
+    assert(!authRefCheck.expReq && !authRefCheck.expC08, '原创一线实战经验不应强制依据来源');
+    assert(!authRefCheck.stdReq && !authRefCheck.stdC08, '原创标准业务资料不应强制依据来源');
+    assert(authRefCheck.offReq && authRefCheck.offC08, '原创官方强制口径仍必须要求依据来源');
+
+    // UI 切换权威度联动校验（政策模板下切换 experience -> official）
+    await page.evaluate(() => {
+      dirty = false;
+      edit(null, { tpl: 'policy', folder: 'sales-fin', authority: 'experience', title: '原创政策测试', end: '2028-12-31', blocks: [freshPage('<p>内容</p>', '政策口径与门槛')] });
+    });
+    const uiAuth = await page.evaluate(() => {
+      const before = document.querySelector('#refLabel')?.textContent?.trim() || '';
+      const sel = document.querySelector('#editor [name="authority"]');
+      sel.value = 'official';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      const after = document.querySelector('#refLabel')?.textContent?.trim() || '';
+      return { before, after };
+    });
+    assert(!uiAuth.before.includes('*') && uiAuth.after.includes('*'), `切换权威度时依据来源星号未联动：${JSON.stringify(uiAuth)}`);
+
+    // 4. 竞品名称去重 + 清空不复活
+    const compCheck = await page.evaluate(() => {
+      const n1 = competitorDisplayName({ brand: '极氪', name: '极氪 007' });
+      const n2 = competitorDisplayName({ brand: '问界', name: '问界 M7' });
+      const n3 = competitorDisplayName({ brand: 'Tesla', name: 'Model Y' });
+      const backup = structuredClone(db.competitors);
+      db.competitors = [];
+      syncDictDefaults(db);
+      const afterSyncLen = db.competitors.length;
+      db.competitors = backup;
+      save();
+      return { n1, n2, n3, afterSyncLen };
+    });
+    assert(compCheck.n1 === '极氪 007', `competitorDisplayName 重复品牌：${compCheck.n1}`);
+    assert(compCheck.n2 === '问界 M7', `competitorDisplayName 重复品牌：${compCheck.n2}`);
+    assert(compCheck.n3 === 'Tesla Model Y', `competitorDisplayName 拼接异常：${compCheck.n3}`);
+    assert(compCheck.afterSyncLen === 0, `清空竞品后 syncDictDefaults 不应复活默认种子，实际 ${compCheck.afterSyncLen}`);
+
+    // 清理测试文档
+    await page.evaluate(({ testDocId }) => {
+      dirty = false;
+      db.docs = db.docs.filter(x => x.id !== testDocId);
+      save();
+      nav('home');
+    }, { testDocId });
+    assert(errors.length === pspErrBase, `PDF-SRC-POLISH 期间出现控制台/页面报错：${errors.slice(pspErrBase).join(' | ')}`);
+    pass('PDF-SRC-POLISH', 'PDF 纯净预览/OCR 默认折叠/三视口零裁切/依据来源按权威度分级/竞品去重与清空持久化', `gap=${Math.round(edCheck.gap)}px`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      closeModal();
+      dirty = false;
+      splitPhone = false;
+      document.body.classList.remove('split-open');
+      db.docs = db.docs.filter(x => x.id !== 999881);
+      save();
+      nav('home');
+    }).catch(() => {});
+    fail('PDF-SRC-POLISH', 'PDF 纯净预览与依据来源专项验收', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');

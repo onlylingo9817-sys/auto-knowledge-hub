@@ -107,8 +107,17 @@ function submitCoach(f){
   db.fieldScores[r.person][d.dk]=old!=null?Math.round(old*0.5+score*0.5):score
  })
  db.attemptLog||=[]
- const passed=score>=(db.cfg?.passScore??80)&&!(entry.redlineHits?.length)
- db.attemptLog.push({id:'coach-'+entry.id,person:r.person,kp:(s.kps||[])[0]||'',position:people[r.person]?.[1]||'',startedAt:today(),at:today(),items:[],tasks:[],score,threshold:db.cfg?.passScore??80,passed,practice:true,coachId:entry.id})
+ const drillKps=[...new Set((s.kps||[]).filter(Boolean))]
+ const globalPass=db.cfg?.passScore??80
+ const noRedline=!(entry.redlineHits?.length)
+ const kpTargets=drillKps.length?drillKps:['']
+ const kpResults=kpTargets.map(kid=>{
+  const th=kid?(db.kps.find(k=>k.id===kid)?.passScore??globalPass):globalPass
+  const kpPassed=score>=th&&noRedline
+  db.attemptLog.push({id:kid&&kpTargets.length>1?'coach-'+entry.id+'-'+kid:'coach-'+entry.id,person:r.person,kp:kid,position:people[r.person]?.[1]||'',startedAt:today(),at:today(),items:[],tasks:[],score,threshold:th,passed:kpPassed,practice:true,coachId:entry.id})
+  return {kid,th,passed:kpPassed}
+ })
+ const passed=kpResults.every(x=>x.passed)
  if(typeof markProjectDrillDone==='function'){
   const linked=new Set()
   if(view.projId)linked.add(view.projId)

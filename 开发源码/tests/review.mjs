@@ -138,7 +138,8 @@ test('PDF 指定页面和 HTML 导入预览、转为手工编辑、保存与重�
   // 导入后默认进入只读预览模式（不渲染富文本编辑器）
   assert.equal(await p.evaluate(()=>[view.data?.contentMode,pages.length]).then(x=>x.join(':')),'import:1')
   assert.equal(await p.locator('#paper').count(),0)
-  assert.match(await p.innerText('.imp-pv-list'),/Second/)
+  // OCR/提取纯文本默认折叠在 details.imp-ocr-fold 内，用 textContent 校验 DOM 已导入且保留原文本
+  assert.match(await p.textContent('.imp-pv-list'),/Second/)
   const next=await p.evaluate(()=>view.data?.id||db.next)
   // 转为手工编辑并修订正文，保存刷新保留锁定范围与内容
   p.once('dialog',d=>d.accept())
