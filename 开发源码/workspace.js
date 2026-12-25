@@ -42,6 +42,13 @@ function refreshSharedView(){
  const checkPage=pageValidators[view.p]
  if(checkPage&&!checkPage()){render(true);return}
  if(modal?.title?.startsWith('必签新政')&&!db.signoffs.some(s=>modal.title.includes(s.id)&&signCurrent(s))){closeModal();toast('必签依据已变更，请重新打开任务')}
+ if(modal&&typeof projExamState!=='undefined'&&projExamState){
+  const st=projExamState,p=db.projects.find(x=>x.id===st.projId),e=db.enrollments.find(x=>x.id===st.enrollId)
+  const staleQ=(st.qs||[]).some(q=>{const live=db.diagQuestions.find(x=>x.id===q.id);return !live||live.reviewStatus==='pending'||!assetCurrent(live)||JSON.stringify(q)!==JSON.stringify(live)})
+  if(!p||!e||e.status!=='已通过'||e.grad||!projectOpen(p)||staleQ){
+   projExamState=null;closeModal();toast('项目状态或考核题目已变更，已关闭本次在线考试，请重新进入')
+  }
+ }
  if(dirty||modal){
   const banner=$('.signbanner')
   if(banner)banner.outerHTML=signoffBannerHtml()

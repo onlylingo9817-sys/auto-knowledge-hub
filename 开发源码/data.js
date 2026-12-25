@@ -18,6 +18,57 @@ const CAR_TREE=[
 ]
 const AREAS=['全国','上海','杭州','北京','深圳','广州','成都','西安']
 const REGION_LIST=['华东','华北','华南','西南','西北']
+// 组织层级：大区 → 省份 → 城市 → 门店 → 岗位 → 人员
+const CITY_TO_PROVINCE={
+ 上海:'上海市',北京:'北京市',天津:'天津市',重庆:'重庆市',
+ 杭州:'浙江省',宁波:'浙江省',温州:'浙江省',嘉兴:'浙江省',绍兴:'浙江省',
+ 苏州:'江苏省',南京:'江苏省',无锡:'江苏省',常州:'江苏省',
+ 深圳:'广东省',广州:'广东省',东莞:'广东省',佛山:'广东省',珠海:'广东省',
+ 成都:'四川省',西安:'陕西省',武汉:'湖北省',长沙:'湖南省',郑州:'河南省',
+ 青岛:'山东省',济南:'山东省',合肥:'安徽省',福州:'福建省',厦门:'福建省',
+ 全国:'全国'
+}
+function cityToProvince(city,area){
+ const c=String(city||'').trim()
+ if(CITY_TO_PROVINCE[c])return CITY_TO_PROVINCE[c]
+ if(/直辖市|省|自治区|特别行政区/.test(c))return c
+ const a=String(area||'').trim()
+ if(CITY_TO_PROVINCE[a])return CITY_TO_PROVINCE[a]
+ if(REGION_LIST.includes(c))return c
+ if(REGION_LIST.includes(a))return a+'（待补全）'
+ return c?'其他地区':'未分配省份'
+}
+// 文章浏览留痕来源枚举（与前端入口一一对应，缺省回退「知识中心」）
+const VIEW_SOURCES=['AI搜问','知识中心','定向必签','学习项目','首页推荐']
+// 统一人员目录（索引与角色矩阵 roles[...][2] 一一对应；第 6 位为省份，向下兼容既有 5 元组切片）
+const people=[
+ ['陈晓','零售顾问','上海静安体验店','上海',95,'上海市'],
+ ['林悦','交付专员','杭州滨江交付中心','杭州',210,'浙江省'],
+ ['周航','服务顾问','上海浦东服务中心','上海',180,'上海市'],
+ ['顾宁','零售顾问','北京朝阳合生汇店','北京',38,'北京市'],
+ ['许工','技术专员','华东技术支持中心','上海',320,'上海市'],
+ ['林清','客服专员','全国线上客服中心','北京',150,'北京市'],
+ ['宋晨','门店店长','上海静安体验店','上海',420,'上海市'],
+ ['陆远','试驾专员','上海静安体验店','上海',62,'上海市'],
+ ['唐宁','DCC专员','成都太古里体验店','成都',115,'四川省'],
+ ['方舟','备件专员','上海浦东服务中心','上海',260,'上海市'],
+ ['总部演示账号','总部运营','总部运营中心','全国',365,'全国'],
+ ['林老师','区域培训老师','华东大区培训中心','上海',365,'上海市']
+]
+function personProvince(idx){
+ const p=people[idx]
+ if(!p)return '未分配省份'
+ return p[5]||cityToProvince(p[3],p[4])
+}
+function personLabel(idx){
+ const p=people[idx]
+ return p?p.slice(0,3).join(' · '):''
+}
+function storeMetaOf(store){
+ const p=people.find(x=>x[2]===store)
+ if(p)return {store,city:p[3]||'',province:personProvince(people.indexOf(p)),region:cityToRegion(p[3]||'')}
+ return {store,city:'',province:'未分配省份',region:''}
+}
 const CUSTOMER_TYPES=['通用','个人本人','委托代办','单位企业']
 const SRC_TYPES=['总部直发','政策同步','飞书导入','PDF/课件解析','客服KBS同步','一线盲区沉淀']
 
@@ -38,6 +89,19 @@ const POS_TREE=[
  {id:'front',name:'一线执行',items:POSITIONS.filter(p=>p.group=='一线执行').map(p=>({v:p.name,label:p.name}))},
  {id:'expert',name:'专业维护',items:POSITIONS.filter(p=>p.group=='专业维护').map(p=>({v:p.name,label:p.name}))},
  {id:'mgr',name:'门店管理',items:POSITIONS.filter(p=>p.group=='门店管理').map(p=>({v:p.name,label:p.name}))}
+]
+const STORE_TREE=[
+ {id:'华东',name:'华东大区',items:[
+  {v:'上海静安体验店',label:'上海静安体验店',sub:'上海市',region:'华东',city:'上海',province:'上海市'},
+  {v:'杭州滨江交付中心',label:'杭州滨江交付中心',sub:'浙江省',region:'华东',city:'杭州',province:'浙江省'},
+  {v:'上海浦东服务中心',label:'上海浦东服务中心',sub:'上海市',region:'华东',city:'上海',province:'上海市'}
+ ]},
+ {id:'华北',name:'华北大区',items:[
+  {v:'北京朝阳合生汇店',label:'北京朝阳合生汇店',sub:'北京市',region:'华北',city:'北京',province:'北京市'}
+ ]},
+ {id:'西南',name:'西南大区',items:[
+  {v:'成都太古里体验店',label:'成都太古里体验店',sub:'四川省',region:'西南',city:'成都',province:'四川省'}
+ ]}
 ]
 // V6 员工能力 5 大评价维度（蓝外圈=学/考掌握度，橙内圈=实战开口/行为得分，灰虚线=全城标尺）
 const DEFAULT_EVAL_DIMS=[
@@ -118,10 +182,27 @@ const TEMPLATES={
  }
 }
 const TEMPLATE_LIST=Object.values(TEMPLATES)
-const tplOf=a=>TEMPLATES[a?.tpl]||TEMPLATES[inferTpl(a)]||TEMPLATES.manual
+function ensureKnowledgeTemplates(){
+ if(!Array.isArray(db?.knowledgeTemplates)||!db.knowledgeTemplates.length){
+  if(db)db.knowledgeTemplates=structuredClone(DEFAULT_KNOWLEDGE_TEMPLATES)
+  else return structuredClone(DEFAULT_KNOWLEDGE_TEMPLATES)
+ }
+ return db.knowledgeTemplates
+}
+function templatesAll(){
+ const list=typeof db!=='undefined'&&db?ensureKnowledgeTemplates():DEFAULT_KNOWLEDGE_TEMPLATES
+ const active=list.filter(t=>t.status!=='archived')
+ return active.length?active:TEMPLATE_LIST
+}
+function tplById(id){
+ if(!id)return null
+ const list=typeof db!=='undefined'&&db&&Array.isArray(db.knowledgeTemplates)&&db.knowledgeTemplates.length?db.knowledgeTemplates:DEFAULT_KNOWLEDGE_TEMPLATES
+ return list.find(t=>t.id===id)||TEMPLATES[id]||null
+}
+const tplOf=a=>tplById(a?.tpl)||tplById(inferTpl(a))||TEMPLATES.manual
 function inferTpl(a){
  if(!a)return 'manual'
- if(a.tpl&&TEMPLATES[a.tpl])return a.tpl
+ if(a.tpl&&tplById(a.tpl))return a.tpl
  if(a.type=='高频 QA'||a.type=='常见问题'&&a.granularity=='qa')return 'qa'
  if(a.type=='流程 SOP')return 'sop'
  if(a.type=='政策通知'||a.type=='合规红线')return 'policy'
@@ -133,43 +214,94 @@ function buildTemplateBlocks(a){
  const tpl=tplOf(a),td=a.tplData||{},st=(a.steps||[]).filter(Boolean)
  const stepHtml=st.length?'<ol>'+st.map(s=>{const [h,...r]=s.split('｜');return `<li><strong>${esc(h)}</strong>${r.length?'：'+esc(r.join('｜')):''}</li>`}).join('')+'</ol>':''
  const p=s=>s?`<p>${esc(s)}</p>`:'<p></p>'
+ const hasLegacy=!!(Object.values(td).some(v=>String(v||'').trim())||st.length)
+ if(!TEMPLATES[tpl.id]&&Array.isArray(tpl.sections)&&tpl.sections.length){
+  return tpl.sections.map((sec,idx)=>{
+   const body=sec.defaultHtml||'<p></p>'
+   return freshPage(body,sec.label||('章节 '+(idx+1)),a.ref||tpl.name,sec.access||'inherit')
+  })
+ }
  if(tpl.id=='trouble'){
-  return [
-   freshPage(`<h3>现象与背景</h3>${p(td.symptom||a.answer)}<h3>适用软硬件环境</h3>${p(td.env)}`,'事件背景与环境',a.ref||'KCS排查模板'),
-   freshPage(`<h3>排查步骤与临时规避</h3>${p(td.workaround)}${stepHtml||''}`,'排查与临时规避',a.ref||'KCS排查模板'),
-   freshPage(`<h3>对外解释与客户口语</h3>${p(a.say)}`,'对外段落',a.ref||'KCS排查模板'),
-   freshPage(`<h3>已知原因 (Root Cause)</h3>${p(td.cause)}<h3>升级转单边界</h3>${p(td.escalation)}`,'内部根因与升级',a.ref||'KCS排查模板',a.scope==='support'?'support':a.scope==='joint'?'inherit':'tech')
-  ]
+  if(!hasLegacy){
+   return [
+    freshPage('<h3>现象与背景</h3><p></p><h3>适用软硬件环境</h3><p></p>','事件背景与环境',a.ref||'排查模板'),
+    freshPage('<h3>排查步骤与临时规避</h3><p></p>','排查与临时规避',a.ref||'排查模板'),
+    freshPage('<h3>对外解释与客户口语</h3><p></p>','对外段落',a.ref||'排查模板'),
+    freshPage('<h3>已知原因</h3><p></p><h3>升级转单边界</h3><p></p>','内部根因与升级',a.ref||'排查模板','inherit')
+   ]
+  }
+  const out=[]
+  const bgHtml=(td.symptom?`<h3>现象描述</h3>${p(td.symptom)}`:'')+(td.env?`<h3>适用软硬件环境</h3>${p(td.env)}`:'')
+  if(bgHtml)out.push(freshPage(bgHtml,'事件背景与环境',a.ref||'排查模板'))
+  const fixHtml=(td.workaround?`<h3>临时规避方案</h3>${p(td.workaround)}`:'')+(stepHtml?`<h3>分级排查步骤</h3>${stepHtml}`:'')
+  if(fixHtml)out.push(freshPage(fixHtml,'排查与临时规避',a.ref||'排查模板'))
+  const rootHtml=(td.cause?`<h3>已知原因</h3>${p(td.cause)}`:'')+(td.escalation?`<div data-type="feishu-callout" data-theme="warn" data-icon="📤"><p><strong>升级转单边界：</strong>${esc(td.escalation)}</p></div>`:'')
+  if(rootHtml)out.push(freshPage(rootHtml,'内部根因与升级',a.ref||'排查模板','inherit'))
+  return out
  }
  if(tpl.id=='sop'){
-  return [
-   freshPage(`<h3>流程目标与前置条件</h3>${p(a.answer)}${p(td.prereq)}`,'前置条件与准备',a.ref||'SOP模板'),
-   {...freshPage(stepHtml||'<p></p>','标准操作步骤',a.ref||'SOP模板'),kind:'steps'},
-   freshPage(`<h3>完成验收标准</h3>${p(td.verify)}<h3>异常阻断与处理</h3>${p(td.exception)}`,'验收与异常阻断',a.ref||'SOP模板')
-  ]
+  if(!hasLegacy){
+   return [
+    freshPage('<h3>前置条件与所需资料</h3><p></p>','前置条件与准备',a.ref||'SOP模板'),
+    {...freshPage('<p></p>','标准操作步骤',a.ref||'SOP模板'),kind:'steps'},
+    freshPage('<h3>完成验收标准</h3><p></p><h3>异常阻断与升级路径</h3><p></p>','验收与异常阻断',a.ref||'SOP模板')
+   ]
+  }
+  const out=[]
+  if(td.prereq)out.push(freshPage(`<h3>前置条件与所需资料</h3>${p(td.prereq)}`,'前置条件与准备',a.ref||'SOP模板'))
+  if(stepHtml)out.push({...freshPage(stepHtml,'标准操作步骤',a.ref||'SOP模板'),kind:'steps'})
+  const verHtml=(td.verify?`<h3>完成验收标准</h3>${p(td.verify)}`:'')+(td.exception?`<div data-type="feishu-callout" data-theme="warn" data-icon="⛔"><p><strong>异常阻断与升级路径：</strong>${esc(td.exception)}</p></div>`:'')
+  if(verHtml)out.push(freshPage(verHtml,'验收与异常阻断',a.ref||'SOP模板'))
+  return out
  }
  if(tpl.id=='policy'){
-  return [
-   freshPage(`<h3>政策核心声明</h3>${p(a.answer)}<h3>命中条件与门槛</h3>${p(td.eligibility)}`,'政策口径与门槛',a.ref||'政策模板'),
-   freshPage(`<h3>互斥规则与例外条款</h3>${p(td.exceptions)}<h3>合规执行要求</h3>${p(td.enforcement||a.redline)}`,'例外条款与红线',a.ref||'政策模板')
-  ]
+  if(!hasLegacy){
+   return [
+    freshPage('<h3>命中条件与门槛</h3><p></p>','政策口径与门槛',a.ref||'政策模板'),
+    freshPage('<h3>互斥规则与例外条款</h3><p></p>','例外条款与红线',a.ref||'政策模板')
+   ]
+  }
+  const out=[]
+  const eligHtml=(td.eligibility?`<h3>命中条件与门槛</h3>${p(td.eligibility)}`:'')+(stepHtml?`<h3>执行要点</h3>${stepHtml}`:'')
+  if(eligHtml)out.push(freshPage(eligHtml,'政策口径与门槛',a.ref||'政策模板'))
+  const excHtml=(td.exceptions?`<h3>互斥规则与例外条款</h3>${p(td.exceptions)}`:'')+(td.enforcement?`<h3>合规执行与责任界定</h3>${p(td.enforcement)}`:'')
+  if(excHtml)out.push(freshPage(excHtml,'例外条款与红线',a.ref||'政策模板'))
+  return out
  }
  if(tpl.id=='script'){
-  return [
-   freshPage(`<h3>典型客户异议原话</h3><blockquote>${p(td.objection)}</blockquote><h3>底层应对思路</h3>${p(td.strategy||a.answer)}`,'客户异议与应对思路',a.ref||'话术卡模板'),
-   freshPage(`<h3>推荐对客金句</h3>${p(a.say)}<h3>推荐下一步动作</h3>${p(td.nextAction)}`,'对外话术与下一步',a.ref||'话术卡模板')
-  ]
+  if(!hasLegacy){
+   return [
+    freshPage('<h3>典型客户异议原话</h3><p></p><h3>底层应对思路</h3><p></p>','客户异议与应对思路',a.ref||'话术卡模板'),
+    freshPage('<h3>推荐下一步动作</h3><p></p>','对外话术与下一步',a.ref||'话术卡模板')
+   ]
+  }
+  const out=[]
+  const objHtml=(td.objection?`<div data-type="feishu-callout" data-theme="warn" data-icon="🗣️"><p><strong>典型客户异议：</strong>${esc(td.objection)}</p></div>`:'')+(td.strategy?`<h3>底层应对思路</h3>${p(td.strategy)}`:'')+(stepHtml?`<h3>话术拆解要点</h3>${stepHtml}`:'')+(td.nextAction?`<h3>推荐下一步动作</h3>${p(td.nextAction)}`:'')
+  if(objHtml)out.push(freshPage(objHtml,'客户异议与应对思路',a.ref||'话术卡模板'))
+  return out
  }
  if(tpl.id=='qa'){
+  if(!hasLegacy){
+   return [
+    freshPage('<h3>详细说明</h3><p></p>','核心回答与对客段落',a.ref||'QA快答模板'),
+    freshPage('<h3>适用前提与边界条件</h3><p></p>','适用边界与红线',a.ref||'QA快答模板')
+   ]
+  }
+  const out=[]
+  if(stepHtml)out.push(freshPage(`<h3>操作与核对要点</h3>${stepHtml}`,'核心回答与对客段落',a.ref||'QA快答模板'))
+  if(td.condition)out.push(freshPage(`<h3>适用前提与边界条件</h3>${p(td.condition)}`,'适用边界与红线',a.ref||'QA快答模板'))
+  return out
+ }
+ if(!hasLegacy){
   return [
-   freshPage(`<h3>直接回答与对客口径</h3>${p(a.answer)}${a.say?`<blockquote>${p(a.say)}</blockquote>`:''}`,'核心回答与对客段落',a.ref||'QA快答模板'),
-   freshPage(`<h3>适用前提与边界条件</h3>${p(td.condition)}${a.redline?`<p><strong>合规红线：</strong>${esc(a.redline)}</p>`:''}`,'适用边界与红线',a.ref||'QA快答模板')
+   freshPage('<h3>核心参数与说明</h3><p></p>','产品参数与说明',a.ref||'产品/课件模板'),
+   freshPage('<h3>对客讲解参考</h3><p></p>','对外讲解段落',a.ref||'产品/课件模板')
   ]
  }
- return [
-  freshPage(`${td.batch?`<p><strong>资料批次：</strong>${esc(td.batch)}</p>`:''}<h3>核心产品说明</h3>${p(a.answer)}${p(td.highlights)}${stepHtml}`,'产品参数与说明',a.ref||'产品/课件模板'),
-  freshPage(`<h3>对客讲解参考</h3>${p(a.say)}`,'对外讲解段落',a.ref||'产品/课件模板')
- ]
+ const out=[]
+ const prodHtml=(td.batch?`<div data-type="feishu-callout" data-theme="neutral" data-icon="📅"><p><strong>资料批次口径：</strong>${esc(td.batch)}</p></div>`:'')+(td.highlights?`<h3>核心参数与选装要点</h3>${p(td.highlights)}`:'')+(stepHtml?`<h3>讲解要点</h3>${stepHtml}`:'')
+ if(prodHtml)out.push(freshPage(prodHtml,'产品参数与说明',a.ref||'产品/课件模板'))
+ return out
 }
 
 function suggestSimilarQuestions(title,cars=[]){
@@ -492,7 +624,7 @@ const DEFAULT_DIR_RULES={
   approvalFlow:'policy',
   editScope:{mode:'custom',channels:[],types:['总部::政策与合规风控类'],positions:['总部运营','产品营销专家']},
   reviewRoles:['目录负责人','业务复核岗','政策合规终审'],
-  viewScopeObj:{mode:'custom',channels:['销售'],types:['总部::产品与营销类','总部::知识与培训运营类'],positions:[]},
+  viewScopeObj:{mode:'custom',channels:['销售'],types:['总部::产品与营销类','总部::知识与培训运营类'],positions:['交付专员']},
   defaultScenes:['ai','study'],defaultAuthority:'official',defaultReviewCycle:30,
   requireEndDate:true,requireRef:true,enableCars:true,minorAutoPublish:false
  },
@@ -713,6 +845,61 @@ const NODE_KINDS=[
  {k:'drill',name:'情景演练',subs:['无','有情景演练']}
 ]
 
+/* ========== 2.1 文章浏览台账种子（相对 today() 生成，确保近7天 / 近30天 / 全部筛选有区分度） ========== */
+// [person, docId, daysAgo, source, views, hhmm]
+// 口径说明：107 / 121 保持零浏览（供「零浏览沉睡文档」真实命中）；105 / 114 / 119 覆盖率 < 50%（供「低覆盖」真实命中）
+const SEED_VIEW_PLAN=[
+ [0,101,0,'AI搜问',3,'09:10'],[0,101,11,'知识中心',1,'14:20'],[0,101,35,'知识中心',1,'10:00'],
+ [0,104,0,'定向必签',2,'10:05'],[0,108,1,'AI搜问',3,'15:30'],[0,112,3,'知识中心',1,'11:00'],
+ [0,113,8,'知识中心',1,'16:10'],[0,117,5,'知识中心',1,'10:40'],[0,120,0,'AI搜问',1,'09:50'],
+ [0,126,0,'AI搜问',2,'10:20'],[0,127,1,'定向必签',1,'17:00'],[0,130,2,'首页推荐',1,'13:15'],
+ [0,131,3,'首页推荐',1,'19:20'],[0,122,2,'定向必签',2,'08:50'],
+ [1,102,1,'学习项目',2,'08:45'],[1,102,17,'学习项目',1,'09:30'],[1,104,3,'定向必签',1,'09:20'],
+ [1,106,2,'学习项目',2,'10:15'],[1,109,3,'知识中心',1,'14:00'],[1,114,4,'学习项目',1,'16:30'],
+ [1,120,5,'知识中心',1,'15:40'],[1,122,0,'定向必签',2,'09:00'],
+ [2,103,0,'AI搜问',2,'08:30'],[2,106,6,'知识中心',1,'10:00'],[2,110,0,'AI搜问',2,'09:40'],
+ [2,115,9,'首页推荐',1,'15:10'],[2,118,2,'AI搜问',1,'11:20'],
+ [2,128,4,'AI搜问',1,'16:00'],[2,122,10,'定向必签',1,'08:50'],
+ [3,101,2,'知识中心',1,'10:10'],[3,104,2,'定向必签',1,'10:30'],[3,108,0,'AI搜问',1,'09:15'],
+ [3,117,0,'首页推荐',1,'11:05'],[3,122,1,'定向必签',1,'08:40'],
+ [3,126,2,'AI搜问',1,'09:30'],[3,130,9,'知识中心',1,'15:20'],
+ [4,103,4,'AI搜问',2,'09:00'],[4,110,10,'知识中心',1,'10:30'],[4,122,0,'定向必签',1,'08:55'],
+ [4,123,1,'知识中心',2,'14:20'],[4,125,5,'知识中心',1,'15:30'],
+ [5,103,1,'知识中心',1,'09:25'],[5,106,3,'AI搜问',1,'10:05'],[5,109,7,'知识中心',1,'14:10'],
+ [5,110,4,'AI搜问',1,'15:00'],[5,115,2,'知识中心',1,'13:30'],[5,118,11,'知识中心',1,'16:20'],
+ [5,119,6,'知识中心',1,'10:50'],[5,122,2,'定向必签',1,'08:45'],[5,128,1,'AI搜问',2,'09:50'],
+ [5,124,3,'知识中心',1,'14:00'],
+ [6,101,5,'知识中心',1,'08:30'],[6,102,3,'知识中心',1,'09:10'],[6,104,4,'定向必签',1,'10:00'],
+ [6,105,5,'知识中心',1,'10:30'],[6,111,15,'知识中心',1,'11:00'],[6,116,13,'知识中心',1,'14:00'],
+ [6,122,2,'定向必签',2,'08:40'],[6,127,1,'学习项目',1,'16:10'],
+ [7,101,1,'学习项目',2,'09:05'],[7,108,4,'学习项目',1,'10:40'],[7,112,2,'首页推荐',1,'13:20'],
+ [7,113,3,'学习项目',1,'15:00'],[7,117,1,'学习项目',1,'11:30'],[7,122,0,'定向必签',1,'08:35'],
+ [7,126,6,'知识中心',1,'14:50'],[7,127,0,'定向必签',2,'09:25'],[7,130,8,'知识中心',1,'16:00'],
+ [7,131,2,'首页推荐',1,'10:15'],
+ [8,101,9,'知识中心',1,'10:00'],[8,104,6,'定向必签',1,'09:20'],[8,108,12,'AI搜问',1,'11:15'],
+ [8,109,2,'AI搜问',1,'14:05'],[8,112,21,'知识中心',1,'15:10'],[8,117,2,'首页推荐',2,'16:00'],
+ [8,122,5,'定向必签',1,'08:50'],[8,126,1,'学习项目',1,'13:40'],[8,130,3,'学习项目',1,'10:30'],
+ [8,131,5,'首页推荐',1,'12:00']
+]
+function buildSeedViewLogs(docs=[],baseDate=today()){
+ const verMap=new Map((docs||[]).map(d=>[+d.id,d.v||'1.0']))
+ const base=String(baseDate||today()).slice(0,10)
+ const byKey=new Map()
+ for(const [person,docId,daysAgo,source,views,time] of SEED_VIEW_PLAN){
+  const day=addDays(base,-(+daysAgo||0))
+  const at=day+' '+(time||'09:00')
+  const key=person+'|'+docId+'|'+day
+  const exist=byKey.get(key)
+  if(exist){
+   exist.views+=+views||1
+   if(at>exist.at){exist.at=at;exist.source=VIEW_SOURCES.includes(source)?source:'知识中心'}
+  }else{
+   byKey.set(key,{id:'',person:+person,docId:+docId,docVersion:verMap.get(+docId)||'1.0',at,source:VIEW_SOURCES.includes(source)?source:'知识中心',views:+views||1})
+  }
+ }
+ return [...byKey.values()].sort((a,b)=>String(b.at).localeCompare(String(a.at))).map((r,i)=>({...r,id:'VL-'+String(i+1).padStart(3,'0')}))
+}
+
 function initial(){
  const docs=seeds.map(([id,d,type,title,m,v,hits,tags,answer,steps,say,ref,end='',area='全国'],i)=>{
   const e=SEED_ENRICH[id]||{}
@@ -795,7 +982,9 @@ function initial(){
   {signId:'SG-01',person:1,name:'林悦',pos:'交付专员',at:'2026-12-13'},
   {signId:'SG-01',person:2,name:'周航',pos:'服务顾问',at:'2026-12-13'},
   {signId:'SG-01',person:6,name:'宋晨',pos:'门店店长',at:'2026-12-12'},
-  {signId:'SG-02',person:6,name:'宋晨',pos:'门店店长',at:'2026-12-13'}
+  {signId:'SG-02',person:6,name:'宋晨',pos:'门店店长',at:'2026-12-13'},
+  {signId:'SG-02',person:1,name:'林悦',pos:'交付专员',at:'2026-12-14'},
+  {signId:'SG-01',person:4,name:'许工',pos:'技术专员',at:'2026-12-14'}
  ]
 
  // V6/V7 学习项目全流程（培训类型/子类、报名制/指派制、对照方式、下发周期、6 态状态机）
@@ -808,7 +997,7 @@ function initial(){
   {id:'PRJ-06',name:'OTA 与座舱排查 · 服务一线提速',topicId:'TP-06',kps:['KP-A01'],positions:['服务顾问','备件专员'],areas:['全国'],goal:{name:'首查即定位行为出现率',unit:'%',base:44,target:75,current:58,dir:'高'},modules:['OTA 排查路径','排查顺序 4 题','客户催推送演练'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2026-12-25',trend:{before:[42,43,44,44],after:[50,54,57,58],control:[43,44,43,45]},conclusion:'',log:['2026-12-02 总部创建项目','2026-12-13 完成 58%'],type:'专题训',sub:'短板类',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-12-02'},
   {id:'PRJ-07',name:'备件加急与三包索赔 · 承诺边界',topicId:'TP-08',kps:['KP-B01'],positions:['备件专员','服务顾问'],areas:['全国'],goal:{name:'到货承诺规范率',unit:'%',base:60,target:90,current:66,dir:'高'},modules:['调拨时效与三包','判定 3 题'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2026-12-24',trend:{before:[58,59,60,60],after:[62,64,65,66],control:[59,60,59,61]},conclusion:'',log:['2026-11-30 总部创建项目','2026-12-13 完成 52%'],type:'专题训',sub:'技能类·探需',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-11-30'},
   {id:'PRJ-08',name:'12 月新品交付体验统一（YU7 / Ultra）',topicId:'',kps:['KP-P02'],positions:['零售顾问','试驾专员'],areas:['全国'],goal:{name:'新品验收通过率',unit:'%',base:61,target:88,current:61,dir:'高'},modules:['清河大学报名','YU7 / Ultra 卖点速通','新品参数 10 题','线下班次实操'],hasOffline:true,classPub:false,classes:['新品 1 班（杭州）','新品 2 班（深圳）'],approver:'总部运营',status:'未生效',due:'2027-01-20',trend:{before:[60,61,61,61],after:[60,61,61,61],control:[61,61,60,61]},conclusion:'',log:['2026-12-12 项目创建，等待下发周期开始'],type:'新品训',sub:'',signup:'报名制',roster:'清河大学报名',quota:60,rel:'E',cycle:21,start:'2026-12-26'},
-  {id:'PRJ-09',name:'新人第 1 周：展厅接待与三分钟讲车',topicId:'',kps:['KP-P01','KP-D01'],positions:['零售顾问'],areas:['全国'],goal:{name:'新人首月开单率',unit:'%',base:71,target:82,current:76,dir:'高'},modules:['展厅接待流程','线下班次：三分钟讲车','入门 20 题','带训师傅签字'],hasOffline:true,classPub:true,classes:['新人 23 期（西安）'],approver:'门店店长',status:'进行中',due:'2026-12-15',trend:{before:[69,70,71,71],after:[72,74,75,76],control:[70,71,70,72]},conclusion:'',log:['2026-11-15 新人 23 期开班','2026-12-13 进入评估中，首月开单率 76%'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(MID)',quota:30,maxSignupAttempts:2,stages:structuredClone(DEFAULT_NEWBIE_STAGES),rel:'B',cycle:30,start:'2026-11-15'},
+  {id:'PRJ-09',name:'新人第 1 周：展厅接待与三分钟讲车',topicId:'',kps:['KP-P01','KP-D01'],positions:['零售顾问'],areas:['西安'],staffTag:'新人（入职≤90天）',goal:{name:'新人首月开单率',unit:'%',base:71,target:82,current:76,dir:'高'},modules:['展厅接待流程','线下班次：三分钟讲车','入门 20 题','带训师傅签字'],hasOffline:true,classPub:true,classes:['新人 23 期（西安）'],approver:'门店店长',status:'进行中',due:'2026-12-15',trend:{before:[69,70,71,71],after:[72,74,75,76],control:[70,71,70,72]},conclusion:'',log:['2026-11-15 新人 23 期开班','2026-12-13 进入评估中，首月开单率 76%'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(MID)',quota:30,maxSignupAttempts:2,stages:structuredClone(DEFAULT_NEWBIE_STAGES),rel:'B',cycle:30,start:'2026-11-15'},
   {id:'PRJ-10',name:'入店辅导：西安经开店转化率提升',topicId:'',kps:['KP-S01','KP-P01'],positions:['零售顾问','试驾专员','门店店长'],areas:['西安'],goal:{name:'试驾→锁单率',unit:'%',base:11.7,target:15,current:13.4,dir:'高'},modules:['驻店陪访 2 天','现场双人演练','复盘要点回看'],hasOffline:true,classPub:false,classes:['经开店驻店辅导'],approver:'区域老师',status:'进行中',due:'2026-12-14',trend:{before:[11.2,11.5,11.6,11.7],after:[12.1,12.7,13.1,13.4],control:[11.5,11.6,11.5,11.8]},conclusion:'',log:['2026-12-01 区域老师进店','2026-12-11 返场复盘，试驾→锁单率 13.4%'],type:'入店辅导',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'F',cycle:14,start:'2026-12-01'}
  ]
  const enrollments=[
@@ -829,7 +1018,14 @@ function initial(){
   {
    id:'CASE-01',store:'上海静安体验店',city:'上海',owner:'林老师 · 区域培训老师',manager:'宋晨',stage:'30天陪跑',startDate:'2026-12-03',dueDate:'2027-01-02',
    metric:{name:'排程试驾率',unit:'%',base:28,w2:34,current:37,target:40,regionAvg:35},
-   checks:{tel2h:{bad:true,note:'暗访留资后 3.5 小时才首触回访'},media:{bad:false,note:''},map:{bad:false,note:''},greet:{bad:true,note:'高峰期进店 2 分钟无人主动迎宾'},drive:{bad:true,note:'试驾前缺少 HAD 边界口头提醒'},huddle:{bad:false,note:''}},
+   checks:{
+    tel2h:{status:'bad',bad:true,note:'暗访留资后 3.5 小时才首触回访'},
+    media:{status:'ok',bad:false,note:''},
+    map:{status:'ok',bad:false,note:''},
+    greet:{status:'unchecked',bad:false,note:''},
+    drive:{status:'bad',bad:true,note:'试驾前缺少 HAD 边界口头提醒'},
+    huddle:{status:'ok',bad:false,note:''}
+   },
    pdcas:[
     {id:'PD-1',cat:'能力与话术',kp:'KP-P01',subPoint:'冬季低温续航异议应对',customSub:'',tag:'',title:'展厅顾问强化冬季续航与 20 寸轮毂选装口径',owner:'陈晓（零售顾问）',action:'晨会 60 秒对练 + 完成 KP-P01 补训与情景演练',due:'2026-12-20',done:false,dispatchedIds:['RM-01']},
     {id:'PD-2',cat:'运营与合规',kp:'',subPoint:'',customSub:'',tag:'电话2H回访',title:'线索留资 2H 内首触回访率拉齐至 95%+',owner:'宋晨（门店店长）',action:'早晚班交接前核对企微/App 超时线索，每日夕会通报',due:'2026-12-18',done:true,dispatchedIds:[]},
@@ -898,7 +1094,7 @@ function initial(){
   {
    id:'CASE-07',store:'广州天河太古汇店',city:'广州',owner:'周老师 · 区域培训老师',manager:'黄敏',stage:'摸底中',startDate:'2026-12-14',dueDate:'2027-01-13',
    metric:{name:'留资2H首触率',unit:'%',base:78,w2:78,current:78,target:95,regionAvg:91},
-   checks:{tel2h:{bad:true,note:'暗访留资 4 小时未回访'},media:{bad:true,note:'小红书门店账号未挂载留资组件'},map:{bad:false,note:''},greet:{bad:false,note:''},drive:{bad:false,note:''},huddle:{bad:false,note:''}},
+   checks:{tel2h:{status:'bad',bad:true,note:'暗访留资 4 小时未回访'},media:{status:'bad',bad:true,note:'小红书门店账号未挂载留资组件'},map:{status:'ok',bad:false,note:''},greet:{status:'unchecked',bad:false,note:''},drive:{status:'unchecked',bad:false,note:''},huddle:{status:'ok',bad:false,note:''}},
    pdcas:[],
    reviews:[],
    managerFeedback:''
@@ -965,7 +1161,7 @@ function initial(){
   {id:'DQ-3',kp:'KP-S01',kb:104,q:'客户问“上个月订的车能不能叠加本月地方补贴和 10 月 3 年 0 息？”如何答复？',opts:['先答应下来促成锁单','10 月 0 息已失效严禁承诺；按订单时间节点与当期实时条款逐项核对','告诉客户地方补贴 100% 能拿到'],ans:1,why:'失效政策严禁沿用，权益和地方补贴需以订单与实时官方条款为准。'},
   {id:'DQ-4',kp:'KP-T01',kb:127,q:'试驾发车前发现客户忘带驾照原件，只有手机里的电子照片，正确做法是？',opts:['拍个照留底就能发车','坚决暂缓试驾，必须核验有效驾照原件并签署试驾协议','让同事副驾盯着开慢点就行'],ans:1,why:'试驾发车必须三核一签，严禁无原件发车。'},
   {id:'DQ-5',kp:'KP-T01',kb:122,q:'讲解辅助驾驶功能时，哪句话踩了合规红线？',opts:['辅助驾驶无法替代驾驶员，需时刻保持专注','不同车机版本支持范围以对应官方说明为准','这套系统已经实现全场景自动驾驶，高速上可以脱手休息'],ans:2,why:'严禁使用“自动驾驶/脱手休息”等违规表述。'},
-  {id:'DQ-6',kp:'KP-D01',kb:102,q:'验车时发现随车附件少了一件，客户赶时间想先签收，你该怎么处理？',opts:['让客户先签收，微信留言后续补寄','明确暂缓签收，登记异常并复核解决后再完成交车','划掉该项直接交车'],ans:1,why:'有异议必须阻断签收并留痕复核。'},
+  {id:'DQ-6',kp:'KP-D01',kb:102,q:'验车时发现随车附件少了一件，客户赶时间想先签收，你该怎么处理？',opts:['让客户先签收，微信留言后续补寄','划掉该项直接交车','明确暂缓签收，登记异常并复核解决后再完成交车'],ans:2,why:'有异议必须阻断签收并留痕复核。'},
   {id:'DQ-7',kp:'KP-D02',kb:106,q:'帮客户开通手机数字钥匙需要短信验证码时，规范做法是？',opts:['让客户把验证码念给专员代输入','由车主本人亲自在自己手机上完成登录与授权','拿同事手机先帮客户绑定测试'],ans:1,why:'严禁员工索取密码或代收短信验证码。'},
   {id:'DQ-8',kp:'KP-A01',kb:103,q:'车友群有人收到 OTA，客户问为什么自己没收到且周五能不能推到？',opts:['承诺周五前一定收到','核对代际、配置和当前车机版本，查官方通知，不承诺推送日期','直接回复重启车机就会立刻推送'],ans:1,why:'公告发布不等于单车立即推送，严禁无依据承诺日期。'},
   {id:'DQ-9',kp:'KP-B01',kb:128,q:'加急备件预计延迟超过 24 小时，备件专员与服务顾问应如何配合？',opts:['等客户来催了再解释','备件专员在 DMS 更新 ETA 并提前 24 小时预警，由服务顾问主动同步节点与安抚','直接告诉客户明天肯定到货'],ans:1,why:'提前透明沟通节点，严禁无物流支撑虚报到货日。'}
@@ -1038,14 +1234,25 @@ function initial(){
  }
 
  return {
-  docs,review,tickets,kps,topicsPool,signoffs,signLogs,projects,enrollments,storeCoaching,storeCases,diagQuestions,readiness,mistakes,drills,remedials,indicators,evalDims,fieldScores,
+  schemaVersion:8,
+  dicts:structuredClone(DEFAULT_DICTS),
+  vehicleTemplates:structuredClone(DEFAULT_VEHICLE_TEMPLATES),
+  knowledgeTemplates:structuredClone(DEFAULT_KNOWLEDGE_TEMPLATES),
+  projectTemplates:structuredClone(DEFAULT_PROJECT_TEMPLATES),
+  searchEval:structuredClone(DEFAULT_SEARCH_EVAL),
+  taskRules:structuredClone(DEFAULT_TASK_RULES),
+  changeEvents:[],
+  docs,review,tickets,kps,topicsPool,signoffs,signLogs,projects,enrollments,storeCoaching:storeCoaching.map(x=>({...x,province:cityToProvince(x.city)})),storeCases:storeCases.map(x=>({...x,province:cityToProvince(x.city)})),diagQuestions,readiness,mistakes,drills,remedials,indicators,evalDims,fieldScores,personWeakNotes:{},
+  viewLogs:buildSeedViewLogs(docs),
+  viewLogsSeeded:true,
+  orgProvinceMap:Object.fromEntries(people.filter(p=>p[2]&&p[5]).map(p=>[p[2],p[5]])),
   customFolders:[],
   dirRules:structuredClone(DEFAULT_DIR_RULES),
   huddleVotes:{},
   fav:[102,108,112,127],
   recent:[103,101,108,126],
   notices:[
-   {text:'【必签红线】辅助驾驶功能答复边界待签收',id:122,page:'signoff'},
+   {text:'【必签红线】辅助驾驶功能答复边界待签收',id:122,page:'mySignoff'},
    {text:'新车交付标准流程已更新至 v3.0',id:102},
    {text:'有 2 条知识等待审核，1 条学习项目报名待审批',page:'review'}
   ],
@@ -1055,9 +1262,524 @@ function initial(){
    {q:'YU7 后排放倒尺寸能放床垫吗？',date:'2026-12-14'},
    {q:'新一代 SU7 选装 20寸轮毂续航',id:126,v:'1.0',mode:'answer',date:'2026-12-13'}
   ],
-  likes:[],dislikes:[],tasks:{},...initialOps(),next:140,archives:[],stats:{read:18,pub:3},history:[],
+  likes:[],dislikes:[],tasks:[],serviceLogs:[],...initialOps(),next:140,archives:[],stats:{read:18,pub:3},history:[],
   cfg:{expWarn:14,useAi:true,passScore:80,diagCount:5,feishuDigest:'每日 09:00'}
  }
+}
+
+/* ========== 3.5 P0/P1 配置字典、车型模板、任务规则与 v7->v8 无损迁移 ========== */
+const DEFAULT_DICTS={
+ powertrainTypes:[
+  {id:'bev',label:'纯电 BEV',short:'纯电',enabled:true,order:1,energyKpis:[{k:'cltcRange',label:'CLTC 续航',unit:'km'}]},
+  {id:'erev',label:'增程 EREV',short:'增程',enabled:true,order:2,energyKpis:[{k:'pureElecCltc',label:'CLTC 纯电',unit:'km'},{k:'combCltc',label:'综合续航',unit:'km'},{k:'fuelConsumption',label:'亏电油耗',unit:'L/100km'}]},
+  {id:'ice',label:'燃油 ICE',short:'燃油',enabled:true,order:3,energyKpis:[{k:'displacement',label:'排量/动力',unit:''},{k:'wltcFuel',label:'WLTC 油耗',unit:'L/100km'},{k:'tankVolume',label:'油箱容积',unit:'L'}]}
+ ],
+ bodyTypes:[
+  {id:'ev-sedan',label:'纯电轿车',powertrain:'bev',enabled:true,order:1},
+  {id:'ev-suv',label:'纯电 SUV',powertrain:'bev',enabled:true,order:2},
+  {id:'erev-suv',label:'增程 SUV',powertrain:'erev',enabled:true,order:3},
+  {id:'erev-sedan',label:'增程轿车',powertrain:'erev',enabled:true,order:4},
+  {id:'ice-sedan',label:'燃油轿车',powertrain:'ice',enabled:true,order:5},
+  {id:'ice-suv',label:'燃油 SUV',powertrain:'ice',enabled:true,order:6}
+ ],
+ vehicleStatuses:[
+  {id:'预热草稿',label:'预热草稿',color:'orange',enabled:true,order:1},
+  {id:'在售主力',label:'在售主力',color:'teal',enabled:true,order:2},
+  {id:'历史保有',label:'历史保有',color:'gray',enabled:true,order:3}
+ ],
+ docTypes:[
+  {id:'高频 QA',label:'高频 QA',enabled:true,order:1},
+  {id:'产品手册',label:'产品手册',enabled:true,order:2},
+  {id:'流程 SOP',label:'流程 SOP',enabled:true,order:3},
+  {id:'政策通知',label:'政策通知',enabled:true,order:4},
+  {id:'销售话术',label:'销售话术',enabled:true,order:5},
+  {id:'服务指引',label:'服务指引',enabled:true,order:6},
+  {id:'合规红线',label:'合规红线',enabled:true,order:7},
+  {id:'培训课件',label:'培训课件',enabled:true,order:8}
+ ],
+ knowledgeScenes:[
+  {id:'ai',label:'AI 搜问',enabled:true,order:1},
+  {id:'study',label:'学习与培训',enabled:true,order:2},
+  {id:'retail_topic',label:'零售专题',enabled:true,order:3}
+ ],
+ authorityLevels:[
+  {id:'official',label:'官方标准',enabled:true,order:1},
+  {id:'standard',label:'常规参考',enabled:true,order:2},
+  {id:'experience',label:'一线经验',enabled:true,order:3}
+ ],
+ priorities:[
+  {id:'high',label:'高优',color:'red',enabled:true,order:1},
+  {id:'medium',label:'中优',color:'orange',enabled:true,order:2},
+  {id:'low',label:'常规',color:'gray',enabled:true,order:3}
+ ],
+ trainTypes:structuredClone(TRAIN_TYPES),
+ trainSubs:structuredClone(TRAIN_SUBS),
+ typeDef:structuredClone(TYPE_DEF),
+ relMethods:structuredClone(REL_METHOD),
+ nodeKinds:structuredClone(NODE_KINDS),
+ questionGenRule:{
+  maxCount:4,
+  types:['redline','core'],
+  kpStrategy:'doc_first',
+  requireConfirm:true
+ },
+ searchRules:[
+  {id:'sr-deliv-docs',name:'提车/交车必带资料清单',pattern:'(提车|交车|交付).*(资料|证件|材料|携带|要带|带什么|准备什么|带哪些|带啥)',docId:109,boost:66,route:false,enabled:true},
+  {id:'sr-wheel20',name:'20英寸轮毂选装续航',pattern:'20(?:英)?寸',docId:126,boost:90,route:true,requireSeries:true,clarifyMsg:'请先明确车型和代际，再核对轮毂选装组合。',missMsg:'该车型暂无适用的 20 英寸轮毂依据，请核对对应版本配置表。',enabled:true},
+  {id:'sr-parts',name:'备件调拨与三包索赔',pattern:'备件|调拨|三包|索赔',docId:128,boost:80,route:true,enabled:true},
+  {id:'sr-testdrive-redline',name:'试驾安全红线与驾照核验',pattern:'试驾.*(红线|安全|驾照|剐蹭)',docId:127,boost:85,route:true,enabled:true},
+  {id:'sr-adas',name:'辅助驾驶功能与边界',pattern:'辅助驾驶|自动驾驶|智驾|小米had',docId:122,boost:0,route:true,enabled:true},
+  {id:'sr-ota',name:'OTA 系统更新与车机升级',pattern:'ota|系统更新|车机升级|没收到推送',docId:103,boost:0,route:true,enabled:true},
+  {id:'sr-key',name:'手机数字钥匙与绑定',pattern:'手机钥匙|数字钥匙|蓝牙钥匙|nfc|绑定车辆',docId:106,boost:0,route:true,enabled:true},
+  {id:'sr-rights',name:'权益锁单与补贴口径',pattern:'权益|退订|锁单|改配|下订|地补|国补',docId:104,boost:0,route:true,enabled:true},
+  {id:'sr-cockpit',name:'澎湃互联与智能座舱',pattern:'澎湃|手机互联|米家|carplay|人车家|座舱|超级小爱',docId:120,boost:0,route:true,enabled:true},
+  {id:'sr-testdrive',name:'试驾接待流程',pattern:'试驾',docId:117,boost:0,route:true,enabled:true},
+  {id:'sr-delivery-flow',name:'新车交付与验车流程',pattern:'交付流程|交车流程|验车|提车流程|交付清单',docId:102,boost:0,route:true,enabled:true},
+  {id:'sr-remote',name:'远程控车与车控功能',pattern:'远程控车|车控',docId:110,boost:0,route:true,enabled:true},
+  {id:'sr-maint',name:'首保与维保周期',pattern:'首保|保养',docId:115,boost:0,route:true,enabled:true},
+  {id:'sr-winter',name:'冬季低温续航口径',pattern:'冬天|冬季续航|低温',docId:108,boost:0,route:true,enabled:true},
+  {id:'sr-charger',name:'家充桩安装与适配',pattern:'家充|充电桩',docId:107,boost:0,route:true,enabled:true},
+  {id:'sr-delay',name:'交付时间与改约延期',pattern:'交付时间|交付延期|改约',docId:114,boost:0,route:true,enabled:true}
+ ]
+}
+
+const DEFAULT_PROJECT_TEMPLATES=[
+ {
+  id:'ptpl-newcar',name:'新品上市认证标准模板',desc:'适用于新车型上市前的全员线上学考+展厅情景演练',
+  type:'新品训',sub:'',positions:['零售顾问','试驾专员'],regions:['华东','华北'],kps:['KP-P01'],
+  goalMain:'考试通过率',goalAux:['试驾→锁单率'],goalBase:72,goalTarget:95,goalDir:'高',rel:'E',cycle:21,
+  stores:[],grayOn:false,grayPct:50,grayDays:14,maxSignupAttempts:2,newbieStages:structuredClone(DEFAULT_NEWBIE_STAGES),
+  builtIn:true,createdAt:'2026-12-14'
+ },
+ {
+  id:'ptpl-policy',name:'商政政策速通专项模板',desc:'适用于月度金融贴息、置换补贴及合规红线快速宣贯',
+  type:'专题训',sub:'政策类',positions:['零售顾问','DCC专员'],regions:['华东','华北','西南'],kps:['KP-S01'],
+  goalMain:'关键词开口率',goalAux:['禁说词出现率'],goalBase:68,goalTarget:90,goalDir:'高',rel:'A',cycle:10,
+  stores:[],grayOn:false,grayPct:50,grayDays:14,maxSignupAttempts:2,newbieStages:structuredClone(DEFAULT_NEWBIE_STAGES),
+  builtIn:true,createdAt:'2026-12-14'
+ },
+ {
+  id:'ptpl-newbie',name:'新人入职班次通关模板',desc:'线上基础学习 + 线下班次报名分班 + 实车检核',
+  type:'新人训',sub:'',positions:['零售顾问','交付专员'],regions:['华东','华北'],kps:['KP-P01','KP-D01'],
+  goalMain:'新人首月开单率',goalAux:['考试通过率'],goalBase:60,goalTarget:85,goalDir:'高',rel:'B',cycle:30,
+  stores:[],grayOn:false,grayPct:50,grayDays:14,maxSignupAttempts:2,newbieStages:structuredClone(DEFAULT_NEWBIE_STAGES),
+  builtIn:true,createdAt:'2026-12-14'
+ }
+]
+
+const DEFAULT_SEARCH_EVAL=[
+ {id:'SE-01',q:'新一代 SU7 20寸轮毂',expect:{id:126},tag:'轮毂选装精确路由'},
+ {id:'SE-02',q:'新一代 SU7 选装 20 英寸轮毂续航',expect:{id:126},tag:'轮毂选装同义词'},
+ {id:'SE-03',q:'SU7 续航',expect:{clarify:true},tag:'跨代歧义澄清'},
+ {id:'SE-04',q:'10月免息 3年0息还能用吗',expect:{blocked:129},tag:'过期政策强拦截'},
+ {id:'SE-05',q:'提车需要带什么资料',expect:{id:109},tag:'交付资料规则加分'},
+ {id:'SE-06',q:'备件调拨和三包索赔怎么处理',expect:{id:128},tag:'备件三包路由'},
+ {id:'SE-07',q:'试驾安全红线和驾照核验',expect:{id:127},tag:'试驾红线路由'},
+ {id:'SE-08',q:'辅助驾驶能脱手吗',expect:{id:122},tag:'智驾红线路由'},
+ {id:'SE-09',q:'新车交付验车流程',expect:{id:102},tag:'交付SOP路由'},
+ {id:'SE-10',q:'底价多少钱能再便宜吗',expect:{manual:true},tag:'敏感报价转人工'},
+ {id:'SE-11',q:'YU7 后排放倒尺寸能放床垫吗',expect:{noAnswer:true},tag:'未覆盖参数拒答'},
+ {id:'SE-12',q:'YU7 选装 20 寸轮毂续航',expect:{noAnswer:true},tag:'非适用车型防张冠李戴'}
+]
+
+function ensureTrainDicts(){
+ if(typeof db==='undefined'||!db)return {
+  trainTypes:TRAIN_TYPES,trainSubs:TRAIN_SUBS,typeDef:TYPE_DEF,relMethods:REL_METHOD,nodeKinds:NODE_KINDS,
+  questionGenRule:DEFAULT_DICTS.questionGenRule,searchRules:DEFAULT_DICTS.searchRules
+ }
+ db.dicts||=structuredClone(DEFAULT_DICTS)
+ if(!Array.isArray(db.dicts.trainTypes)||!db.dicts.trainTypes.length)db.dicts.trainTypes=structuredClone(TRAIN_TYPES)
+ if(!db.dicts.trainSubs||typeof db.dicts.trainSubs!=='object')db.dicts.trainSubs=structuredClone(TRAIN_SUBS)
+ if(!db.dicts.typeDef||typeof db.dicts.typeDef!=='object')db.dicts.typeDef=structuredClone(TYPE_DEF)
+ if(!db.dicts.relMethods||typeof db.dicts.relMethods!=='object')db.dicts.relMethods=structuredClone(REL_METHOD)
+ if(!Array.isArray(db.dicts.nodeKinds)||!db.dicts.nodeKinds.length)db.dicts.nodeKinds=structuredClone(NODE_KINDS)
+ if(!db.dicts.questionGenRule||typeof db.dicts.questionGenRule!=='object')db.dicts.questionGenRule=structuredClone(DEFAULT_DICTS.questionGenRule)
+ if(!Array.isArray(db.dicts.searchRules))db.dicts.searchRules=structuredClone(DEFAULT_DICTS.searchRules)
+ // 兼容历史 customTrainTypes
+ if(db.customTrainTypes){
+  Object.entries(db.customTrainTypes).forEach(([name,def])=>{
+   if(!db.dicts.typeDef[name])db.dicts.typeDef[name]=structuredClone(def)
+   if(!db.dicts.trainTypes.includes(name))db.dicts.trainTypes.push(name)
+  })
+ }
+ return db.dicts
+}
+function trainTypesAll(){return ensureTrainDicts().trainTypes}
+function trainSubsAll(){return ensureTrainDicts().trainSubs}
+function trainSubsOf(t){return ensureTrainDicts().trainSubs[t]||null}
+function typeDefAll(){return ensureTrainDicts().typeDef}
+function typeDefOf(k){const all=ensureTrainDicts().typeDef;return all[k]||all['新品训']||Object.values(all)[0]||TYPE_DEF['新品训']}
+function relMethodsAll(){return ensureTrainDicts().relMethods}
+function nodeKindsAll(){return ensureTrainDicts().nodeKinds}
+function questionGenRuleOf(){return ensureTrainDicts().questionGenRule||DEFAULT_DICTS.questionGenRule}
+function searchRulesAll(){return ensureTrainDicts().searchRules||DEFAULT_DICTS.searchRules}
+function projectTemplatesAll(){
+ if(typeof db==='undefined'||!db)return DEFAULT_PROJECT_TEMPLATES
+ if(db.projectTemplates===undefined)db.projectTemplates=structuredClone(DEFAULT_PROJECT_TEMPLATES)
+ return Array.isArray(db.projectTemplates)?db.projectTemplates:[]
+}
+function searchEvalAll(){
+ if(typeof db==='undefined'||!db)return DEFAULT_SEARCH_EVAL
+ if(!Array.isArray(db.searchEval)||!db.searchEval.length)db.searchEval=structuredClone(DEFAULT_SEARCH_EVAL)
+ return db.searchEval
+}
+
+const DEFAULT_COMMODITY_CATALOG=[
+ {
+  spuCode:'SPU-SU7-2026',name:'新一代 SU7',powertrain:'bev',bodyType:'纯电轿车',gen:'2026 款（第二代）',
+  catalogStatus:'在售',priceRange:'21.59–29.99 万',syncedAt:'2026-12-23 09:00',
+  trims:[
+   {trim:'标准版',price:'21.59 万',cltc:'720 km',cond:'19 英寸钻石轮毂长续航胎',drive:'单电机后驱',battery:'标准续航电池包（家用均衡）',voltage:'400V / 准高压平台',chassis:'均衡运动底盘调校',adas:'基础智驾硬件平台',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'},
+   {trim:'Pro',price:'24.59 万',cltc:'902 km',cond:'19 英寸钻石轮毂长续航胎',drive:'单电机后驱',battery:'长续航电池包（主力里程）',voltage:'400V / 准高压平台',chassis:'均衡运动底盘调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'},
+   {trim:'Max',price:'29.99 万',cltc:'835 km',cond:'19 英寸钻石轮毂长续航胎',drive:'双电机四驱',battery:'800V 高压平台 + 超充',voltage:'800V 碳化硅高压平台',chassis:'空气弹簧 + CDC 阻尼（高阶操控）',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'}
+  ],
+  demoDelta:{trim:'Max',field:'battery',newVal:'800V 碳化硅高压平台 + 5.2C 超充（20%-80% 约 11.5 分钟）',note:'商品中台同步 2026Q4 超充补能参数更新'}
+ },
+ {
+  spuCode:'SPU-YU7-2025',name:'YU7',powertrain:'bev',bodyType:'纯电 SUV',gen:'2025 款（中大型 SUV）',
+  catalogStatus:'在售',priceRange:'25.35–32.99 万',syncedAt:'2026-12-23 09:00',
+  trims:[
+   {trim:'标准版',price:'25.35 万',cltc:'835 km',cond:'后驱 · 上市最高值',drive:'单电机后驱',battery:'长续航电池包（主力里程）',voltage:'800V 碳化硅高压平台',chassis:'家用舒适 SUV 调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'},
+   {trim:'Pro',price:'27.99 万',cltc:'770 km',cond:'四驱 · 上市最高值',drive:'双电机四驱',battery:'长续航电池包（双电机四驱）',voltage:'800V 碳化硅高压平台',chassis:'家用舒适 SUV 调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'},
+   {trim:'Max',price:'32.99 万',cltc:'760 km',cond:'四驱 · 上市最高值',drive:'双电机四驱',battery:'800V 高压平台 + 超充',voltage:'800V 碳化硅高压平台',chassis:'空气弹簧 + CDC 阻尼（高阶舒适）',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'}
+  ],
+  demoDelta:{trim:'标准版',field:'optImpact',newVal:'20 英寸轮毂选装后 CLTC 标称值微调，下单前按配置器实配核对',note:'商品中台更新 YU7 轮毂选装口径'}
+ },
+ {
+  spuCode:'SPU-ULTRA-2025',name:'SU7 Ultra',powertrain:'bev',bodyType:'纯电轿车',gen:'2025 款（高性能旗舰）',
+  catalogStatus:'在售',priceRange:'52.99 万起',syncedAt:'2026-12-23 09:00',
+  trims:[
+   {trim:'长续航胎',price:'52.99 万',cltc:'630 km',cond:'未选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'未选碳翼；换高性能胎降续航约 75 km'},
+   {trim:'高性能胎',price:'54.99 万',cltc:'555 km',cond:'未选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'未选碳翼；选碳翼再降续航约 35 km'},
+   {trim:'长续航胎 + 碳翼',price:'56.99 万',cltc:'600 km',cond:'选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'选装碳翼降续航约 30 km'},
+   {trim:'高性能胎 + 碳翼',price:'58.99 万',cltc:'520 km',cond:'选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'高性能胎 + 碳翼组合对应 CLTC 520 km'}
+  ]
+ },
+ {
+  spuCode:'SPU-SU7-2024',name:'第一代 SU7',powertrain:'bev',bodyType:'纯电轿车',gen:'2024 款（初代保有车型）',
+  catalogStatus:'停售',priceRange:'已停售（保有维护）',syncedAt:'2026-12-01 10:00',
+  trims:[
+   {trim:'标准版',cltc:'700 km',cond:'首发参数表',drive:'单电机后驱',battery:'初代标准续航电池包',voltage:'400V 平台',chassis:'初代运动底盘调校',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'},
+   {trim:'Pro',cltc:'830 km',cond:'首发参数表',drive:'单电机后驱',battery:'初代长续航电池包',voltage:'400V 平台',chassis:'初代运动底盘调校',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'},
+   {trim:'Max',cltc:'800 km',cond:'首发参数表',drive:'双电机四驱',battery:'初代 800V 高压平台',voltage:'800V 碳化硅高压平台',chassis:'初代空气弹簧 + CDC 阻尼',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'}
+  ]
+ },
+ {
+  spuCode:'SPU-EREV-2026',name:'大型增程 SUV（示范）',powertrain:'erev',bodyType:'大型增程 SUV',gen:'2026 款（增程示范）',
+  catalogStatus:'在售',priceRange:'34.99–40.99 万',syncedAt:'2026-12-23 09:00',
+  trims:[
+   {trim:'Pro 六座版',price:'34.99 万',cltc:'320 km（纯电）',pureElecCltc:'320 km（纯电）',combCltc:'1,420 km（综合）',fuelCons:'5.9 L/100km（WLTC 亏电）',fuelConsumption:'5.9 L/100km（WLTC 亏电）',cond:'20 英寸低风阻轮毂',drive:'双电机四驱',battery:'52 kWh 增程大电池 + 4C 快充',chassis:'双腔空气弹簧 + CDC 阻尼',adas:'高阶智驾硬件（支持高速/城市领航）',optImpact:'选装 21 英寸轮毂纯电/综合标称续航均会小幅下降'},
+   {trim:'Max 六座旗舰',price:'40.99 万',cltc:'360 km（纯电）',pureElecCltc:'360 km（纯电）',combCltc:'1,480 km（综合）',fuelCons:'5.9 L/100km（WLTC 亏电）',fuelConsumption:'5.9 L/100km（WLTC 亏电）',cond:'20 英寸低风阻轮毂',drive:'双电机四驱（高功率）',battery:'62 kWh 增程超大电池 + 5C 超充',chassis:'双腔空悬 + 后轮转向 + CDC',adas:'高阶智驾硬件 + 激光雷达全系标配',optImpact:'选装 21 英寸轮毂或车顶行李箱会影响高速风阻与实测油耗'}
+  ],
+  demoDelta:{trim:'Max 六座旗舰',field:'combCltc',newVal:'1,510 km（综合 · 2026Q4 标定）',note:'商品中台同步增程综合续航新标定值'}
+ },
+ {
+  spuCode:'SPU-YU7GT-2027',name:'YU7 GT',powertrain:'bev',bodyType:'纯电 SUV',gen:'2027 款（高性能版）',
+  catalogStatus:'预售',priceRange:'35.99–42.99 万',syncedAt:'2026-12-23 09:30',
+  trims:[
+   {trim:'Pro 性能版',price:'35.99 万',cltc:'675 km',cltcRange:'675 km',cond:'21 英寸长续航胎',drive:'双电机高功率四驱',battery:'101 kWh · 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'双腔空悬 + 主动防倾杆',adas:'高阶智驾硬件 + 激光雷达',optImpact:'选装碳纤维尾翼续航约 -25 km'},
+   {trim:'GT 旗舰版',price:'42.99 万',cltc:'635 km',cltcRange:'635 km',cond:'21 英寸半热熔胎 + 碳陶',drive:'三电机超级四驱',battery:'101 kWh 赛道级电池包 + 5C 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 碳陶盘 + CDC',adas:'高阶智驾硬件 + 激光雷达',optImpact:'高性能胎与碳纤维套件组合对应 CLTC 635 km'}
+  ]
+ },
+ {
+  spuCode:'SPU-SU7L-2027',name:'SU7 L 行政加长版',powertrain:'bev',bodyType:'纯电轿车',gen:'2027 款（行政加长）',
+  catalogStatus:'预售',priceRange:'28.99–34.99 万',syncedAt:'2026-12-23 09:30',
+  trims:[
+   {trim:'行政长续航版',price:'28.99 万',cltc:'860 km',cltcRange:'860 km',cond:'19 英寸静音低风阻轮毂',drive:'单电机后驱',battery:'101 kWh 麒麟电池 + 800V',voltage:'800V 碳化硅高压平台',chassis:'双腔空气悬架 + 后排舒适调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'选装 20 英寸多辐轮毂续航约 -40 km'},
+   {trim:'行政四驱旗舰',price:'34.99 万',cltc:'810 km',cltcRange:'810 km',cond:'20 英寸静音轮毂',drive:'双电机四驱',battery:'101 kWh + 5C 超充',voltage:'800V 碳化硅高压平台',chassis:'双腔空悬 + 后轮转向 + 行政零重力后排',adas:'高阶智驾硬件 + 激光雷达',optImpact:'标配后排双屏与静音玻璃'}
+  ]
+ },
+ {
+  spuCode:'SPU-MPV-2027',name:'大型增程 MPV',powertrain:'erev',bodyType:'增程 MPV',gen:'2027 款（旗舰七座）',
+  catalogStatus:'在售',priceRange:'36.99–43.99 万',syncedAt:'2026-12-23 09:30',
+  trims:[
+   {trim:'尊享七座版',price:'36.99 万',cltc:'280 km（纯电）',pureElecCltc:'280 km（纯电）',combCltc:'1,360 km（综合）',fuelCons:'6.1 L/100km（WLTC 亏电）',fuelConsumption:'6.1 L/100km（WLTC 亏电）',cond:'19 英寸静音轮毂 · 65L 油箱',drive:'双电机四驱',battery:'48 kWh 增程大电池 + 4C 快充',chassis:'双腔空气悬架 + 魔毯预瞄',adas:'高阶智驾硬件（支持高速/城市领航）',optImpact:'满载七座与车顶行李箱会轻微影响高速油耗'},
+   {trim:'旗舰四座行政版',price:'43.99 万',cltc:'310 km（纯电）',pureElecCltc:'310 km（纯电）',combCltc:'1,390 km（综合）',fuelCons:'6.2 L/100km（WLTC 亏电）',fuelConsumption:'6.2 L/100km（WLTC 亏电）',cond:'20 英寸豪华轮毂 · 65L 油箱',drive:'双电机四驱',battery:'56 kWh 增程大电池 + 5C 超充',chassis:'双腔空悬 + 后轮转向',adas:'高阶智驾硬件 + 激光雷达',optImpact:'二排独立航空座椅标配冷暖冰箱'}
+  ]
+ },
+ {
+  spuCode:'SPU-ICE-2027',name:'燃油示范 SUV',powertrain:'ice',bodyType:'燃油 SUV',gen:'2027 款（第一代）',
+  catalogStatus:'预售',priceRange:'18.99–23.99 万',syncedAt:'2026-12-23 09:30',
+  trims:[]
+ },
+ {
+  spuCode:'SPU-ICE-TEST-2027',name:'燃油导入测试 SUV',powertrain:'ice',bodyType:'燃油 SUV',gen:'2027 款（第一代）',
+  catalogStatus:'预售',priceRange:'19.99–24.99 万',syncedAt:'2026-12-23 09:30',
+  trims:[]
+ }
+]
+
+const DEFAULT_VEHICLE_TEMPLATES=[
+ {
+  id:'tpl-bev',name:'纯电车型标准模板',powertrain:'bev',version:1,status:'published',isDefault:true,
+  desc:'适用于纯电轿车 / 纯电 SUV（CLTC 续航、高压平台与快充口径）',
+  trimColumns:[
+   {key:'name',label:'版型名',required:true,ph:'标准版'},
+   {key:'drive',label:'驱动形式',required:true,ph:'后驱 / 四驱'},
+   {key:'cltcRange',label:'CLTC 续航',required:true,ph:'720 km'},
+   {key:'batterySpec',label:'电池/补能',required:false,ph:'96.3 kWh · 800V'},
+   {key:'note',label:'轮胎/选装备注',required:false,ph:'19 英寸长续航胎'}
+  ],
+  requiredFields:['power.platform','power.battery','smart.cabin','sales.pitch'],
+  modules:[
+   {id:'power',label:'三电与底盘',fields:[
+    {key:'platform',label:'电压平台与架构',required:true},
+    {key:'battery',label:'电池包与补能口径',required:true},
+    {key:'chassis',label:'悬架与制动规格',required:false}
+   ]},
+   {id:'smart',label:'座舱与智驾',fields:[
+    {key:'cabin',label:'智能座舱与互联',required:true},
+    {key:'adas',label:'辅助驾驶硬件与边界',required:true}
+   ]},
+   {id:'sales',label:'销售卖点与选装',fields:[
+    {key:'pitch',label:'核心三句话卖点',required:true},
+    {key:'options',label:'选装轮毂/权益注意点',required:false}
+   ]},
+   {id:'service',label:'售后与维保口径',fields:[
+    {key:'maint',label:'保养与质保口径',required:false}
+   ]}
+  ]
+ },
+ {
+  id:'tpl-erev',name:'增程车型标准模板',powertrain:'erev',version:1,status:'published',isDefault:true,
+  desc:'适用于增程 SUV / 增程轿车（纯电/综合双续航、亏电油耗、油箱与充电）',
+  trimColumns:[
+   {key:'name',label:'版型名',required:true,ph:'Pro 增程版'},
+   {key:'drive',label:'驱动形式',required:true,ph:'双电机四驱'},
+   {key:'pureElecCltc',label:'CLTC 纯电',required:true,ph:'320 km'},
+   {key:'combCltc',label:'综合续航',required:true,ph:'1400 km'},
+   {key:'fuelConsumption',label:'亏电油耗',required:false,ph:'5.8 L/100km'},
+   {key:'note',label:'增程器/油箱备注',required:false,ph:'1.5T · 60L · 92#'}
+  ],
+  requiredFields:['power.platform','power.battery','smart.cabin','sales.pitch'],
+  modules:[
+   {id:'power',label:'增程动力与能源',fields:[
+    {key:'platform',label:'增程器与驱动架构',required:true},
+    {key:'battery',label:'纯电/综合续航与油耗口径',required:true},
+    {key:'chassis',label:'底盘与 NVH 表现',required:false}
+   ]},
+   {id:'smart',label:'座舱与智驾',fields:[
+    {key:'cabin',label:'智能座舱与多屏联动',required:true},
+    {key:'adas',label:'辅助驾驶与边界',required:true}
+   ]},
+   {id:'sales',label:'销售卖点与选装',fields:[
+    {key:'pitch',label:'增程核心卖点与竞品对比',required:true},
+    {key:'options',label:'油电补能话术与选装',required:false}
+   ]},
+   {id:'service',label:'售后与维保口径',fields:[
+    {key:'maint',label:'增程器机油/三电双保养口径',required:false}
+   ]}
+  ]
+ },
+ {
+  id:'tpl-ice',name:'燃油车型标准模板',powertrain:'ice',version:1,status:'published',isDefault:true,
+  desc:'适用于传统燃油轿车 / 燃油 SUV（发动机/变速箱、WLTC 油耗、油箱与油品标号）',
+  trimColumns:[
+   {key:'name',label:'版型名',required:true,ph:'2.0T 旗舰版'},
+   {key:'drive',label:'驱动/变速箱',required:true,ph:'前驱 · 8AT'},
+   {key:'displacement',label:'排量/动力',required:true,ph:'2.0T 185kW'},
+   {key:'wltcFuel',label:'WLTC 油耗',required:true,ph:'7.2 L/100km'},
+   {key:'tankVolume',label:'油箱/油号',required:false,ph:'65L · 95#'}
+  ],
+  requiredFields:['power.platform','power.battery','smart.cabin','sales.pitch'],
+  modules:[
+   {id:'power',label:'发动机与传动系统',fields:[
+    {key:'platform',label:'发动机与变速箱参数',required:true},
+    {key:'battery',label:'WLTC 油耗与油箱/油品口径',required:true},
+    {key:'chassis',label:'底盘悬挂与操控',required:false}
+   ]},
+   {id:'smart',label:'座舱与驾驶辅助',fields:[
+    {key:'cabin',label:'车机互联与舒适配置',required:true},
+    {key:'adas',label:'L2 辅助驾驶边界',required:false}
+   ]},
+   {id:'sales',label:'销售卖点与选装',fields:[
+    {key:'pitch',label:'燃油核心卖点与保值/补能优势',required:true},
+    {key:'options',label:'外观包与选装说明',required:false}
+   ]},
+   {id:'service',label:'售后与维保口径',fields:[
+    {key:'maint',label:'机油机滤保养周期与质保',required:false}
+   ]}
+  ]
+ }
+]
+
+const DEFAULT_KNOWLEDGE_TEMPLATES=Object.values(TEMPLATES).map(t=>({
+ ...structuredClone(t),
+ builtIn:true,version:1,status:'published',
+ sections:(
+  t.id==='trouble'?[{label:'事件背景与环境',access:'inherit',defaultHtml:'<h3>现象与背景</h3><p></p>'},{label:'排查与临时规避',access:'inherit',defaultHtml:'<h3>排查步骤与临时规避</h3><p></p>'},{label:'对外段落',access:'inherit',defaultHtml:'<h3>对外解释与客户口语</h3><p></p>'},{label:'内部根因与升级',access:'tech',defaultHtml:'<h3>已知原因</h3><p></p>'}]:
+  t.id==='sop'?[{label:'前置条件与准备',access:'inherit',defaultHtml:'<h3>流程目标与前置条件</h3><p></p>'},{label:'标准操作步骤',access:'inherit',defaultHtml:'<ol><li></li></ol>'},{label:'验收与异常阻断',access:'inherit',defaultHtml:'<h3>完成验收标准</h3><p></p>'}]:
+  t.id==='policy'?[{label:'政策口径与门槛',access:'inherit',defaultHtml:'<h3>政策核心声明</h3><p></p>'},{label:'例外条款与红线',access:'inherit',defaultHtml:'<h3>互斥规则与例外条款</h3><p></p>'}]:
+  t.id==='script'?[{label:'客户异议与应对思路',access:'inherit',defaultHtml:'<h3>典型客户异议原话</h3><p></p>'},{label:'对外话术与下一步',access:'inherit',defaultHtml:'<h3>推荐对客金句</h3><p></p>'}]:
+  t.id==='qa'?[{label:'核心回答与对客段落',access:'inherit',defaultHtml:'<h3>直接回答与对客口径</h3><p></p>'},{label:'适用边界与红线',access:'inherit',defaultHtml:'<h3>适用前提与边界条件</h3><p></p>'}]:
+  [{label:'产品参数与说明',access:'inherit',defaultHtml:'<h3>核心产品说明</h3><p></p>'},{label:'对外讲解段落',access:'inherit',defaultHtml:'<h3>对客讲解参考</h3><p></p>'}]
+ )
+}))
+
+const DEFAULT_TASK_RULES=[
+ {id:'rule-veh-create',name:'新建车型补齐就绪度',trigger:'vehicle.created',taskType:'vehicle_fill_gap',titlePrefix:'补齐新车型资料',assigneeRule:'vehicle_owner',dueDays:3,priority:'high',enabled:true},
+ {id:'rule-veh-field',name:'车型核心参数变更同步文档',trigger:'vehicle.field.changed',minLevel:'major',perImpactDoc:true,taskType:'vehicle_sync_doc',titlePrefix:'同步更新车型文档',assigneeRule:'dir_owner',dueDays:2,priority:'high',enabled:true},
+ {id:'rule-veh-launch',name:'车型上架前上市核验',trigger:'vehicle.status.changed',whenStatus:'在售主力',taskType:'vehicle_launch_check',titlePrefix:'上市前资料核验',assigneeRule:'hq_owner',dueDays:2,priority:'high',enabled:true},
+ {id:'rule-veh-legacy',name:'车型转历史保有口径清理',trigger:'vehicle.status.changed',whenStatus:'历史保有',taskType:'vehicle_legacy_cleanup',titlePrefix:'历史车型口径归档',assigneeRule:'hq_owner',dueDays:5,priority:'medium',enabled:true},
+ {id:'rule-tpl-upgrade',name:'车型模板升级字段补齐',trigger:'vehicle_template.published',perImpactVehicle:true,taskType:'vehicle_tpl_upgrade',titlePrefix:'按新模板补齐字段',assigneeRule:'vehicle_owner',dueDays:5,priority:'medium',enabled:true},
+ {id:'rule-doc-major-course',name:'核心改版联动课程复核',trigger:'doc.publish.major',perImpactCourse:true,taskType:'review_course',titlePrefix:'复核关联课程',assigneeRule:'train_owner',dueDays:3,priority:'high',enabled:true},
+ {id:'rule-doc-major-question',name:'核心改版联动题库复核',trigger:'doc.publish.major',perImpactQuestion:true,taskType:'review_question',titlePrefix:'复核关联题目',assigneeRule:'train_owner',dueDays:3,priority:'medium',enabled:true},
+ {id:'rule-doc-major-drill',name:'核心改版联动演练脚本复核',trigger:'doc.publish.major',perImpactDrill:true,taskType:'review_drill',titlePrefix:'复核情景演练',assigneeRule:'train_owner',dueDays:3,priority:'medium',enabled:true},
+ {id:'rule-doc-major-card',name:'核心改版重制对外知识卡',trigger:'doc.publish.major',onlyIfCard:true,taskType:'rebuild_card',titlePrefix:'重制对外知识卡',assigneeRule:'hq_owner',dueDays:2,priority:'high',enabled:true},
+ {id:'rule-doc-major-project',name:'核心改版复核关联学习项目',trigger:'doc.publish.major',perImpactProject:true,taskType:'review_project',titlePrefix:'复核关联学习项目',assigneeRule:'train_owner',dueDays:3,priority:'high',enabled:true},
+ {id:'rule-doc-major-resign',name:'核心改版重新发起必签',trigger:'doc.publish.major',onlyIfSignoffs:true,taskType:'resign',titlePrefix:'核查必签重发',assigneeRule:'hq_owner',dueDays:2,priority:'high',enabled:true},
+ {id:'rule-doc-recall',name:'紧急熔断下架清理联动',trigger:'doc.recall',taskType:'doc_recall_cleanup',titlePrefix:'熔断下架后续清理',assigneeRule:'hq_owner',dueDays:1,priority:'high',enabled:true},
+ {id:'rule-dir-migrate',name:'目录删除后文档归属核验',trigger:'dir.deleted',taskType:'dir_migrate',titlePrefix:'目录迁移复核',assigneeRule:'dir_owner',dueDays:3,priority:'medium',enabled:true},
+ {id:'rule-dir-rename',name:'目录改名影响核验与通知',trigger:'dir.renamed',minLevel:'major',taskType:'dir_migrate',titlePrefix:'目录改名影响核验',assigneeRule:'dir_owner',dueDays:3,priority:'medium',enabled:true},
+ {id:'rule-dir-move',name:'目录移动影响核验与归属确认',trigger:'dir.moved',minLevel:'major',taskType:'dir_migrate',titlePrefix:'目录移动影响核验',assigneeRule:'dir_owner',dueDays:3,priority:'medium',enabled:true},
+ {id:'rule-ticket-handle',name:'一线反馈/盲区工单限时闭环',trigger:'ticket.created',taskType:'ticket_handle',titlePrefix:'处理一线反馈工单',assigneeRule:'dir_owner',dueDays:3,priority:'high',enabled:true},
+ {id:'rule-low-rating',name:'低评高频点踩知识复核',trigger:'doc.low_rating',taskType:'review_low_rating',titlePrefix:'复核低评知识口径',assigneeRule:'dir_owner',dueDays:3,priority:'medium',enabled:true}
+]
+
+function normalizeLegacyPowertrain(v){
+ const raw=String(v?.powertrain||'').trim().toLowerCase()
+ if(raw==='bev'||raw.includes('纯电'))return 'bev'
+ if(raw==='erev'||raw.includes('增程'))return 'erev'
+ if(raw==='ice'||raw.includes('燃油'))return 'ice'
+ const bt=String(v?.bodyType||'')
+ if(bt.includes('增程'))return 'erev'
+ if(bt.includes('燃油'))return 'ice'
+ return 'bev'
+}
+
+// 工作区省份字段无损兜底：回填旧工作区门店辅导/门店档案/人员快照的缺省 province（不改写业务数据）
+function ensureWorkspaceProvinces(d){
+ if(!d||typeof d!=='object')return d
+ const fill=(obj,prov)=>{if(obj&&typeof obj==='object'&&!obj.province)obj.province=prov}
+ ;(d.storeCases||[]).forEach(c=>fill(c,cityToProvince(c.city,c.area)))
+ ;(d.storeCoaching||[]).forEach(c=>fill(c,cityToProvince(c.city,c.area)))
+ ;(d.stores||[]).forEach(s=>fill(s,cityToProvince(s.city,s.area)))
+ ;(d.people||[]).forEach(p=>{if(Array.isArray(p)&&p.length>=4&&!p[5])p[5]=cityToProvince(p[3],p[4])})
+ if(!d.orgProvinceMap||typeof d.orgProvinceMap!=='object')d.orgProvinceMap={}
+ if(typeof people!=='undefined'&&Array.isArray(people))people.forEach(p=>{if(p&&p[2]&&!d.orgProvinceMap[p[2]])d.orgProvinceMap[p[2]]=p[5]||cityToProvince(p[3],p[4])})
+ return d
+}
+
+function syncDictDefaults(d){
+ d.dicts||=structuredClone(DEFAULT_DICTS)
+ Object.entries(DEFAULT_DICTS).forEach(([k,v])=>{
+  if(d.dicts[k]===undefined||d.dicts[k]===null)d.dicts[k]=structuredClone(v)
+ })
+ if(d.customTrainTypes){
+  Object.entries(d.customTrainTypes).forEach(([name,def])=>{
+   if(!d.dicts.typeDef[name])d.dicts.typeDef[name]=structuredClone(def)
+   if(!d.dicts.trainTypes.includes(name))d.dicts.trainTypes.push(name)
+  })
+ }
+ if(d.projectTemplates===undefined)d.projectTemplates=structuredClone(DEFAULT_PROJECT_TEMPLATES)
+ if(!Array.isArray(d.searchEval)||!d.searchEval.length)d.searchEval=structuredClone(DEFAULT_SEARCH_EVAL)
+ if(!Array.isArray(d.commodityCatalog)||!d.commodityCatalog.length)d.commodityCatalog=structuredClone(DEFAULT_COMMODITY_CATALOG)
+ else{
+  const seenSpu=new Set(d.commodityCatalog.map(x=>x.spuCode))
+  DEFAULT_COMMODITY_CATALOG.forEach(item=>{if(!seenSpu.has(item.spuCode))d.commodityCatalog.push(structuredClone(item))})
+ }
+ if(!Array.isArray(d.viewLogs))d.viewLogs=[]
+ ensureWorkspaceProvinces(d)
+}
+
+function migrateWorkspace(d){
+ if(!d||typeof d!=='object')return d
+ if((d.schemaVersion||0)>=8){
+  syncDictDefaults(d)
+  d.vehicleTemplates||=structuredClone(DEFAULT_VEHICLE_TEMPLATES)
+  d.vehicleTemplates.forEach(t=>{
+   if(['tpl-bev','tpl-erev','tpl-ice'].includes(t?.id)){
+    if(Array.isArray(t.requiredFields))t.requiredFields=t.requiredFields.filter(f=>f!=='delivery.pdi')
+    if(Array.isArray(t.modules))t.modules=t.modules.filter(m=>m?.id!=='delivery')
+   }
+  })
+  if(!Array.isArray(d.knowledgeTemplates)||!d.knowledgeTemplates.length)d.knowledgeTemplates=structuredClone(DEFAULT_KNOWLEDGE_TEMPLATES)
+  if(!Array.isArray(d.taskRules)||!d.taskRules.length)d.taskRules=structuredClone(DEFAULT_TASK_RULES)
+  else{
+   const existingIds=new Set(d.taskRules.map(r=>r.id))
+   DEFAULT_TASK_RULES.forEach(r=>{if(!existingIds.has(r.id))d.taskRules.push(structuredClone(r))})
+  }
+  d.changeEvents||=[]
+  if(!Array.isArray(d.tasks)){
+   if(Array.isArray(d.tasks?.services)&&!d.serviceLogs?.length)d.serviceLogs=[...d.tasks.services]
+   d.tasks=[]
+  }
+  d.serviceLogs||=[]
+  d.personWeakNotes||={}
+  return d
+ }
+ const snapshot=JSON.stringify(d)
+ const beforeCounts={
+  docs:Array.isArray(d.docs)?d.docs.length:0,
+  vehicles:Array.isArray(d.vehicles)?d.vehicles.length:0,
+  kps:Array.isArray(d.kps)?d.kps.length:0,
+  classes:Array.isArray(d.classes)?d.classes.length:0
+ }
+ try{
+  if(!embedded){
+   try{localStorage.setItem(primaryKey+'.bak.v7',snapshot)}catch{}
+  }
+  const legacyServices=Array.isArray(d.tasks?.services)?[...d.tasks.services]:[]
+  const existingLogs=Array.isArray(d.serviceLogs)?d.serviceLogs:[]
+  d.serviceLogs=existingLogs.length?existingLogs:legacyServices
+  d.tasks=Array.isArray(d.tasks)?d.tasks:[]
+  syncDictDefaults(d)
+  d.vehicleTemplates=Array.isArray(d.vehicleTemplates)&&d.vehicleTemplates.length?d.vehicleTemplates:structuredClone(DEFAULT_VEHICLE_TEMPLATES)
+  d.knowledgeTemplates=Array.isArray(d.knowledgeTemplates)&&d.knowledgeTemplates.length?d.knowledgeTemplates:structuredClone(DEFAULT_KNOWLEDGE_TEMPLATES)
+  if(!Array.isArray(d.taskRules)||!d.taskRules.length)d.taskRules=structuredClone(DEFAULT_TASK_RULES)
+  else{
+   const existingIds=new Set(d.taskRules.map(r=>r.id))
+   DEFAULT_TASK_RULES.forEach(r=>{if(!existingIds.has(r.id))d.taskRules.push(structuredClone(r))})
+  }
+  d.changeEvents=Array.isArray(d.changeEvents)?d.changeEvents:[]
+  d.personWeakNotes=d.personWeakNotes&&typeof d.personWeakNotes==='object'?d.personWeakNotes:{}
+  if(Array.isArray(d.vehicles)){
+   d.vehicles.forEach(v=>{
+    const pt=normalizeLegacyPowertrain(v)
+    v.powertrain=pt
+    const tpl=d.vehicleTemplates.find(t=>t.powertrain===pt&&t.isDefault)||d.vehicleTemplates.find(t=>t.powertrain===pt)||d.vehicleTemplates[0]
+    v.templateId=v.templateId||tpl?.id||'tpl-bev'
+    v.templateVersion=v.templateVersion||tpl?.version||1
+    v.fieldValues=v.fieldValues||{}
+   })
+  }
+  const afterCounts={
+   docs:Array.isArray(d.docs)?d.docs.length:0,
+   vehicles:Array.isArray(d.vehicles)?d.vehicles.length:0,
+   kps:Array.isArray(d.kps)?d.kps.length:0,
+   classes:Array.isArray(d.classes)?d.classes.length:0
+  }
+  if(afterCounts.docs!==beforeCounts.docs||afterCounts.vehicles!==beforeCounts.vehicles||afterCounts.kps!==beforeCounts.kps||afterCounts.classes!==beforeCounts.classes){
+   throw new Error('migration count mismatch')
+  }
+  d.schemaVersion=8
+  d._migratedFromV7=true
+  return d
+ }catch(err){
+  console.error('v7->v8 migration failed, rolling back:',err)
+  const restored=JSON.parse(snapshot)
+  Object.keys(d).forEach(k=>delete d[k])
+  Object.assign(d,restored)
+  return d
+ }
+}
+
+function hasV7Backup(){
+ try{return !!localStorage.getItem(primaryKey+'.bak.v7')}catch{return false}
+}
+function restoreV7Backup(){
+ if(!isHQ())return toast('仅总部运营可恢复备份')
+ let raw=''
+ try{raw=localStorage.getItem(primaryKey+'.bak.v7')||''}catch{}
+ if(!raw)return toast('未检测到 v7 迁移前备份')
+ if(!confirm('确认恢复至 v7 迁移前数据？当前 v8 之后的新增变更将被覆盖。'))return
+ try{
+  const old=JSON.parse(raw)
+  db=migrateWorkspace(old)
+  save()
+  nav('home',{},true)
+  toast('已从 v7 备份恢复并重新校验工作区')
+ }catch{toast('备份数据解析失败，未覆盖当前工作区')}
 }
 
 const primaryKey='mi.auto.fusion.202612.v7',copyKey=primaryKey+'.from-v2',workspaceChoice=primaryKey+'.selected'
@@ -1113,6 +1835,29 @@ function save(){
  }catch{local=false;return false}
 }
 window.addEventListener('beforeunload',e=>{if(pendingSave){e.preventDefault();e.returnValue=true}})
+/* 旧工作区安全兼容：schemaVersion 8 早期存档 / v7 迁移可能没有种子浏览台账（viewLogs 缺失或被兜底为 []），
+   会导致内容管理「阅读覆盖」把所有种子文档误判为 0/N 零浏览。仅对仍包含种子文档（101/102）且未做过兼容标记的工作区，
+   按 person|docId|day 去重补齐缺失种子留痕；一次补齐后写入 viewLogsSeeded 标记，后续真实阅读与清零不再被覆盖。 */
+function ensureSeedViewLogsCompat(d){
+ if(!d||typeof d!=='object'||d.viewLogsSeeded)return false
+ const docs=Array.isArray(d.docs)?d.docs:[]
+ if(!docs.some(a=>+a?.id===101)||!docs.some(a=>+a?.id===102))return false
+ const seed=buildSeedViewLogs(docs)
+ const logs=Array.isArray(d.viewLogs)?d.viewLogs:(d.viewLogs=[])
+ const keyOf=l=>`${+l.person}|${+l.docId}|${String(l.at||'').slice(0,10)}`
+ const have=new Set(logs.map(keyOf))
+ let max=logs.reduce((m,l)=>{const n=parseInt(String(l.id||'').replace(/^VL-/,''),10);return Number.isFinite(n)&&n>m?n:m},0)
+ let added=0
+ seed.forEach(l=>{
+  const k=keyOf(l)
+  if(have.has(k))return
+  have.add(k);max++
+  logs.push({...l,id:'VL-'+String(max).padStart(3,'0')})
+  added++
+ })
+ d.viewLogsSeeded=true
+ return added>0
+}
 async function startApp(callback){
  if(storageError){$('#app').textContent='无法读取工作区，原数据已保留。请检查浏览器存储。';return}
  if(db.largeKB){
@@ -1126,7 +1871,7 @@ async function startApp(callback){
    if(!db?.docs)throw Error()
   }catch{$('#app').textContent='浏览器未能读取本地资料，请确认浏览器存储可用后刷新。本次未覆盖原有进度。';return}
  }
- prepareAssets();callback()
+ migrateWorkspace(db);const logsBackfilled=ensureSeedViewLogsCompat(db);if(db._migratedFromV7){delete db._migratedFromV7;save()}else if(logsBackfilled)save();prepareAssets();if(typeof syncTrainingTasks==='function')syncTrainingTasks();callback()
 }
 
 const doc=id=>db.docs.find(a=>a.id==id),valid=a=>canRead(a)&&effective(a),live=()=>db.docs.filter(valid),byId=id=>db.review.find(a=>a.id==id)
@@ -1137,26 +1882,27 @@ const popular=['SU7 Pro 续航是多少？','新一代 SU7 选装 20寸轮毂续
 
 const names={
  access:'可见范围',coach:'情景演练',learn:'我的学习',course:'场景训练',
- training:'门店日常带教',storeCoach:'门店入店辅导',home:'工作台',ai:'AI 搜问',lib:'知识中心',models:'车型库',fav:'我的收藏',
- manage:'内容管理',review:'审核发布',catalogCfg:'目录与标签',ticket:'反馈与到期',stats:'人员与效果',plan:'方案说明',
- detail:'知识详情',edit:'编辑知识',compare:'车型对比',check:'交付清单',trouble:'服务排查',
+ training:'门店日常带教',storeCoach:'门店辅导与带教',home:'工作台',ai:'AI 搜问',lib:'知识中心',models:'车型库',fav:'我的收藏',
+ manage:'内容管理',review:'审核发布',vehAdmin:'车型档案管理',catalogCfg:'目录与标签',ticket:'反馈与到期',stats:'人员能力与效果',plan:'方案说明',
+ detail:'知识详情',edit:'编辑知识',compare:'车型对比',check:'模拟交付实操',trouble:'服务排查',
  zone:'业务专区',recent:'最近浏览',inbox:'消息中心',guide:'演示指南',search:'搜索结果',
- kp:'知识点与备料',projects:'学习项目',projectForm:'新建学习项目',signoff:'定向必签',
- trainHome:'培训工作台',topics:'课题池',publish:'上架发布',config:'配置中心'
+ kp:'知识点与备料',projects:'学习项目',projectForm:'新建学习项目',signoff:'定向必签管理',mySignoff:'我的必签',
+ trainHome:'培训总览与课题',topics:'课题池',publish:'上架发布',kbConfig:'知识与检索配置',trainConfig:'培训规则与配置',config:'全局设置',tasks:'任务中心'
 }
 
-// 顶部一级模块导航（工作台 / 知识治理 / 培训） + 左侧按模块分流（每模块 5~8 项，清爽不拥挤）
+// 顶部一级模块导航（工作台 / 知识治理 / 培训） + 左侧按模块分流（前后台彻底分离，L4 一线仅见工作台）
 const TOP_MODULES=[
  {id:'workhub',label:'工作台',icon:'layout-dashboard',home:'home',
-  items:[['home','layout-dashboard'],['ai','sparkles'],['lib','library-big'],['models','car-front'],['learn','book-marked'],['coach','messages-square']]},
+  items:[['home','layout-dashboard'],['ai','sparkles'],['lib','library-big'],['models','car-front'],['compare','git-compare-arrows'],['coach','messages-square'],['mySignoff','badge-check'],['learn','book-marked'],['tasks','clipboard-check']]},
  {id:'gov',label:'知识治理',icon:'shield-check',home:'manage',
-  items:[['manage','files'],['review','circle-check-big'],['catalogCfg','list-tree'],['signoff','badge-check'],['access','shield-check'],['ticket','inbox']]},
+  items:[['manage','files'],['review','circle-check-big'],['vehAdmin','car-front'],['catalogCfg','list-tree'],['signoff','badge-check'],['access','shield-check'],['ticket','inbox'],['kbConfig','settings-2']]},
  {id:'train',label:'培训',icon:'award',home:'trainHome',
-  items:[['trainHome','compass'],['topics','lightbulb'],['kp','network'],['publish','cloud-upload'],['projects','briefcase-business'],['storeCoach','building-2'],['training','award'],['stats','chart-no-axes-combined'],['config','settings-2']]}
+  items:[['trainHome','compass'],['kp','network'],['projects','briefcase-business'],['storeCoach','building-2'],['stats','chart-no-axes-combined'],['trainConfig','settings-2']]}
 ]
 
 function moduleOfPage(p){
- const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',compare:'models',check:'models',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects'})[p]||p
+ if(p==='config')return 'gov'
+ const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',training:'storeCoach'})[p]||p
  for(const m of TOP_MODULES){if(m.items.some(([k])=>k==mapped))return m.id}
  return 'workhub'
 }

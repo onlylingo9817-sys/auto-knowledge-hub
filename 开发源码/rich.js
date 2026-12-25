@@ -42,19 +42,37 @@ const blockVisible=(a,b,mode,actor)=>allows(scopeOf(a),actor)&&rulesOf(b).every(
 const conflicts=(a,b)=>!Object.keys(roles).some(r=>['course','teacher'].some(m=>blockVisible(a,b,m,r)))
 const richInvalid=a=>(a.blocks||[]).some(b=>conflicts(a,b))
 function richRead(a,mode='article',actor=whoAmI()){
- const blocks=(a?.blocks||[]).filter(b=>{
+ const sourceBlocks=typeof resolvedDocBlocks==='function'?resolvedDocBlocks(a):(a?.blocks||[])
+ const blocks=sourceBlocks.filter(b=>{
   if(mode=='review')return true
   if(b.excluded)return false
-  if(b.kind==='steps'&&!/data-type="feishu-|<table|<img/i.test(b.html||''))return false
+  if(!pageContent(b)&&!(a?.contentMode==='import'&&b.proof))return false
+  if(mode=='course'&&b.kind==='steps'&&!/data-type="feishu-|<table|<img/i.test(b.html||''))return false
   if(!blockVisible(a,b,mode,actor)||(mode=='teacher'&&!rulesOf(b).includes('teacher')))return false
-  if(mode=='article'&&!rulesOf(b).length&&(isRedlineHeading(b.label)||isRegionHeading(b.label)))return false
+  if(mode=='course'&&!rulesOf(b).length&&(isRedlineHeading(b.label)||isRegionHeading(b.label)))return false
   return true
  })
  const lead=(a?.contentMode==='import'&&a?.importLead?.trim()&&mode!=='teacher')
   ?`<div class="imp-lead-read"><b>导读说明</b><p>${esc(a.importLead.trim())}</p></div>`:''
  if(!blocks.length&&!lead)return ''
- const title=({review:'正文审核 · 含受限内容',teacher:'讲师专页',article:'正文内容',course:'课程资料'})[mode]
- const body=blocks.map(b=>`<div class="rblock ${b.excluded&&mode=='review'?'is-excluded':''}">${row('<strong>'+esc(b.label||'正文')+'</strong>',b.excluded&&mode=='review'?tag('已排除','gray'):'',rulesOf(b).length||mode=='review'?tag(ruleName(b),'purple'):'')}<div class="rtext">${typeof stripEditorMeta==='function'?stripEditorMeta(b.html):sanitizeBody(b.html)}</div>${b.reviewNote?`<div class="imp-review-note"><b>校对补充：</b>${esc(b.reviewNote)}</div>`:''}${b.source&&mode=='review'?'<small>'+esc(b.source)+'</small>':''}</div>`).join('')
+ const title=({review:'正文审核 · 含受限内容',teacher:'讲师专页',article:a?.contentMode==='import'?'原件预览':'正文内容',course:'课程资料'})[mode]
+ const card=mode=='article'?release(a):null
+ const body=blocks.map(b=>{
+  const rawHtml=typeof stripEditorMeta==='function'?stripEditorMeta(b.html):sanitizeBody(b.html)
+  let safeHtml=rawHtml.replace(/<table\b/gi,'<div class="table-wrap"><table').replace(/<\/table>/gi,'</table></div>')
+  const isRed=isRedlineHeading(b.label),isSay=isSayHeading(b.label),isReg=isRegionHeading(b.label)
+  if(mode=='article'&&isRed&&!/data-type="feishu-callout"/i.test(safeHtml)){
+   safeHtml=`<div data-type="feishu-callout" data-theme="danger" data-icon="⚠️" class="fc-callout">${safeHtml}</div>`
+  }else if(mode=='article'&&isSay&&!/data-type="feishu-callout"/i.test(safeHtml)){
+   safeHtml=`<div data-type="feishu-callout" data-theme="speech" data-icon="💬" class="fc-callout">${safeHtml}</div>`
+  }
+  const proofImg=a?.contentMode==='import'&&b.proof?`<div class="imp-pv-img"><img src="${esc(b.proof)}" alt="导入页面原图"></div>`:''
+  const secType=isRed?'redline':isSay?'say':isReg?'region':''
+  const sayOps=(mode=='article'&&isSay&&!a?.internalOnly&&!isRestricted(a))
+   ?(card?row(btn('customer','对客展示','expand','link blueText',a.id),btn('copy','复制话术','copy','link blueText',card.body)):(a?.say?btn('copy','复制话术','copy','link blueText',a.say):''))
+   :''
+  return `<div class="rblock ${b.excluded&&mode=='review'?'is-excluded':''}" ${secType?`data-doc-sec="${secType}"`:''}><div class="between wrap" style="gap:6px;margin-bottom:8px">${row('<strong>'+esc(b.label||'正文')+'</strong>',b.excluded&&mode=='review'?tag('已排除','gray'):'',rulesOf(b).length||mode=='review'?tag(ruleName(b),'purple'):'')}${sayOps}</div>${proofImg}<div class="rtext">${safeHtml}</div>${b.reviewNote?`<div class="imp-review-note"><b>校对补充：</b>${esc(b.reviewNote)}</div>`:''}${b.source&&mode=='review'?'<small>'+esc(b.source)+'</small>':''}</div>`
+ }).join('')
  return mode=='teacher'?'<details class="privateHandout"><summary>'+title+'</summary>'+body+'</details>':'<div class="rread"><h3>'+title+'</h3>'+lead+body+'</div>'
 }
 function blockChanges(old,a){
@@ -181,7 +199,7 @@ function richPanel(){
     <div id="headBadges" class="head-badges-layer"></div>
    </div>
    <div class="rfoot unified-foot">
-    <div class="row wrap" style="gap:6px">${ro?'<span class="muted" style="font-size:12px">当前为只读查看状态</span>':`${rbutton('add','plus','插入标题 (H2)','outline slim')}${rbutton('secSplit','scissors','按段拆分','outline slim')}`}</div>
+    <div class="row wrap" style="gap:6px">${ro?'<span class="muted" style="font-size:12px">当前为只读查看状态</span>':`${rbutton('add','plus','插入标题 (H2)','outline slim')}${rbutton('secSplit','scissors','按段拆分','outline slim')}<button type="button" class="outline slim" data-a="addSpecialSection" data-v="redline">${ic('triangle-alert',14)}合规红线</button><button type="button" class="outline slim" data-a="addSpecialSection" data-v="say">${ic('message-square-text',14)}对客话术</button>`}</div>
     <div class="row" style="gap:10px"><small class="muted" style="font-size:11px">输入 / 呼出高亮块、折叠块、流程图、图文混排</small><span id="rhelp" class="rhelp" style="margin:0"></span><small class="muted" id="nwords">0 字</small></div>
    </div>
   </section>
@@ -564,10 +582,12 @@ function openFlowchartDesigner(initial={title:'业务流程图',dir:'TD',flow:FL
 }
 
 const CALLOUT_THEMES={
- info:{bg:'#eff6ff',bd:'#93c5fd',label:'信息提示',icon:'💡'},
- warn:{bg:'#fffbeb',bd:'#fcd34d',label:'注意事项',icon:'⚠️'},
- success:{bg:'#ecfdf5',bd:'#6ee7b7',label:'推荐做法',icon:'✅'},
- danger:{bg:'#fef2f2',bd:'#fca5a5',label:'高危红线',icon:'🚨'}
+ info:{bg:'#f4f8ff',bd:'#d7e4ff',label:'核心提示',icon:'💡'},
+ danger:{bg:'#fff5f5',bd:'#ffd5d5',label:'合规红线',icon:'⚠️'},
+ speech:{bg:'#f0faf7',bd:'#c6ece0',label:'对客话术',icon:'💬'},
+ warn:{bg:'#fffaf0',bd:'#fde3b8',label:'注意事项',icon:'📌'},
+ neutral:{bg:'#f8fafc',bd:'#e2e8f0',label:'补充说明',icon:'📝'},
+ success:{bg:'#f2fbf7',bd:'#c6f1df',label:'推荐做法',icon:'✅'}
 }
 
 const FeishuCallout=()=>V.Node.create({

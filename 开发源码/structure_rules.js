@@ -74,7 +74,13 @@ function authorityOf(a){
 const authorityMeta=a=>AUTHORITY_LEVELS.find(x=>x.id===authorityOf(a))||AUTHORITY_LEVELS[1]
 function projectRefsForDoc(docId){
  const id=+docId
- return (typeof db!=='undefined'&&Array.isArray(db?.projects))?db.projects.filter(p=>(p.learnDocIds||[]).includes(id)):[]
+ const a=typeof doc==='function'?doc(id):null
+ const dk=new Set(a?.kps||[])
+ return (typeof db!=='undefined'&&Array.isArray(db?.projects))?db.projects.filter(p=>{
+  if((p.learnDocIds||[]).map(Number).includes(id))return true
+  if((p.paperQIds||[]).some(qid=>{const q=(db.diagQuestions||[]).find(x=>x.id===qid);return q&&+q.kb===id}))return true
+  return (p.kps||[]).some(k=>dk.has(k))
+ }):[]
 }
 
 // 按知识类型全展开的右栏字段配置（把适用岗位统一并入「谁能看」，补充应用场景与权威度）
@@ -89,29 +95,79 @@ const FIELD_PROFILE={
 
 // 新增或编辑时的正文快捷可选章节（把合规红线、对客话术/对外客户卡片、城市差异贴士统一收进正文）
 const BODY_QUICK_SECTIONS=[
- {id:'redline',label:'合规红线',btnLabel:'合规红线',desc:'如有禁用承诺或法规边界',defaultTypes:['policy','script'],placeholderHtml:'<p>例如：严禁口头承诺固定实际续航或 100% 发放地方补贴。</p>'},
- {id:'say',label:'对客话术',btnLabel:'对客话术 / 客户卡片',desc:'也可直接作为对外客户卡片口径',defaultTypes:['script'],placeholderHtml:'<p>填写可直接回复客户或制作对外卡片的自然口语。</p>'},
- {id:'region',label:'城市差异贴士',btnLabel:'城市差异贴士',desc:'仅多城市口径有差异时填写，每行按「城市：内容」填写',defaultTypes:[],placeholderHtml:'<p>上海：需同时核对当地上牌与补贴窗口期。</p>'}
+ {id:'redline',label:'合规红线',btnLabel:'合规红线',desc:'如有禁用承诺或法规边界',defaultTypes:['policy','script'],placeholderHtml:'<div data-type="feishu-callout" data-theme="danger" data-icon="⚠️"><p>例如：严禁口头承诺固定实际续航或 100% 发放地方补贴。</p></div>'},
+ {id:'say',label:'对客话术',btnLabel:'对客话术 / 客户卡片',desc:'也可直接作为对外客户卡片口径',defaultTypes:['script'],placeholderHtml:'<div data-type="feishu-callout" data-theme="speech" data-icon="💬"><p>填写可直接回复客户或制作对外卡片的自然口语。</p></div>'},
+ {id:'region',label:'城市差异贴士',btnLabel:'城市差异贴士',desc:'仅多城市口径有差异时填写，每行按「城市：内容」填写',defaultTypes:[],placeholderHtml:'<div data-type="feishu-callout" data-theme="neutral" data-icon="📍"><p>上海：需同时核对当地上牌与补贴窗口期。</p></div>'}
 ]
 
 const isRedlineHeading=label=>/合规红线|禁用承诺/.test(String(label||''))
 const isSayHeading=label=>/对客话术|对外话术|对外客户卡片|对客口径/.test(String(label||''))
 const isRegionHeading=label=>/城市(?:差异)?贴士/.test(String(label||''))
+const isRoleNoteHeading=label=>/岗位(?:专属)?提示/.test(String(label||''))
+
+function hasCalloutTheme(list,theme){
+ const re=new RegExp(`data-type="feishu-callout"[^>]*data-theme="${theme}"|data-theme="${theme}"[^>]*data-type="feishu-callout"`,'i')
+ return (list||[]).some(b=>re.test(b.html||''))
+}
 
 function hydrateSpecialSections(docObj,baseBlocks){
  const out=structuredClone(baseBlocks||[])
  if(!docObj)return out
- if(docObj.redline?.trim()&&!out.some(b=>isRedlineHeading(b.label))){
-  out.push(freshPage('<p>'+esc(docObj.redline)+'</p>','合规红线'))
+ if(docObj.redline?.trim()&&!out.some(b=>isRedlineHeading(b.label))&&!hasCalloutTheme(out,'danger')){
+  out.push(freshPage('<div data-type="feishu-callout" data-theme="danger" data-icon="⚠️"><p>'+esc(docObj.redline.trim())+'</p></div>','合规红线'))
  }
- if(docObj.say?.trim()&&!out.some(b=>isSayHeading(b.label))){
-  out.push(freshPage('<p>'+esc(docObj.say)+'</p>','对客话术'))
+ if(docObj.say?.trim()&&!out.some(b=>isSayHeading(b.label))&&!hasCalloutTheme(out,'speech')){
+  out.push(freshPage('<div data-type="feishu-callout" data-theme="speech" data-icon="💬"><p>'+esc(docObj.say.trim())+'</p></div>','对客话术'))
  }
- const rEntries=Object.entries(docObj.regionNotes||{})
+ const rEntries=Object.entries(docObj.regionNotes||{}).filter(([,v])=>String(v||'').trim())
  if(rEntries.length&&!out.some(b=>isRegionHeading(b.label))){
-  out.push(freshPage(rEntries.map(([c,t])=>'<p>'+esc(c+'：'+t)+'</p>').join(''),'城市差异贴士'))
+  out.push(freshPage('<div data-type="feishu-callout" data-theme="neutral" data-icon="📍">'+rEntries.map(([c,t])=>'<p>'+esc(c+'：'+t)+'</p>').join('')+'</div>','城市差异贴士'))
+ }
+ const roleEntries=Object.entries(docObj.roleNotes||{}).filter(([,v])=>String(v||'').trim())
+ if(roleEntries.length&&!out.some(b=>isRoleNoteHeading(b.label))){
+  out.push(freshPage('<div data-type="feishu-callout" data-theme="neutral" data-icon="👤">'+roleEntries.map(([r,t])=>'<p><strong>'+esc(r)+'：</strong>'+esc(t)+'</p>').join('')+'</div>','岗位专属提示'))
  }
  return out
+}
+
+// 详情页与编辑器共用唯一正文数据源：编辑保存后以 a.blocks 为准，存量种子文档按统一规则无损水合
+function resolvedDocBlocks(a){
+ if(!a)return []
+ if(a.contentMode==='import')return a.blocks||[]
+ if(a._bodyCanonical)return a.blocks||[]
+ const existing=a.blocks||[]
+ const hasLegacyStruct=!!(Object.values(a.tplData||{}).some(v=>String(v||'').trim())||(a.steps||[]).some(Boolean))
+ let merged=[]
+ if(hasLegacyStruct){
+  const base=buildTemplateBlocks(a)
+  const existingByLabel=new Map(existing.filter(b=>b.label).map(b=>[b.label,b]))
+  const usedExisting=new Set()
+  base.forEach(b=>{
+   if(b.label&&existingByLabel.has(b.label)){
+    const ex=existingByLabel.get(b.label)
+    merged.push(ex)
+    usedExisting.add(ex)
+   }else{
+    merged.push(b)
+   }
+  })
+  existing.forEach(ex=>{if(!usedExisting.has(ex))merged.push(ex)})
+ }else{
+  merged=structuredClone(existing)
+ }
+ return hydrateSpecialSections(a,merged)
+}
+
+function extractCalloutPlain(list,theme){
+ for(const b of list||[]){
+  if(b.excluded||rulesOf(b).length)continue
+  if(!new RegExp(`data-theme="${theme}"`,'i').test(b.html||''))continue
+  const tmp=document.createElement('template');tmp.innerHTML=sanitizeBody(b.html||'')
+  const el=tmp.content.querySelector(`[data-type="feishu-callout"][data-theme="${theme}"]`)
+  const txt=el?.textContent?.trim()
+  if(txt)return txt
+ }
+ return ''
 }
 
 function extractFieldsFromBlocks(blocks,prevDoc={}){
@@ -120,8 +176,9 @@ function extractFieldsFromBlocks(blocks,prevDoc={}){
  const redSec=list.find(b=>isRedlineHeading(b.label))
  const saySec=list.find(b=>isSayHeading(b.label))
  const regSec=list.find(b=>isRegionHeading(b.label))
- const redline=redSec?readPlain(redSec.html):(isImport?(prevDoc.redline||''):'')
- const say=saySec?readPlain(saySec.html):(isImport?(prevDoc.say||''):'')
+ const roleSec=list.find(b=>isRoleNoteHeading(b.label))
+ const redline=redSec?readPlain(redSec.html):(extractCalloutPlain(list,'danger')||(isImport?(prevDoc.redline||''):''))
+ const say=saySec?readPlain(saySec.html):(extractCalloutPlain(list,'speech')||(isImport?(prevDoc.say||''):''))
  let regionNotes=isImport?structuredClone(prevDoc.regionNotes||{}):{}
  if(regSec){
   const tmp=document.createElement('template');tmp.innerHTML=sanitizeBody(regSec.html||'')
@@ -129,7 +186,14 @@ function extractFieldsFromBlocks(blocks,prevDoc={}){
   const raw=lines.length?lines.join('\n'):readPlain(regSec.html)
   regionNotes=typeof parseKvLines==='function'?parseKvLines(raw):{}
  }
- return {redline,say,regionNotes}
+ let roleNotes=isImport?structuredClone(prevDoc.roleNotes||{}):{}
+ if(roleSec){
+  const tmp=document.createElement('template');tmp.innerHTML=sanitizeBody(roleSec.html||'')
+  const lines=[...tmp.content.querySelectorAll('p,li')].map(n=>n.textContent.trim()).filter(Boolean)
+  const raw=lines.length?lines.join('\n'):readPlain(roleSec.html)
+  roleNotes=typeof parseKvLines==='function'?parseKvLines(raw):{}
+ }
+ return {redline,say,regionNotes,roleNotes}
 }
 
 // WP4：确定性关键词归类规则（服务于：新建推荐类型、插入整理、切换类型）

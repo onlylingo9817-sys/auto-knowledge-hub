@@ -36,6 +36,10 @@ test('技术稿改为联合可见时，客服在发布前不能读取旧稿差�
   assert.equal(await p.evaluate(() => guardAction('audit', 123)), false)
   await p.evaluate(() => { switchActor('tech'); nav('review') })
   await p.click('[data-a=audit][data-v="123"]')
+  await p.click('[data-a=switchReviewerIdentity]')
+  while (await p.locator('[data-a=advanceApprovalStep]').count()) {
+    await p.click('[data-a=advanceApprovalStep]')
+  }
   await p.check('#verified')
   await p.click('[data-a=publish]')
   await p.evaluate(() => switchActor('support'))
@@ -125,6 +129,7 @@ test('PDF 指定页面和 HTML 导入预览、转为手工编辑、保存与重�
   const buffer=await pdfPage.pdf()
   await pdfPage.close()
   await p.evaluate(()=>nav('manage'))
+  await p.click('[data-a=toggleCreateDd]')
   await p.click('[data-r=start]')
   await p.setInputFiles('#uploadDoc',{name:'demo.pdf',mimeType:'application/pdf',buffer})
   await p.uncheck('#choices [value="0"]')
@@ -139,7 +144,7 @@ test('PDF 指定页面和 HTML 导入预览、转为手工编辑、保存与重�
   p.once('dialog',d=>d.accept())
   await p.click('[data-a=convertImportToManual]')
   assert.equal(await p.evaluate(()=>view.data?.contentMode),'manual')
-  await p.locator('#pageList .toc-sec-btn').first().click()
+  await p.locator('#pageList .toc-sec-btn span').first().click()
   await p.keyboard.insertText('修订')
   await p.click('[data-a=draft]')
   await p.reload()
@@ -147,6 +152,7 @@ test('PDF 指定页面和 HTML 导入预览、转为手工编辑、保存与重�
   assert.deepEqual(await p.evaluate(()=>[pages[0].access,pages[0].source,pages[0].html.includes('修订')]),['support','demo.pdf · 第 2 页',true])
   // HTML 粘贴导入过滤外部图片防渗漏
   await p.evaluate(()=>{dirty=false;nav('manage')})
+  await p.click('[data-a=toggleCreateDd]')
   await p.click('[data-r=start]')
   await p.click('[data-import=paste]')
   await p.selectOption('#pasteFormat','html')

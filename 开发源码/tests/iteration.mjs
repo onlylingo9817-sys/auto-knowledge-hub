@@ -1,0 +1,4978 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { chromium } from 'playwright';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const HTML_PATH = path.resolve(__dirname, '../../知擎汽车知识库.html');
+const FILE_URL = 'file://' + encodeURI(HTML_PATH);
+
+const results = [];
+function pass(id, title, detail = '') {
+  results.push({ id, title, ok: true, detail });
+  console.log(`PASS [${id}] ${title}${detail ? ' — ' + detail : ''}`);
+}
+function fail(id, title, detail = '') {
+  results.push({ id, title, ok: false, detail });
+  console.error(`FAIL [${id}] ${title}${detail ? ' — ' + detail : ''}`);
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+async function run() {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push('console.error: ' + m.text()); });
+
+  // I01: v7 -> v8 无损迁移 + .bak.v7 备份与恢复
+  try {
+    await page.goto(FILE_URL);
+    await page.waitForSelector('header');
+    const mig = await page.evaluate(() => {
+      const wsKey = typeof primaryKey !== 'undefined' ? primaryKey : 'mi.auto.fusion.202612.v7';
+      if (!localStorage.getItem(wsKey)) save();
+      const cur = JSON.parse(localStorage.getItem(wsKey));
+      const v7 = structuredClone(cur);
+      delete v7.schemaVersion;
+      delete v7.dicts;
+      delete v7.vehicleTemplates;
+      delete v7.taskRules;
+      delete v7.changeEvents;
+      v7.tasks = { services: ['旧版服务排查记录A'] };
+      v7.vehicles = (v7.vehicles || []).map(v => {
+        const c = structuredClone(v);
+        c.powertrain = (c.bodyType || '').includes('增程') ? '增程 EREV' : '纯电 BEV';
+        delete c.templateId;
+        return c;
+      });
+      localStorage.setItem(wsKey, JSON.stringify(v7));
+      localStorage.removeItem(wsKey + '.bak.v7');
+      return { wsKey, docCount: (v7.docs || []).length, vehCount: (v7.vehicles || []).length };
+    });
+    await page.reload();
+    await page.waitForSelector('header');
+    const after = await page.evaluate((wsKey) => {
+      const d = JSON.parse(localStorage.getItem(wsKey));
+      const bak = localStorage.getItem(wsKey + '.bak.v7');
+      return {
+        schemaVersion: d.schemaVersion,
+        hasBak: !!bak,
+        docCount: (d.docs || []).length,
+        vehCount: (d.vehicles || []).length,
+        serviceLogs: d.serviceLogs,
+        tasksIsArray: Array.isArray(d.tasks),
+        powertrains: (d.vehicles || []).map(v => v.powertrain)
+      };
+    }, mig.wsKey);
+    assert(after.schemaVersion === 8, 'schemaVersion 应为 8');
+    assert(after.hasBak, '应自动生成 .bak.v7 备份');
+    assert(after.docCount === mig.docCount, '文档数量迁移前后应一致');
+    assert(Array.isArray(after.serviceLogs) && after.serviceLogs.includes('旧版服务排查记录A'), '旧服务记录应迁入 db.serviceLogs');
+    assert(after.tasksIsArray, 'db.tasks 应为任务数组');
+    assert(after.powertrains.every(p => ['bev', 'erev', 'ice'].includes(p)), '车型 powertrain 应归一化为字典 ID');
+    pass('I01', 'v7→v8 无损迁移与备份', `docs=${after.docCount}, serviceLogs=${after.serviceLogs.length}`);
+  } catch (e) {
+    fail('I01', 'v7→v8 无损迁移与备份', e.message);
+  }
+
+  // I02: 顶栏任务徽标与首页「今天要办的事」卡片 + 任务中心 3 Tab 收敛与超期筛选
+  try {
+    await page.click('[data-a="go"][data-v="home"]');
+    await page.waitForSelector('.home-tasks-card');
+    const hasBadge = await page.locator('[data-a="go"][data-v="tasks"]').count();
+    assert(hasBadge > 0, '顶栏应有任务中心入口');
+    await page.click('[data-a="go"][data-v="tasks"]');
+    await page.waitForSelector('.task-kpis');
+    const tabs = await page.locator('[data-a="taskTab"]').count();
+    const hasOverdueChip = await page.locator('[data-a="toggleTaskOverdue"]').count();
+    assert(tabs === 3 && hasOverdueChip > 0, `任务中心应收敛为 3 个分栏 Tab 且带已超期筛选芯片（tabs=${tabs}）`);
+    pass('I02', '任务中心入口与首页卡片', `tabs=${tabs}`);
+  } catch (e) {
+    fail('I02', '任务中心入口与首页卡片', e.message);
+  }
+
+  // I03: 手动新建任务 + 状态流转（开始/完成/指派/忽略）+ 同类去重
+  try {
+    await page.click('[data-a="taskNewModal"]');
+    await page.fill('form[data-f="taskNew"] input[name="title"]', '核对冬季续航话术口径');
+    await page.click('form[data-f="taskNew"] button.primary');
+    await page.waitForTimeout(150);
+    const taskId = await page.evaluate(() => {
+      const t = (db.tasks || []).find(x => x.title === '核对冬季续航话术口径');
+      return t ? t.id : null;
+    });
+    assert(!!taskId, '新建任务应写入 db.tasks');
+    await page.click(`[data-a="taskStart"][data-v="${taskId}"]`);
+    const st1 = await page.evaluate(id => db.tasks.find(x => x.id === id)?.status, taskId);
+    assert(st1 === 'in_progress', '点击开始后状态应为 in_progress');
+    await page.click(`[data-a="taskCompleteModal"][data-v="${taskId}"]`);
+    await page.fill('form[data-f="taskComplete"] textarea[name="evidence"]', '已核对完成并同步门店');
+    await page.click('form[data-f="taskComplete"] button.primary');
+    const st2 = await page.evaluate(id => db.tasks.find(x => x.id === id)?.status, taskId);
+    assert(st2 === 'done', '提交回执后状态应为 done');
+    pass('I03', '任务全生命周期流转', `taskId=${taskId}`);
+  } catch (e) {
+    fail('I03', '任务全生命周期流转', e.message);
+  }
+
+  // I04: 知识与检索配置（动态字典 + 车型模板）+ 全局设置（任务规则）
+  try {
+    await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'vehTpl' }));
+    await page.waitForTimeout(100);
+    await page.click('[data-a="dictAddModal"][data-v="powertrainTypes"]');
+    await page.fill('form[data-f="dictAdd"] input[name="id"]', 'phev');
+    await page.fill('form[data-f="dictAdd"] input[name="label"]', '插电混动 PHEV');
+    await page.fill('form[data-f="dictAdd"] input[name="short"]', 'PHEV');
+    await page.click('form[data-f="dictAdd"] button.primary');
+    const hasPhev = await page.evaluate(() => (db.dicts?.powertrainTypes || []).some(x => x.id === 'phev'));
+    assert(hasPhev, '新增 PHEV 动力类型应落入 db.dicts.powertrainTypes');
+
+    const tplCnt = await page.evaluate(() => (db.vehicleTemplates || []).length);
+    assert(tplCnt >= 3, '默认应有至少 3 套车型模板（BEV/EREV/ICE）');
+
+    await page.evaluate(() => nav('config', { cfgSub: 'taskRules' }));
+    await page.waitForTimeout(100);
+    const ruleCnt = await page.evaluate(() => (db.taskRules || []).length);
+    assert(ruleCnt >= 5, '默认应有任务规则');
+    pass('I04', '域内配置字典/车型模板与全局任务规则', `tpls=${tplCnt}, rules=${ruleCnt}`);
+  } catch (e) {
+    fail('I04', '域内配置字典/车型模板与全局任务规则', e.message);
+  }
+
+  // I05 + I10: 车型后台动态动力筛选 + 燃油车 ICE 建档 + 自动触发任务 + 完备度进度条 + 状态切换预检
+  try {
+    await page.evaluate(() => nav('vehAdmin'));
+    await page.waitForTimeout(100);
+    const phevChip = await page.locator('[data-a="setModelPt"][data-v="phev"]').count();
+    assert(phevChip > 0, '车型档案管理动力筛选应动态出现新增的 PHEV');
+
+    await page.click('[data-a="newVehicleWizard"]');
+    await page.selectOption('form[data-f="saveNewVehicle"] select[name="spuCode"]', 'SPU-ICE-2027');
+    await page.click('form[data-f="saveNewVehicle"] button.primary');
+    await page.waitForTimeout(150);
+
+    const iceState = await page.evaluate(() => {
+      const v = (db.vehicles || []).find(x => x.name === '燃油示范 SUV');
+      const tasks = (db.tasks || []).filter(t => t.objectId === '燃油示范 SUV');
+      return { found: !!v, powertrain: v?.powertrain, templateId: v?.templateId, taskCount: tasks.length, editMode: !!view.vehEditMode };
+    });
+    assert(iceState.found && iceState.powertrain === 'ice', '应成功建立燃油车 ICE 档案');
+    assert(iceState.editMode, '新建后应自动进入维护模式');
+    assert(iceState.taskCount >= 1, '新建车型应自动触发下游联动任务');
+
+    const hasColdBanner = await page.locator('.veh-cold-banner').count();
+    assert(hasColdBanner > 0, '冷启动新车在维护态应展示冷启动引导条');
+
+    await page.click('[data-a="vehEditBase"]');
+    await page.waitForSelector('.modal [data-a="setVehStatus"][data-v="燃油示范 SUV|在售主力"]');
+    await page.click('.modal [data-a="setVehStatus"][data-v="燃油示范 SUV|在售主力"]');
+    await page.waitForSelector('[data-a="confirmVehStatus"]');
+    await page.click('[data-a="confirmVehStatus"]');
+    const newStatus = await page.evaluate(() => (db.vehicles || []).find(x => x.name === '燃油示范 SUV')?.status);
+    assert(newStatus === '在售主力', '状态预检弹窗确认后应切换为在售主力');
+    pass('I05', 'ICE 车型建档/完备度/状态预检/自动任务联动', `autoTasks=${iceState.taskCount}`);
+  } catch (e) {
+    fail('I05', 'ICE 车型建档/完备度/状态预检/自动任务联动', e.message);
+  }
+
+  // P1-A (方案 I04): 版型列可配置闭环（可视化新增列 -> trimColumnsOf -> formatTrimsText/parseTrimsText -> 渲染与内联编辑）
+  try {
+    await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'vehTpl' }));
+    await page.waitForSelector('[data-a="vehTplEditModal"][data-v="tpl-ice"]');
+    await page.click('[data-a="vehTplEditModal"][data-v="tpl-ice"]');
+    await page.waitForSelector('#vehTplRowsWrap');
+    await page.click('[data-a="addVehTplColRow"]');
+    const lastRow = page.locator('#vehTplRowsWrap [data-vt-row]').last();
+    await lastRow.locator('[data-vt-f="label"]').fill('变速箱型号');
+    await lastRow.locator('[data-vt-f="key"]').fill('gearbox');
+    await lastRow.locator('[data-vt-f="ph"]').fill('爱信 8AT');
+    await lastRow.locator('[data-vt-f="required"]').check();
+    await page.click('form[data-f="vehTplSave"] button.primary');
+    await page.waitForTimeout(120);
+
+    const roundTrip = await page.evaluate(() => {
+      const v = (db.vehicles || []).find(x => x.name === '燃油示范 SUV');
+      const cols = trimColumnsOf(v);
+      const raw = [
+        '2.0T 舒享版\t前置前驱\t2.0T 185kW\t7.1 L/100km\t65L · 95#\t爱信 8AT',
+        '2.0T 豪华版\t前置前驱\t2.0T 185kW\t7.2 L/100km\t65L · 95#\t爱信 8AT',
+        '2.0T 四驱旗舰\t适时四驱\t2.0T 195kW\t7.6 L/100km\t65L · 95#\t采埃孚 8AT'
+      ].join('\n');
+      const parsed = parseTrimsText(raw, cols);
+      const formatted = formatTrimsText(parsed, cols);
+      return { hasGearboxCol: cols.some(c => c.key === 'gearbox'), parsedLen: parsed.length, g2: parsed[2]?.gearbox, formattedLines: formatted.split('\n').length };
+    });
+    assert(roundTrip.hasGearboxCol, 'tpl-ice 应动态包含新增的 gearbox 模板列');
+    assert(roundTrip.parsedLen === 3 && roundTrip.g2 === '采埃孚 8AT', 'parseTrimsText 应按模板列解析 3 行版型与变速箱列');
+    assert(roundTrip.formattedLines === 3, 'formatTrimsText 应按模板列序列化 3 行版型');
+
+    await page.evaluate(() => nav('vehAdmin', { modelId: '燃油示范 SUV', vehEditMode: true, vehTab: 'spec' }));
+    await page.waitForSelector('[data-a="vehExcelPaste"]');
+    await page.click('[data-a="vehExcelPaste"]');
+    await page.fill('form[data-f="applyExcelPaste"] textarea[name="raw"]', [
+      '2.0T 舒享版\t前置前驱\t2.0T 185kW\t7.1 L/100km\t65L · 95#\t爱信 8AT',
+      '2.0T 豪华版\t前置前驱\t2.0T 185kW\t7.2 L/100km\t65L · 95#\t爱信 8AT',
+      '2.0T 四驱旗舰\t适时四驱\t2.0T 195kW\t7.6 L/100km\t65L · 95#\t采埃孚 8AT'
+    ].join('\n'));
+    await page.click('form[data-f="applyExcelPaste"] button.primary');
+    await page.waitForSelector('.vtm-table');
+
+    const matrixCheck = await page.evaluate(() => {
+      const txt = document.querySelector('.vtm-table')?.innerText || '';
+      const inp = document.querySelector('input[data-veh-cell="燃油示范 SUV|2.0T 四驱旗舰|gearbox"]');
+      if (inp) { inp.value = '采埃孚 8AT Pro'; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+      const { target } = vehWorkObj('燃油示范 SUV');
+      const saved = (target?.trims || []).find(t => t.trim === '2.0T 四驱旗舰')?.gearbox;
+      return { hasColLabel: txt.includes('变速箱型号'), hasVal: txt.includes('2.0T 四驱旗舰'), saved };
+    });
+    assert(matrixCheck.hasColLabel && matrixCheck.hasVal, '转置参数矩阵应渲染模板自定义列「变速箱型号」与 3 个版型');
+    assert(matrixCheck.saved === '采埃孚 8AT Pro', '模板自定义列内联编辑应正确写回车型档案');
+    pass('P1-A', '版型列可配闭环（模板列驱动解析/渲染/编辑保存）', `trims=3, gearbox=${matrixCheck.saved}`);
+  } catch (e) {
+    fail('P1-A', '版型列可配闭环（模板列驱动解析/渲染/编辑保存）', e.message);
+  }
+
+  // P1-B (方案 P1 配置表导入候选确认): 解析列映射 + 字段候选确认 + 完备度/预检联动
+  try {
+    await page.evaluate(() => nav('vehAdmin'));
+    await page.click('[data-a="newVehicleWizard"]');
+    await page.selectOption('form[data-f="saveNewVehicle"] select[name="spuCode"]', 'SPU-ICE-TEST-2027');
+    await page.click('form[data-f="saveNewVehicle"] button.primary');
+    await page.waitForSelector('[data-a="vehAiUpload"]');
+
+    const beforeRd = await page.evaluate(() => vehicleReadiness(vehRecordByName('燃油导入测试 SUV')).done);
+    await page.click('[data-a="vehAiUpload"]');
+    await page.waitForSelector('[data-a="vehCfgLoadSample"]');
+    await page.click('[data-a="vehCfgLoadSample"]');
+    await page.click('form[data-f="parseVehConfigSheet"] button[type="submit"]');
+    await page.waitForSelector('.veh-drawer');
+
+    const drawerInfo = await page.evaluate(() => ({
+      txt: document.querySelector('.veh-drawer')?.innerText || '',
+      hasMap: (view.vehDrawer?.columnMap || []).length >= 4,
+      fieldCnt: (view.vehDrawer?.fieldCandidates || []).length
+    }));
+    assert(drawerInfo.hasMap && drawerInfo.txt.includes('模板列自动映射'), '配置表解析后应展示模板列自动映射候选');
+    assert(drawerInfo.fieldCnt >= 4, '应抽取至少 4 项档案字段候选');
+
+    await page.click('[data-a="vehAiTab"][data-v="fields"]');
+    await page.waitForSelector('input[data-k="aiPickFld"]');
+    await page.click('[data-a="vehAiApply"]');
+    await page.waitForTimeout(120);
+
+    const afterImport = await page.evaluate(() => {
+      const v = vehRecordByName('燃油导入测试 SUV');
+      const { target } = vehWorkObj('燃油导入测试 SUV');
+      const rd = vehicleReadiness(v);
+      return {
+        rdDone: rd.done,
+        rdTotal: rd.total,
+        trimCnt: (target?.trims || []).length,
+        hasRedline: !!(target?.sales?.redline),
+        hasSource: !!(target?.fieldSources?.trims?.source)
+      };
+    });
+    assert(afterImport.trimCnt >= 2 && afterImport.hasRedline && afterImport.hasSource, '确认后应写回版型、字段候选与来源溯源');
+    assert(afterImport.rdTotal === 7, `移除交付核验清单后车型完备度分母应为 7（actual=${afterImport.rdTotal}）`);
+    assert(afterImport.rdDone > beforeRd, `导入后档案完备度应提升（${beforeRd} -> ${afterImport.rdDone}）`);
+
+    await page.click('[data-a="vehEditBase"]');
+    await page.waitForSelector('.modal [data-a="setVehStatus"][data-v="燃油导入测试 SUV|在售主力"]');
+    await page.click('.modal [data-a="setVehStatus"][data-v="燃油导入测试 SUV|在售主力"]');
+    const preflightTxt = await page.locator('.modal').innerText();
+    assert(preflightTxt.includes(`${afterImport.rdDone}/7`), '状态流转预检应联动展示导入后的最新完备度');
+    await page.click('.modal [data-a="close"]');
+    pass('P1-B', '车型配置表导入候选确认与完备度/预检联动', `readiness ${beforeRd}/7 -> ${afterImport.rdDone}/7`);
+  } catch (e) {
+    fail('P1-B', '车型配置表导入候选确认与完备度/预检联动', e.message);
+  }
+
+  // P2-A (方案 I07/I08/I09): 知识模板配置化 + 目录绑定 + Major 发布任务包 vs Minor 不建复核任务
+  try {
+    await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'knowTpl' }));
+    await page.waitForSelector('[data-a="knowTplNewModal"]');
+    await page.click('[data-a="knowTplNewModal"]');
+    await page.fill('form[data-f="knowTplSave"] input[name="name"]', '竞品速查卡模板');
+    await page.fill('form[data-f="knowTplSave"] input[name="badge"]', '竞品卡');
+    await page.waitForSelector('#knowTplRowsWrap');
+    await page.locator('#knowTplRowsWrap [data-kt-row]').nth(0).locator('[data-kt-f="label"]').fill('核心对比点');
+    await page.locator('#knowTplRowsWrap [data-kt-row]').nth(1).locator('[data-kt-f="label"]').fill('对客避坑口径');
+    await page.click('form[data-f="knowTplSave"] button.primary');
+    await page.waitForTimeout(120);
+
+    const ktplRes = await page.evaluate(() => {
+      const t = (db.knowledgeTemplates || []).find(x => x.name === '竞品速查卡模板');
+      if (!t) return { found: false };
+      patchDirAuthRule('prod-su7', { knowledgeTemplateId: t.id });
+      openDirectNewCanvas({ folder: 'prod-su7' });
+      const labels = (pages || []).map(b => b.label);
+      dirty = false;
+      return { found: true, id: t.id, tplApplied: view.data?.tpl === t.id, labels };
+    });
+    assert(ktplRes.found && ktplRes.tplApplied && ktplRes.labels.includes('核心对比点'), '新建知识模板并绑定目录后，在该目录新建知识应自动带出骨架');
+
+    const pubRes = await page.evaluate(() => {
+      const beforeIds = new Set((db.tasks || []).map(t => t.id));
+      const maj = emitChangeEvent({ action: 'doc.publish.major', objectType: 'doc', objectId: 101, level: 'major', summary: 'KB-101 核心改版发布', payload: { title: doc(101).title, folder: doc(101).folder, v: '2.2' } });
+      const majorTypes = maj.tasks.map(t => t.type);
+      const min = emitChangeEvent({ action: 'doc.publish.minor', objectType: 'doc', objectId: 102, level: 'minor', summary: 'KB-102 轻量修订发布', payload: { title: doc(102).title, folder: doc(102).folder, v: '2.1.1' } });
+      const minorReviewTasks = min.tasks.filter(t => ['review_course', 'review_question', 'review_drill'].includes(t.type));
+      return { majorTypes, minorReviewCount: minorReviewTasks.length, addedCount: (db.tasks || []).filter(t => !beforeIds.has(t.id)).length };
+    });
+    assert(pubRes.majorTypes.includes('review_course') && pubRes.majorTypes.includes('review_question') && pubRes.majorTypes.includes('review_drill'), 'Major 发布应自动生成课程/题目/演练复核任务包');
+    assert(pubRes.minorReviewCount === 0, 'Minor 发布不应生成下游资产复核任务');
+    pass('P2-A', '知识模板配置化与 Major/Minor 发布任务包分化', `majorTasks=${pubRes.majorTypes.join(',')}`);
+  } catch (e) {
+    fail('P2-A', '知识模板配置化与 Major/Minor 发布任务包分化', e.message);
+  }
+
+  // P2-B (方案 I13): 换版复核按人分派 + 非负责人看不到处理按钮 + 复核完成自动核销任务
+  try {
+    await page.evaluate(() => {
+      const a = doc(101);
+      a.v = '2.2';
+      a.trainReviewPending = true;
+      nav('ticket', { sub: 'sync' });
+    });
+    await page.waitForSelector('[data-a="assignReviewModal"][data-v="101"]');
+    await page.click('[data-a="assignReviewModal"][data-v="101"]');
+    await page.selectOption('form[data-f="assignReviewSave"] select[name="assigneeRole"]', 'tech');
+    await page.fill('form[data-f="assignReviewSave"] input[name="assignee"]', '张技术复核');
+    await page.click('form[data-f="assignReviewSave"] button.primary');
+    await page.waitForTimeout(120);
+
+    const nonOwnerCheck = await page.evaluate(() => {
+      const tasks = (db.tasks || []).filter(t => t.objectType === 'doc' && String(t.objectId) === '101' && ['review_course', 'review_question', 'review_drill'].includes(t.type) && isTaskOpen(t));
+      const allAssignedTech = tasks.length >= 3 && tasks.every(t => t.assigneeRole === 'tech' && t.assignee === '张技术复核');
+      const htmlAsHq = reviewActions(doc(101));
+      const hasActionBtnAsNonOwner = /data-a="(renewCourse|editDiagQ|editDrillModal)"/.test(htmlAsHq);
+      return { taskCount: tasks.length, allAssignedTech, hasActionBtnAsNonOwner, showsOwnerTag: htmlAsHq.includes('张技术复核') };
+    });
+    assert(nonOwnerCheck.allAssignedTech, '分派后所有关联换版复核任务责任人应同步为 tech / 张技术复核');
+    assert(!nonOwnerCheck.hasActionBtnAsNonOwner && nonOwnerCheck.showsOwnerTag, '非被分派负责人不应看到复核处理按钮，仅显示已派责任人');
+
+    // 改派回 hq 并完成题目和演练复核，校验关联任务自动闭环核销
+    await page.click('[data-a="assignReviewModal"][data-v="101"]');
+    await page.selectOption('form[data-f="assignReviewSave"] select[name="assigneeRole"]', 'hq');
+    await page.fill('form[data-f="assignReviewSave"] input[name="assignee"]', '总部运营');
+    await page.click('form[data-f="assignReviewSave"] button.primary');
+    await page.waitForTimeout(100);
+
+    await page.evaluate(() => newDiagQModal('KP-P01', 'DQ-1'));
+    await page.click('[data-f="addDiagQ"] button.primary');
+    await page.evaluate(() => newDrillModal('KP-P01', 'DR-01'));
+    await page.click('[data-f="saveDrill"] button.primary');
+
+    const closedCheck = await page.evaluate(() => {
+      const qTask = (db.tasks || []).find(t => t.objectType === 'doc' && String(t.objectId) === '101' && t.type === 'review_question' && String(t.targetId) === 'DQ-1');
+      const dTask = (db.tasks || []).find(t => t.objectType === 'doc' && String(t.objectId) === '101' && t.type === 'review_drill' && String(t.targetId) === 'DR-01');
+      return { qDone: qTask?.status === 'done' && !!qTask?.closedAt, dDone: dTask?.status === 'done' && !!dTask?.closedAt };
+    });
+    assert(closedCheck.qDone && closedCheck.dDone, '完成题目与演练复核后，对应任务中心任务应自动闭环为 done');
+    pass('P2-B', '换版复核按人分派、权限隔离与任务自动核销', `assignedTasks=${nonOwnerCheck.taskCount}`);
+  } catch (e) {
+    fail('P2-B', '换版复核按人分派、权限隔离与任务自动核销', e.message);
+  }
+
+  // P2-C (方案 I12 + 工单 SLA/负责人): 工单 SLA 时限、超期标记、负责人指派与任务联动闭环
+  try {
+    const tkInfo = await page.evaluate(() => {
+      const t = submitTicket('合规风险举报', '展厅海报疑似出现旧版免息截止日期，请紧急核实', 101);
+      nav('ticket', { sub: 'blind' });
+      return { id: t.id, dueAt: t.dueAt, expectedDue: addDays(today(), 1), assignee: t.assignee };
+    });
+    assert(tkInfo.dueAt === tkInfo.expectedDue, '合规风险举报工单 SLA 应为 1 天');
+    await page.waitForSelector(`[data-a="assignTicketModal"][data-v="${tkInfo.id}"]`);
+    await page.click(`[data-a="assignTicketModal"][data-v="${tkInfo.id}"]`);
+    await page.selectOption('form[data-f="assignTicketSave"] select[name="assigneeRole"]', 'support');
+    await page.fill('form[data-f="assignTicketSave"] input[name="assignee"]', '王合规专员');
+    await page.fill('form[data-f="assignTicketSave"] input[name="dueAt"]', '2026-12-01');
+    await page.click('form[data-f="assignTicketSave"] button.primary');
+    await page.waitForTimeout(120);
+
+    const slaState = await page.evaluate(tid => {
+      const t = db.tickets.find(x => x.id === tid);
+      const task = (db.tasks || []).find(x => x.objectType === 'ticket' && String(x.objectId) === String(tid));
+      const mainTxt = document.querySelector('main')?.innerText || '';
+      return {
+        assignee: t?.assignee,
+        taskAssignee: task?.assignee,
+        taskRole: task?.assigneeRole,
+        overdue: ticketOverdue(t),
+        showsOverdue: mainTxt.includes('SLA 已超期'),
+        showsAssignee: mainTxt.includes('负责人：王合规专员')
+      };
+    }, tkInfo.id);
+    assert(slaState.assignee === '王合规专员' && slaState.taskAssignee === '王合规专员' && slaState.taskRole === 'support', '指派工单负责人应同步更新工单与任务中心任务');
+    assert(slaState.overdue && slaState.showsOverdue && slaState.showsAssignee, '超期工单应展示 SLA 超期标记与负责人');
+
+    await page.click(`[data-a="resolve"][data-v="${tkInfo.id}"]`);
+    await page.fill('.modal textarea', '已下架旧海报并核对最新口径');
+    await page.click(`[data-a="resolved"][data-v="${tkInfo.id}"]`);
+    const tkDone = await page.evaluate(tid => {
+      const t = db.tickets.find(x => x.id === tid);
+      const task = (db.tasks || []).find(x => x.objectType === 'ticket' && String(x.objectId) === String(tid));
+      return t?.state === '已解决' && task?.status === 'done';
+    }, tkInfo.id);
+    assert(tkDone, '工单解决后对应任务应自动闭环为 done');
+    pass('P2-C', '工单 SLA 时限、超期提醒、负责人指派与任务闭环', `ticket=#${tkInfo.id}`);
+  } catch (e) {
+    fail('P2-C', '工单 SLA 时限、超期提醒、负责人指派与任务闭环', e.message);
+  }
+
+  // P2-D (方案 I11): 目录改名 / 移动 / 删除影响面计算、事件触发与任务生成闭环
+  try {
+    await page.evaluate(() => nav('catalogCfg'));
+    await page.click('[data-a="editDirRule"][data-v="prod-su7"]');
+    await page.click('[data-a="dirImpactModal"][data-v="prod-su7"]');
+    const impModalTxt = await page.locator('.modal').innerText();
+    assert(impModalTxt.includes('目录变更影响面预览') && impModalTxt.includes('已发布知识'), '应支持打开目录影响面预览弹窗');
+    await page.click('.modal [data-a="close"]');
+
+    await page.fill('.cat-inspector [name="dirName"]', 'SU7 系列核心专题');
+    await page.click('form[data-f="saveDirRule"] button[type="submit"]');
+    await page.waitForTimeout(100);
+
+    await page.evaluate(() => moveChildFolder('prod-yu7', 'sales'));
+    await page.waitForTimeout(100);
+
+    const dirEvtCheck = await page.evaluate(() => {
+      const renEvt = (db.changeEvents || []).find(e => e.action === 'dir.renamed' && e.objectId === 'prod-su7');
+      const movEvt = (db.changeEvents || []).find(e => e.action === 'dir.moved' && e.objectId === 'prod-yu7');
+      const renTask = (db.tasks || []).find(t => t.ruleId === 'rule-dir-rename' && t.objectId === 'prod-su7');
+      const movTask = (db.tasks || []).find(t => t.ruleId === 'rule-dir-move' && t.objectId === 'prod-yu7');
+      return {
+        hasRenEvt: !!renEvt && (renEvt.impact?.docs?.length || 0) > 0,
+        hasMovEvt: !!movEvt,
+        hasRenTask: !!renTask,
+        hasMovTask: !!movTask
+      };
+    });
+    assert(dirEvtCheck.hasRenEvt && dirEvtCheck.hasRenTask, '目录改名应计算影响面、写入 dir.renamed 事件并生成核验任务');
+    assert(dirEvtCheck.hasMovEvt && dirEvtCheck.hasMovTask, '目录移动应写入 dir.moved 事件并生成归属核验任务');
+
+    // 验证自定义目录删除影响面与迁移任务
+    const delDirId = await page.evaluate(() => {
+      const id = 'cf-test-del';
+      db.customFolders = db.customFolders || [];
+      db.customFolders.push({ id, parent: 'prod', name: '待删除临时目录', d: 0 });
+      db.docs.unshift({ ...structuredClone(doc(101)), id: 998, folder: id, title: '临时目录测试文档' });
+      save();
+      openDelFolderModal(id);
+      return id;
+    });
+    await page.waitForSelector('form[data-f="confirmDelFolder"]');
+    await page.click('form[data-f="confirmDelFolder"] button.danger');
+    await page.waitForTimeout(100);
+    const delCheck = await page.evaluate(id => {
+      const migratedDoc = doc(998);
+      const delTask = (db.tasks || []).find(t => t.ruleId === 'rule-dir-migrate' && t.objectId === id);
+      return { movedOut: !!migratedDoc && migratedDoc.folder !== id, hasDelTask: !!delTask };
+    }, delDirId);
+    assert(delCheck.movedOut && delCheck.hasDelTask, '目录删除后应迁出文档并生成 dir_migrate 任务');
+    // 清理本用例临时注入的 998 文档，避免污染后续「零浏览沉睡文档」等全量统计断言
+    await page.evaluate(() => { db.docs = db.docs.filter(a => a.id !== 998); save(); });
+    pass('P2-D', '目录改名/移动/删除影响面计算与任务联动闭环');
+  } catch (e) {
+    fail('P2-D', '目录改名/移动/删除影响面计算与任务联动闭环', e.message);
+  }
+
+  // P3-A: 培训字典可配（培训类型+子类、节点种类、对照方式）并在新建项目页即时生效
+  try {
+    await page.evaluate(() => nav('trainConfig', { trainCfgSub: 'trainDict' }));
+    await page.waitForSelector('[data-a="newTypeModal"]');
+    await page.click('[data-a="newTypeModal"]');
+    await page.fill('form[data-f="addTrainType"] input[name="name"]', '季度复训');
+    await page.fill('form[data-f="addTrainType"] input[name="subs"]', '春季复训 / 冬季复训');
+    await page.fill('form[data-f="addTrainType"] input[name="cycle"]', '15');
+    await page.click('form[data-f="addTrainType"] button.primary');
+    await page.waitForTimeout(100);
+
+    await page.click('[data-a="newNodeKindModal"]');
+    await page.fill('form[data-f="saveNodeKind"] input[name="k"]', 'workshop');
+    await page.fill('form[data-f="saveNodeKind"] input[name="name"]', '共创工作坊');
+    await page.fill('form[data-f="saveNodeKind"] input[name="subs"]', '无 / 门店共创 / 区域复盘');
+    await page.click('form[data-f="saveNodeKind"] button.primary');
+    await page.waitForTimeout(100);
+
+    await page.click('[data-a="newRelMethodModal"]');
+    await page.fill('form[data-f="saveRelMethod"] input[name="k"]', 'H');
+    await page.fill('form[data-f="saveRelMethod"] input[name="n"]', '区域配对抽样');
+    await page.fill('form[data-f="saveRelMethod"] input[name="why"]', '按门店规模配对抽样对照');
+    await page.click('form[data-f="saveRelMethod"] button.primary');
+    await page.waitForTimeout(100);
+
+    await page.evaluate(() => openProjectForm());
+    await page.waitForSelector('[data-a="pfType"][data-v="季度复训"]');
+    await page.click('[data-a="pfType"][data-v="季度复训"]');
+    const pfCheck = await page.evaluate(() => ({
+      hasType: trainTypesAll().includes('季度复训'),
+      subs: trainSubsOf('季度复训'),
+      hasNode: nodeKindsAll().some(n => n.k === 'workshop'),
+      hasRelH: !!relMethodsAll().H,
+      pfType: pfDraft?.type,
+      pfSub: pfDraft?.sub,
+      pfCycle: pfDraft?.cycle
+    }));
+    assert(pfCheck.hasType && pfCheck.subs?.includes('春季复训') && pfCheck.pfType === '季度复训' && pfCheck.pfSub === '春季复训', '新增培训类型与子类应即时在新建项目生效');
+    assert(pfCheck.hasNode && pfCheck.hasRelH && pfCheck.pfCycle === 15, '新增节点种类与对照方式应落入 db.dicts 并驱动项目表单');
+    pass('P3-A', '培训字典可配（类型/子类/节点/对照方式）并即时生效', `type=${pfCheck.pfType}/${pfCheck.pfSub}`);
+  } catch (e) {
+    fail('P3-A', '培训字典可配（类型/子类/节点/对照方式）并即时生效', e.message);
+  }
+
+  // P3-B: 学习项目模板（存为模板 -> 从模板新建并保留手工修改 -> 发布落地）
+  try {
+    await page.fill('[name="pf_name"]', '2027 季度通关示范营');
+    await page.click('[data-a="saveProjTplModal"]');
+    await page.fill('form[data-f="saveProjTpl"] input[name="name"]', '季度通关复用模板');
+    await page.click('form[data-f="saveProjTpl"] button.primary');
+    await page.waitForTimeout(100);
+
+    const tplId = await page.evaluate(() => projectTemplatesAll().find(t => t.name === '季度通关复用模板')?.id || '');
+    assert(!!tplId, '应成功保存学习项目模板到 db.projectTemplates');
+
+    await page.evaluate(id => openProjectForm({ tplId: id }), tplId);
+    await page.fill('[name="pf_name"]', '由模板新建的华东冲刺营');
+    await page.click('[data-a="submitProjectForm"]');
+    await page.waitForTimeout(120);
+
+    const createdProj = await page.evaluate(id => {
+      const p = db.projects[0];
+      return { name: p?.name, templateId: p?.templateId, type: p?.type, cycle: p?.cycle };
+    }, tplId);
+    assert(createdProj.name === '由模板新建的华东冲刺营' && createdProj.templateId === tplId && createdProj.type === '季度复训', '从模板新建项目应继承模板默认值并保留手工修改');
+    pass('P3-B', '学习项目模板存为模板/从模板新建闭环', `tplId=${tplId}`);
+  } catch (e) {
+    fail('P3-B', '学习项目模板存为模板/从模板新建闭环', e.message);
+  }
+
+  // P3-C: 题库生成规则可配 + 生成入 KP 待确认队列 + 确认后进入诊断抽题
+  try {
+    await page.evaluate(() => nav('trainConfig', { trainCfgSub: 'qRule' }));
+    await page.fill('form[data-f="saveQuestionGenRule"] input[name="maxCount"]', '3');
+    await page.check('form[data-f="saveQuestionGenRule"] input[name="qt_steps"]');
+    await page.selectOption('form[data-f="saveQuestionGenRule"] select[name="kpStrategy"]', 'primary_only');
+    await page.check('form[data-f="saveQuestionGenRule"] input[name="requireConfirm"]');
+    await page.click('form[data-f="saveQuestionGenRule"] button.primary');
+    await page.waitForTimeout(100);
+
+    const genRes = await page.evaluate(() => {
+      const qs = generateQuestionsFromDocs([doc(102)], ['KP-D01', 'KP-P01']);
+      openProjectForm({ kps: ['KP-D01'] });
+      const examNode = pfDraft.modules[0].nodes.find(n => n.k === 'exam');
+      const newIds = commitPaperQuestionsToBank(examNode, qs);
+      const added = db.diagQuestions.find(x => x.id === newIds[0]);
+      const inDiagBefore = questionFor(added, 'KP-D01', 1);
+      return { len: qs.length, hasStepsQ: qs.some(q => q.qType === 'steps'), kps: added?.kps, status: added?.reviewStatus, inDiagBefore, qid: newIds[0] };
+    });
+    assert(genRes.len <= 3 && genRes.hasStepsQ, '出题规则修改后应按配置生成步骤题并受 maxCount 限制');
+    assert(genRes.kps?.length === 1 && genRes.kps[0] === 'KP-D01', 'primary_only 策略应仅绑定主 KP');
+    assert(genRes.status === 'pending' && genRes.inDiagBefore === false, '待确认题目在人工确认前不应进入诊断抽题');
+
+    await page.evaluate(() => nav('kp', { kpId: 'KP-D01', kpTab: 'q' }));
+    await page.waitForSelector(`[data-a="confirmKpQ"][data-v="${genRes.qid}"]`);
+    await page.click(`[data-a="confirmKpQ"][data-v="${genRes.qid}"]`);
+    const afterConfirm = await page.evaluate(qid => {
+      const q = db.diagQuestions.find(x => x.id === qid);
+      return { status: q?.reviewStatus, inDiagAfter: questionFor(q, 'KP-D01', 1) };
+    }, genRes.qid);
+    assert(afterConfirm.status === 'confirmed' && afterConfirm.inDiagAfter === true, '在 KP 题库确认入库后应允许进入诊断抽题');
+    pass('P3-C', '题库生成规则可配与 KP 待确认入库闭环', `qid=${genRes.qid}, count=${genRes.len}`);
+  } catch (e) {
+    fail('P3-C', '题库生成规则可配与 KP 待确认入库闭环', e.message);
+  }
+
+  // P3-D: 培训强待办统一收口至 db.tasks（去除课题/备料噪音，并在源事项完成后自动核销）
+  try {
+    await page.evaluate(() => nav('trainHome', { thSub: 'work' }));
+    await page.waitForSelector('main');
+    const thCheck = await page.evaluate(() => {
+      const txt = document.querySelector('main')?.innerText || '';
+      const trTasks = (db.tasks || []).filter(t => String(t.id).startsWith('TSK-TR-') && isTaskOpen(t));
+      const noNoise = !(db.tasks || []).some(t => String(t.id).startsWith('TSK-TR-topic-') || String(t.id).startsWith('TSK-TR-kp-'));
+      // 模拟一个待结项项目完成结项 -> 校验对应 TSK-TR-prj-* 自动核销为 done
+      const prj = (db.projects || []).find(p => p.status === '待结项');
+      let autoClosed = false;
+      if (prj) {
+        const origStatus = prj.status;
+        prj.status = '已结项';
+        syncTrainingTasks();
+        const tk = db.tasks.find(x => x.id === 'TSK-TR-prj-' + prj.id);
+        autoClosed = tk?.status === 'done';
+        prj.status = origStatus;
+        syncTrainingTasks();
+      }
+      return { hasUnifiedBanner: txt.includes('与任务中心实时同步'), noNoise, trCount: trTasks.length, autoClosed };
+    });
+    assert(thCheck.hasUnifiedBanner && thCheck.noNoise && thCheck.trCount >= 1 && thCheck.autoClosed, `培训工作台强待办应统一收口、无课题/备料噪音并自动核销（${JSON.stringify(thCheck)}）`);
+    pass('P3-D', '培训强待办统一收口与自动核销（无噪音）', `syncedTrainTasks=${thCheck.trCount}`);
+  } catch (e) {
+    fail('P3-D', '培训强待办统一收口与自动核销（无噪音）', e.message);
+  }
+
+  // P3-E (方案 I16): 检索规则配置中心热配置 + similarQs 召回 + 评测集全通过
+  try {
+    await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'searchCfg' }));
+    await page.waitForSelector('[data-a="searchRuleNewModal"]');
+    await page.click('[data-a="searchRuleNewModal"]');
+    await page.fill('form[data-f="searchRuleSave"] input[name="name"]', '冬季冷态胎压指引');
+    await page.selectOption('form[data-f="searchRuleSave"] select[name="docId"]', '108');
+    await page.fill('form[data-f="searchRuleSave"] input[name="pattern"]', '冷态胎压|冬季胎压标准');
+    await page.fill('form[data-f="searchRuleSave"] input[name="boost"]', '95');
+    await page.check('form[data-f="searchRuleSave"] input[name="route"]');
+    await page.click('form[data-f="searchRuleSave"] button.primary');
+    await page.waitForTimeout(100);
+
+    await page.click('[data-a="runSearchEvalNow"]');
+    await page.waitForTimeout(100);
+    const evalState = await page.evaluate(() => {
+      const ruleHit = resolveAnswer('冬季胎压标准怎么答复', { area: '全国' });
+      const d = doc(108);
+      d.similarQs = [...(d.similarQs || []), '冬天掉电太快咋跟客户讲'];
+      const simHit = resolveAnswer('冬天掉电太快咋跟客户讲', { area: '全国' });
+      return {
+        evalRate: view.lastSearchEval?.rate,
+        evalTotal: view.lastSearchEval?.total,
+        ruleHitId: ruleHit.id,
+        simHitId: simHit.id
+      };
+    });
+    assert(evalState.evalTotal >= 10 && evalState.evalRate === 100, `检索评测集应 100% 通过（actual=${evalState.evalRate}%）`);
+    assert(evalState.ruleHitId === 108 && evalState.simHitId === 108, '新增检索规则与 similarQs 相似问应均能命中 KB-108');
+    pass('P3-E', '检索规则热配置、similarQs 召回与评测集验证（I16）', `eval=${evalState.evalTotal}/${evalState.evalTotal} (100%)`);
+  } catch (e) {
+    fail('P3-E', '检索规则热配置、similarQs 召回与评测集验证（I16）', e.message);
+  }
+
+  // I06: 车型状态流转双向联动（「预热草稿→在售主力」上市核验任务 + 「在售主力→历史保有」历史清理任务）
+  try {
+    const launchCheck = await page.evaluate(() => {
+      const t = (db.tasks || []).find(x => x.objectId === '燃油示范 SUV' && x.type === 'vehicle_launch_check');
+      return { found: !!t, id: t?.id, status: (db.vehicles || []).find(v => v.name === '燃油示范 SUV')?.status };
+    });
+    assert(launchCheck.status === '在售主力' && launchCheck.found, '预热草稿→在售主力应自动生成 vehicle_launch_check 上市检查任务');
+
+    await page.evaluate(() => nav('vehAdmin', { modelId: '燃油示范 SUV', vehEditMode: true, vehTab: 'spec' }));
+    await page.click('[data-a="vehEditBase"]');
+    await page.waitForSelector('.modal [data-a="setVehStatus"][data-v="燃油示范 SUV|历史保有"]');
+    await page.click('.modal [data-a="setVehStatus"][data-v="燃油示范 SUV|历史保有"]');
+    await page.waitForSelector('[data-a="confirmVehStatus"]');
+    await page.click('[data-a="confirmVehStatus"]');
+    await page.waitForTimeout(100);
+
+    const legacyCheck = await page.evaluate(() => {
+      const v = (db.vehicles || []).find(x => x.name === '燃油示范 SUV');
+      const t = (db.tasks || []).find(x => x.objectId === '燃油示范 SUV' && x.type === 'vehicle_legacy_cleanup');
+      const evt = (db.changeEvents || []).find(e => e.action === 'vehicle.status.changed' && e.objectId === '燃油示范 SUV' && e.payload?.toStatus === '历史保有');
+      return { status: v?.status, hasTask: !!t, taskId: t?.id, hasEvt: !!evt };
+    });
+    assert(legacyCheck.status === '历史保有' && legacyCheck.hasTask && legacyCheck.hasEvt, '在售主力→历史保有应自动生成 vehicle_legacy_cleanup 清理任务并记录变更事件');
+    pass('I06', '车型状态流转双向联动（上市核验 + 历史清理）', `launch=${launchCheck.id}, legacy=${legacyCheck.taskId}`);
+  } catch (e) {
+    fail('I06', '车型状态流转双向联动（上市核验 + 历史清理）', e.message);
+  }
+
+  // I14: 全 11 角色在 tasks / vehAdmin / kbConfig / trainConfig / config / mySignoff 等新架构下的页面可见性与写操作越权防护矩阵
+  try {
+    const matrix = await page.evaluate(() => {
+      const orig = db.actor;
+      const roleKeys = Object.keys(roles);
+      const l4Roles = ['sales', 'testdrive', 'dcc', 'delivery', 'service', 'parts'];
+      const report = [];
+      for (const rk of roleKeys) {
+        db.actor = rk;
+        const canTasks = maySeePage('tasks');
+        const canMySignoff = maySeePage('mySignoff');
+        const canConfig = maySeePage('config');
+        const canKbConfig = maySeePage('kbConfig');
+        const canTrainConfig = maySeePage('trainConfig');
+        const canVehAdmin = maySeePage('vehAdmin');
+        const canManage = maySeePage('manage');
+        const canProjects = maySeePage('projects');
+        const canAccess = maySeePage('access');
+        const canSignoffAdmin = maySeePage('signoff');
+        const visMods = visibleTopModules().map(m => m.id);
+        nav('tasks');
+        const tasksRendered = view.p === 'tasks' && !!document.querySelector('.task-kpis');
+        const canDict = guardAction('dictAddModal');
+        const canVehTpl = guardAction('vehTplEditModal');
+        const canKnowTpl = guardAction('knowTplNewModal');
+        const canSearchRule = guardAction('searchRuleNewModal');
+        const canRuleToggle = guardAction('taskRuleToggle');
+        const canRulePreset = guardAction('taskRulePreset');
+        const canPublishPage = maySeePage('publish');
+        const canNewVeh = guardAction('newVehicleWizard');
+        const canNewDrill = guardAction('newDrillModal');
+        const canAssignRev = guardAction('assignReviewModal');
+        const canAssignTk = guardAction('assignTicketModal');
+        const isHqRole = rk === 'hq';
+        const isOwnRole = ['hq', 'tech', 'support'].includes(rk);
+        const isMgmtOrOwn = ['hq', 'regional', 'manager', 'tech', 'support'].includes(rk);
+        const isL4 = l4Roles.includes(rk);
+        report.push({
+          rk, canTasks, canMySignoff, tasksRendered, visMods,
+          l4ModsOk: isL4 ? (visMods.length === 1 && visMods[0] === 'workhub') : visMods.length === 3,
+          hqOnlyOk: isHqRole === (canConfig && canKbConfig && canTrainConfig && canDict && canVehTpl && canKnowTpl && canSearchRule && canRuleToggle && canRulePreset)
+            && (isHqRole || (!canConfig && !canKbConfig && !canTrainConfig && !canDict && !canVehTpl && !canKnowTpl && !canSearchRule && !canRuleToggle && !canRulePreset)),
+          ownerOnlyOk: isOwnRole === (canManage && canVehAdmin && canPublishPage && canNewVeh && canNewDrill && canAssignRev && canAssignTk)
+            && (isOwnRole || (!canManage && !canVehAdmin && !canPublishPage && !canNewVeh && !canNewDrill && !canAssignRev && !canAssignTk)),
+          mgmtOk: isMgmtOrOwn === (canProjects && canAccess && canSignoffAdmin)
+            && (isMgmtOrOwn || (!canProjects && !canAccess && !canSignoffAdmin))
+        });
+      }
+      db.actor = orig;
+      nav('home');
+      return { count: roleKeys.length, report };
+    });
+    assert(matrix.count === 11, `角色总数应为 11（actual=${matrix.count}）`);
+    const bad = matrix.report.filter(r => !r.canTasks || !r.canMySignoff || !r.tasksRendered || !r.l4ModsOk || !r.hqOnlyOk || !r.ownerOnlyOk || !r.mgmtOk);
+    assert(bad.length === 0, '存在角色权限矩阵不匹配：' + JSON.stringify(bad));
+    pass('I14', '全 11 角色前后台分离/配置域拆分/越权防护权限矩阵', `roles=${matrix.count}/11`);
+  } catch (e) {
+    fail('I14', '全 11 角色前后台分离/配置域拆分/越权防护权限矩阵', e.message);
+  }
+
+  // P4-A: 一线极简闭环（必签 -> 3 题随堂小测 -> 错题写入错题本并触发补训与 db.tasks -> 复测达标自动核销）
+  try {
+    // 总部下发一条针对零售顾问的新必签（关联 KB-122 / KP-T01），确保闭环干净可测
+    const signId = await page.evaluate(() => {
+      switchActor('hq');
+      nav('signoff');
+      openSignCreateModal(122);
+      const f = document.querySelector('form[data-f="createSignoff"]');
+      f.elements.title.value = '【必签】辅助驾驶红线随堂小测闭环验证';
+      f.querySelectorAll('input[name^="sp_"]').forEach(el => { el.checked = (el.name === 'sp_零售顾问'); });
+      f.requestSubmit();
+      return db.signoffs[0]?.id || '';
+    });
+    assert(!!signId, '应成功创建定向必签任务');
+
+    await page.evaluate(() => { switchActor('sales'); nav('home'); });
+    await page.waitForSelector('.signbanner [data-a="openSignRead"]');
+    await page.click('.signbanner [data-a="openSignRead"]');
+    await page.waitForSelector('[data-a="confirmSign"]');
+    await page.click('[data-a="confirmSign"]');
+    await page.waitForSelector('[data-a="openSignQuiz"]');
+
+    const afterSign = await page.evaluate(sid => ({
+      logged: db.signLogs.some(l => l.signId === sid && l.person === db.person),
+      hasQuizBtn: !!document.querySelector('[data-a="openSignQuiz"]')
+    }), signId);
+    assert(afterSign.logged && afterSign.hasQuizBtn, '签收应立即落盘并展示「立即完成 3 题随堂小测」引导入口');
+
+    await page.click('[data-a="openSignQuiz"]');
+    await page.waitForSelector('form[data-f="submitDiag"]');
+    const quizMeta = await page.evaluate(() => {
+      const f = document.querySelector('form[data-f="submitDiag"]');
+      const qids = (f?.elements?.qids?.value || '').split(',').filter(Boolean);
+      // 故意答错第一道 KP-T01 题，其余答对
+      let wrongQid = '';
+      for (const qid of qids) {
+        const q = db.diagQuestions.find(x => x.id === qid);
+        const isTarget = !wrongQid && (q.kp === 'KP-T01' || (q.kps || []).includes('KP-T01'));
+        const pick = isTarget ? (q.ans === 0 ? 1 : 0) : q.ans;
+        if (isTarget) wrongQid = qid;
+        const radio = f.querySelector(`input[name="dq_${qid}"][value="${pick}"]`);
+        if (radio) radio.checked = true;
+      }
+      f.requestSubmit();
+      return { count: qids.length, wrongQid };
+    });
+    assert(quizMeta.count === 3 && !!quizMeta.wrongQid, `随堂小测应抽取 3 题（actual=${quizMeta.count}）并选中 KP-T01 错题`);
+    await page.waitForTimeout(120);
+
+    const afterWrong = await page.evaluate(wq => {
+      const m = (db.mistakes[db.person] || []).find(x => x.qid === wq && !x.fixed);
+      const rem = (db.remedials || []).find(r => !r.done && r.person === db.person && r.kp === 'KP-T01');
+      const task = rem ? (db.tasks || []).find(t => t.objectType === 'remedial' && String(t.objectId) === String(rem.id) && isTaskOpen(t)) : null;
+      nav('home');
+      const homeHasTask = (document.querySelector('.home-tasks-card')?.innerText || '').includes('KP-T01');
+      return { hasMistake: !!m, remId: rem?.id || '', taskId: task?.id || '', taskRole: task?.assigneeRole, homeHasTask };
+    }, quizMeta.wrongQid);
+    assert(afterWrong.hasMistake, '答错题目应自动记入 db.mistakes 错题本');
+    assert(!!afterWrong.remId && !!afterWrong.taskId && afterWrong.taskRole === 'sales', '错题应触发 db.remedials 补训并同步至 db.tasks 个人待办');
+    assert(afterWrong.homeHasTask, '一线首页「今天要办的事」应展示该 KP-T01 错题补训待办');
+
+    // 通过任务入口定向复测全部答对，验证错题/补训/db.tasks 三方自动核销
+    await page.evaluate(() => openDiagModal('KP-T01'));
+    await page.waitForSelector('form[data-f="submitDiag"]');
+    await page.evaluate(() => {
+      const f = document.querySelector('form[data-f="submitDiag"]');
+      for (const qid of f.elements.qids.value.split(',').filter(Boolean)) {
+        const q = db.diagQuestions.find(x => x.id === qid);
+        const radio = f.querySelector(`input[name="dq_${qid}"][value="${q.ans}"]`);
+        if (radio) radio.checked = true;
+      }
+      f.requestSubmit();
+    });
+    await page.waitForTimeout(120);
+
+    const afterRetest = await page.evaluate(({ wq, remId, taskId }) => {
+      const m = (db.mistakes[db.person] || []).find(x => x.qid === wq);
+      const rem = (db.remedials || []).find(r => r.id === remId);
+      const task = (db.tasks || []).find(t => t.id === taskId);
+      switchActor('hq');
+      return {
+        mistakeFixed: !!m?.fixed,
+        remDone: !!rem?.done && !!rem?.evidence,
+        taskDone: task?.status === 'done' && !!task?.closedAt && !!task?.evidence
+      };
+    }, { wq: quizMeta.wrongQid, remId: afterWrong.remId, taskId: afterWrong.taskId });
+    assert(afterRetest.mistakeFixed && afterRetest.remDone && afterRetest.taskDone, '复测达标后应自动核销错题、补训与 db.tasks 待办任务');
+    pass('P4-A', '一线极简闭环（必签→3题小测→错题本→补训与任务自动核销）', `sign=${signId}, rem=${afterWrong.remId}, task=${afterWrong.taskId}`);
+  } catch (e) {
+    await page.evaluate(() => { if (whoAmI() !== 'hq') switchActor('hq'); }).catch(() => {});
+    fail('P4-A', '一线极简闭环（必签→3题小测→错题本→补训与任务自动核销）', e.message);
+  }
+
+  // I15: 390×844 移动端视口专项验收（零水平溢出 + 首页任务置顶 + 任务中心/详情首屏三件套/表格容器滚动/问答/必签/反馈可操作）
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      // 给 KB-126（同时具备先给结论、合规红线与已发布对外30秒话术）注入一张宽参数表，专门验证移动端 .table-wrap 容器内横向滚动不撑宽整页
+      const d = doc(126);
+      if (d && !(d.blocks || []).some(b => b.label === '移动端宽表验证')) {
+        d.blocks = [...(d.blocks || []), {
+          label: '移动端宽表验证',
+          access: 'inherit',
+          html: '<table><thead><tr><th>版型</th><th>轮毂规格</th><th>CLTC续航</th><th>电机功率</th><th>电池容量</th><th>智驾硬件</th></tr></thead><tbody><tr><td>新一代 SU7 Pro</td><td>19英寸钻石轮毂长续航胎</td><td>902 km</td><td>220 kW</td><td>94.3 kWh</td><td>双Orin-X</td></tr></tbody></table>'
+        }];
+      }
+      switchActor('sales');
+      nav('home');
+    });
+    await page.waitForSelector('.home-tasks-card');
+    const mobHome = await page.evaluate(() => {
+      const card = document.querySelector('.home-tasks-card');
+      const zones = document.querySelector('.zones');
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        cardVisible: !!card && card.getBoundingClientRect().height > 0,
+        cardAboveZones: !!card && !!zones && card.getBoundingClientRect().top < zones.getBoundingClientRect().top
+      };
+    });
+    assert(mobHome.overflow <= 0, `移动端首页出现水平溢出（+${mobHome.overflow}px）`);
+    assert(mobHome.cardVisible && mobHome.cardAboveZones, '移动端首页「今天要办的事」卡片应置顶展示');
+
+    // 任务中心 390x844 检查
+    await page.click('header [data-a="go"][data-v="tasks"]');
+    await page.waitForSelector('.task-kpis');
+    const mobTasks = await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('.task-card-acts button')];
+      const clipped = btns.some(b => b.getBoundingClientRect().right > window.innerWidth + 1);
+      return { overflow: document.documentElement.scrollWidth - window.innerWidth, clipped };
+    });
+    assert(mobTasks.overflow <= 0 && !mobTasks.clipped, `移动端任务中心溢出或按钮截断（overflow=${mobTasks.overflow}, clipped=${mobTasks.clipped}）`);
+
+    // 知识详情页 390x844 唯一顶区摘要卡 + 正文红线/对客话术不重复 + .table-wrap 检查
+    await page.evaluate(() => readDoc(126));
+    await page.waitForSelector('.article .doc-summary-card');
+    const mobDetail = await page.evaluate(() => {
+      const art = document.querySelector('.article');
+      const hasLegacyTrio = !!art?.querySelector('.article-trio');
+      const summaryCnt = art?.querySelectorAll('.doc-summary-card').length || 0;
+      const redlineCnt = art?.querySelectorAll('[data-type="feishu-callout"][data-theme="danger"]').length || 0;
+      const sayCnt = art?.querySelectorAll('[data-type="feishu-callout"][data-theme="speech"]').length || 0;
+      const wrap = document.querySelector('.table-wrap');
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        hasLegacyTrio, summaryCnt, redlineCnt, sayCnt,
+        hasTableWrap: !!wrap,
+        wrapWithinViewport: !!wrap && wrap.getBoundingClientRect().right <= window.innerWidth + 1
+      };
+    });
+    assert(mobDetail.overflow <= 0, `移动端知识详情出现水平溢出（+${mobDetail.overflow}px）`);
+    assert(!mobDetail.hasLegacyTrio && mobDetail.summaryCnt === 1 && mobDetail.redlineCnt === 1 && mobDetail.sayCnt === 1, `移动端知识详情应满足 1:1 唯一摘要/红线/对客话术无重复（${JSON.stringify(mobDetail)}）`);
+    assert(mobDetail.hasTableWrap && mobDetail.wrapWithinViewport, '宽参数表应包裹在 .table-wrap 容器内横向滚动而不撑宽整页');
+
+    // 移动端 AI 问答检查
+    await page.evaluate(() => nav('ai'));
+    await page.fill('#chatinput', '20寸轮毂续航怎么讲');
+    await page.click('.chatfoot button.primary');
+    await page.waitForSelector('.aibox');
+    const mobAi = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      hasAnswer: (document.querySelector('.aibox')?.innerText || '').length > 20
+    }));
+    assert(mobAi.overflow <= 0 && mobAi.hasAnswer, `移动端问答页异常（overflow=${mobAi.overflow}）`);
+
+    // 移动端必签预览 + 3 题随堂小测入口检查
+    await page.evaluate(() => openSignRead(db.signoffs[0].id));
+    await page.waitForSelector('.modal');
+    const mobSign = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      modalFits: (document.querySelector('.modal')?.getBoundingClientRect().right || 0) <= window.innerWidth + 1,
+      hasQuizEntry: !!document.querySelector('[data-a="openSignQuiz"]')
+    }));
+    await page.click('.modal [data-a="close"]');
+    assert(mobSign.overflow <= 0 && mobSign.modalFits && mobSign.hasQuizEntry, `移动端必签弹窗异常（${JSON.stringify(mobSign)}）`);
+
+    // 移动端反馈弹窗检查
+    await page.evaluate(() => readDoc(126));
+    await page.click('[data-a="fb"]');
+    await page.waitForSelector('.modal');
+    const mobModal = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      modalFits: (document.querySelector('.modal')?.getBoundingClientRect().right || 0) <= window.innerWidth + 1
+    }));
+    await page.click('.modal [data-a="close"]');
+    assert(mobModal.overflow <= 0 && mobModal.modalFits, `移动端弹窗溢出（overflow=${mobModal.overflow}）`);
+
+    await page.evaluate(() => { switchActor('hq'); nav('home'); });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    pass('I15', '390×844 移动端零溢出、首页置顶、详情三件套与交互闭环', 'home/tasks/detail/ai/signoff/modal all 0px overflow');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { if (whoAmI() !== 'hq') switchActor('hq'); }).catch(() => {});
+    fail('I15', '390×844 移动端零溢出、首页置顶、详情三件套与交互闭环', e.message);
+  }
+
+  // I17-rollback: 写入失败事务回滚验证（新建/完成任务失败时回滚，恢复后正常落盘）
+  try {
+    const rb = await page.evaluate(async () => {
+      nav('tasks', { taskTab: 'mine' });
+      const origWriteLarge = writeLarge;
+      const origLargeStore = largeStore;
+      // 先找一条未关闭任务用于测试完成失败回滚
+      const openTk = (db.tasks || []).find(t => isTaskOpen(t));
+      const openId = openTk?.id || '';
+      const beforeStatus = openTk?.status || '';
+      const beforeLen = (db.tasks || []).length;
+      const beforeRev = db.revision;
+
+      let failCreateRolledBack = false;
+      let failCompleteRolledBack = false;
+      let recoveredOk = false;
+      try {
+        largeStore = true;
+        writeLarge = async () => { throw new Error('模拟持久化写入失败'); };
+        await saveNewManualTask({ title: '写入失败应回滚的任务', assigneeRole: 'hq', priority: 'high' });
+        failCreateRolledBack =
+          db.tasks.length === beforeLen &&
+          db.revision === beforeRev &&
+          !db.tasks.some(t => t.title === '写入失败应回滚的任务');
+
+        if (openId) {
+          await completeTask(openId, '不应落盘的依据');
+          const afterTk = db.tasks.find(t => t.id === openId);
+          failCompleteRolledBack = afterTk?.status === beforeStatus && !afterTk?.closedAt && db.revision === beforeRev;
+        } else {
+          failCompleteRolledBack = true;
+        }
+      } finally {
+        writeLarge = origWriteLarge;
+        largeStore = origLargeStore;
+      }
+      // 恢复后执行一次新建任务，确认可以正常提交
+      await saveNewManualTask({ title: '恢复后正常落盘任务', assigneeRole: 'hq', priority: 'medium' });
+      recoveredOk = db.tasks.some(t => t.title === '恢复后正常落盘任务');
+      return { failCreateRolledBack, failCompleteRolledBack, recoveredOk };
+    });
+    assert(rb.failCreateRolledBack && rb.failCompleteRolledBack, '写入失败时新建/完成任务应完整回滚，不留半条脏数据');
+    assert(rb.recoveredOk, '存储恢复后任务提交应正常落盘');
+    pass('I17-rollback', '任务写入失败事务回滚与恢复落盘验证');
+  } catch (e) {
+    fail('I17-rollback', '任务写入失败事务回滚与恢复落盘验证', e.message);
+  }
+
+  // I17: 一线角色权限隔离（不可新增字典/不可改规则/不可强行新建车型/不可分派复核或工单）
+  try {
+    const perm = await page.evaluate(() => {
+      const orig = db.actor;
+      db.actor = 'sales';
+      const canDict = guardAction('dictAddModal');
+      const canRule = guardAction('taskRuleToggle');
+      const canVeh = guardAction('newVehicleWizard');
+      const canAssignRev = guardAction('assignReviewModal');
+      const canAssignTk = guardAction('assignTicketModal');
+      const canTaskStart = guardAction('taskStart');
+      db.actor = orig;
+      return { canDict, canRule, canVeh, canAssignRev, canAssignTk, canTaskStart };
+    });
+    assert(!perm.canDict && !perm.canRule && !perm.canVeh && !perm.canAssignRev && !perm.canAssignTk, '一线角色不应具备配置/建档/分派写权限');
+    assert(perm.canTaskStart, '一线角色应可处理自己的任务');
+    pass('I17', '角色权限边界校验');
+  } catch (e) {
+    fail('I17', '角色权限边界校验', e.message);
+  }
+
+  // I18-legacy-vehicles: 迁移后既有纯电/增程车型详情渲染非空与关键字段保留回归
+  try {
+    const legacyVehCheck = await page.evaluate(() => {
+      const targets = ['新一代 SU7', '大型增程 SUV（示范）'];
+      const out = [];
+      for (const name of targets) {
+        const v = (db.vehicles || []).find(x => x.name === name);
+        nav('models', { modelId: name, vehEditMode: false, vehTab: 'spec' });
+        const mainTxt = document.querySelector('main')?.innerText || '';
+        const tableRows = document.querySelectorAll('.vtm-table tbody tr').length;
+        out.push({
+          name,
+          found: !!v,
+          pt: v?.powertrain,
+          tplId: v?.templateId,
+          nonBlank: mainTxt.trim().length > 120,
+          hasName: mainTxt.includes(name),
+          tableRows,
+          hasTrimVal: (v?.trims || []).length > 0 && mainTxt.includes(v.trims[0].trim)
+        });
+      }
+      return out;
+    });
+    for (const item of legacyVehCheck) {
+      assert(item.found && item.nonBlank && item.hasName && item.tableRows >= 2 && item.hasTrimVal, `既有车型「${item.name}」详情渲染异常：${JSON.stringify(item)}`);
+    }
+    pass('I18-legacy-vehicles', '迁移后既有纯电/增程车型详情非空与关键字段保留回归', legacyVehCheck.map(x => `${x.name}(${x.pt},rows=${x.tableRows})`).join(', '));
+  } catch (e) {
+    fail('I18-legacy-vehicles', '迁移后既有纯电/增程车型详情非空与关键字段保留回归', e.message);
+  }
+
+  // W1-A: 6 个高危真 Bug 回归防护（体检备注落盘 / 详情无重复①且默认全展开+对比增程燃油 / 入店补训闭环 / 复核分派防死锁 / 编辑保留 tplData + KP 绑定）
+  try {
+    // 1. 入店体检异常备注保存落盘
+    await page.evaluate(() => {
+      switchActor('hq');
+      ensureCoachData();
+      const c = db.storeCases[0];
+      c._origStage = c.stage;
+      c.stage = '摸底中';
+      c.checks = c.checks || {};
+      c.checks[COACH_CHECKS[0].k] = { bad: true, note: '' };
+      save();
+      nav('storeCoach', { caseId: c.id });
+    });
+    const checkNoteSel = 'input[data-check-note]';
+    await page.waitForSelector(checkNoteSel);
+    await page.locator(checkNoteSel).first().fill('展厅车价牌缺 20 寸轮毂续航备注');
+    await page.locator(checkNoteSel).first().dispatchEvent('change');
+    const savedCheckNote = await page.evaluate(() => {
+      const c = db.storeCases[0];
+      const note = c?.checks?.[COACH_CHECKS[0].k]?.note || '';
+      if (c._origStage) { c.stage = c._origStage; delete c._origStage; save(); }
+      return note;
+    });
+    assert(savedCheckNote === '展厅车价牌缺 20 寸轮毂续航备注', `入店体检备注未落盘（actual="${savedCheckNote}"）`);
+
+    // 2. 车型详情默认全展开、无重复①分组、切换仅看差异后再关闭不反折底盘智驾、对比页增程/燃油参数齐全
+    await page.evaluate(() => nav('models', { modelId: '新一代 SU7', vehEditMode: false, vehTab: 'spec' }));
+    const specCheck = await page.evaluate(() => {
+      const grpTitles = [...document.querySelectorAll('.vtm-group-btn')].map(b => b.innerText.trim());
+      const dupOne = grpTitles.filter(t => t.startsWith('①')).length;
+      const rowsDefault = document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)').length;
+      const hasChassisDefault = (document.querySelector('.vtm-table')?.innerText || '').includes('底盘与悬架配置');
+      const hasAdasDefault = (document.querySelector('.vtm-table')?.innerText || '').includes('智驾硬件平台');
+      return { dupOne, rowsDefault, hasChassisDefault, hasAdasDefault };
+    });
+    assert(specCheck.dupOne === 1, `不应出现重复①分组（actual=${specCheck.dupOne}）`);
+    assert(specCheck.hasChassisDefault && specCheck.hasAdasDefault && specCheck.rowsDefault >= 7, `车型详情默认应全展开所有参数（${JSON.stringify(specCheck)}）`);
+    await page.click('[data-a="vehToggleDiffOnly"]');
+    await page.click('[data-a="vehToggleDiffOnly"]');
+    const afterToggle = await page.evaluate(() => (document.querySelector('.vtm-table')?.innerText || '').includes('底盘与悬架配置'));
+    assert(afterToggle, '切换仅看差异再展开全部参数后，底盘与智驾分组不得反向折叠');
+
+    const cmpErevCheck = await page.evaluate(() => {
+      const erevIdx = variants.findIndex(v => v[0] === '大型增程 SUV（示范）');
+      const iceIdx = variants.findIndex(v => v[0] === '燃油示范 SUV');
+      nav('compare', { cmpCols: [0, erevIdx, iceIdx].filter(i => i >= 0), diff: false });
+      const txt = document.querySelector('.cmp-table')?.innerText || '';
+      return { hasComb: txt.includes('CLTC 综合续航') && txt.includes('1,420 km'), hasFuel: txt.includes('WLTC 亏电油耗') && txt.includes('5.9 L/100km') };
+    });
+    assert(cmpErevCheck.hasComb && cmpErevCheck.hasFuel, `车型对比页应完整展示增程综合续航与亏电油耗（${JSON.stringify(cmpErevCheck)}）`);
+
+    // 3. 入店辅导派发知识类补训不再写死实操回炉，一线可打开复测并核销
+    const coachRemCheck = await page.evaluate(() => {
+      const c = db.storeCases[0];
+      c.pdcas = c.pdcas || [];
+      const pid = 'PD-W1TEST';
+      if (!c.pdcas.some(p => p.id === pid)) {
+        c.pdcas.push({ id: pid, cat: '能力与话术', kp: 'KP-P01', title: '20寸轮毂续航口径统一', owner: '店长', action: '复测达标', due: today(), done: false, dispatchedIds: [] });
+      }
+      const fakeForm = document.createElement('form');
+      fakeForm.innerHTML = '<input type="checkbox" name="dp_0" checked>';
+      confirmDispatchPdca({ caseId: c.id, pdcaId: pid, due: today(), reason: '入店补训验证' }, fakeForm);
+      const r = db.remedials[0];
+      switchActor('sales');
+      nav('learn');
+      const learnTxt = document.querySelector('main')?.innerText || '';
+      switchActor('hq');
+      return { src: r?.src, targetsLen: (r?.targets || []).length, hasRetestBtn: learnTxt.includes('定向复测') && !learnTxt.includes('等待实操课') };
+    });
+    assert(coachRemCheck.src === '入店辅导补训' && coachRemCheck.targetsLen > 0 && coachRemCheck.hasRetestBtn, `入店辅导知识类补训应走定向复测闭环（${JSON.stringify(coachRemCheck)}）`);
+
+    // 4. 换版复核分派防死锁：不含无权角色 manager/regional，分派给 tech 后 tech 可正常执行复核
+    const revAssignCheck = await page.evaluate(() => {
+      const a = doc(101);
+      a.trainReviewPending = true;
+      openAssignReviewModal(101);
+      const opts = [...document.querySelectorAll('.modal select[name="assigneeRole"] option')].map(o => o.value);
+      closeModal();
+      saveReviewAssign({ docId: 101, assigneeRole: 'tech', assignee: '技术复核员' });
+      switchActor('tech');
+      const techCanHandle = canHandleReviewAsset(doc(101), null);
+      const techHtml = reviewActions(doc(101));
+      switchActor('hq');
+      saveReviewAssign({ docId: 101, assigneeRole: 'hq', assignee: '总部运营' });
+      return { hasMgrOrReg: opts.includes('manager') || opts.includes('regional'), techCanHandle, techHasBtn: /data-a="(renewCourse|editDiagQ|editDrillModal|clearReviewFlag)"/.test(techHtml) };
+    });
+    assert(!revAssignCheck.hasMgrOrReg && revAssignCheck.techCanHandle && revAssignCheck.techHasBtn, `换版复核分派应杜绝死锁（${JSON.stringify(revAssignCheck)}）`);
+
+    // 5. 编辑存量知识保留 tplData 并完整水合进正文编辑器 + 右栏关联知识点入口可用
+    const edCheck = await page.evaluate(() => {
+      const d = doc(101);
+      const origTplData = structuredClone(d.tplData || {});
+      d.tplData = { ...origTplData, customKeep: 'keep-me-v1' };
+      edit(101);
+      view.data.hasUserModified = true;
+      const draft = getDraft();
+      const hasKpBtn = !!document.querySelector('#edField_kps [data-a="pickDocKpModal"]');
+      const bodyHydrated = (draft.blocks || []).some(b => readPlain(b.html).includes('2026 年 3 月上市公开口径'));
+      d.tplData = origTplData;
+      dirty = false;
+      return { keptTplData: draft.tplData?.customKeep === 'keep-me-v1', hasKpBtn, bodyHydrated };
+    });
+    assert(edCheck.keptTplData && edCheck.hasKpBtn && edCheck.bodyHydrated, `编辑存量知识应保留 tplData、无损水合正文并展示关联知识点入口（${JSON.stringify(edCheck)}）`);
+    pass('W1-A', '6 处高危真 Bug 全面回归防护通过');
+  } catch (e) {
+    await page.evaluate(() => { dirty = false; switchActor('hq'); }).catch(() => {});
+    fail('W1-A', '6 处高危真 Bug 全面回归防护通过', e.message);
+  }
+
+  // W1-B: 车型档案管理（vehAdmin）商品中台下拉引入 + 增量同步（保留运营层+生成核对待办）+ 双轨下线隐藏
+  try {
+    await page.evaluate(() => { switchActor('hq'); nav('vehAdmin'); });
+    await page.click('[data-a="newVehicleWizard"]');
+    await page.selectOption('form[data-f="saveNewVehicle"] select[name="spuCode"]', 'SPU-YU7GT-2027');
+    await page.selectOption('form[data-f="saveNewVehicle"] select[name="status"]', '在售主力');
+    await page.selectOption('form[data-f="saveNewVehicle"] select[name="inheritFrom"]', 'YU7');
+    await page.click('form[data-f="saveNewVehicle"] button.primary');
+    await page.waitForTimeout(120);
+
+    const impVeh = await page.evaluate(() => {
+      const v = vehRecordByName('YU7 GT');
+      return { found: !!v, spu: v?.spuCode, trims: (v?.trims || []).length, inhRedline: !!v?.sales?.redline, fromCC: !!v?.fromCommodityCenter, onVehAdmin: view.p === 'vehAdmin' };
+    });
+    assert(impVeh.found && impVeh.spu === 'SPU-YU7GT-2027' && impVeh.trims === 2 && impVeh.inhRedline && impVeh.fromCC && impVeh.onVehAdmin, `商品中台下拉引入 YU7 GT 失败（${JSON.stringify(impVeh)}）`);
+
+    // 增量同步中台参数（验证不覆盖运营层红线 + 自动生成核对待办）
+    await page.evaluate(() => {
+      const su7 = vehRecordByName('新一代 SU7');
+      su7.sales.redline = '【人工锁定红线】测试保留不被中台覆盖';
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: false, vehTab: 'spec' });
+    });
+    await page.click('[data-a="vehSyncCommodity"]');
+    await page.waitForSelector('form[data-f="confirmVehCommoditySync"]');
+    await page.click('form[data-f="confirmVehCommoditySync"] button.primary');
+    await page.waitForTimeout(120);
+
+    const syncCheck = await page.evaluate(() => {
+      const su7 = vehRecordByName('新一代 SU7');
+      const syncTask = (db.tasks || []).find(t => t.type === 'vehicle_sync_doc' && String(t.targetId) === '新一代 SU7');
+      return {
+        redlineKept: su7.sales.redline === '【人工锁定红线】测试保留不被中台覆盖',
+        hasDiffs: (su7.lastSyncDiffs || []).length > 0,
+        hasTask: !!syncTask
+      };
+    });
+    assert(syncCheck.redlineKept && syncCheck.hasDiffs && syncCheck.hasTask, `中台增量同步应保留运营层红线并生成核对待办（${JSON.stringify(syncCheck)}）`);
+
+    // 下线隐藏 YU7 GT -> 验证一线与前台车型库/对比页均不可见，车型档案管理后台可筛选已下线并重新上线
+    await page.evaluate(() => nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: false, vehTab: 'spec' }));
+    await page.click('[data-a="vehOfflineModal"]');
+    await page.fill('form[data-f="saveVehOffline"] textarea[name="reason"]', '预售配置调整临时下线');
+    await page.click('form[data-f="saveVehOffline"] button.danger');
+    await page.waitForTimeout(100);
+
+    const offCheck = await page.evaluate(() => {
+      switchActor('sales');
+      nav('models');
+      const listTxt = document.querySelector('main')?.innerText || '';
+      nav('compare');
+      const cmpOpts = [...document.querySelectorAll('select[data-k="cmpCol"] option')].map(o => o.textContent || '');
+      switchActor('hq');
+      nav('vehAdmin', { vehAdminStatus: '已下线' });
+      const adminOfflineTxt = document.querySelector('main')?.innerText || '';
+      const hasReOnlineBtn = !!document.querySelector('[data-a="setVehStatus"][data-v="YU7 GT|在售主力"]');
+      return { hiddenInList: !listTxt.includes('YU7 GT'), hiddenInCompare: !cmpOpts.some(s => s.includes('YU7 GT')), adminSeesOffline: adminOfflineTxt.includes('YU7 GT') && hasReOnlineBtn };
+    });
+    assert(offCheck.hiddenInList && offCheck.hiddenInCompare && offCheck.adminSeesOffline, `下线后应立即对一线车型库与对比页隐藏并在后台可重新上线（${JSON.stringify(offCheck)}）`);
+    pass('W1-B', '商品中台下拉引入、增量同步与双轨下线隐藏闭环');
+  } catch (e) {
+    await page.evaluate(() => { switchActor('hq'); }).catch(() => {});
+    fail('W1-B', '商品中台下拉引入、增量同步与双轨下线隐藏闭环', e.message);
+  }
+
+  // W1-C: 精简导入弹窗 1440×900 零垂直滚动无重复项 + 编辑页右栏 4 组默认全展开含 KP 绑定与摘要提取
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { switchActor('hq'); nav('manage'); openSlimImportModal(); });
+    await page.waitForSelector('#newKnowledgeModal');
+    const modalCheck = await page.evaluate(() => {
+      const m = document.querySelector('.modal');
+      return {
+        noScroll: m.scrollHeight <= m.clientHeight + 2,
+        h: Math.round(m.getBoundingClientRect().height),
+        dupCount: document.querySelectorAll('#newModalFolder,input[data-k=newSceneChk],[data-a=pickNewAuthority],[data-a=pickNewTpl]').length
+      };
+    });
+    assert(modalCheck.noScroll && modalCheck.dupCount === 0, `精简导入弹窗应零滚动且无重复字段（${JSON.stringify(modalCheck)}）`);
+    await page.click('.modal [data-a="close"]');
+
+    await page.click('header [data-a="pickTemplate"]');
+    await page.waitForSelector('#editor');
+    const edPanelCheck = await page.evaluate(() => {
+      const groups = [...document.querySelectorAll('.ed3-prop-card .prop-gtitle')].map(x => x.innerText.trim());
+      const allVisible = ['#edField_folder', '#edField_cars', '#edField_kps', '#edField_answer', '#edField_simQs', '#edField_scenes', '#edField_authority', '#edField_ref'].every(sel => {
+        const el = document.querySelector(sel);
+        return !!el && el.getBoundingClientRect().height > 0;
+      });
+      const noMoreBtn = document.querySelectorAll('[data-a="toggleEdMoreProps"]').length === 0;
+      dirty = false;
+      return { groupCount: groups.length, allVisible, noMoreBtn };
+    });
+    assert(edPanelCheck.groupCount === 4 && edPanelCheck.allVisible && edPanelCheck.noMoreBtn, `编辑页右栏应按 4 组默认全展开（${JSON.stringify(edPanelCheck)}）`);
+    pass('W1-C', '精简导入弹窗零滚动与编辑页右栏 4 组全展开验证', `modalH=${modalCheck.h}px, groups=${edPanelCheck.groupCount}`);
+  } catch (e) {
+    await page.evaluate(() => { dirty = false; }).catch(() => {});
+    fail('W1-C', '精简导入弹窗零滚动与编辑页右栏 4 组全展开验证', e.message);
+  }
+
+  // W1-D: 1280×800 手机分屏自动折叠侧栏且顶栏/主区零溢出 + 390×844 车型详情 .veh-rail 满宽且红线置顶
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(() => { switchActor('hq'); nav('home'); });
+    await page.click('header [data-a="splitPreview"]');
+    await page.waitForSelector('#splitDock iframe');
+    const split1280 = await page.evaluate(() => {
+      const hdr = document.querySelector('header');
+      const stage = document.querySelector('.stage');
+      const dock = document.querySelector('#splitDock');
+      const hdrRect = hdr.getBoundingClientRect();
+      const dockRect = dock.getBoundingClientRect();
+      return {
+        collapsed,
+        hdrOverflow: hdr.scrollWidth - hdr.clientWidth,
+        stageOverflow: stage.scrollWidth - stage.clientWidth,
+        hdrNoOverlapDock: hdrRect.right <= dockRect.left + 2
+      };
+    });
+    await page.click('header [data-a="splitPreview"]');
+    assert(split1280.collapsed && split1280.hdrOverflow <= 1 && split1280.stageOverflow <= 1 && split1280.hdrNoOverlapDock, `1280px 分屏存在溢出或遮挡（${JSON.stringify(split1280)}）`);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { switchActor('sales'); nav('models', { modelId: '新一代 SU7', vehTab: 'spec' }); });
+    const mobVeh = await page.evaluate(() => {
+      const rail = document.querySelector('.veh-rail');
+      const main = document.querySelector('.veh-main');
+      return {
+        tagName: rail?.tagName,
+        railW: Math.round(rail?.getBoundingClientRect().width || 0),
+        railAboveMain: (rail?.getBoundingClientRect().top || 9999) < (main?.getBoundingClientRect().top || 0),
+        overflow: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    assert(mobVeh.tagName === 'DIV' && mobVeh.railW >= 340 && mobVeh.railAboveMain && mobVeh.overflow <= 0, `390px 车型详情 .veh-rail 异常（${JSON.stringify(mobVeh)}）`);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { switchActor('hq'); nav('home'); });
+    pass('W1-D', '1280px 分屏零溢出与 390px 车型详情 .veh-rail 满宽置顶验证', `railW=${mobVeh.railW}px`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { if (splitPhone) toggleSplitPhone(); switchActor('hq'); }).catch(() => {});
+    fail('W1-D', '1280px 分屏零溢出与 390px 车型详情 .veh-rail 满宽置顶验证', e.message);
+  }
+
+  // W2-A: 入店辅导 6 项正向三态体检 + 备注失焦保存 + 防重新建 + 顶部步骤切换不篡改阶段
+  try {
+    const initCheck = await page.evaluate(() => {
+      switchActor('hq');
+      // 还原 CASE-01 的初始检查态（避免受 W1-A 影响）
+      const seedC1 = initial().storeCases.find(x => x.id === 'CASE-01');
+      const liveC1 = db.storeCases.find(x => x.id === 'CASE-01');
+      liveC1.checks = structuredClone(seedC1.checks);
+      liveC1.stage = '30天陪跑';
+      nav('storeCoach', { caseId: 'CASE-01', caseViewStage: '摸底中' });
+      const states = COACH_CHECKS.map(ch => checkItemState(liveC1.checks[ch.k]));
+      const labels = COACH_CHECKS.map(ch => ch.label);
+      return {
+        badN: states.filter(s => s === 'bad').length,
+        okN: states.filter(s => s === 'ok').length,
+        unN: states.filter(s => s === 'unchecked').length,
+        neutralLabels: labels.every(l => !/未蓝V|超时|隐患|未执行|薄弱/.test(l)),
+        stageUnchangedByView: liveC1.stage === '30天陪跑'
+      };
+    });
+    assert(initCheck.badN === 2 && initCheck.okN === 3 && initCheck.unN === 1 && initCheck.neutralLabels && initCheck.stageUnchangedByView, `CASE-01 应为正向 6 项且呈 2异常/3正常/1未检（${JSON.stringify(initCheck)}）`);
+
+    // 点击「未检项一键标正常」与点击顶部步骤条切查看视图，绝不篡改 c.stage
+    await page.click('[data-a="markUncheckedOk"]');
+    await page.click('[data-a="viewCaseStage"][data-v="CASE-01|现场辅导"]');
+    const afterStepView = await page.evaluate(() => {
+      const c = db.storeCases.find(x => x.id === 'CASE-01');
+      return {
+        stageStill30d: c.stage === '30天陪跑',
+        viewStage: view.caseViewStage,
+        unCount: COACH_CHECKS.filter(ch => checkItemState(c.checks[ch.k]) === 'unchecked').length
+      };
+    });
+    assert(afterStepView.stageStill30d && afterStepView.viewStage === '现场辅导' && afterStepView.unCount === 0, `顶部步骤切换不应篡改实际阶段，且未检项一键标正常应生效（${JSON.stringify(afterStepView)}）`);
+
+    // 切回摸底视图验证三态切换与备注失焦保存
+    await page.click('[data-a="viewCaseStage"][data-v="CASE-01|摸底中"]');
+    const firstNote = page.locator('input[data-check-note]').first();
+    await firstNote.fill('Wave2 异常备注实测落盘');
+    await firstNote.dispatchEvent('change');
+    const noteSaved = await page.evaluate(() => db.storeCases.find(x => x.id === 'CASE-01').checks.tel2h.note === 'Wave2 异常备注实测落盘');
+    assert(noteSaved, '异常备注失焦保存失败');
+
+    // 验证「新建门店辅导」下拉防重拦截
+    await page.evaluate(() => nav('storeCoach'));
+    await page.click('[data-a="newCoachCaseModal"]');
+    await page.selectOption('select[name="storePick"]', '上海静安体验店');
+    const dupBlocked = await page.evaluate(() => {
+      const before = db.storeCases.length;
+      const warnVisible = !document.getElementById('coachDupWarn')?.hidden;
+      saveNewCoachCase({ storePick: '上海静安体验店', city: '上海' });
+      const after = db.storeCases.length;
+      closeModal();
+      return { warnVisible, blocked: before === after };
+    });
+    assert(dupBlocked.warnVisible && dupBlocked.blocked, `已有在途档案门店应弹出防重提示并拦截重复创建（${JSON.stringify(dupBlocked)}）`);
+    pass('W2-A', '入店辅导 6 项正向三态体检 + 防重新建 + 顶部步骤切换不篡改阶段');
+  } catch (e) {
+    fail('W2-A', '入店辅导 6 项正向三态体检 + 防重新建 + 顶部步骤切换不篡改阶段', e.message);
+  }
+
+  // W2-B: 门店人员四源能力档案聚合 + 手工标注双向同步 + 现场代测不改 db.person + 整改项增删改 + 多周走势/防重催办/草稿结项
+  try {
+    const staffDiagCheck = await page.evaluate(() => {
+      switchActor('hq');
+      nav('storeCoach', { caseId: 'CASE-01', caseViewStage: '摸底中' });
+      const tblText = document.querySelector('.tblwrap')?.innerText || '';
+      const luDiag = aggregatePersonDiagnosis(7, '上海静安体验店');
+      return {
+        managerNotInFrontlineTable: !tblText.includes('宋晨'),
+        hasLuYuan: tblText.includes('陆远'),
+        luHasData: luDiag.hasData && luDiag.sources.includes('实战') && luDiag.sources.includes('巡店') && luDiag.weakTags.length >= 1,
+        noFalsePendingForLu: !/陆远[\s\S]{0,60}待摸底/.test(tblText)
+      };
+    });
+    assert(staffDiagCheck.managerNotInFrontlineTable && staffDiagCheck.hasLuYuan && staffDiagCheck.luHasData && staffDiagCheck.noFalsePendingForLu, `门店人员四源聚合应排除店长并自动拉取陆远实战/巡店数据（${JSON.stringify(staffDiagCheck)}）`);
+
+    // 培训老师手工标注薄弱项 -> 双向同步至个人能力档案 openPersonModal
+    await page.click('[data-a="editPersonWeakModal"][data-v="CASE-01|7"]');
+    await page.selectOption('form[data-f="savePersonWeakNote"] select[name="kp"]', 'KP-T01');
+    await page.fill('form[data-f="savePersonWeakNote"] textarea[name="note"]', '高架试驾前需口播智驾接管边界');
+    await page.click('form[data-f="savePersonWeakNote"] button.primary');
+    const weakSync = await page.evaluate(() => {
+      const notes = db.personWeakNotes?.[7] || [];
+      openPersonModal(7);
+      const modalTxt = document.querySelector('.modal')?.innerText || '';
+      closeModal();
+      return {
+        saved: notes.some(n => n.note.includes('高架试驾前需口播智驾接管边界')),
+        shownInPersonModal: modalTxt.includes('入店辅导标注') && modalTxt.includes('高架试驾前需口播智驾接管边界')
+      };
+    });
+    assert(weakSync.saved && weakSync.shownInPersonModal, `手工标注短板应双向同步至个人能力档案（${JSON.stringify(weakSync)}）`);
+
+    // 现场代测：不改全局 db.person 且交卷后留在 storeCoach
+    const beforePerson = await page.evaluate(() => db.person);
+    await page.click('[data-a="startDiagForPerson"][data-v="CASE-01|7"]');
+    await page.waitForSelector('form[data-f="submitDiag"]');
+    await page.evaluate(() => {
+      const f = document.querySelector('form[data-f="submitDiag"]');
+      const names = [...new Set([...f.querySelectorAll('input[type=radio]')].map(i => i.name))];
+      names.forEach(n => {
+        const qid = n.slice(3);
+        const q = db.diagQuestions.find(x => x.id === qid);
+        const inp = f.querySelector(`input[name="${n}"][value="${q ? q.ans : 0}"]`);
+        if (inp) inp.checked = true;
+      });
+    });
+    await page.click('form[data-f="submitDiag"] button.primary');
+    const proxyCheck = await page.evaluate((bp) => ({
+      personUnchanged: db.person === bp,
+      stayedOnStoreCoach: view.p === 'storeCoach',
+      luReadinessUpdated: calcReadiness(7).val != null
+    }), beforePerson);
+    assert(proxyCheck.personUnchanged && proxyCheck.stayedOnStoreCoach && proxyCheck.luReadinessUpdated, `现场代测不应修改全局 db.person 且应留在 storeCoach 刷新诊断（${JSON.stringify(proxyCheck)}）`);
+
+    // 第 2 步整改项编辑与删除 + 第 3 步多周保留 & 催办当日防重 + 第 4 步草稿不结项 & 正式结项闭环
+    const step234 = await page.evaluate(() => {
+      const c = db.storeCases.find(x => x.id === 'CASE-01');
+      const origTitle = c.pdcas[0].title;
+      // 编辑整改项
+      saveAddPdca({ caseId: 'CASE-01', editId: c.pdcas[0].id, cat: '能力与话术', kp: 'KP-P01', title: origTitle + '（已编辑）', owner: '陈晓', action: '晨会复盘', due: '2026-12-25' });
+      const editedOk = c.pdcas[0].title.endsWith('（已编辑）');
+      // 新增并删除临时整改项（先临时移 1 条确保 <3 或直接验证删除）
+      const beforeLen = c.pdcas.length;
+      const lastId = c.pdcas[beforeLen - 1].id;
+      handle('delPdca', 'CASE-01|' + lastId);
+      const deletedOk = c.pdcas.length === beforeLen - 1;
+      // 第 3 步多周复盘不覆盖旧周次
+      const prevRevCount = c.reviews.length;
+      const prevVal = c.reviews[0].val;
+      saveWeekReview({ caseId: 'CASE-01', week: 'W3 周复盘', val: '39', note: '试驾前口播已达标' });
+      const multiWeekOk = c.reviews.length === prevRevCount + 1 && c.reviews[0].val === prevVal && c.reviews.at(-1).val === 39;
+      // 催办当日防重（确保存在至少 1 条未完成补训绑定到本门店）
+      const openRemId = 'RM-W2-REMIND';
+      db.remedials.unshift({ id: openRemId, person: 0, kp: 'KP-P01', src: '入店辅导补训', reason: 'Wave2 催办防重验证', due: addDays(today(), 5), done: false, doneAt: '', targets: [] });
+      c.pdcas[0].dispatchedIds = [...new Set([...(c.pdcas[0].dispatchedIds || []), openRemId])];
+      c.lastRemindDate = '';
+      handle('remindCaseTasks', 'CASE-01');
+      const noticeCntAfterFirst = db.notices.length;
+      handle('remindCaseTasks', 'CASE-01');
+      const remindDedupOk = c.lastRemindDate === today() && db.notices.length === noticeCntAfterFirst;
+      db.remedials = db.remedials.filter(r => r.id !== openRemId);
+      c.pdcas[0].dispatchedIds = c.pdcas[0].dispatchedIds.filter(id => id !== openRemId);
+      // 第 4 步保存草稿不改阶段 vs 正式结项改阶段
+      saveCoachSummary({ caseId: 'CASE-01', mode: 'draft', managerFeedback: '草稿反馈内容' });
+      const draftKeptStage = c.stage === '30天陪跑' && c.managerFeedback === '草稿反馈内容';
+      handle('confirmCloseCoachCase', 'CASE-01');
+      const closedOk = c.stage === '已结项';
+      handle('promoteCoachShowcase', 'CASE-01');
+      const showcaseOk = !!c.showcaseSaved && db.storeCoaching[0]?.status === '优秀示范';
+      return { editedOk, deletedOk, multiWeekOk, remindDedupOk, draftKeptStage, closedOk, showcaseOk };
+    });
+    assert(Object.values(step234).every(Boolean), `第 2/3/4 步全流程闭环校验失败（${JSON.stringify(step234)}）`);
+    pass('W2-B', '门店人员四源聚合、短板双向同步、现场代测无副作用与 2/3/4 步全闭环');
+  } catch (e) {
+    fail('W2-B', '门店人员四源聚合、短板双向同步、现场代测无副作用与 2/3/4 步全闭环', e.message);
+  }
+
+  // W2-C: 必签小测优先同文档且不强跳 + 项目考过滤 pending + 知识详情学练直达 + 多级审批流与线下批量点名签到
+  try {
+    // 1. 必签小测优先抽取 q.kb === s.kbId 且交卷后留在原页弹出解析卡
+    await page.evaluate(() => {
+      switchActor('sales');
+      nav('home');
+      const s = db.signoffs.find(x => x.kbId === 122) || db.signoffs[0];
+      openDiagModal('KP-T01', { miniCount: 3, kbId: 122, stayOnPage: true, source: 'signoff_quiz', signId: s.id, title: '必签随堂小测（3 题）' });
+    });
+    const signQuizFirst = await page.evaluate(() => {
+      const f = document.querySelector('form[data-f="submitDiag"]');
+      const qids = (f?.querySelector('input[name="qids"]')?.value || '').split(',').filter(Boolean);
+      const firstQ = db.diagQuestions.find(x => x.id === qids[0]);
+      // 全答对提交
+      qids.forEach(qid => {
+        const q = db.diagQuestions.find(x => x.id === qid);
+        const inp = f.querySelector(`input[name="dq_${qid}"][value="${q ? q.ans : 0}"]`);
+        if (inp) inp.checked = true;
+      });
+      return { firstKb: firstQ?.kb, count: qids.length };
+    });
+    await page.click('form[data-f="submitDiag"] button.primary');
+    const signQuizAfter = await page.evaluate(() => {
+      const resTxt = document.querySelector('.modal')?.innerText || '';
+      const stayedOnHome = view.p === 'home';
+      closeModal();
+      return { stayedOnHome, hasResultModal: resTxt.includes('本次得分') && resTxt.includes('留在当前页') };
+    });
+    assert(signQuizFirst.firstKb === 122 && signQuizFirst.count === 3 && signQuizAfter.stayedOnHome && signQuizAfter.hasResultModal, `必签小测应优先抽 KB-122 且交卷留在当前页弹解析（${JSON.stringify({ signQuizFirst, signQuizAfter })}）`);
+
+    // 2. 项目在线考核过滤 pending 题 + 知识详情学练直达（未上架 DR-05 不展示）
+    const examAndDetail = await page.evaluate(() => {
+      switchActor('hq');
+      // 给一个临时待确认题塞入项目 paperQIds，验证开考自动过滤 pending 题
+      const pendQ = { id: 'DQ-PEND-W2', kp: 'KP-P01', kb: 101, v: doc(101).v, q: '待确认测试题', opts: ['A', 'B', 'C'], ans: 0, why: 'w', reviewStatus: 'pending' };
+      db.diagQuestions.push(pendQ);
+      const tmpP = { id: 'PRJ-W2', name: 'Wave2 考核过滤验证', kps: ['KP-P01'], positions: ['零售顾问'], hasOffline: false, status: '进行中', due: addDays(today(), 10), paperQIds: ['DQ-PEND-W2', 'DQ-1'], goal: { name: '达标率', unit: '%', base: 70, target: 90, current: 70, dir: '高' }, modules: ['考试'], approver: '总部运营', log: [] };
+      const tmpE = { id: 'EN-W2', projId: 'PRJ-W2', person: 0, name: '陈晓', pos: '零售顾问', city: '上海', status: '已通过', cls: '', signed: false, score: null, grad: false, at: today() };
+      db.projects.unshift(tmpP);
+      db.enrollments.unshift(tmpE);
+      switchActor('sales');
+      openProjectExamModal('PRJ-W2', 'EN-W2');
+      const examQids = (projExamState?.qs || []).map(q => q.id);
+      closeModal();
+      // 检查 KB-101 详情页含学练直达，KB-104（DR-05 未上架）绝不显示 DR-05
+      readDoc(101);
+      const hasLearnStrip101 = !!document.querySelector('.doc-learn-strip') && !!document.querySelector('[data-a="openDocQuiz"]');
+      readDoc(104);
+      const hasUnpubDrill104 = !!document.querySelector('[data-a="startCoach"][data-v="DR-05"]');
+      // 清理临时对象
+      db.diagQuestions = db.diagQuestions.filter(q => q.id !== 'DQ-PEND-W2');
+      db.projects = db.projects.filter(p => p.id !== 'PRJ-W2');
+      db.enrollments = db.enrollments.filter(e => e.id !== 'EN-W2');
+      return { pendingFiltered: !examQids.includes('DQ-PEND-W2') && examQids.includes('DQ-1'), hasLearnStrip101, hasUnpubDrill104 };
+    });
+    assert(examAndDetail.pendingFiltered && examAndDetail.hasLearnStrip101 && !examAndDetail.hasUnpubDrill104, `项目考过滤 pending 与知识详情学练直达校验失败（${JSON.stringify(examAndDetail)}）`);
+
+      // 3. 线下班次管理端单人/批量点名签到 + 统一题库同步场景课
+    const rollCallAndUnified = await page.evaluate(() => {
+      switchActor('hq');
+      // 确认 classOf(2) 从统一题库 DQ-6 同步
+      const qs2 = courseQuestions(classOf(2));
+      const unifiedSyncOk = qs2.length >= 1 && qs2[0][4] === 'DQ-6';
+      // 构造一个进行中线下班次项目及已分班未签到报名记录，验证单人/批量点名签到（与系统时钟解耦）
+      const tmpOffP = { id: 'PRJ-RC-W2', name: 'Wave2 线下点名验证营', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], hasOffline: true, classPub: true, classes: ['华北 1 班（北京朝阳）'], approver: '总部运营', status: '进行中', due: addDays(today(), 10), goal: { name: '签到率', unit: '%', base: 80, target: 100, current: 80, dir: '高' }, modules: ['线下班次'], log: [] };
+      const tmpEn = { id: 'EN-RC-W2', projId: 'PRJ-RC-W2', person: 3, name: '顾宁', pos: '零售顾问', city: '北京', status: '已通过', cls: '华北 1 班（北京朝阳）', signed: false, score: null, grad: false, at: today() };
+      db.projects.unshift(tmpOffP);
+      db.enrollments.unshift(tmpEn);
+      view.enSt = '全部';
+      view.enQ = '';
+      nav('projects', { sub: 'approve' });
+      const hasBatchBtn = !!document.querySelector('[data-a="batchAdminSign"]');
+      const hasRowBtn = !!document.querySelector('[data-a="adminSignEnroll"][data-v="EN-RC-W2"]');
+      batchAdminSign('PRJ-RC-W2');
+      const rollOk = hasBatchBtn && hasRowBtn && tmpEn.signed === true;
+      db.enrollments = db.enrollments.filter(e => e.id !== 'EN-RC-W2');
+      db.projects = db.projects.filter(p => p.id !== 'PRJ-RC-W2');
+      return { unifiedSyncOk, rollOk };
+    });
+    assert(rollCallAndUnified.unifiedSyncOk && rollCallAndUnified.rollOk, `统一题库同步与线下批量点名签到失败（${JSON.stringify(rollCallAndUnified)}）`);
+    pass('W2-C', '必签小测不强跳、项目考过滤 pending、详情学练直达、统一题库与线下批量点名签到');
+  } catch (e) {
+    await page.evaluate(() => { closeModal(); switchActor('hq'); }).catch(() => {});
+    fail('W2-C', '必签小测不强跳、项目考过滤 pending、详情学练直达、统一题库与线下批量点名签到', e.message);
+  }
+
+  // W3-A: 任务中心 3 Tab 收敛 + 业务派生任务禁空点完成与精准跳转 + L4 首页零待办隐藏任务卡
+  try {
+    const taskCheck = await page.evaluate(() => {
+      switchActor('hq');
+      nav('tasks', { taskTab: 'mine' });
+      const tabs = document.querySelectorAll('[data-a="taskTab"]').length;
+      const derivedCards = [...document.querySelectorAll('.task-card[data-task-kind="derived"]')];
+      const derivedHasManualComplete = derivedCards.some(el => !!el.querySelector('[data-a="taskCompleteModal"]'));
+      // 验证直接调用 completeTask 也会拦截业务派生任务
+      const oneDerived = (db.tasks || []).find(t => isTaskOpen(t) && !isManualGeneralTask(t));
+      let apiBlocked = true;
+      if (oneDerived) {
+        completeTask(oneDerived.id, '尝试空点完成');
+        apiBlocked = oneDerived.status !== 'done';
+      }
+      // 验证精准跳转：工单直达带 #id、模板直达 kbConfig|vehTpl（兼容旧 config|vehTpl）、目录直达 catalogCfg
+      handle('taskJump', 'config|vehTpl');
+      const jumpedVehTpl = view.p === 'kbConfig' && view.kbCfgSub === 'vehTpl';
+      handle('taskJump', 'catalogCfg|prod');
+      const jumpedDir = view.p === 'catalogCfg' && view.cfgDirId === 'prod';
+      handle('taskJump', 'ticket|1');
+      const jumpedTicket = view.p === 'ticket' && view.tkQ === '#1';
+
+      // 验证 L4 一线（如 parts 备件专员无待办时）首页彻底隐藏 .home-tasks-card
+      switchActor('parts');
+      const savedTasks = structuredClone(db.tasks);
+      const savedRems = structuredClone(db.remedials);
+      db.tasks.forEach(t => { if (isTaskMine(t)) t.status = 'done'; });
+      db.remedials.forEach(r => { if (r.person === db.person) r.done = true; });
+      nav('home');
+      const l4ZeroHidden = !document.querySelector('.home-tasks-card');
+      // 恢复
+      db.tasks = savedTasks;
+      db.remedials = savedRems;
+      switchActor('hq');
+      return { tabs, derivedCount: derivedCards.length, derivedHasManualComplete, apiBlocked, jumpedVehTpl, jumpedDir, jumpedTicket, l4ZeroHidden };
+    });
+    assert(taskCheck.tabs === 3 && !taskCheck.derivedHasManualComplete && taskCheck.apiBlocked && taskCheck.jumpedVehTpl && taskCheck.jumpedDir && taskCheck.jumpedTicket && taskCheck.l4ZeroHidden, `任务中心去假闭环与 L4 首页降噪校验失败（${JSON.stringify(taskCheck)}）`);
+    pass('W3-A', '任务中心 3 Tab、业务派生禁空点完成与精准跳转、L4 零待办隐藏任务卡');
+  } catch (e) {
+    await page.evaluate(() => switchActor('hq')).catch(() => {});
+    fail('W3-A', '任务中心 3 Tab、业务派生禁空点完成与精准跳转、L4 零待办隐藏任务卡', e.message);
+  }
+
+  // W3-B: 域内配置 + 全局设置全面去技术化（零代码术语暴露）+ 单句搜问实测框与一键入评测集 + 顶栏齿轮直达
+  try {
+    await page.evaluate(() => { switchActor('hq'); nav('home'); });
+    const hasGear = await page.locator('header [data-a="go"][data-v="config"]').count();
+    assert(hasGear === 1, '总部顶栏应有全局设置齿轮直达入口');
+    await page.click('header [data-a="go"][data-v="config"]');
+    await page.waitForSelector('.cfg-shortcuts-grid');
+
+    // 遍历全局设置 + 知识与检索配置 + 培训规则与配置全部子页，扫描是否存在底层变量/代码术语暴露
+    const techLeak = await page.evaluate(() => {
+      const badRe = /\b(db\.dicts|db\.searchEval|db\.projectTemplates|resolveAnswer|generateQuestionsFromDocs|vehicle\.field\.changed|dir_owner|hq_owner|train_owner|bodyTypes|relMethods|nodeKinds|typeDef)\b/;
+      const checks = [
+        ['config', { cfgSub: 'taskRules' }],
+        ['config', { cfgSub: 'data' }],
+        ['kbConfig', { kbCfgSub: 'knowTpl' }],
+        ['kbConfig', { kbCfgSub: 'searchCfg' }],
+        ['kbConfig', { kbCfgSub: 'vehTpl' }],
+        ['trainConfig', { trainCfgSub: 'rules' }],
+        ['trainConfig', { trainCfgSub: 'projTpl' }],
+        ['trainConfig', { trainCfgSub: 'qRule' }],
+        ['trainConfig', { trainCfgSub: 'trainDict' }]
+      ];
+      const leaks = [];
+      for (const [pg, extra] of checks) {
+        nav(pg, extra);
+        const txt = document.querySelector('main')?.innerText || '';
+        const m = txt.match(badRe);
+        if (m) leaks.push(`${pg}/${Object.values(extra)[0]}:${m[0]}`);
+      }
+      return leaks;
+    });
+    assert(techLeak.length === 0, `配置页存在底层技术变量暴露：${techLeak.join(', ')}`);
+
+    // 单句搜问实测框运行 + 一键加入评测集（知识治理 -> 知识与检索配置）
+    await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'searchCfg' }));
+    await page.fill('form[data-f="searchProbeTest"] input[name="q"]', 'YU7 露营空间够大吗实测问句');
+    await page.click('form[data-f="searchProbeTest"] button.primary');
+    await page.waitForSelector('[data-a="addProbeToEval"]');
+    const evalBefore = await page.evaluate(() => searchEvalAll().length);
+    await page.click('[data-a="addProbeToEval"]');
+    const evalAfter = await page.evaluate(() => searchEvalAll().length);
+    assert(evalAfter === evalBefore + 1, `单句搜问实测应支持一键加入评测集（${evalBefore} -> ${evalAfter}）`);
+    // 清理临时评测用例
+    await page.evaluate(() => { db.searchEval = db.searchEval.filter(x => x.q !== 'YU7 露营空间够大吗实测问句'); save(); });
+    pass('W3-B', '域内配置与全局设置去技术化、单句搜问实测入评测集与顶栏齿轮直达');
+  } catch (e) {
+    fail('W3-B', '域内配置与全局设置去技术化、单句搜问实测入评测集与顶栏齿轮直达', e.message);
+  }
+
+  // W3-C: 学习项目进阶评估默认折叠 + 项目编辑保存 + 顶栏红点降噪 + 分组角色切换 + L4 顶栏主 CTA 为 AI 搜问
+  try {
+    const projAndNav = await page.evaluate(() => {
+      switchActor('hq');
+      // 1. 总部顶栏工作台红点应为 0（不再把一线学习算到总部头上）
+      nav('home');
+      const hqWorkhubBadge = moduleBadge(TOP_MODULES[0]);
+      // 2. 新建学习项目：进阶效果评估区 #pf_adv 默认折叠
+      openProjectForm();
+      const advFold = document.getElementById('pf_adv');
+      const advClosedByDefault = !!advFold && !advFold.open;
+      // 3. 已建学习项目编辑并保存
+      const targetProj = db.projects.find(p => p.status !== '已结项');
+      const origName = targetProj.name;
+      openProjectForm({ editId: targetProj.id });
+      pfDraft.name = origName + '（已编辑）';
+      submitProjectForm();
+      const editedSaved = targetProj.name === origName + '（已编辑）';
+      targetProj.name = origName;
+      // 4. 分组角色切换弹窗（4 组无 L1-L4 前缀）
+      roleDialog();
+      const roleGroups = [...document.querySelectorAll('.role-group-hd')].map(x => x.textContent.trim());
+      closeModal();
+      // 5. L4 一线顶栏主 CTA 为 AI 搜问（而非对外预览）
+      switchActor('sales');
+      nav('home');
+      const l4CtaText = document.querySelector('header .primary.new')?.innerText?.trim() || '';
+      const hasLearnToday = !!document.querySelector('.learn-today-card') || (() => { nav('learn'); return !!document.querySelector('.learn-today-card'); })();
+      switchActor('hq');
+      return { hqWorkhubBadge, advClosedByDefault, editedSaved, roleGroups, l4CtaText, hasLearnToday };
+    });
+    assert(
+      projAndNav.hqWorkhubBadge === 0 &&
+      projAndNav.advClosedByDefault &&
+      projAndNav.editedSaved &&
+      projAndNav.roleGroups.length === 4 &&
+      projAndNav.roleGroups.every(g => !/^L[1-4]/.test(g)) &&
+      projAndNav.l4CtaText.includes('AI 搜问') &&
+      projAndNav.hasLearnToday,
+      `Wave 3 项目/学习/导航/角色切换校验失败（${JSON.stringify(projAndNav)}）`
+    );
+    pass('W3-C', '项目进阶区折叠与编辑、总部红点降噪、分组角色切换与一线学习分层');
+  } catch (e) {
+    await page.evaluate(() => { closeModal(); switchActor('hq'); }).catch(() => {});
+    fail('W3-C', '项目进阶区折叠与编辑、总部红点降噪、分组角色切换与一线学习分层', e.message);
+  }
+
+  // IA-A: 方案 A 工作台纯前台化验收（models / coach 零后台按钮、隐藏未上线与已下线车型、运营轻量外链直达后台）
+  try {
+    const iaA = await page.evaluate(() => {
+      switchActor('hq');
+      // 1. 工作台车型库列表（即便以 HQ 身份查看，也不得混入未上线/已下线车型或后台运维按钮）
+      nav('models');
+      const listHtml = document.querySelector('main')?.innerHTML || '';
+      const listTxt = document.querySelector('main')?.innerText || '';
+      const badListBtns = ['newVehicleWizard', 'vehTplSetting', 'setVehStatus', 'vehOfflineModal', 'vehSyncCommodity', 'vehToggleOfflineList']
+        .filter(a => !!document.querySelector(`main [data-a="${a}"]`));
+      const hidesDraftAndOffline = !listTxt.includes('燃油导入测试 SUV') && !listTxt.includes('YU7 GT');
+      const hasListJump = !!document.querySelector('main [data-a="goVehAdmin"]');
+
+      // 2. 工作台车型详情（纯阅读态：默认全展开参数、无任何编辑/同步/上下线按钮，仅留「去车型后台管理 ↗」）
+      nav('models', { modelId: '新一代 SU7', vehTab: 'spec' });
+      const badDetailBtns = ['vehToggleEditMode', 'vehSyncCommodity', 'setVehStatus', 'vehOfflineModal', 'vehEditBase', 'vehAddTrim', 'vehExcelPaste', 'vehToggleMasterUnlock', 'vehToggleLegacyTools']
+        .filter(a => !!document.querySelector(`main [data-a="${a}"]`));
+      const hasDiffSwitch = !!document.querySelector('main [data-a="vehToggleDiffOnly"]');
+      const hasDetailJump = !!document.querySelector('main [data-a="goVehAdmin"][data-v="新一代 SU7"]');
+      // 点击详情页「去车型后台管理 ↗」直达 vehAdmin 并自动定位该车型
+      handle('goVehAdmin', '新一代 SU7');
+      const jumpedVehAdmin = view.p === 'vehAdmin' && view.modelId === '新一代 SU7' && !!document.querySelector('main [data-a="vehToggleEditMode"]');
+
+      // 3. 工作台情景演练（零新增/编辑/上下架按钮，仅留「去培训后台维护演练 ↗」）
+      nav('coach');
+      const badCoachBtns = ['newDrillModal', 'editDrillModal', 'togglePubDrill', 'toggleFeatDrill']
+        .filter(a => !!document.querySelector(`main [data-a="${a}"]`));
+      const hasCoachJump = !!document.querySelector('main [data-a="goTrainDrillAdmin"]');
+      handle('goTrainDrillAdmin', '');
+      const jumpedKpDrill = view.p === 'kp' && view.kpTab === 'drill' && !!document.querySelector('main [data-a="newDrillModal"]');
+
+      // 4. 工作台知识详情编辑入口明确为「去知识治理编辑 ↗」
+      readDoc(101);
+      const editBtnText = document.querySelector('main [data-a="edit"]')?.innerText?.trim() || '';
+      const editInGov = moduleOfPage('edit') === 'gov';
+
+      return { badListBtns, hidesDraftAndOffline, hasListJump, badDetailBtns, hasDiffSwitch, hasDetailJump, jumpedVehAdmin, badCoachBtns, hasCoachJump, jumpedKpDrill, editBtnText, editInGov };
+    });
+    assert(
+      iaA.badListBtns.length === 0 &&
+      iaA.hidesDraftAndOffline &&
+      iaA.hasListJump &&
+      iaA.badDetailBtns.length === 0 &&
+      iaA.hasDiffSwitch &&
+      iaA.hasDetailJump &&
+      iaA.jumpedVehAdmin &&
+      iaA.badCoachBtns.length === 0 &&
+      iaA.hasCoachJump &&
+      iaA.jumpedKpDrill &&
+      iaA.editBtnText.includes('去知识治理编辑') &&
+      iaA.editInGov,
+      `IA-A 工作台纯前台化验收失败（${JSON.stringify(iaA)}）`
+    );
+    pass('IA-A', '工作台纯前台化验收（车型库/演练零后台按钮 + 轻量直达后台）');
+  } catch (e) {
+    fail('IA-A', '工作台纯前台化验收（车型库/演练零后台按钮 + 轻量直达后台）', e.message);
+  }
+
+  // IA-B: 方案 A 后台按域拆分验收（vehAdmin / kbConfig / trainConfig / 培训演练维护 / 轻量全局设置与旧路由兼容）
+  try {
+    const iaB = await page.evaluate(() => {
+      switchActor('hq');
+      // 1. 知识治理 -> 车型档案管理（全状态筛选 + 前台预览）
+      nav('vehAdmin');
+      const statusChips = document.querySelectorAll('main [data-a="setVehAdminStatus"]').length;
+      const hasImportBtn = !!document.querySelector('main [data-a="newVehicleWizard"]');
+      nav('vehAdmin', { modelId: '新一代 SU7' });
+      const hasFrontPreview = !!document.querySelector('main [data-a="openModel"][data-v="新一代 SU7"]');
+
+      // 2. 知识治理 -> 知识与检索配置（3 块配置 + 12 条评测集一键跑测）
+      nav('kbConfig', { kbCfgSub: 'knowTpl' });
+      const kbTabs = document.querySelectorAll('main [data-a="kbCfgSub"]').length;
+      const hasKnowTpl = !!document.querySelector('main [data-a="knowTplNewModal"]');
+      nav('kbConfig', { kbCfgSub: 'vehTpl' });
+      const hasVehTplAndDicts = !!document.querySelector('main [data-a="vehTplNewModal"]') && !!document.querySelector('main [data-a="dictAddModal"]');
+      nav('kbConfig', { kbCfgSub: 'searchCfg' });
+      handle('runSearchEvalNow', '');
+      const evalPassed = view.lastSearchEval?.rate === 100 && view.lastSearchEval?.total >= 12;
+
+      // 3. 培训 -> 知识点与备料（演练库统一维护：新建 + 上下架）
+      nav('kp', { kpId: 'KP-P01', kpTab: 'drill' });
+      const hasKpDrillOps = !!document.querySelector('main [data-a="newDrillModal"]') && !!document.querySelector('main [data-a="togglePubDrill"]');
+
+      // 4. 培训 -> 培训规则与配置（4 块专属配置）
+      nav('trainConfig', { trainCfgSub: 'rules' });
+      const trTabs = document.querySelectorAll('main [data-a="trainCfgSub"]').length;
+      const hasRulesForm = !!document.querySelector('form[data-f="saveCfg"]');
+      nav('trainConfig', { trainCfgSub: 'projTpl' });
+      const hasProjTpl = document.querySelector('main')?.innerText?.includes('学习项目模板库');
+      nav('trainConfig', { trainCfgSub: 'qRule' });
+      const hasQRule = !!document.querySelector('form[data-f="saveQuestionGenRule"]');
+      nav('trainConfig', { trainCfgSub: 'trainDict' });
+      const hasTrDict = !!document.querySelector('main [data-a="newTypeModal"]') && !!document.querySelector('main [data-a="newNodeKindModal"]');
+
+      // 5. 顶栏齿轮 -> 轻量全局设置（2 张快捷卡 + 2 个全局 Tab + 旧 cfgSub 兼容分流）
+      nav('config');
+      const shortcutKb = !!document.querySelector('.cfg-shortcuts-grid [data-a="go"][data-v="kbConfig"]');
+      const shortcutTr = !!document.querySelector('.cfg-shortcuts-grid [data-a="go"][data-v="trainConfig"]');
+      const hasTaskRules = !!document.querySelector('main [data-a="taskRuleToggle"]');
+      nav('config', { cfgSub: 'data' });
+      const hasRoleMatrix = document.querySelector('main')?.innerText?.includes('11 角色权限与前后台隔离概览');
+      nav('config', { cfgSub: 'searchCfg' });
+      const legacyKbRedirect = view.p === 'kbConfig' && view.kbCfgSub === 'searchCfg';
+      nav('config', { cfgSub: 'rules' });
+      const legacyTrRedirect = view.p === 'trainConfig' && view.trainCfgSub === 'rules';
+
+      return { statusChips, hasImportBtn, hasFrontPreview, kbTabs, hasKnowTpl, hasVehTplAndDicts, evalPassed, hasKpDrillOps, trTabs, hasRulesForm, hasProjTpl, hasQRule, hasTrDict, shortcutKb, shortcutTr, hasTaskRules, hasRoleMatrix, legacyKbRedirect, legacyTrRedirect };
+    });
+    assert(
+      iaB.statusChips === 5 && iaB.hasImportBtn && iaB.hasFrontPreview &&
+      iaB.kbTabs === 3 && iaB.hasKnowTpl && iaB.hasVehTplAndDicts && iaB.evalPassed &&
+      iaB.hasKpDrillOps &&
+      iaB.trTabs === 4 && iaB.hasRulesForm && iaB.hasProjTpl && iaB.hasQRule && iaB.hasTrDict &&
+      iaB.shortcutKb && iaB.shortcutTr && iaB.hasTaskRules && iaB.hasRoleMatrix &&
+      iaB.legacyKbRedirect && iaB.legacyTrRedirect,
+      `IA-B 后台按域拆分验收失败（${JSON.stringify(iaB)}）`
+    );
+    pass('IA-B', '后台按域拆分验收（vehAdmin/kbConfig/trainConfig/演练收口/轻量全局设置）');
+  } catch (e) {
+    fail('IA-B', '后台按域拆分验收（vehAdmin/kbConfig/trainConfig/演练收口/轻量全局设置）', e.message);
+  }
+
+  // IA-C: 方案 A L4 一线视野纯净与权限防护验收（隐藏后台一级模块、工作台「我的必签」消费闭环、强跳越权拦截）
+  try {
+    const iaC = await page.evaluate(() => {
+      // 确保有一条针对试驾专员的待签必签用于闭环验证
+      switchActor('hq');
+      const testSignId = 'SG-IAA-TD';
+      db.signoffs = db.signoffs.filter(s => s.id !== testSignId);
+      db.signLogs = db.signLogs.filter(l => l.signId !== testSignId);
+      db.signoffs.unshift({
+        id: testSignId, kind: 'notice', kbId: 122, v: doc(122).v,
+        title: '【必签】试驾安全红线与辅助驾驶口径确认',
+        positions: ['试驾专员'], areas: ['全国'], due: '2026-12-30',
+        summary: '试驾前必须三核一签，严禁口播自动驾驶。', createdAt: today(), submissions: {}
+      });
+
+      const checkedRoles = ['sales', 'testdrive', 'delivery'];
+      const roleAudit = [];
+      for (const rk of checkedRoles) {
+        switchActor(rk);
+        nav('home');
+        const topMods = visibleTopModules().map(m => m.id);
+        const headerHasGovOrTrain = !!document.querySelector('header [data-a="switchModule"][data-v="gov"], header [data-a="switchModule"][data-v="train"]');
+        const headerHasGear = !!document.querySelector('header [data-a="go"][data-v="config"]');
+        const sideHasMySignoff = !!document.querySelector('aside [data-a="go"][data-v="mySignoff"]');
+        const sideHasCompare = !!document.querySelector('aside [data-a="go"][data-v="compare"]');
+        const sideHasTasks = !!document.querySelector('aside [data-a="go"][data-v="tasks"]');
+        // 强行导航至后台页均应被拦截回 home
+        const blockedPages = ['vehAdmin', 'kbConfig', 'trainConfig', 'config', 'signoff', 'access', 'manage', 'projects'];
+        const allBlocked = blockedPages.every(pg => { nav(pg); return view.p === 'home'; });
+        roleAudit.push({ rk, topMods, headerHasGovOrTrain, headerHasGear, sideHasMySignoff, sideHasCompare, sideHasTasks, allBlocked });
+      }
+
+      // 试驾专员进入工作台「我的必签」完成签收 + 触发 3 题随堂小测（无后台治理按钮）
+      switchActor('testdrive');
+      nav('mySignoff');
+      const mySignNoAdmin = !document.querySelector('main [data-a="openSignCreate"]')
+        && !document.querySelector('main [data-a="remindSignoff"]')
+        && !document.querySelector('main [data-a="signToProject"]')
+        && !(document.querySelector('main')?.innerText || '').includes('全店签收率');
+      openSignRead(testSignId);
+      confirmSign(testSignId);
+      const signedOk = db.signLogs.some(l => l.signId === testSignId && l.person === db.person);
+      const hasQuizCta = !!document.querySelector('[data-a="openSignQuiz"]');
+      closeModal();
+      nav('mySignoff');
+      const historyShown = (document.querySelector('main')?.innerText || '').includes('已签收') && !!document.querySelector('main [data-a="openSignQuiz"]');
+
+      // 清理临时测试数据并切回 HQ
+      db.signoffs = db.signoffs.filter(s => s.id !== testSignId);
+      db.signLogs = db.signLogs.filter(l => l.signId !== testSignId);
+      switchActor('hq');
+      nav('home');
+      return { roleAudit, mySignNoAdmin, signedOk, hasQuizCta, historyShown };
+    });
+    const badRole = iaC.roleAudit.filter(r => r.topMods.length !== 1 || r.topMods[0] !== 'workhub' || r.headerHasGovOrTrain || r.headerHasGear || !r.sideHasMySignoff || !r.sideHasCompare || !r.sideHasTasks || !r.allBlocked);
+    assert(badRole.length === 0 && iaC.mySignNoAdmin && iaC.signedOk && iaC.hasQuizCta && iaC.historyShown, `IA-C L4 一线纯净视野与权限防护失败（${JSON.stringify(iaC)}）`);
+    pass('IA-C', 'L4 一线隐藏后台模块、工作台「我的必签」闭环与越权拦截验收');
+  } catch (e) {
+    await page.evaluate(() => { closeModal(); switchActor('hq'); }).catch(() => {});
+    fail('IA-C', 'L4 一线隐藏后台模块、工作台「我的必签」闭环与越权拦截验收', e.message);
+  }
+
+  // IA-D: 彻底移除「交付标准核验清单（自查参考）」前后台展示与维护入口 + 旧数据 extraChecklists 无损兼容 + KB-102 正常知识完好
+  try {
+    const chkRemoved = await page.evaluate(() => {
+      switchActor('hq');
+      const su7 = vehRecordByName('新一代 SU7');
+      // 模拟旧工作区 JSON 残留 extraChecklists 字段，验证读取与渲染不报错且不展示
+      su7.extraChecklists = [{ id: 'legacy-chk-1', t: '旧核验步骤', d: '兼容旧数据测试' }];
+      const rd = vehicleReadiness(su7);
+
+      // 1. 工作台前台车型详情（含「选装与试驾」Tab 与右侧快捷工具）
+      nav('models', { modelId: '新一代 SU7', vehTab: 'delivery' });
+      const frontTxt = document.querySelector('main')?.innerText || '';
+      const frontBad = /交付标准核验清单|试驾 \/ PDI 交付核验清单|交付核验速查|新增核验步骤|旧核验步骤/.test(frontTxt)
+        || !!document.querySelector('main [data-k="vehChkToggle"], main [data-a="go"][data-v="check"]');
+
+      // 2. 知识治理后台车型档案管理详情（维护态，含「选装与试驾」Tab）
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'delivery' });
+      const adminTxt = document.querySelector('main')?.innerText || '';
+      const adminBad = /交付标准核验清单|试驾 \/ PDI 交付核验清单|交付核验速查|新增核验步骤|旧核验步骤/.test(adminTxt)
+        || !!document.querySelector('main [data-k="vehChkToggle"], main [data-a="go"][data-v="check"], main [data-a="vehFixedDrawer"][data-v*="|checklist|"]');
+      view.vehEditMode = false;
+
+      // 3. 直接访问 check（无 practice）不再渲染「交付标准核验清单（自查参考）」
+      nav('check');
+      const checkPageTxt = document.querySelector('main')?.innerText || '';
+      const checkPageBad = /交付标准核验清单|自查参考/.test(checkPageTxt)
+        || !!document.querySelector('main [data-a="resetSelfCheck"], main [data-k="selfCheckStep"]');
+
+      // 4. 首页快捷工具（交付专员 / 销售）、交付专区、车型对比页均不再出现交付核验清单入口
+      switchActor('delivery');
+      nav('home');
+      const delivHomeHasCheck = !!document.querySelector('main [data-a="go"][data-v="check"]');
+      nav('zone', { d: 1 });
+      const delivZoneHasCheck = !!document.querySelector('main [data-a="go"][data-v="check"]');
+      nav('compare', { diff: false });
+      const cmpHasDeliveryCheck = (document.querySelector('main')?.innerText || '').includes('交付核验与随车标准');
+
+      // 5. 正常交付知识 KB-102 仍可正常阅读
+      readDoc(102);
+      const kb102Ok = (document.querySelector('main')?.innerText || '').includes('新车交付标准流程与验车清单');
+
+      // 清理临时字段并恢复 HQ
+      delete su7.extraChecklists;
+      switchActor('hq');
+      nav('home');
+      return {
+        rdTotal: rd.total,
+        rdHasDelivery: rd.items.some(it => it.k === 'delivery'),
+        frontBad,
+        adminBad,
+        checkPageBad,
+        delivHomeHasCheck,
+        delivZoneHasCheck,
+        cmpHasDeliveryCheck,
+        kb102Ok
+      };
+    });
+    assert(
+      chkRemoved.rdTotal === 7 &&
+      !chkRemoved.rdHasDelivery &&
+      !chkRemoved.frontBad &&
+      !chkRemoved.adminBad &&
+      !chkRemoved.checkPageBad &&
+      !chkRemoved.delivHomeHasCheck &&
+      !chkRemoved.delivZoneHasCheck &&
+      !chkRemoved.cmpHasDeliveryCheck &&
+      chkRemoved.kb102Ok,
+      `交付标准核验清单移除校验失败（${JSON.stringify(chkRemoved)}）`
+    );
+    pass('IA-D', '彻底移除交付标准核验清单（前后台/完备度7项/旧extraChecklists兼容/KB-102完好）');
+  } catch (e) {
+    await page.evaluate(() => { view.vehEditMode = false; switchActor('hq'); }).catch(() => {});
+    fail('IA-D', '彻底移除交付标准核验清单（前后台/完备度7项/旧extraChecklists兼容/KB-102完好）', e.message);
+  }
+
+  // KP-UX: 知识点与备料页深度交互、4 维收敛、空态去重与多视口防裁切几何验收
+  try {
+    const errStart = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      switchActor('hq');
+      if (splitPhone) { splitPhone = false; }
+      if (!db.kps.some(k => k.id === 'KP-P03')) {
+        db.kps.unshift({
+          id: 'KP-P03',
+          name: 'N90 MAX 核心配置、选装与对客口径',
+          domain: '产品与车型',
+          cars: ['N90 MAX'],
+          positions: ['零售顾问', '试驾专员', 'DCC专员', '交付专员'],
+          owner: '产品营销部',
+          passScore: 80,
+          subPoints: ['N90 MAX版型与续航口径', 'N90 MAX选装影响防错', 'N90 MAX合规红线边界']
+        });
+      }
+      nav('kp', { kpId: 'KP-P03', kpTab: 'docs' });
+    });
+    await page.waitForSelector('.kp-content-panel');
+
+    // 1. 左侧目录选中项指示条与文字零重叠、绿点不被拉伸、「仅看待补」筛选、角标明确为「缺 N 项」
+    const leftAudit = await page.evaluate(() => {
+      const chosen = document.querySelector('.kp-node.chosen');
+      const bef = chosen ? getComputedStyle(chosen, '::before') : null;
+      const body = chosen ? chosen.querySelector('.kp-node-body') : null;
+      const barRight = bef ? (parseFloat(bef.left) + parseFloat(bef.width)) : 999;
+      const textLeft = (chosen && body) ? (body.getBoundingClientRect().left - chosen.getBoundingClientRect().left) : 0;
+      const indicatorGap = Math.round((textLeft - barRight) * 10) / 10;
+      const p03Badge = chosen?.querySelector('.kp-alert-gap')?.innerText?.trim() || '';
+      const okDot = document.querySelector('.kp-node .kp-ok-dot');
+      const okDotW = okDot ? Math.round(okDot.getBoundingClientRect().width) : 0;
+      const allCount = document.querySelectorAll('.kp-node').length;
+      const pubBadge = document.querySelector('.kp-pub-btn .kp-pub-badge')?.innerText?.trim() || '';
+      return { indicatorGap, p03Badge, okDotW, allCount, pubBadge };
+    });
+    assert(leftAudit.indicatorGap >= 9, `选中项左侧指示条应与文字留足间距，当前仅 ${leftAudit.indicatorGap}px`);
+    assert(leftAudit.p03Badge === '缺 4 项', `空知识点角标应为「缺 4 项」，当前为 ${leftAudit.p03Badge}`);
+    assert(leftAudit.okDotW > 0 && leftAudit.okDotW <= 12, `完整知识点绿点不应被拉伸，当前宽 ${leftAudit.okDotW}px`);
+    assert(+leftAudit.pubBadge >= 1, `上架发布队列按钮应展示待上架徽标，当前=${leftAudit.pubBadge}`);
+
+    // 切换「仅看待补」筛选，验证列表仅保留缺口知识点
+    await page.click('.kp-tree-filters [data-a="kpTreeFilter"][data-v="gap"]');
+    const gapAudit = await page.evaluate(() => {
+      const nodes = [...document.querySelectorAll('.kp-node')];
+      const allHaveGap = nodes.length > 0 && nodes.every(n => kpAssets(n.dataset.v).missing.length > 0);
+      return { gapCount: nodes.length, allHaveGap };
+    });
+    assert(gapAudit.allHaveGap && gapAudit.gapCount < leftAudit.allCount, `仅看待补筛选异常（${JSON.stringify(gapAudit)}）`);
+    await page.click('.kp-tree-filters [data-a="kpTreeFilter"][data-v="all"]');
+
+    // 2. 4 个一级 Tab 与顶部 4 维备料进度条点击联动 + 旧路由向后兼容 + 「管理细项」唤醒弹窗
+    const tabAndLinkAudit = await page.evaluate(() => {
+      const tabBtns = [...document.querySelectorAll('.kp-tab-bar .kp-tab-btn')];
+      const tabKeys = tabBtns.map(b => b.dataset.v);
+      const pillBtns = [...document.querySelectorAll('.kp-health-row .kp-pill-stat')];
+      const pillKeys = pillBtns.map(b => b.dataset.v);
+      return { tabKeys, pillKeys };
+    });
+    assert(JSON.stringify(tabAndLinkAudit.tabKeys) === JSON.stringify(['docs', 'course', 'q', 'drill']), `一级 Tab 应收敛为 4 维：${JSON.stringify(tabAndLinkAudit.tabKeys)}`);
+    assert(JSON.stringify(tabAndLinkAudit.pillKeys) === JSON.stringify(['docs', 'course', 'q', 'drill']), `顶部 4 维备料条应与 4 个 Tab 对齐：${JSON.stringify(tabAndLinkAudit.pillKeys)}`);
+
+    // 点击顶部「题库 0 · 待补」胶囊直接切到关联题库，且无知识时给出「去关联知识」引导一键切回关联知识
+    await page.click('.kp-health-row .kp-pill-stat[data-v="q"]');
+    const emptyQAudit = await page.evaluate(() => ({
+      tab: view.kpTab,
+      toolbarCount: document.querySelectorAll('.kp-toolbar').length,
+      bindQCount: document.querySelectorAll('[data-a="bindKpQsModal"]').length,
+      newQCount: document.querySelectorAll('[data-a="newDiagQModal"]').length,
+      hasPrereq: !!document.querySelector('.kp-empty-prereq'),
+      hasJumpDocsBtn: !!document.querySelector('.kp-empty-acts [data-a="kpTab"][data-v="docs"]')
+    }));
+    assert(
+      emptyQAudit.tab === 'q' &&
+      emptyQAudit.toolbarCount === 0 &&
+      emptyQAudit.bindQCount === 1 &&
+      emptyQAudit.newQCount === 1 &&
+      emptyQAudit.hasPrereq &&
+      emptyQAudit.hasJumpDocsBtn,
+      `KP-P03 题库空态联动与去重失败（${JSON.stringify(emptyQAudit)}）`
+    );
+    await page.click('.kp-empty-acts [data-a="kpTab"][data-v="docs"]');
+    const emptyDocsAudit = await page.evaluate(() => ({
+      tab: view.kpTab,
+      toolbarCount: document.querySelectorAll('.kp-toolbar').length,
+      bindDocCount: document.querySelectorAll('[data-a="bindKpDocsModal"]').length,
+      newQaCount: document.querySelectorAll('[data-a="newQaForKp"]').length,
+      newStdCount: document.querySelectorAll('[data-a="newStdForKp"]').length
+    }));
+    assert(
+      emptyDocsAudit.tab === 'docs' &&
+      emptyDocsAudit.toolbarCount === 0 &&
+      emptyDocsAudit.bindDocCount === 1 &&
+      emptyDocsAudit.newQaCount === 1 &&
+      emptyDocsAudit.newStdCount === 1,
+      `KP-P03 关联知识空态不应重复展示工具栏按钮（${JSON.stringify(emptyDocsAudit)}）`
+    );
+
+    // 「+ 管理细项」可唤醒编辑弹窗并聚焦细项输入框
+    await page.click('[data-a="editKpSubModal"][data-v="KP-P03"]');
+    const subModalAudit = await page.evaluate(() => ({
+      hasForm: !!document.querySelector('form[data-f="saveEditKp"]'),
+      focusedSub: document.activeElement?.name === 'subPoints'
+    }));
+    assert(subModalAudit.hasForm && subModalAudit.focusedSub, `点击「管理细项」应唤醒编辑弹窗并聚焦细项输入框（${JSON.stringify(subModalAudit)}）`);
+    await page.click('.modal [data-a="close"]');
+
+    // 3. 旧路由向后兼容 + 有数据态 KP-P01 子筛选（全部 / 微知识 QA / 标准知识）与页签内搜索
+    const compatAndFilterAudit = await page.evaluate(() => {
+      nav('kp', { kpId: 'KP-P01', kpTab: 'qa' });
+      const qaMapped = view.kpTab === 'docs' && view.kpDocType === 'qa';
+      const qaRows = document.querySelectorAll('.kp-tab-body tbody tr').length;
+      nav('kp', { kpId: 'KP-P01', kpTab: 'std' });
+      const stdMapped = view.kpTab === 'docs' && view.kpDocType === 'std';
+      const stdRows = document.querySelectorAll('.kp-tab-body tbody tr').length;
+      handle('kpDocType', 'all');
+      const allRows = document.querySelectorAll('.kp-tab-body tbody tr').length;
+      return { qaMapped, qaRows, stdMapped, stdRows, allRows, hasToolbar: !!document.querySelector('.kp-toolbar') };
+    });
+    assert(
+      compatAndFilterAudit.qaMapped &&
+      compatAndFilterAudit.stdMapped &&
+      compatAndFilterAudit.hasToolbar &&
+      compatAndFilterAudit.qaRows > 0 &&
+      compatAndFilterAudit.stdRows > 0 &&
+      compatAndFilterAudit.allRows === compatAndFilterAudit.qaRows + compatAndFilterAudit.stdRows,
+      `旧路由兼容与 KP-P01 关联知识子筛选异常（${JSON.stringify(compatAndFilterAudit)}）`
+    );
+
+    // 页签内搜索过滤可用
+    await page.fill('form[data-f="kpSearch"] input[name="q"]', '20 英寸轮毂');
+    await page.click('form[data-f="kpSearch"] .kp-search-submit');
+    const searchAudit = await page.evaluate(() => ({
+      rows: document.querySelectorAll('.kp-tab-body tbody tr').length,
+      hasClear: !!document.querySelector('[data-a="kpClearSearch"]')
+    }));
+    assert(searchAudit.rows >= 1 && searchAudit.rows < compatAndFilterAudit.allRows && searchAudit.hasClear, `页签内搜索应正确过滤知识行（${JSON.stringify(searchAudit)}）`);
+    await page.click('[data-a="kpClearSearch"]');
+
+    // 4. 多视口防裁切几何实测：1440×900 / 1280×800 / 1280×800+手机分屏 / 390×844 × (KP-P03, KP-P01) × 4 Tabs
+    const viewports = [
+      { name: '1440×900', w: 1440, h: 900, split: false },
+      { name: '1280×800', w: 1280, h: 800, split: false },
+      { name: '1280×800+分屏', w: 1280, h: 800, split: true },
+      { name: '390×844', w: 390, h: 844, split: false }
+    ];
+    const geoViolations = [];
+    for (const vp of viewports) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.evaluate(sp => {
+        if (splitPhone !== sp) { splitPhone = sp; render(true); }
+      }, vp.split);
+      for (const kpId of ['KP-P03', 'KP-P01']) {
+        for (const tab of ['docs', 'course', 'q', 'drill']) {
+          await page.evaluate(([id, t]) => nav('kp', { kpId: id, kpTab: t }), [kpId, tab]);
+          const g = await page.evaluate(() => {
+            const docOverflow = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+            const clipped = [];
+            const cards = [...document.querySelectorAll('.kp-hero-panel, .kp-content-panel, .kp-tree')];
+            for (const card of cards) {
+              const cr = card.getBoundingClientRect();
+              const els = card.querySelectorAll('button, input, form, .kp-pill-stat, .kp-tab-btn, .kp-sub-chip, .kp-tf-chip');
+              for (const el of els) {
+                if (el.closest('.tblwrap')) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width === 0 || r.height === 0) continue;
+                if (r.right > cr.right + 1.5 || r.left < cr.left - 1.5) {
+                  clipped.push({ cls: el.className, txt: (el.innerText || el.placeholder || '').slice(0, 20), rRight: Math.round(r.right), cRight: Math.round(cr.right) });
+                }
+              }
+            }
+            return { docOverflow, clipped };
+          });
+          if (g.docOverflow > 1 || g.clipped.length > 0) {
+            geoViolations.push({ vp: vp.name, kpId, tab, ...g });
+          }
+        }
+      }
+    }
+    assert(geoViolations.length === 0, `KP 页多视口存在裁切或水平溢出（${JSON.stringify(geoViolations.slice(0, 3))}）`);
+    assert(errors.length === errStart, `KP-UX 实测期间产生控制台报错：${errors.slice(errStart).join(' | ')}`);
+
+    // 清理临时测试 KP-P03 并恢复默认桌面视口
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      splitPhone = false;
+      db.kps = db.kps.filter(k => k.id !== 'KP-P03');
+      save();
+      nav('home');
+    });
+    pass('KP-UX', '知识点与备料 4 维联动/空态去重/左目录打磨与 4 视口×2KP×4Tab(32态) 零裁切验收', `gap=${leftAudit.indicatorGap}px, 32/32 0px overflow`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); splitPhone = false; db.kps = db.kps.filter(k => k.id !== 'KP-P03'); switchActor('hq'); }).catch(() => {});
+    fail('KP-UX', '知识点与备料 4 维联动/空态去重/左目录打磨与 4 视口×2KP×4Tab(32态) 零裁切验收', e.message);
+  }
+
+  // DEMO-FINAL: 对外演示与 PRD 终验收口（培训 6 菜单收敛 + 旧路由兼容鉴权 + 店长今日驾驶舱 + 搜问上下文同步与快查结果页 + 任务规则上线预设）
+  try {
+    const demoFinal = await page.evaluate(() => {
+      // 1. 培训后台 6 菜单精确收敛 + 旧路由透明兼容重定向与越权拦截
+      switchActor('hq');
+      nav('trainHome');
+      const trainSideItems = [...document.querySelectorAll('aside .navgroup button[data-a="go"]')].map(b => b.dataset.v);
+      const trainDefItems = TOP_MODULES.find(m => m.id === 'train').items.map(([p]) => p);
+
+      nav('topics');
+      const topicsRedirectOk = view.p === 'trainHome' && view.thMain === 'topics' && (document.querySelector('main')?.innerText || '').includes('课题与痛点依据');
+      nav('publish');
+      const publishRedirectOk = view.p === 'kp' && view.kpView === 'publish' && (document.querySelector('main')?.innerText || '').includes('备料统一发布定位');
+      nav('training');
+      const trainingRedirectOk = view.p === 'storeCoach' && view.scMain === 'daily' && (document.querySelector('main')?.innerText || '').includes('10 分钟晨会带教');
+
+      nav('projects');
+      const projSubOk = (document.querySelector('main .pagehead')?.innerText || '').includes('统一承载新人训、新品认证、专题考评与课程下发实施');
+      nav('lib');
+      const libSubOk = (document.querySelector('main .pagehead')?.innerText || '').includes('按目录与专区浏览知识文档（问具体问题推荐用顶部 AI 搜问）');
+
+      // 2. 门店店长专属「本店今日驾驶舱」（hq / sales 不误显；manager 显示真实本店三件事且越权拦截 publish）
+      nav('home');
+      const hqHasCockpit = !!document.querySelector('#mgrCockpit');
+
+      switchActor('manager');
+      nav('home');
+      const mgrCockpit = document.querySelector('#mgrCockpit');
+      const mgrTxt = mgrCockpit?.innerText || '';
+      const mgrHasCockpit = !!mgrCockpit
+        && mgrTxt.includes('本店今日驾驶舱')
+        && mgrTxt.includes('新政必签进度')
+        && mgrTxt.includes('人员薄弱与补训')
+        && mgrTxt.includes('今日晨会与入店辅导')
+        && mgrTxt.includes('上海静安体验店')
+        && !!mgrCockpit.querySelector('[data-a="go"][data-v="signoff"]')
+        && !!mgrCockpit.querySelector('[data-a="goProjSub"][data-v="remedial"]')
+        && !!mgrCockpit.querySelector('[data-a="openCoachCase"]')
+        && !!mgrCockpit.querySelector('[data-a="showSlide"]');
+      // 店长越权访问 publish 仍必须被拦截回 home
+      nav('publish');
+      const mgrPublishBlocked = view.p === 'home';
+
+      // 3. 一线首页搜框与 AI 搜问上下文（车型/城市）双向同步 + 展厅 10 秒快查结果页（AI 结论 + 红线 + 一键追问 + 关联车型快捷卡 + 原文依据）
+      switchActor('sales');
+      nav('home');
+      const salesHasCockpit = !!document.querySelector('#mgrCockpit');
+      // 越权访问 topics / publish / training 均拦截回 home
+      const salesBlockedOld = ['topics', 'publish', 'training'].every(pg => { nav(pg); return view.p === 'home'; });
+
+      nav('home');
+      const homeM = document.querySelector('main select[data-k="aiM"]');
+      homeM.value = '新一代 SU7';
+      homeM.dispatchEvent(new Event('change', { bubbles: true }));
+      const homeA = document.querySelector('main select[data-k="area"]');
+      homeA.value = '上海';
+      homeA.dispatchEvent(new Event('change', { bubbles: true }));
+      nav('ai');
+      const aiSyncedFromHome = ctx.m === '新一代 SU7' && ctx.area === '上海'
+        && document.querySelector('main select[data-k="aiM"]')?.value === '新一代 SU7'
+        && document.querySelector('main select[data-k="area"]')?.value === '上海';
+
+      // 从 AI 搜问反向修改上下文，切回首页验证双向同步
+      const aiM = document.querySelector('main select[data-k="aiM"]');
+      aiM.value = 'YU7';
+      aiM.dispatchEvent(new Event('change', { bubbles: true }));
+      const aiA = document.querySelector('main select[data-k="area"]');
+      aiA.value = '北京';
+      aiA.dispatchEvent(new Event('change', { bubbles: true }));
+      nav('home');
+      const homeSyncedFromAi = document.querySelector('main select[data-k="aiM"]')?.value === 'YU7'
+        && document.querySelector('main select[data-k="area"]')?.value === '北京';
+
+      // 重置上下文并搜问车型口径，验证搜问结果页结构
+      ctx.m = '全部车型'; ctx.area = '全国';
+      search('新一代 SU7 Pro 续航');
+      const srHasAi = !!document.querySelector('.aibox');
+      const srHasRedline = !!document.querySelector('.aibox .redline-box');
+      const srHasFollowInput = !!document.querySelector('form[data-f="searchFollow"] input[name="q"]');
+      const srHasVehCard = !!document.querySelector('.sr-veh-strip .sr-veh-card') && (document.querySelector('.sr-veh-strip')?.innerText || '').includes('新一代 SU7');
+      const srHasOrigList = !!document.querySelector('#orig-101');
+
+      // 4. 全局设置自动化任务规则上线策略预设（默认全量联动 -> 一键切换精简核心 4 项 -> 恢复全量联动 + 分层标签）
+      switchActor('hq');
+      nav('config', { cfgSub: 'taskRules' });
+      const totalRules = db.taskRules.length;
+      const defaultAllEnabled = db.taskRules.every(r => r.enabled !== false);
+      const hasPresetBar = !!document.querySelector('.task-rule-preset-bar');
+      const cfgTxt = document.querySelector('main')?.innerText || '';
+      const hasTierLabels = cfgTxt.includes('核心推荐') && cfgTxt.includes('进阶可选');
+
+      handle('taskRulePreset', 'core');
+      const coreEnabledIds = db.taskRules.filter(r => r.enabled !== false).map(r => r.id);
+      handle('taskRulePreset', 'all');
+      const restoredAllEnabled = db.taskRules.every(r => r.enabled !== false);
+
+      nav('home');
+      return {
+        trainSideItems, trainDefItems, topicsRedirectOk, publishRedirectOk, trainingRedirectOk,
+        projSubOk, libSubOk,
+        hqHasCockpit, mgrHasCockpit, mgrPublishBlocked, salesHasCockpit, salesBlockedOld,
+        aiSyncedFromHome, homeSyncedFromAi,
+        srHasAi, srHasRedline, srHasFollowInput, srHasVehCard, srHasOrigList,
+        totalRules, defaultAllEnabled, hasPresetBar, hasTierLabels, coreCount: coreEnabledIds.length, restoredAllEnabled
+      };
+    });
+
+    const expected6 = ['trainHome', 'kp', 'projects', 'storeCoach', 'stats', 'trainConfig'];
+    assert(
+      JSON.stringify(demoFinal.trainSideItems) === JSON.stringify(expected6) &&
+      JSON.stringify(demoFinal.trainDefItems) === JSON.stringify(expected6) &&
+      demoFinal.topicsRedirectOk && demoFinal.publishRedirectOk && demoFinal.trainingRedirectOk &&
+      demoFinal.projSubOk && demoFinal.libSubOk &&
+      !demoFinal.hqHasCockpit && demoFinal.mgrHasCockpit && demoFinal.mgrPublishBlocked &&
+      !demoFinal.salesHasCockpit && demoFinal.salesBlockedOld &&
+      demoFinal.aiSyncedFromHome && demoFinal.homeSyncedFromAi &&
+      demoFinal.srHasAi && demoFinal.srHasRedline && demoFinal.srHasFollowInput && demoFinal.srHasVehCard && demoFinal.srHasOrigList &&
+      demoFinal.defaultAllEnabled && demoFinal.hasPresetBar && demoFinal.hasTierLabels &&
+      demoFinal.coreCount === 4 && demoFinal.restoredAllEnabled,
+      `DEMO-FINAL 终验收口校验失败（${JSON.stringify(demoFinal)}）`
+    );
+    pass('DEMO-FINAL', '培训6菜单收敛+旧路由兼容/店长今日驾驶舱/搜问上下文同步与车型快捷卡/任务规则上线预设', `train=6, core=${demoFinal.coreCount}/${demoFinal.totalRules}`);
+  } catch (e) {
+    await page.evaluate(() => { ctx.m = '全部车型'; ctx.area = '全国'; switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('DEMO-FINAL', '培训6菜单收敛+旧路由兼容/店长今日驾驶舱/搜问上下文同步与车型快捷卡/任务规则上线预设', e.message);
+  }
+
+  // PRJ-A: Batch A 学习项目安全/数据不丢/学考补训真闭环/移动端防遮挡专项回归
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      dirty = false; pfDraft = null; projExamState = null; closeModal();
+      switchActor('hq');
+      window.__prjABackup = structuredClone({
+        projects: db.projects, enrollments: db.enrollments, remedials: db.remedials,
+        mistakes: db.mistakes, readiness: db.readiness, attemptLog: db.attemptLog,
+        diagQuestions: db.diagQuestions, tasks: db.tasks || [], notices: db.notices, topicsPool: db.topicsPool
+      });
+    });
+
+    // A. H02 非 HQ 拦截结项与提交、角色切换清空草稿、结项任务按钮按 HQ 展示
+    const h02 = await page.evaluate(() => {
+      openProjectForm({ editId: 'PRJ-05' });
+      const hadDraft = !!pfDraft;
+      switchActor('tech'); // switchActor 内部 purgeRoleView 应清空 pfDraft
+      const draftClearedOnSwitch = pfDraft === null && hadDraft;
+      const beforeStatus = db.projects.find(p => p.id === 'PRJ-05').status;
+      handle('closeProjModal', 'PRJ-05');
+      const modalBlocked = !document.querySelector('form[data-f="closeProject"]');
+      closeProject({ pid: 'PRJ-05', decision: '业务变更 · 终止归档', note: '越权结项尝试' });
+      const closeBlocked = db.projects.find(p => p.id === 'PRJ-05').status === beforeStatus;
+      pfDraft = { name: '越权建项测试', positions: ['零售顾问'], kps: ['KP-P01'], modules: [], regions: ['华东'], goalBase: 70, goalTarget: 90 };
+      const prjCntBefore = db.projects.length;
+      submitProjectForm();
+      handle('submitProjectForm', '');
+      const submitBlocked = db.projects.length === prjCntBefore;
+      pfDraft = null;
+      const nonHqJump = taskJumpBtn({ id: 'T-X', objectType: 'project', type: 'train_close', objectId: 'PRJ-05', status: 'open', assigneeRole: 'tech', title: '结项' });
+      const jumpOk = !nonHqJump.includes('closeProjModal');
+      switchActor('hq');
+      closeModal();
+      return { draftClearedOnSwitch, modalBlocked, closeBlocked, submitBlocked, jumpOk };
+    });
+    assert(h02.draftClearedOnSwitch && h02.modalBlocked && h02.closeBlocked && h02.submitBlocked && h02.jumpOk, `H02 权限硬守卫校验失败（${JSON.stringify(h02)}）`);
+
+    // B. H01 编辑 PRJ-08 保留「全国」、空试卷不乱灌题、原 modules 业务描述不被重写
+    const origPrj08Modules = await page.evaluate(() => [...(db.projects.find(p => p.id === 'PRJ-08').modules || [])]);
+    await page.evaluate(() => { openProjectForm({ editId: 'PRJ-08' }); });
+    const h01Draft = await page.evaluate(() => {
+      const ex = pfDraft.modules.flatMap(m => m.nodes).find(n => n.k === 'exam');
+      return { areaNationwide: pfDraft.areaNationwide, examPaperLen: (ex.paperQIds || []).length, modDirty: pfDraft.modDirty };
+    });
+    await page.fill('[name="pf_name"]', 'PRJ-08 全国编辑保留验证');
+    await page.click('[data-a="submitProjectForm"]');
+    await page.waitForTimeout(120);
+    const h01After = await page.evaluate((origMods) => {
+      const p = db.projects.find(x => x.id === 'PRJ-08');
+      return { areas: p.areas, paperLen: (p.paperQIds || []).length, modulesSame: JSON.stringify(p.modules) === JSON.stringify(origMods), hasNC: !!p.nodeConfig, viewP: view.p };
+    }, origPrj08Modules);
+    assert(h01Draft.areaNationwide && h01Draft.examPaperLen === 0 && !h01Draft.modDirty &&
+      JSON.stringify(h01After.areas) === JSON.stringify(['全国']) && h01After.paperLen === 0 && h01After.modulesSame && h01After.hasNC,
+      `H01 编辑保留校验失败（draft=${JSON.stringify(h01Draft)}, after=${JSON.stringify(h01After)}）`);
+
+    // C. H10 仅确认本卷待审题，不波及无关 KP 待审题，且写入审计字段
+    await page.evaluate(() => {
+      const pushP = (id, kp, kb) => {
+        if (!db.diagQuestions.some(q => q.id === id)) {
+          db.diagQuestions.push({ id, kp, kps: [kp], kb, v: doc(kb).v, q: '待审题 ' + id, opts: ['甲', '乙', '丙'], ans: 0, why: 'test', reviewStatus: 'pending', genSource: 'auto' });
+        }
+      };
+      pushP('DQ-PRJA-PIN', 'KP-P01', 101);
+      pushP('DQ-PRJA-UNREL', 'KP-B01', 128);
+      openProjectForm({ kps: ['KP-P01'] });
+      const exIdx = pfDraft.modules[0].nodes.findIndex(n => n.k === 'exam');
+      pfDraft.modules[0].nodes[exIdx].paperQIds = [...new Set([...(pfDraft.modules[0].nodes[exIdx].paperQIds || []), 'DQ-PRJA-PIN'])];
+      pfDraft.openTile = [0, exIdx];
+      pfDraft.modules[0].nodes[exIdx].paperMode = 'select';
+      render(true);
+    });
+    const btnTxtBefore = await page.locator('[data-a="confirmPaperPendingQs"]').first().innerText();
+    await page.locator('[data-a="confirmPaperPendingQs"]').first().click();
+    const h10 = await page.evaluate(() => {
+      const inQ = db.diagQuestions.find(q => q.id === 'DQ-PRJA-PIN');
+      const unQ = db.diagQuestions.find(q => q.id === 'DQ-PRJA-UNREL');
+      const beforeUn = unQ.reviewStatus;
+      switchActor('sales');
+      handle('confirmPaperPendingQs', '0:2');
+      const afterNonOwnerUn = unQ.reviewStatus;
+      dirty = false; pfDraft = null;
+      switchActor('hq');
+      return { inStatus: inQ.reviewStatus, hasAudit: !!inQ.confirmedAt && !!inQ.confirmedBy, unStatus: beforeUn, nonOwnerUnChanged: afterNonOwnerUn === 'pending' };
+    });
+    assert(btnTxtBefore.includes('确认本卷待审题入库') && h10.inStatus === 'confirmed' && h10.hasAudit && h10.unStatus === 'pending' && h10.nonOwnerUnChanged,
+      `H10 作用域收窄校验失败（btn=${btnTxtBefore}, res=${JSON.stringify(h10)}）`);
+
+    // M13-pre. allowLeave 在 projectForm 有未保存脏态时受确认框保护（取消则留下，确认后放行）
+    await page.evaluate(() => { openProjectForm(); });
+    await page.fill('[name="pf_name"]', '测试离开确认保护');
+    page.once('dialog', d => d.dismiss());
+    const allowDismissed = await page.evaluate(() => allowLeave() === false && pfDraft?._dirty === true);
+    page.once('dialog', d => d.accept());
+    const allowAccepted = await page.evaluate(() => allowLeave() === true && pfDraft?._dirty === false);
+    assert(allowDismissed && allowAccepted, 'M13 allowLeave 脏态确认保护失败');
+    await page.evaluate(() => { dirty = false; pfDraft = null; });
+
+    // D. M13 取消返回彻底作废草稿，点顶栏 back 不复活
+    await page.evaluate(() => { openProjectForm(); });
+    await page.fill('[name="pf_name"]', 'M13取消后不可复活草稿营');
+    await page.locator('[data-a="cancelProjectForm"]').scrollIntoViewIfNeeded().catch(() => {});
+    page.once('dialog', d => d.accept());
+    await page.evaluate(() => handle('cancelProjectForm', ''));
+    await page.waitForTimeout(80);
+    await page.evaluate(() => back());
+    const m13 = await page.evaluate(() => ({
+      viewP: view.p, draftIsNull: pfDraft === null,
+      notCreated: !db.projects.some(p => p.name === 'M13取消后不可复活草稿营')
+    }));
+    assert(m13.viewP !== 'projectForm' && m13.draftIsNull && m13.notCreated, `M13 取消复活校验失败（${JSON.stringify(m13)}）`);
+
+    // E. H09 AI 确认全部入卷直接 confirmed + P3-C 兼容（规则 requireConfirm 默认仍 pending）
+    const h09 = await page.evaluate(() => {
+      dirty = false; pfDraft = null;
+      openProjectForm({ kps: ['KP-P01'] });
+      const ex = pfDraft.modules[0].nodes.find(n => n.k === 'exam');
+      ex.paperMode = 'generate';
+      handle('pfPaperDoGen', '0:' + pfDraft.modules[0].nodes.indexOf(ex));
+      const draftLen = ex.genDrafts.length;
+      handle('pfPaperCommitGen', '0:' + pfDraft.modules[0].nodes.indexOf(ex));
+      const committedIds = ex.paperQIds.filter(id => db.diagQuestions.find(q => q.id === id && q.genSource === 'auto' && q.reviewStatus === 'confirmed' && q.confirmedBy));
+      dirty = false; pfDraft = null;
+      return { draftLen, committedConfirmedCount: committedIds.length };
+    });
+    assert(h09.draftLen >= 1 && h09.committedConfirmedCount >= h09.draftLen, `H09 AI 确认入卷 confirmed 校验失败（${JSON.stringify(h09)}）`);
+
+    // F. H04 / H06 / H07 / H08 混合项目完整「学→考→补训→结业」链路
+    await page.evaluate(() => {
+      const mkQ = (id, kp, kb, ans) => ({ id, kp, kps: [kp], kb, v: doc(kb).v, q: 'PRJA专测题 ' + id, opts: ['正确项', '错误项一', '错误项二'], ans, why: 'test', reviewStatus: 'confirmed', version: 1 });
+      db.diagQuestions.push(mkQ('DQ-PRJA-Q1', 'KP-P01', 101, 0), mkQ('DQ-PRJA-Q2', 'KP-P01', 101, 0), mkQ('DQ-PRJA-QB', 'KP-B01', 128, 0));
+      db.diagQuestions.push({ id: 'DQ-PRJA-QPEND', kp: 'KP-P01', kps: ['KP-P01'], kb: 101, v: doc(101).v, q: 'PRJA未确认题', opts: ['正确项', '错误项一', '错误项二'], ans: 0, why: 't', reviewStatus: 'pending' });
+      window.__s01Before = { ready: db.readiness?.[0]?.scores?.['KP-S01'] ?? null };
+      // 隔离陈晓在 KP-P01 上已有的非实操未完成补训与错题，避免干扰断言
+      db.remedials.forEach(r => { if (r.person === 0 && r.kp === 'KP-P01' && r.src !== '实操回炉') r.done = true; });
+      db.mistakes[0] = (db.mistakes[0] || []).filter(m => m.kp !== 'KP-P01');
+
+      openProjectForm();
+      pfDraft.name = 'BatchA混合学考闭环验证营';
+      pfDraft.kps = ['KP-P01', 'KP-S01']; // KP-S01 故意不在试卷中出题，验证空 KP 不伪造分
+      const sg = pfDraft.modules.flatMap(m => m.nodes).find(n => n.k === 'signup');
+      sg.rel = '线下班次培训'; sg.signup = '报名制'; sg.classPub = true; sg.approver = '总部运营';
+      sg.signMode = '线下点名录入'; sg.classesText = 'A班\nB班'; sg.quota = 10;
+      const ex = pfDraft.modules.flatMap(m => m.nodes).find(n => n.k === 'exam');
+      ex.rel = '有考试'; ex.paperQIds = ['DQ-PRJA-Q1', 'DQ-PRJA-Q2']; ex.passScore = 90; ex.retake = 3;
+      submitProjectForm();
+    });
+    await page.waitForTimeout(120);
+
+    const setupMixed = await page.evaluate(() => {
+      const p = db.projects.find(x => x.name === 'BatchA混合学考闭环验证营');
+      db.enrollments.unshift({ id: nextSeqId(db.enrollments, 'EN-'), projId: p.id, person: 0, name: '陈晓', pos: '零售顾问', city: '上海', status: '已通过', cls: 'A班', signed: false, score: null, grad: false, at: today(), actions: [] });
+      const e = db.enrollments.find(x => x.projId === p.id && x.person === 0);
+      window.__prjAIds = { pid: p.id, eid: e.id };
+      switchActor('sales');
+      nav('learn');
+      return {
+        hasOffline: p.hasOffline, signMode: p.signMode, ncPass: p.nodeConfig?.passScore, ncRetake: p.nodeConfig?.retake,
+        examBtnOnLearn: !!document.querySelector(`[data-a="openProjExam"][data-v="${p.id}|${e.id}"]`),
+        selfSignAllowed: enrollmentAllowed(e, p, 'sign'),
+        selfSignBtnOnLearn: !!document.querySelector(`[data-a="signInProj"][data-v="${e.id}"]`)
+      };
+    });
+    assert(setupMixed.hasOffline && setupMixed.signMode === '线下点名录入' && setupMixed.ncPass === 90 && setupMixed.ncRetake === 3 &&
+      setupMixed.examBtnOnLearn && !setupMixed.selfSignAllowed && !setupMixed.selfSignBtnOnLearn,
+      `H04 混合项目考试入口/线下点名禁本人签到失败（${JSON.stringify(setupMixed)}）`);
+
+    // 管理端点名签到可用
+    const adminSignOk = await page.evaluate(async ({ pid, eid }) => {
+      dirty = false; switchActor('hq');
+      const p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.id === eid);
+      const canAdmin = enrollmentAllowed(e, p, 'adminSign');
+      await enrollmentChange(eid, 'adminSign');
+      switchActor('sales'); nav('learn');
+      return { canAdmin, signed: e.signed, stillHasExamBtnAfterSign: !!document.querySelector(`[data-a="openProjExam"][data-v="${pid}|${eid}"]`) };
+    }, await page.evaluate(() => window.__prjAIds));
+    assert(adminSignOk.canAdmin && adminSignOk.signed && adminSignOk.stillHasExamBtnAfterSign, `管理端点名签到后学员在线考入口异常（${JSON.stringify(adminSignOk)}）`);
+
+    // H08 岗位不适配过滤 / 配置卷全部 pending 时不静默换卷
+    const drawCheck = await page.evaluate(({ pid, eid }) => {
+      const p = db.projects.find(x => x.id === pid);
+      p.paperQIds = ['DQ-PRJA-Q1', 'DQ-PRJA-QB']; // QB 属于备件专员 KP，不适配零售顾问
+      openProjectExamModal(pid, eid);
+      const drawn = (projExamState?.qs || []).map(q => q.id);
+      closeModal(); projExamState = null;
+      p.paperQIds = ['DQ-PRJA-QPEND']; // 全部未确认 -> 必须明确提示且不开考不 fallback
+      openProjectExamModal(pid, eid);
+      const pendingOnlyBlocked = !projExamState && !document.querySelector('form[data-f="submitProjExam"]');
+      const toastTxt = document.getElementById('toast')?.textContent || '';
+      p.paperQIds = ['DQ-PRJA-Q1', 'DQ-PRJA-Q2'];
+      return { drawn, pendingOnlyBlocked, toastHasTip: toastTxt.includes('尚未确认或已失效') };
+    }, await page.evaluate(() => window.__prjAIds));
+    assert(JSON.stringify(drawCheck.drawn) === JSON.stringify(['DQ-PRJA-Q1']) && drawCheck.pendingOnlyBlocked && drawCheck.toastHasTip,
+      `H08/H09 抽题岗位与 pending 拦截失败（${JSON.stringify(drawCheck)}）`);
+
+    // 第 1 次考试：答错 Q1（答对 Q2），分数 50 不及格 -> 错题入册 + 自动生成补训与任务，空 KP-S01 不伪造
+    await page.evaluate(({ pid, eid }) => {
+      openProjectExamModal(pid, eid);
+      const f = { 'pe_DQ-PRJA-Q1': '1', 'pe_DQ-PRJA-Q2': '0' };
+      window.__prjAFailP = submitProjectExam(f);
+    }, await page.evaluate(() => window.__prjAIds));
+    await page.waitForTimeout(200);
+    const afterFail = await page.evaluate(({ pid, eid }) => {
+      const p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.id === eid);
+      const mis = (db.mistakes[0] || []).filter(m => !m.fixed);
+      const rem = db.remedials.find(r => r.person === 0 && r.kp === 'KP-P01' && r.src !== '实操回炉' && !r.done);
+      const t = rem && (db.tasks || []).find(t => t.objectType === 'remedial' && String(t.objectId) === String(rem.id) && isTaskOpen(t));
+      window.__prjARemId = rem?.id || '';
+      return {
+        grad: e.grad, score: e.score,
+        q1MisKp: mis.find(m => m.qid === 'DQ-PRJA-Q1')?.kp || '',
+        noCrossMis: !mis.some(m => (m.qid === 'DQ-PRJA-Q1' || m.qid === 'DQ-PRJA-Q2') && m.kp !== 'KP-P01'),
+        remCreated: !!rem, taskOpen: !!t,
+        noFakeS01Attempt: !db.attemptLog.some(a => String(a.id).startsWith('pe-' + pid + '-') && a.kp === 'KP-S01'),
+        noFakeS01Ready: (db.readiness?.[0]?.scores?.['KP-S01'] ?? null) === window.__s01Before?.ready
+      };
+    }, await page.evaluate(() => window.__prjAIds));
+    assert(!afterFail.grad && afterFail.score === 50 && afterFail.q1MisKp === 'KP-P01' && afterFail.noCrossMis &&
+      afterFail.remCreated && afterFail.taskOpen && afterFail.noFakeS01Attempt && afterFail.noFakeS01Ready,
+      `H07/H08 不及格错题补训与空 KP 跳过失败（${JSON.stringify(afterFail)}）`);
+
+    // 在途报名取消交卷拦截 + 开考后来源题变更拦截
+    const inflight = await page.evaluate(async ({ pid, eid }) => {
+      const p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.id === eid);
+      openProjectExamModal(pid, eid);
+      const opened1 = !!projExamState;
+      e.status = '已取消';
+      await submitProjectExam({ 'pe_DQ-PRJA-Q1': '0', 'pe_DQ-PRJA-Q2': '0' });
+      const cancelBlocked = opened1 && !e.grad && e.score === 50 && projExamState === null;
+      e.status = '已通过';
+      openProjectExamModal(pid, eid);
+      const liveQ = db.diagQuestions.find(q => q.id === 'DQ-PRJA-Q1'), origTxt = liveQ.q;
+      liveQ.q = origTxt + '（换版修改）';
+      await submitProjectExam({ 'pe_DQ-PRJA-Q1': '0', 'pe_DQ-PRJA-Q2': '0' });
+      const versionBlocked = !e.grad && e.score === 50 && projExamState === null;
+      liveQ.q = origTxt;
+      openProjectExamModal(pid, eid);
+      p.status = '已结项';
+      refreshSharedView();
+      const sharedViewClosed = projExamState === null && !document.querySelector('form[data-f="submitProjExam"]');
+      p.status = '进行中';
+      return { cancelBlocked, versionBlocked, sharedViewClosed };
+    }, await page.evaluate(() => window.__prjAIds));
+    assert(inflight.cancelBlocked && inflight.versionBlocked && inflight.sharedViewClosed, `H08 在途取消/换版交卷拦截失败（${JSON.stringify(inflight)}）`);
+
+    // 第 2 次考试满分通过 -> 同步核销错题、补训与任务中心任务并结业；成绩在档案展示；revokeGrad 独立可用
+    await page.evaluate(async ({ pid, eid }) => {
+      openProjectExamModal(pid, eid);
+      await submitProjectExam({ 'pe_DQ-PRJA-Q1': '0', 'pe_DQ-PRJA-Q2': '0' });
+    }, await page.evaluate(() => window.__prjAIds));
+    await page.waitForTimeout(200);
+    const afterPass = await page.evaluate(async ({ pid, eid, remId }) => {
+      const p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.id === eid);
+      const rem = db.remedials.find(x => x.id === remId);
+      const t = (db.tasks || []).find(x => x.id === 'TSK-REM-' + remId);
+      const m = (db.mistakes[0] || []).find(x => x.qid === 'DQ-PRJA-Q1' && x.kp === 'KP-P01');
+      // 普通 grade 在 grad=true 时仍不可覆盖（R02 契约）
+      await enrollmentChange(eid, 'grade', '12');
+      const gradBeforeRevoke = e.grad === true;
+      const normalGradeStillBlocked = e.score === 100 && e.grad === true;
+      // 个人档案展示分数且过滤已取消
+      db.enrollments.push({ id: nextSeqId(db.enrollments, 'EN-'), projId: 'PRJ-CANCEL-XYZ', person: 0, name: '陈晓', status: '已取消', score: 11, grad: false, at: today(), cls: '' });
+      db.projects.push({ id: 'PRJ-CANCEL-XYZ', name: '已取消不应展示的项目XYZ', status: '已结项', modules: [], kps: [], positions: ['零售顾问'], log: [], goal: { name: 'x', base: 1, target: 2, current: 1 } });
+      openPersonModal(0);
+      const personTxt = document.querySelector('.modal')?.innerText || '';
+      closeModal();
+      // revokeGrad 仅 HQ 可用
+      switchActor('sales');
+      handle('revokeGrad', eid);
+      const nonHqRevokeBlocked = e.grad === true;
+      dirty = false; switchActor('hq');
+      const gradHtmlHasRevoke = enrollmentButtons(e, p).includes('revokeGrad');
+      handle('revokeGrad', eid);
+      const hqRevokeOk = e.grad === false && e.score === null && e.actions.some(a => a.action === 'revokeGrad');
+      switchActor('tech');
+      openPersonModal(0);
+      const techModalHasRemBtn = !!document.querySelector('.modal [data-a="newRemForPerson"], .modal [data-a="coachForPerson"]');
+      closeModal();
+      nav('projects', { sub: 'approve' });
+      const techProjectsTxt = document.querySelector('main')?.innerText || '';
+      const techMasked = techProjectsTxt.includes('项目公开进度概览') && !techProjectsTxt.includes('陈晓');
+      switchActor('sales');
+      openPersonModal(3); // L4 看他人被拦截
+      const l4OtherBlocked = !document.querySelector('.modal');
+      dirty = false; switchActor('hq');
+      return {
+        gradAndRemSync: rem?.done === true && t?.status === 'done' && m?.fixed === true && rem?.evidence ? true : false,
+        gradBeforeRevoke,
+        actualGradAfterExam: !!db.attemptLog.some(a => String(a.id).startsWith('pe-' + pid + '-') && a.kp === 'KP-P01' && a.passed),
+        normalGradeStillBlocked,
+        personShowsScore: personTxt.includes('100分') && personTxt.includes('BatchA混合学考闭环验证营') && !personTxt.includes('已取消不应展示的项目XYZ'),
+        nonHqRevokeBlocked, gradHtmlHasRevoke, hqRevokeOk, techNoRemBtn: !techModalHasRemBtn, techMasked, l4OtherBlocked
+      };
+    }, { ...(await page.evaluate(() => window.__prjAIds)), remId: await page.evaluate(() => window.__prjARemId) });
+    assert(afterPass.gradAndRemSync && afterPass.gradBeforeRevoke && afterPass.actualGradAfterExam && afterPass.normalGradeStillBlocked &&
+      afterPass.personShowsScore && afterPass.nonHqRevokeBlocked && afterPass.gradHtmlHasRevoke && afterPass.hqRevokeOk &&
+      afterPass.techNoRemBtn && afterPass.techMasked && afterPass.l4OtherBlocked,
+      `H07/H06/M11 通过核销/档案回流/撤销结业失败（${JSON.stringify(afterPass)}）`);
+
+    // H06 线下手工录分写入 attemptLog(source: proj_grade) 与 readiness；补考次数 retake 超限拦截
+    const gradeFlow = await page.evaluate(async () => {
+      const p = db.projects.find(x => x.name === 'BatchA混合学考闭环验证营');
+      const offP = { ...structuredClone(p), id: nextSeqId(db.projects, 'PRJ-'), name: 'PRJA线下录分测试营', hasOffline: true, kps: ['KP-P01'], classes: ['1班'], classPub: true, paperQIds: [], goal: { name: '通过率', unit: '%', base: 60, target: 90, current: 60, dir: '高' }, log: [], modules: ['线下'] };
+      db.projects.push(offP);
+      const enId = nextSeqId(db.enrollments, 'EN-');
+      const e = { id: enId, projId: offP.id, person: 3, name: '顾宁', pos: '零售顾问', city: '北京', status: '已通过', cls: '1班', signed: true, score: null, grad: false, at: today(), actions: [] };
+      db.enrollments.push(e);
+      await enrollmentChange(enId, 'grade', '91');
+      const gradeSynced = e.grad === true && e.score === 91 && db.attemptLog.some(a => a.source === 'proj_grade' && a.projId === offP.id && a.person === 3) && (db.readiness?.[3]?.scores?.['KP-P01'] || 0) >= 91;
+      // retake 限制：构造 nodeConfig.retake=0 的纯线上项目，第一次不及格后第二次开考被拦截
+      const exQ = 'DQ-PRJA-Q1';
+      const rtP = { ...structuredClone(offP), id: nextSeqId(db.projects, 'PRJ-'), name: 'PRJA限补考测试营', hasOffline: false, classPub: false, classes: [], kps: ['KP-P01'], paperQIds: [exQ], nodeConfig: { examEnabled: true, passScore: 80, retake: 0 }, log: [] };
+      db.projects.push(rtP);
+      const rtEnId = nextSeqId(db.enrollments, 'EN-');
+      const rtE = { id: rtEnId, projId: rtP.id, person: 7, name: '陆远', pos: '试驾专员', city: '上海', status: '已通过', cls: '', signed: false, score: null, grad: false, at: today(), actions: [] };
+      db.enrollments.push(rtE);
+      switchActor('testdrive'); // person 7
+      openProjectExamModal(rtP.id, rtEnId);
+      const firstOpened = !!projExamState;
+      await submitProjectExam({ ['pe_' + exQ]: '1' }); // Q1 ans=0，选 1 答错
+      const firstFailed = !rtE.grad && rtE.actions.some(a => a.action === 'online_exam');
+      const stateBeforeRetake = projExamState;
+      projExamState = stateBeforeRetake;
+      openProjectExamModal(rtP.id, rtEnId);
+      const secondBlocked = !projExamState && !document.querySelector('form[data-f="submitProjExam"]');
+      // nodeConfig.passScore=90 优先于全局 80：答 4/5 得 80 分不应结业
+      switchActor('hq');
+      const extraQ = [3, 4, 5].map(n => ({ id: 'DQ-PRJA-Q' + n, kp: 'KP-P01', kps: ['KP-P01'], kb: 101, v: doc(101).v, q: 'PRJA专测题Q' + n, opts: ['正确项', '错误项一', '错误项二'], ans: 0, why: 't', reviewStatus: 'confirmed', version: 1 }));
+      db.diagQuestions.push(...extraQ);
+      const p90 = { ...structuredClone(rtP), id: nextSeqId(db.projects, 'PRJ-'), name: 'PRJA项目及格线优先测试', kps: ['KP-P01'], paperQIds: ['DQ-PRJA-Q1', 'DQ-PRJA-Q2', 'DQ-PRJA-Q3', 'DQ-PRJA-Q4', 'DQ-PRJA-Q5'], nodeConfig: { examEnabled: true, passScore: 90, retake: 5 }, log: [] };
+      db.projects.push(p90);
+      const en90Id = nextSeqId(db.enrollments, 'EN-');
+      const e90 = { id: en90Id, projId: p90.id, person: 7, name: '陆远', pos: '试驾专员', city: '上海', status: '已通过', cls: '', signed: false, score: null, grad: false, at: today(), actions: [] };
+      db.enrollments.push(e90);
+      switchActor('testdrive');
+      openProjectExamModal(p90.id, en90Id);
+      await submitProjectExam({ 'pe_DQ-PRJA-Q1': '1', 'pe_DQ-PRJA-Q2': '0', 'pe_DQ-PRJA-Q3': '0', 'pe_DQ-PRJA-Q4': '0', 'pe_DQ-PRJA-Q5': '0' });
+      const pass90Gated = e90.score === 80 && e90.grad === false;
+      dirty = false; switchActor('hq');
+      return { gradeSynced, firstOpened, firstFailed, secondBlocked, pass90Gated };
+    });
+    assert(gradeFlow.gradeSynced && gradeFlow.firstOpened && gradeFlow.firstFailed && gradeFlow.secondBlocked && gradeFlow.pass90Gated,
+      `H06 线下成绩回流与补考限制失败（${JSON.stringify(gradeFlow)}）`);
+
+    // H12 任务中心实操回炉直达实操课 + 催办计数 nudges 与同日防重；M10 低优指标结项默认达标与复盘必填、分母去噪
+    await page.evaluate(() => {
+      const c2 = classOf(2); c2.retired = false; c2.published = true; c2.v = doc(c2.k).v;
+      dirty = false; switchActor('hq');
+      addRem({ person: '1', kp: 'KP-D01', src: '实操回炉', reason: 'PRJA实操回炉直达验证', due: addDays(today(), 3) });
+    });
+    const h12setup = await page.evaluate(() => {
+      const r = db.remedials.find(x => x.reason === 'PRJA实操回炉直达验证');
+      syncRemedialTask(r);
+      const t = db.tasks.find(x => x.id === 'TSK-REM-' + r.id);
+      window.__prjAPracRemId = r?.id || '';
+      handle('remindRem', r.id);
+      const n1 = t?.nudges || 0;
+      handle('remindRem', r.id); // 同日第二次应防重
+      const n2 = t?.nudges || 0;
+      switchActor('delivery'); nav('tasks', { taskTab: 'mine' });
+      // 任务卡可能在第 1 页（unshift 的 TSK-REM 在数组头部）
+      const cardBtn = document.querySelector(`[data-task-id="TSK-REM-${r.id}"] .task-card-acts [data-a="course"]`);
+      if (cardBtn) cardBtn.click();
+      return { taskAct: t?.trainAct, n1, n2, jumpActFound: !!cardBtn, viewP: view.p, viewId: +view.id };
+    });
+    assert(h12setup.taskAct === 'course' && h12setup.n1 === 1 && h12setup.n2 === 1 && h12setup.jumpActFound && h12setup.viewP === 'course' && h12setup.viewId === 2,
+      `H12 实操回炉直达实操课与催办防重失败（${JSON.stringify(h12setup)}）`);
+
+    const m10 = await page.evaluate(() => {
+      switchActor('hq'); dirty = false;
+      const lowP = { id: 'PRJ-M10-LOW', name: '低优指标结项测试', status: '进行中', due: addDays(today(), 5), modules: ['专项'], kps: ['KP-T01'], positions: ['零售顾问'], log: [], conclusion: '', goal: { name: '禁说词出现率', unit: '%', base: 12, target: 4, current: 3, dir: '低' } };
+      db.projects.push(lowP);
+      handle('closeProjModal', lowP.id);
+      const defaultDecision = document.querySelector('.modal select[name="decision"]')?.value || '';
+      closeProject({ pid: lowP.id, decision: defaultDecision, note: '   ' });
+      const emptyNoteBlocked = lowP.status === '进行中';
+      closeModal();
+      closeProject({ pid: lowP.id, decision: defaultDecision, note: '已达成低优指标目标' });
+      const validNoteClosed = lowP.status === '已结项';
+      const gP = { id: 'PRJ-M10-GOAL', name: '分母去噪测试', status: '进行中', due: addDays(today(), 5), modules: [], kps: ['KP-P01'], positions: ['零售顾问'], log: [], goal: { name: '通过率', unit: '%', base: 70, target: 90, current: 70, dir: '高' } };
+      db.projects.push(gP);
+      db.enrollments.push(
+        { id: nextSeqId(db.enrollments, 'EN-'), projId: gP.id, person: 0, status: '已通过', grad: true, at: today() },
+        { id: nextSeqId(db.enrollments, 'EN-'), projId: gP.id, person: 3, status: '待审批', grad: false, at: today() },
+        { id: nextSeqId(db.enrollments, 'EN-'), projId: gP.id, person: 8, status: '候补', grad: false, at: today() }
+      );
+      syncProjectGoal(gP);
+      return { defaultDecision, emptyNoteBlocked, validNoteClosed, goalCurrent: gP.goal.current, goalTarget: gP.goal.target };
+    });
+    assert(m10.defaultDecision === '达标复制推广至全国' && m10.emptyNoteBlocked && m10.validNoteClosed && m10.goalCurrent === m10.goalTarget,
+      `M10 低优结项与分母去噪失败（${JSON.stringify(m10)}）`);
+
+    // G. M15 / L01 移动端 390×844 实测：吸底保存键任意滚动位置可点中且不触底栏，左上角不露字不劫持点击
+    await page.evaluate(() => { dirty = false; pfDraft = null; switchActor('hq'); openProjectForm({ editId: 'PRJ-06' }); });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(100);
+    const m15Checks = [];
+    for (const y of [0, 600, 1500]) {
+      await page.evaluate(yy => window.scrollTo(0, yy), y);
+      await page.waitForTimeout(60);
+      const hitOk = await page.evaluate(() => {
+        const btn = document.querySelector('[data-a="submitProjectForm"]');
+        if (!btn) return false;
+        const r = btn.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!(hit && (hit === btn || btn.contains(hit)) && !hit.closest('.footnav'));
+      });
+      m15Checks.push(hitOk);
+    }
+    const origPrj06Name = await page.evaluate(() => db.projects.find(p => p.id === 'PRJ-06').name);
+    await page.fill('[name="pf_name"]', origPrj06Name + '-移动端实测');
+    await page.locator('[data-a="submitProjectForm"]').click({ timeout: 5000 });
+    await page.waitForTimeout(120);
+    const mobileSaved = await page.evaluate(orig => ({ ok: db.projects.find(p => p.id === 'PRJ-06').name === orig + '-移动端实测', viewP: view.p }), origPrj06Name);
+    assert(m15Checks.every(Boolean) && mobileSaved.ok, `M15 移动端保存按钮被遮挡或点不中（hits=${JSON.stringify(m15Checks)}, saved=${JSON.stringify(mobileSaved)}）`);
+
+    await page.evaluate(() => { dirty = false; nav('projects', { sub: 'list' }); more = false; document.body.classList.remove('showmenu'); window.scrollTo(0, 0); });
+    await page.waitForTimeout(80);
+    const l01Before = await page.evaluate(() => {
+      const aside = document.querySelector('aside');
+      const hit = document.elementFromPoint(5, 75);
+      return { viewP: view.p, asideHidden: getComputedStyle(aside).visibility === 'hidden' && getComputedStyle(aside).pointerEvents === 'none', noAsideAtCorner: !(hit && hit.closest('aside')), hitTag: hit?.tagName };
+    });
+    await page.mouse.click(5, 75);
+    await page.waitForTimeout(60);
+    const afterCornerClickP = await page.evaluate(() => view.p);
+    await page.click('header [data-a="menu"]');
+    await page.waitForTimeout(80);
+    const drawerVisible = await page.evaluate(() => {
+      const cs = getComputedStyle(document.querySelector('aside'));
+      return cs.visibility === 'visible' && cs.pointerEvents !== 'none' && document.body.classList.contains('showmenu');
+    });
+    assert(l01Before.asideHidden && l01Before.noAsideAtCorner && afterCornerClickP === l01Before.viewP && drawerVisible,
+      `L01 隐藏侧栏露字/劫持点击或抽屉展开恢复失败（before=${JSON.stringify(l01Before)}, after=${afterCornerClickP}, drawer=${drawerVisible}）`);
+
+    // 清理还原快照与视图状态
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      const b = window.__prjABackup;
+      if (b) {
+        db.projects = b.projects; db.enrollments = b.enrollments; db.remedials = b.remedials;
+        db.mistakes = b.mistakes; db.readiness = b.readiness; db.attemptLog = b.attemptLog;
+        db.diagQuestions = b.diagQuestions; db.tasks = b.tasks; db.notices = b.notices; db.topicsPool = b.topicsPool;
+      }
+      delete window.__prjABackup;
+      dirty = false; pfDraft = null; projExamState = null; more = false; closeModal();
+      document.body.classList.remove('showmenu');
+      switchActor('hq'); nav('home'); save();
+    });
+    pass('PRJ-A', 'Batch A 学习项目安全守卫/编辑不丢字段/在线考与补训真闭环/实操回炉跳转/移动端防遮挡专项回归');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      const b = window.__prjABackup;
+      if (b) {
+        db.projects = b.projects; db.enrollments = b.enrollments; db.remedials = b.remedials;
+        db.mistakes = b.mistakes; db.readiness = b.readiness; db.attemptLog = b.attemptLog;
+        db.diagQuestions = b.diagQuestions; db.tasks = b.tasks; db.notices = b.notices; db.topicsPool = b.topicsPool;
+        delete window.__prjABackup;
+      }
+      dirty = false; pfDraft = null; projExamState = null; closeModal();
+      switchActor('hq'); nav('home');
+    }).catch(() => {});
+    fail('PRJ-A', 'Batch A 学习项目安全守卫/编辑不丢字段/在线考与补训真闭环/实操回炉跳转/移动端防遮挡专项回归', e.message);
+  }
+
+  // PRJ-B: Batch B 可搜索多选选择器 + 剩余 16 项学习项目全链路回归
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      dirty = false; pfDraft = null; projExamState = null; closeModal(); switchActor('hq');
+      window.__prjBBackup = structuredClone({
+        projects: db.projects, enrollments: db.enrollments, remedials: db.remedials, mistakes: db.mistakes,
+        readiness: db.readiness, attemptLog: db.attemptLog, diagQuestions: db.diagQuestions, tasks: db.tasks || [],
+        notices: db.notices, topicsPool: db.topicsPool, docs: db.docs, drills: db.drills, projectTemplates: db.projectTemplates,
+        classes: db.classes
+      });
+    });
+
+    // 1. 模板 Combobox + 关联知识点分类多选 + 连续多选不关闭 + 完整标题
+    await page.evaluate(() => { switchActor('hq'); openProjectForm(); });
+    await page.waitForSelector('.pf-tpl-trigger');
+    await page.locator('.pf-tpl-trigger').click();
+    await page.waitForSelector('.pf-tpl-pop');
+    await page.fill('[data-pf-tpl-q]', '新人');
+    await page.waitForTimeout(80);
+    const tplSearchCnt = await page.locator('.pf-tpl-opt:visible').count();
+    assert(tplSearchCnt >= 1, `模板下拉搜索应过滤出新人模板（count=${tplSearchCnt}）`);
+    await page.locator('.pf-tpl-opt:visible').first().click();
+    await page.waitForTimeout(100);
+    const tplApplied = await page.evaluate(() => ({ id: pfDraft.templateId, type: pfDraft.type, kps: pfDraft.kps.length }));
+    assert(tplApplied.id === 'ptpl-newbie' && tplApplied.type === '新人训', `模板下拉选择应套用模板（${JSON.stringify(tplApplied)}）`);
+
+    // N2: 模板下拉搜索点「清空」后：搜索框值清空、已套用模板不变、下拉保持打开且输入框保持焦点
+    await page.locator('.pf-tpl-trigger').click();
+    await page.waitForSelector('.pf-tpl-pop');
+    await page.fill('[data-pf-tpl-q]', '新人');
+    await page.waitForTimeout(60);
+    await page.locator('[data-a="pfTplSearchClear"]').click();
+    await page.waitForTimeout(80);
+    const tplCleared = await page.evaluate(() => {
+      const inp = document.querySelector('[data-pf-tpl-q]');
+      return {
+        value: inp ? inp.value : null,
+        hasPop: !!document.querySelector('.pf-tpl-pop'),
+        pfTplOpen: view.pfTplOpen === true,
+        templateId: pfDraft.templateId,
+        focused: !!inp && document.activeElement === inp,
+        activeTag: document.activeElement ? document.activeElement.tagName : ''
+      };
+    });
+    assert(tplCleared.value === '' && tplCleared.hasPop && tplCleared.pfTplOpen && tplCleared.templateId === 'ptpl-newbie' && tplCleared.focused,
+      `N2 模板搜索清空后应保持下拉打开、模板保留且输入框保持焦点（${JSON.stringify(tplCleared)}）`);
+    await page.evaluate(() => { handle('pfTplToggle', ''); });
+    await page.waitForTimeout(60);
+
+    await page.locator('.cas-wrap[data-cas-id="pfKp"] .cas-trigger').scrollIntoViewIfNeeded();
+    await page.locator('.cas-wrap[data-cas-id="pfKp"] .cas-trigger').click();
+    await page.waitForTimeout(80);
+    const kpFull = await page.evaluate(() => {
+      const pop = document.getElementById('cas_pfKp');
+      const item = pop?.querySelector('.cas-item-txt');
+      const c = pop?.querySelector('.cas-cols');
+      return { popOpen: !!pop && !pop.hidden, fullText: item?.textContent || '', noEllipsis: item ? getComputedStyle(item).textOverflow === 'clip' : false, maxH: c ? getComputedStyle(c).maxHeight : '' };
+    });
+    assert(kpFull.popOpen && kpFull.fullText.length > 16 && kpFull.noEllipsis && kpFull.maxH !== 'none', `关联知识点多选弹层应完整显示标题且限高滚动（${JSON.stringify(kpFull)}）`);
+    await page.fill('[data-cas-q="pfKp"]', 'S01');
+    await page.waitForTimeout(60);
+    const filteredKp = await page.locator('#cas_pfKp .cas-item:visible').count();
+    const kpGeom = await page.evaluate(() => {
+      const pop = document.getElementById('cas_pfKp');
+      const items = [...pop.querySelectorAll('.cas-item')];
+      const visible = items.filter(x => getComputedStyle(x).display !== 'none' && x.offsetHeight > 0);
+      const hidden = items.filter(x => getComputedStyle(x).display === 'none' && x.offsetHeight === 0);
+      const done = pop.querySelector('[data-cas-done]')?.getBoundingClientRect();
+      return { visibleCount: visible.length, hiddenCount: hidden.length, doneBottom: done?.bottom || 9999, vh: window.innerHeight, displayNone: hidden.every(x => getComputedStyle(x).display === 'none') };
+    });
+    assert(filteredKp === 1 && kpGeom.visibleCount === 1 && kpGeom.hiddenCount >= 1 && kpGeom.displayNone, `知识点多选弹层搜索应仅视觉显示命中项（${JSON.stringify(kpGeom)}）`);
+    assert(kpGeom.doneBottom <= kpGeom.vh, `知识点多选弹层底部「完成」必须落在视口内（${JSON.stringify(kpGeom)}）`);
+    await page.locator('#cas_pfKp .cas-item:visible input').first().check();
+    await page.waitForTimeout(100);
+    const afterOneKp = await page.evaluate(() => ({
+      stillOpen: !document.getElementById('cas_pfKp').hidden,
+      queryKept: document.querySelector('[data-cas-q="pfKp"]')?.value || '',
+      kps: [...pfDraft.kps]
+    }));
+    assert(afterOneKp.stillOpen && afterOneKp.queryKept === 'S01' && afterOneKp.kps.length >= 2, `多选弹层勾选后应保持打开并保留搜索词（${JSON.stringify(afterOneKp)}）`);
+    await page.fill('[data-cas-q="pfKp"]', 'KP-');
+    await page.waitForTimeout(60);
+    await page.locator('#cas_pfKp .cas-item:visible input').nth(1).check();
+    await page.waitForTimeout(80);
+    const twoKps = await page.evaluate(() => pfDraft.kps.length);
+    assert(twoKps >= 3, '连续勾选多项应累计生效且不关闭弹层');
+    await page.evaluate(() => document.querySelector('[data-cas-done="pfKp"]').click());
+    assert(await page.evaluate(() => document.getElementById('cas_pfKp').hidden), '点击完成应关闭多选弹层');
+
+    // 指定门店搜索多选
+    await page.locator('.cas-wrap[data-cas-id="pfStore"] .cas-trigger').scrollIntoViewIfNeeded();
+    await page.locator('.cas-wrap[data-cas-id="pfStore"] .cas-trigger').click();
+    await page.waitForTimeout(80);
+    await page.fill('[data-cas-q="pfStore"]', '上海');
+    await page.waitForTimeout(60);
+    assert(await page.locator('#cas_pfStore .cas-item:visible').count() >= 1, '指定门店弹层应支持按城市搜索');
+    await page.locator('#cas_pfStore .cas-item:visible input').first().check();
+    await page.waitForTimeout(80);
+    assert(await page.evaluate(() => !document.getElementById('cas_pfStore').hidden && pfDraft.stores.length >= 1), '指定门店多选勾选后应保持打开并写入 stores');
+    await page.evaluate(() => document.querySelector('[data-cas-done="pfStore"]').click());
+
+    // M05: 脏态套用模板确认保护 + 模板完整度对称存取 + builtIn 删除拦截
+    const m05 = await page.evaluate(() => {
+      const p = db.projects.find(x => x.id === 'PRJ-01');
+      pfDraft.name = 'M05保留项目名'; pfDraft.topicId = 'TP-02';
+      const before = { id: pfDraft.templateId, name: pfDraft.name, kps: [...pfDraft.kps], topicId: pfDraft.topicId };
+      pfDraft._dirty = true;
+      let asked = '';
+      const origConfirm = window.confirm;
+      window.confirm = msg => { asked = msg; return false; };
+      applyProjectTemplate('ptpl-newcar');
+      const blocked = { asked, templateId: pfDraft.templateId, name: pfDraft.name };
+      window.confirm = () => true;
+      applyProjectTemplate('ptpl-newcar');
+      window.confirm = origConfirm;
+      const after = { templateId: pfDraft.templateId, name: pfDraft.name, topicId: pfDraft.topicId, kps: [...pfDraft.kps], stores: [...(pfDraft.stores || [])], grayDays: pfDraft.grayDays, maxSignupAttempts: pfDraft.maxSignupAttempts, newbieStages: pfDraft.newbieStages?.length || 0 };
+      pfDraft.newbieStages[0].task = 'M05模板对称任务';
+      pfDraft.maxSignupAttempts = 4; pfDraft.grayDays = 21; pfDraft.stores = ['上海静安体验店'];
+      saveProjectTemplate({ name: 'M05对称存取验证模板', desc: '验证字段完整性' });
+      const saved = projectTemplatesAll().find(t => t.name === 'M05对称存取验证模板');
+      const symmetry = { std: saved?.newbieStages?.[0]?.task, attempts: saved?.maxSignupAttempts, grayDays: saved?.grayDays, stores: saved?.stores || [] };
+      if (saved) saved.builtIn = true;
+      const prevLen = projectTemplatesAll().length;
+      handle('delProjTpl', saved?.id || '');
+      const builtInKept = projectTemplatesAll().length === prevLen && projectTemplatesAll().some(t => t.name === 'M05对称存取验证模板');
+      if (saved) { db.projectTemplates = db.projectTemplates.filter(t => t.id !== saved.id); }
+      return { blocked, after, symmetry, builtInKept, topicKept: after.topicId === before.topicId && after.name === before.name };
+    });
+    assert(m05.blocked.asked.includes('覆盖') && m05.blocked.templateId !== 'ptpl-newcar' && m05.after.templateId === 'ptpl-newcar' && m05.after.name === 'M05保留项目名' && m05.topicKept && m05.symmetry.std === 'M05模板对称任务' && m05.symmetry.attempts === 4 && m05.symmetry.grayDays === 21 && m05.symmetry.stores.includes('上海静安体验店') && m05.builtInKept, `M05 模板脏态确认/完整度对称/builtIn 防线校验失败（${JSON.stringify(m05)}）`);
+    // F2/N3: 编辑 PRJ-08 套用模板真实更新类型/知识点/模块并关闭下拉，且保留编辑上下文与项目名
+    const editTpl = await page.evaluate(() => {
+      dirty = false; pfDraft = null; closeModal();
+      openProjectForm({ editId: 'PRJ-08' });
+      const before = { editId: pfDraft.editId, name: pfDraft.name, type: pfDraft.type, kps: [...pfDraft.kps], templateId: pfDraft.templateId };
+      view.pfTplOpen = true; render(true);
+      const origConfirm = window.confirm; window.confirm = () => true;
+      applyProjectTemplate('ptpl-newbie');
+      window.confirm = origConfirm;
+      const after = { editId: pfDraft.editId, name: pfDraft.name, type: pfDraft.type, kps: [...pfDraft.kps], templateId: pfDraft.templateId, modules: pfDraft.modules.length, popOpen: !!view.pfTplOpen, hasNewbieModule: JSON.stringify(pfDraft.modules).includes('报名') || JSON.stringify(pfDraft.modules).includes('班次') };
+      dirty = false; pfDraft = null;
+      return { before, after };
+    });
+    assert(editTpl.after.editId === 'PRJ-08' && editTpl.after.name === editTpl.before.name && editTpl.after.type === '新人训' && editTpl.after.templateId === 'ptpl-newbie' && JSON.stringify(editTpl.after.kps) !== JSON.stringify(editTpl.before.kps) && editTpl.after.modules >= 1 && !editTpl.after.popOpen, `F2 编辑态套用模板应真实切换配置并关闭下拉（${JSON.stringify(editTpl)}）`);
+
+    // F4: 修改灵活天数后触发整页重渲染，周期不得回退到旧 end
+    const f4 = await page.evaluate(() => {
+      dirty = false; pfDraft = null; closeModal(); openProjectForm();
+      pfDraft.start = '2026-12-10'; pfDraft.finishType = 1; pfDraft.finishDays = 12; pfDraft._dirty = true;
+      render(true);
+      const before = document.querySelector('#pfSumKv')?.innerText || '';
+      render(true);
+      const after = document.querySelector('#pfSumKv')?.innerText || '';
+      const expect = addDays('2026-12-10', 12);
+      dirty = false; pfDraft = null;
+      return { before, after, expect };
+    });
+    assert(f4.before.includes(f4.expect) && f4.after.includes(f4.expect), `F4 重渲染后周期应保持计算截止日（${JSON.stringify(f4)}）`);
+
+    // F5/F6/N1: 弹层定位与列头文案
+    const f56 = await page.evaluate(() => {
+      dirty = false; pfDraft = null; closeModal(); openProjectForm();
+      const kpPop = document.getElementById('cas_pfKp');
+      const titles = { kp: kpPop?.querySelectorAll('.cas-col-hd')[0]?.textContent || '', kp2: kpPop?.querySelectorAll('.cas-col-hd')[1]?.textContent || '', store: [...document.querySelectorAll('#cas_pfStore .cas-col-hd')].map(x => x.textContent), pos: [...document.querySelectorAll('#cas_pfPos .cas-col-hd')].map(x => x.textContent) };
+      const trig = document.querySelector('.cas-wrap[data-cas-id="pfKp"] .cas-trigger'); trig.click();
+      const open = document.getElementById('cas_pfKp');
+      const panes = [...open.querySelectorAll('[data-cas-pane]')];
+      const paneHeights = panes.map(p => ({ hidden: p.hidden, h: p.offsetHeight, display: getComputedStyle(p).display }));
+      return { titles, paneHeights };
+    });
+    assert(f56.titles.kp === '能力域' && f56.titles.kp2 === '知识点' && f56.titles.store.join('/') === '大区/门店' && f56.titles.pos.join('/') === '岗位分组/具体岗位', `N1 级联选择器列头文案应按选择器精准显示（${JSON.stringify(f56.titles)}）`);
+    assert(f56.paneHeights.filter(x => x.h > 0).length === 1 && f56.paneHeights.filter(x => x.hidden).every(x => x.h === 0), `F1/F5 覆盖岗位仅当前激活分组应可见（${JSON.stringify(f56.paneHeights)}）`);
+    await page.evaluate(() => { view.pfTplOpen = false; closeModal(); pfDraft = null; });
+
+    // 2. H05 节点消费：演练剧本选择与回写、资料已读、外部课、练习/检核
+    const h05setup = await page.evaluate(() => {
+      dirty = false; pfDraft = null; closeModal();
+      openProjectForm();
+      pfDraft.name = 'PRJB节点消费验证营';
+      pfDraft.kps = ['KP-P01'];
+      const nodes = pfDraft.modules[0].nodes;
+      const drill = nodes.find(n => n.k === 'drill');
+      drill.rel = '有情景演练'; drill.drillIds = ['DR-02']; drill.times = 2; drill.passScore = 80;
+      const practice = nodes.find(n => n.k === 'practice'); practice.rel = '有作业'; practice.rule = '提交 1 份脱敏话术并现场检核';
+      const check = nodes.find(n => n.k === 'check'); check.rel = '有检核'; check.rule = '录音质检达标';
+      const signup = nodes.find(n => n.k === 'signup'); signup.rel = '线下班次培训'; signup.signup = '指派制'; signup.classesText = '华东 1 班';
+      pfDraft.modules[0].nodes.unshift({ k: 'learn', name: '清河大学', rel: '清河大学课程', rule: '完成外部课', extCourseId: 'QH-PRJB-01', extCourseUrl: 'https://qinghe.mi.com/course/prjb' });
+      submitProjectForm();
+      const p = db.projects.find(x => x.name === 'PRJB节点消费验证营');
+      if (!p) return { pid: '', err: 'project not found', draft: { name: pfDraft?.name, positions: pfDraft?.positions, kps: pfDraft?.kps }, viewP: view.p, toast: document.getElementById('toast')?.textContent };
+      return { pid: p?.id, enrollCount: db.enrollments.filter(e => e.projId === p?.id).length, drillIds: p?.nodeConfig?.drillIds || [], extCourses: p?.extCourses || [] };
+    });
+    assert(h05setup.pid && h05setup.drillIds.includes('DR-02') && h05setup.extCourses.some(c => c.id === 'QH-PRJB-01'), `H05 节点配置应落库（${JSON.stringify(h05setup)}）`);
+
+    await page.evaluate(pid => { dirty = false; switchActor('sales'); nav('learn'); window.__prjbPid = pid; }, h05setup.pid);
+    await page.waitForTimeout(120);
+    const h05learn = await page.evaluate(() => {
+      const pid = window.__prjbPid, p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.projId === pid && x.person === db.person);
+      const txt = document.querySelector('main')?.innerText || '';
+      return { hasAssigned: !!e && e.status === '已通过', pFound: !!p, hasDoc: txt.includes('资料已读'), hasExt: txt.includes('QH-PRJB-01'), hasPractice: txt.includes('提交 1 份脱敏话术并现场检核'), hasDrill: txt.includes('DR-02') };
+    });
+    assert(h05learn.hasAssigned && h05learn.hasExt && h05learn.hasPractice && (h05learn.hasDoc || h05learn.hasDrill), `学员端应展示 H05 节点消费入口（${JSON.stringify(h05learn)}）`);
+    const h05consume = await page.evaluate(() => {
+      const pid = window.__prjbPid, e = db.enrollments.find(x => x.projId === pid && x.person === db.person);
+      handle('markProjDocRead', pid + '|101');
+      handle('markProjExtDone', pid);
+      markProjectDrillDone(pid, 'DR-02', 92, true);
+      const pr = projProgress(e);
+      startCoach('DR-02', pid);
+      const sess = db.sessions[view.session];
+      if (!sess) return { before: { docs: pr.readDocs.length, ext: pr.extDone.length, drills: pr.drills.length }, session: false, pid, viewP: view.p, toast: document.getElementById('toast')?.textContent };
+      sess.answers = ['先暂缓签收，我会对照清单清点并记录缺件，再请您核对确认。', '请您和我一起当面复核实物与清单，确认无误后再完成签收。'];
+      return { before: { docs: pr.readDocs.length, ext: pr.extDone.length, drills: pr.drills.length }, session: !!sess, pid };
+    });
+    assert(h05consume.before.docs >= 1 && h05consume.before.ext >= 1 && h05consume.before.drills >= 1 && h05consume.session, `H05 已读/外部课/演练进度应写入 enrollment（${JSON.stringify(h05consume.before)}）`);
+    await page.evaluate(() => {
+      const r = db.sessions[view.session];
+      if (r) {
+        r.answers = ['先暂缓签收，我会对照清单清点并记录缺件，再请您核对确认。', '请您和我一起当面复核实物与清单，确认无误后再完成签收。'];
+        r.redlineHits = [];
+        const origLen = r.answers.length;
+        r.answers.length = 0;
+        for (let i = 0; i < r.answers.length + 2; i++) {
+          const msg = ['先暂缓签收，我会对照清单清点并记录缺件，再请您核对确认。', '请您和我一起当面复核实物与清单，确认无误后再完成签收。'][i];
+          if (i < 1) r.answers.push(msg);
+          else { submitCoach({ message: msg }); break; }
+        }
+      }
+    });
+    await page.waitForTimeout(160);
+    const drillBack = await page.evaluate(() => {
+      const pid = window.__prjbPid, e = db.enrollments.find(x => x.projId === pid && x.person === db.person);
+      return { drills: (e?.progress?.drills || []).includes('DR-02'), actions: (e?.actions || []).filter(a => a.action === 'drill_done').length, eid: e?.id, viewP: view.p, toast: document.getElementById('toast')?.textContent };
+    });
+    assert(drillBack.drills && drillBack.actions >= 1, `演练达标后应回写项目完成进度（${JSON.stringify(drillBack)}）`);
+
+    // 3. H11 覆盖范围拦截 + 未来 start 未生效 + 指派制自动名单 + 区域老师跨区审批拦截
+    const h11 = await page.evaluate(() => {
+      dirty = false; switchActor('hq');
+      const cdc = { id: 'PRJ-H11-CDC', name: '华东静安新人项目H11', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['华东'], stores: ['上海静安体验店'], staffTag: '新人（入职≤90天）', status: '进行中', start: '2026-12-01', due: '2027-01-10', signup: '报名制', quota: 5, approver: '总部运营', modules: ['线上'], log: [] };
+      db.projects.unshift(cdc);
+      const hqP = { id: 'PRJ-H11-HQ', name: '华东总部审批H11', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], status: '进行中', start: '2026-12-01', due: '2027-01-10', signup: '报名制', quota: 5, approver: '总部运营', modules: ['线上'], log: [] };
+      db.projects.unshift(hqP);
+      db.enrollments.push({ id: 'EN-H11-X', projId: hqP.id, person: 3, name: '顾宁', pos: '零售顾问', city: '北京', status: '待审批', grad: false, at: today() });
+      const chenMatchCdc = projectScopeMatch(cdc, 0);
+      const tangMatchCdc = projectScopeMatch(cdc, 8);
+      const guMatchPrj01 = projectScopeMatch(db.projects.find(p => p.id === 'PRJ-01'), 3);
+      const chenSeePrj10 = (() => { switchActor('sales'); nav('learn'); return (document.querySelector('main')?.innerText || '').includes('西安经开店转化率提升'); })();
+      switchActor('hq');
+      const fut = { id: 'PRJ-H11-FUT', name: '未来项目H11', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], status: '进行中', start: '2026-12-26', due: '2027-02-01', signup: '指派制', approver: '门店店长', modules: ['线上'], log: [] };
+      db.projects.unshift(fut);
+      const futOpen = projectOpen(fut);
+      switchActor('sales'); enrollProject(fut.id);
+      const futEnroll = db.enrollments.some(e => e.projId === fut.id && e.person === db.person);
+      switchActor('hq');
+      syncProjectAssignments(fut, true);
+      const futAuto = db.enrollments.filter(e => e.projId === fut.id && e.status === '已通过').length;
+      const before = db.enrollments.find(e => e.id === 'EN-H11-X')?.status;
+      db.enrollments.find(e => e.id === 'EN-H11-X').status = '取消待审';
+      switchActor('regional');
+      const hqPNow = db.projects.find(p => p.id === 'PRJ-H11-HQ');
+      const regCanCancel = enrollmentAllowed(db.enrollments.find(e => e.id === 'EN-H11-X'), hqPNow, 'approveCancel');
+      const syncedReg = syncTrainingTasks();
+      const regSeesCancelTask = trainTaskVisibleInHome(syncedReg.find(t => t.id === 'TSK-TR-en-EN-H11-X'));
+      db.enrollments.find(e => e.id === 'EN-H11-X').status = '待审批';
+      const regCanApprove = enrollmentAllowed(db.enrollments.find(e => e.id === 'EN-H11-X'), hqPNow, 'ok');
+      enrollmentChange('EN-H11-X', 'ok');
+      const after = db.enrollments.find(e => e.id === 'EN-H11-X')?.status;
+      switchActor('hq');
+      return { chenMatchCdc, tangMatchCdc, guMatchPrj01, chenSeePrj10, futOpen, futEnroll, futAuto, regCanApprove, regCanCancel, regSeesCancelTask, before, after };
+    });
+    assert(!h11.chenMatchCdc && !h11.tangMatchCdc && h11.guMatchPrj01 && !h11.chenSeePrj10 && !h11.futOpen && !h11.futEnroll && h11.futAuto >= 1 && !h11.regCanApprove && !h11.regCanCancel && !h11.regSeesCancelTask && h11.before === '待审批' && h11.after === '待审批', `H11 范围/未来生效/指派/区域隔离校验失败（${JSON.stringify(h11)}）`);
+
+    // 4. M01 classPub 一键开放 + M02 候补防插队/过期不递补 + M03 今日必做口径
+    const m012 = await page.evaluate(async () => {
+      dirty = false; switchActor('hq');
+      const p = { id: 'PRJ-M01-WAIT', name: 'M01班次与候补验证营', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], hasOffline: true, classPub: false, classes: ['A班', 'B班'], approver: '总部运营', status: '进行中', start: '2026-12-01', due: '2027-01-10', signup: '报名制', quota: 1, modules: ['线下'], log: [] };
+      db.projects.unshift(p);
+      db.enrollments.push(
+        { id: 'EN-M01-A', projId: p.id, person: 0, name: '陈晓', pos: '零售顾问', city: '上海', status: '已通过', cls: 'A班', signed: false, score: null, grad: false, at: today(), actions: [] },
+        { id: 'EN-M01-W', projId: p.id, person: 1, name: '林悦', pos: '零售顾问', city: '杭州', status: '候补', cls: '', signed: false, score: null, grad: false, at: today(), waitAt: '2026-12-13 10:00', actions: [] }
+      );
+      const pOpenBefore = p.classPub;
+      openProjectClasses(p.id);
+      const pOpenAfter = p.classPub;
+      enrollmentChange('EN-M01-A', 'reassign', 'B班');
+      const reassigned = db.enrollments.find(e => e.id === 'EN-M01-A').cls;
+      const waitAtBefore = db.enrollments.find(e => e.id === 'EN-M01-W').waitAt;
+      const waitRow = db.enrollments.find(e => e.id === 'EN-M01-W');
+      waitRow.status = '候补';
+      enrollmentChange('EN-M01-W', 'ok');
+      const waitAfter = db.enrollments.find(e => e.id === 'EN-M01-W');
+      const notReset = waitAfter.status === '候补' && waitAfter.waitAt === waitAtBefore;
+      // 过期项目取消不递补
+      const oldP = { id: 'PRJ-M02-OLD', name: '已截止项目M02', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], status: '进行中', start: '2026-11-01', due: '2026-12-01', signup: '报名制', quota: 1, approver: '总部运营', modules: ['线上'], log: [] };
+      db.projects.unshift(oldP);
+      db.enrollments.push(
+        { id: 'EN-M02-C', projId: oldP.id, person: 0, name: '陈晓', pos: '零售顾问', city: '上海', status: '取消待审', grad: false, at: today(), actions: [] },
+        { id: 'EN-M02-W', projId: oldP.id, person: 1, name: '林悦', pos: '零售顾问', city: '杭州', status: '候补', grad: false, at: today(), waitAt: '2026-12-13 10:00', actions: [] }
+      );
+      const canRegCancel = enrollmentAllowed(db.enrollments.find(e => e.id === 'EN-M02-C'), oldP, 'approveCancel');
+      enrollmentChange('EN-M02-C', 'approveCancel');
+      const oldCancelled = db.enrollments.find(e => e.id === 'EN-M02-C').status === '已取消';
+      const oldWaitStill = db.enrollments.find(e => e.id === 'EN-M02-W').status === '候补';
+      // M03 今日必做：销售陈晓应有正式参训任务；另建公开报名制项目验证「开放报名推荐」
+      const openP = { id: 'PRJ-M03-OPEN', name: 'M03开放报名验证营', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], status: '进行中', start: '2026-12-01', due: '2027-01-10', signup: '报名制', quota: 10, approver: '总部运营', modules: ['线上'], log: [] };
+      db.projects.unshift(openP);
+      switchActor('sales'); nav('learn');
+      const txt = document.querySelector('main')?.innerText || '';
+      const todayCard = document.querySelector('.learn-today-card')?.innerText || '';
+      const m03 = { hasAssignedSection: txt.includes('我的参训任务'), hasOpenSection: txt.includes('开放报名推荐'), excludesExpired: !todayCard.includes('M02已截止') && !todayCard.includes('已截止项目M02'), excludesGrad: !todayCard.includes('PRJ-01 已闭环') };
+      switchActor('hq');
+      return { pOpenBefore, pOpenAfter, reassigned, notReset, canRegCancel, oldCancelled, oldWaitStill, m03 };
+    });
+    assert(!m012.pOpenBefore && m012.pOpenAfter && m012.reassigned === 'B班' && m012.notReset && m012.oldCancelled && m012.oldWaitStill && m012.m03.hasAssignedSection && m012.m03.hasOpenSection && m012.m03.excludesExpired && m012.m03.excludesGrad, `M01/M02/M03 校验失败（${JSON.stringify(m012)}）`);
+
+    // KPP 弹窗搜索同样受全局 [hidden] 约束（F1）
+    const kppF1 = await page.evaluate(() => {
+      dirty = false; switchActor('hq');
+      openModal('KPP过滤验证', `<form data-f="noop">${kpSearchPickerHtml('prjbKpp','',' ')}</form>`);
+      const wrap = document.querySelector('.kpp-wrap[data-kpp-id="prjbKpp"]');
+      wrap.querySelector('[data-kpp-toggle]').click();
+      const qi = wrap.querySelector('[data-kpp-q]');
+      qi.value = '不存在的知识点ZZZ'; qi.dispatchEvent(new Event('input', { bubbles: true }));
+      const opts = [...wrap.querySelectorAll('.kpp-opt')];
+      return { hiddenAll: opts.every(o => getComputedStyle(o).display === 'none' && o.offsetHeight === 0), count: opts.length };
+    });
+    assert(kppF1.hiddenAll && kppF1.count >= 1, `F1 KPP 搜索无命中时所有选项应真正隐藏（${JSON.stringify(kppF1)}）`);
+    await page.evaluate(() => closeModal());
+
+    // 5. M04 列表筛选 + M09 详情抽屉/看效果/分母 + M06 课题联动 + M07 任务审批归属 + M12 换版项目影响
+    await page.evaluate(() => { dirty = false; switchActor('hq'); nav('projects', { sub: 'list' }); });
+    await page.waitForSelector('.panel [data-k="prjStatus"]');
+    const m04filters = await page.evaluate(() => ({ status: !!document.querySelector('[data-k="prjStatus"]'), type: !!document.querySelector('[data-k="prjType"]'), seatTxt: document.body.innerText.includes('在训席位上限') }));
+    assert(m04filters.status && m04filters.type && m04filters.seatTxt, `M04 项目状态/类型筛选与席位文案缺失（${JSON.stringify(m04filters)}）`);
+    await page.selectOption('[data-k="prjStatus"]', '已截止');
+    await page.waitForTimeout(100);
+    const deadlineFilter = await page.evaluate(() => ({ text: document.querySelector('main')?.innerText || '', cards: [...document.querySelectorAll('main section.panel h3')].map(x => x.innerText) }));
+    assert(deadlineFilter.text.includes('已截止'), '状态筛选应支持已截止项目');
+    await page.selectOption('[data-k="prjStatus"]', '全部');
+    await page.click('[data-a="viewProjDetail"]');
+    await page.waitForSelector('.pf-detail-kpis');
+    const detail = await page.evaluate(() => ({ title: document.querySelector('.modal h3')?.innerText || '', kpiCount: document.querySelectorAll('.pf-detail-kpi').length, txt: document.querySelector('.modal')?.innerText || '' }));
+    assert(detail.kpiCount >= 6 && detail.txt.includes('审批通过率') && detail.txt.includes('结业率') && detail.txt.includes('有效资料 / 试题比'), `M09 项目详情应展示真实指标（${JSON.stringify(detail)}）`);
+    await page.evaluate(() => closeModal());
+    await page.evaluate(() => { delete view.statProj; nav('projects', { sub: 'list' }); });
+    await page.waitForSelector('main [data-a="go"][data-v^="effect|"]');
+    const statTarget = await page.evaluate(() => {
+      const card = [...document.querySelectorAll('main section.panel')].find(s => s.querySelector('[data-a="viewProjDetail"]'));
+      return { expect: card?.querySelector('[data-a="viewProjDetail"]')?.dataset.v || '' };
+    });
+    await page.locator('main [data-a="go"][data-v^="effect|"]').first().click();
+    await page.waitForTimeout(100);
+    const statAfter = await page.evaluate(() => ({ viewP: view.p, statSub: view.statSub, statProj: view.statProj }));
+    assert(statAfter.viewP === 'stats' && statAfter.statSub === 'effect' && statAfter.statProj === statTarget.expect, `「看效果」应直达对应项目走势（${JSON.stringify({ ...statTarget, ...statAfter })}）`);
+    await page.evaluate(() => nav('projects', { sub: 'list' }));
+    await page.waitForTimeout(80);
+    const prjOne = page.locator('main section.panel').filter({ has: page.locator('[data-a="viewProjDetail"][data-v="PRJ-01"]') });
+    await prjOne.locator('[data-a="projSub"][data-v^="projects|approve|"]').click();
+    await page.waitForTimeout(100);
+    const locApproval = await page.evaluate(() => {
+      const row = document.querySelector('.approve-table tr[data-proj-id="PRJ-01"]');
+      return { viewP: view.p, sub: view.sub, filter: view.prjFilter, enQ: view.enQ, rowFound: !!row, located: row?.classList.contains('row-locate') || false, selectVal: document.querySelector('[data-k="prjFilter"]')?.value || '', inputVal: document.querySelector('form[data-f="enSearch"] input[name="q"]')?.value || '' };
+    });
+    assert(locApproval.viewP === 'projects' && locApproval.sub === 'approve' && locApproval.filter === 'PRJ-01' && locApproval.rowFound && locApproval.located && locApproval.selectVal === 'PRJ-01', `「报名与候补」应精准定位项目并高亮（${JSON.stringify(locApproval)}）`);
+    const locViaSub = await page.evaluate(() => { dirty = false; closeModal(); handle('goProjSub', 'approve|PRJ-01|顾宁'); return { p: view.p, sub: view.sub, prjFilter: view.prjFilter, enQ: view.enQ }; });
+    assert(locViaSub.p === 'projects' && locViaSub.sub === 'approve' && locViaSub.prjFilter === 'PRJ-01' && locViaSub.enQ === '顾宁', `F3 goProjSub 过滤参数不得被 nav 抹掉（${JSON.stringify(locViaSub)}）`);
+    const locTopicList = await page.evaluate(() => { dirty = false; handle('goProjSub', 'list|PRJ-01|TP-01'); return { p: view.p, sub: view.sub, prjQ: view.prjQ, prjFilter: view.prjFilter }; });
+    assert(locTopicList.p === 'projects' && locTopicList.sub === 'list' && locTopicList.prjQ === 'PRJ-01', `F3 课题「看项目」应精准过滤目标项目（${JSON.stringify(locTopicList)}）`);
+    const m06 = await page.evaluate(() => {
+      dirty = false; switchActor('hq'); openProjectForm();
+      const sel = document.querySelector('[data-pf-topic="1"]');
+      const opts = [...sel.options].map(o => o.value);
+      pfDraft.goalMain = '特殊课题指标';
+      pfDraft.goalBase = 70; pfDraft.goalTarget = 90;
+      render(true);
+      const hasDynamic = [...document.querySelectorAll('[data-pf="goalMain"] option')].some(o => o.value === '特殊课题指标');
+      nav('trainHome', { thMain: 'topics' });
+      const topicLink = document.querySelector('[data-a="goProjSub"][data-v^="list|PRJ-01"]');
+      return { excludesAdopted: !opts.includes('TP-01'), includesUnadopted: opts.includes('TP-02') || opts.includes('TP-03'), hasDynamic, topicLink: !!topicLink };
+    });
+    assert(m06.excludesAdopted && m06.hasDynamic && m06.topicLink, `M06 课题指标/排除已采纳/看项目定位校验失败（${JSON.stringify(m06)}）`);
+    const m07 = await page.evaluate(() => {
+      dirty = false; switchActor('hq');
+      db.enrollments.push({ id: 'EN-M07-HQ', projId: 'PRJ-01', person: 0, name: '陈晓', pos: '零售顾问', city: '上海', status: '待审批', grad: false, at: today() });
+      const p = db.projects.find(x => x.id === 'PRJ-01'); p.approver = '总部运营';
+      const synced = syncTrainingTasks();
+      const t = synced.find(x => x.id === 'TSK-TR-en-EN-M07-HQ');
+      const action = taskJumpBtn(t, true);
+      const supportVisible = (() => { switchActor('support'); return trainTaskVisibleInHome(t); })();
+      switchActor('hq');
+      return { role: t?.assigneeRole, actionHasProject: action.includes('approve|PRJ-01|陈晓'), supportVisible };
+    });
+    assert(m07.role === 'hq' && m07.actionHasProject && !m07.supportVisible, `M07 审批归属/精准定位/支持角色过滤失败（${JSON.stringify(m07)}）`);
+    const m12 = await page.evaluate(() => {
+      dirty = false; switchActor('hq');
+      const p = db.projects.find(x => x.id === 'PRJ-01');
+      const refs = projectRefsForDoc(101).map(x => x.id);
+      const evt = emitChangeEvent({ action: 'doc.publish.major', objectType: 'doc', objectId: 101, level: 'major', summary: 'KB-101 核心改版', payload: { title: doc(101).title, folder: doc(101).folder, v: doc(101).v } });
+      const task = evt.tasks.find(t => t.type === 'review_project' && t.objectId === 'PRJ-01');
+      const cardTxt = (() => { nav('projects', { sub: 'list' }); return document.querySelector('main')?.innerText || ''; })();
+      return { refs, impactProjects: (evt.impact.projects || []).map(x => x.id), taskProject: task?.objectId || '', taskCount: evt.tasks.filter(t => t.type === 'review_project').length, staleBadge: cardTxt.includes('源知识换版待复核'), validPaperBadge: cardTxt.includes('有效 ') && cardTxt.includes('题') };
+    });
+    assert(m12.refs.includes('PRJ-01') && m12.impactProjects.includes('PRJ-01') && m12.taskCount >= 1 && m12.staleBadge && m12.validPaperBadge, `M12 学习项目换版影响面与有效真题比例校验失败（${JSON.stringify(m12)}）`);
+
+    // 6. 多视口零水平溢出（1440×900 / 1280×800+手机分屏 / 390×844）
+    const overflowChecks = [];
+    const measureView = async (vw, vh, split) => {
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.evaluate(s => { dirty = false; closeModal(); splitPhone = !!s; switchActor('hq'); nav('projects', { sub: 'list' }); render(); }, split);
+      await page.waitForTimeout(120);
+      const listOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} list`, ov: listOv });
+      await page.evaluate(() => { closeModal(); switchActor('hq'); openProjectForm({ editId: 'PRJ-01' }); });
+      await page.waitForTimeout(80);
+      const formOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const formCols = await page.evaluate(() => getComputedStyle(document.querySelector('.pf-layout')).gridTemplateColumns);
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} form`, ov: formOv, cols: formCols });
+      await page.locator('.cas-wrap[data-cas-id="pfKp"] .cas-trigger').scrollIntoViewIfNeeded();
+      await page.locator('.cas-wrap[data-cas-id="pfKp"] .cas-trigger').click();
+      await page.waitForTimeout(80);
+      const kpPopGeom = await page.evaluate(() => {
+        const pop = document.getElementById('cas_pfKp');
+        const done = pop?.querySelector('[data-cas-done]')?.getBoundingClientRect();
+        const cols = pop?.querySelector('.cas-cols');
+        return { open: !!pop && !pop.hidden, doneBottom: Math.round(done?.bottom || 9999), vh: window.innerHeight, colsOverflow: getComputedStyle(cols || pop).overflow, popMaxH: pop ? getComputedStyle(pop).maxHeight : '' };
+      });
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} kp-pop`, ov: 0, poly: kpPopGeom });
+      assert(kpPopGeom.open && kpPopGeom.doneBottom <= kpPopGeom.vh, `${vw}x${vh} 下知识点弹层「完成」应在视口内可点（${JSON.stringify(kpPopGeom)}）`);
+      // F5-residual: 输入搜索词后弹层高度变化须重新夹紧视口，底部「完成」按钮保持在视口内且可点
+      const measureKpPop = () => page.evaluate(() => {
+        const pop = document.getElementById('cas_pfKp');
+        const doneBtn = pop?.querySelector('[data-cas-done]');
+        const pr = pop ? pop.getBoundingClientRect() : null;
+        const dr = doneBtn ? doneBtn.getBoundingClientRect() : null;
+        const hit = dr ? document.elementFromPoint(dr.left + dr.width / 2, dr.top + dr.height / 2) : null;
+        return {
+          open: !!pop && !pop.hidden,
+          popTop: Math.round(pr ? pr.top : -9999), popBottom: Math.round(pr ? pr.bottom : 9999), popH: Math.round(pr ? pr.height : 0),
+          doneTop: Math.round(dr ? dr.top : -9999), doneBottom: Math.round(dr ? dr.bottom : 9999),
+          vh: window.innerHeight,
+          doneClickable: !!(doneBtn && hit && (hit === doneBtn || doneBtn.contains(hit))),
+          query: pop?.querySelector('[data-cas-q]')?.value || ''
+        };
+      });
+      await page.fill('[data-cas-q="pfKp"]', 'KP-');
+      await page.waitForTimeout(80);
+      const kpPopSearchGeom = await measureKpPop();
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} kp-pop-search`, ov: 0, poly: kpPopSearchGeom });
+      assert(kpPopSearchGeom.open && kpPopSearchGeom.popTop >= 0 && kpPopSearchGeom.popBottom <= kpPopSearchGeom.vh &&
+        kpPopSearchGeom.doneTop >= 0 && kpPopSearchGeom.doneBottom <= kpPopSearchGeom.vh && kpPopSearchGeom.doneClickable,
+        `${vw}x${vh} 下知识点弹层搜索「KP-」后应重新夹紧视口且「完成」可点（${JSON.stringify(kpPopSearchGeom)}）`);
+      // 勾选任一未选知识点（走 syncCascadeBoundState → reopen 路径，保留搜索词重开弹层）
+      await page.locator('#cas_pfKp input[data-cas-item][value="KP-P02"]').check();
+      await page.waitForTimeout(120);
+      const kpPopReopenGeom = await measureKpPop();
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} kp-pop-reopen`, ov: 0, poly: kpPopReopenGeom });
+      assert(kpPopReopenGeom.open && kpPopReopenGeom.query === 'KP-' && kpPopReopenGeom.popTop >= 0 && kpPopReopenGeom.popBottom <= kpPopReopenGeom.vh &&
+        kpPopReopenGeom.doneTop >= 0 && kpPopReopenGeom.doneBottom <= kpPopReopenGeom.vh && kpPopReopenGeom.doneClickable,
+        `${vw}x${vh} 下知识点弹层搜索中勾选重开后仍应夹紧视口且「完成」可点（${JSON.stringify(kpPopReopenGeom)}）`);
+      await page.evaluate(() => document.querySelector('[data-cas-done="pfKp"]')?.click());
+      // F6-clip: 模板下拉改 fixed 脱离 .pf-sec 裁切；三视口（1280×800+分屏保持 scrollY=0 默认位置）下弹层/首项/末项完整可点
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(80);
+      const scrollYBeforeTpl = await page.evaluate(() => Math.round(window.scrollY));
+      await page.locator('.pf-tpl-trigger').scrollIntoViewIfNeeded();
+      await page.locator('.pf-tpl-trigger').click();
+      await page.waitForTimeout(80);
+      const tplPopGeom = await page.evaluate(() => {
+        const pop = document.querySelector('.pf-tpl-pop');
+        const list = pop?.querySelector('.pf-tpl-list');
+        const r = pop?.getBoundingClientRect();
+        const lr = list?.getBoundingClientRect();
+        const first = pop?.querySelector('.pf-tpl-opt[data-v="ptpl-newcar"]') || pop?.querySelector('.pf-tpl-opt');
+        const fr = first?.getBoundingClientRect();
+        const hitFirst = fr ? document.elementFromPoint(fr.left + fr.width / 2, fr.top + fr.height / 2) : null;
+        return {
+          open: !!pop, pos: pop ? getComputedStyle(pop).position : '',
+          top: Math.round(r?.top ?? -9999), bottom: Math.round(r?.bottom ?? 9999),
+          left: Math.round(r?.left ?? -9999), right: Math.round(r?.right ?? 9999),
+          vw: window.innerWidth, vh: window.innerHeight, scrollY: Math.round(window.scrollY),
+          listOverflow: list ? getComputedStyle(list).overflowY : '', listBottom: Math.round(lr?.bottom || 0), listH: Math.round(lr?.height || 0),
+          firstV: first?.dataset?.v || '',
+          firstTop: Math.round(fr?.top ?? -9999), firstBottom: Math.round(fr?.bottom ?? 9999),
+          firstInView: !!fr && fr.top >= 0 && fr.bottom <= window.innerHeight && fr.left >= 0 && fr.right <= window.innerWidth,
+          firstHitSelf: !!(first && hitFirst && first.contains(hitFirst))
+        };
+      });
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} tpl-pop`, ov: Math.max(0, tplPopGeom.right - tplPopGeom.vw), poly: tplPopGeom });
+      assert(tplPopGeom.open && tplPopGeom.pos === 'fixed' && tplPopGeom.top >= 0 && tplPopGeom.bottom <= tplPopGeom.vh && tplPopGeom.left >= 0 && tplPopGeom.right <= tplPopGeom.vw,
+        `${vw}x${vh} 下模板下拉应完整落在视口内（${JSON.stringify(tplPopGeom)}）`);
+      assert(scrollYBeforeTpl === 0 && tplPopGeom.scrollY === 0, `${vw}x${vh}${split ? '+split' : ''} 下 F6-clip 断言须保持默认 scrollY=0（${JSON.stringify({ scrollYBeforeTpl, geom: tplPopGeom })}）`);
+      assert(tplPopGeom.firstV === 'ptpl-newcar' && tplPopGeom.firstInView && tplPopGeom.firstHitSelf,
+        `${vw}x${vh} 下模板下拉首项 ptpl-newcar 应在视口内且 elementFromPoint 命中自身（${JSON.stringify(tplPopGeom)}）`);
+      // 末项：滚动列表后仍在视口内且 elementFromPoint 命中自身
+      await page.locator('.pf-tpl-opt').last().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(60);
+      const tplLastGeom = await page.evaluate(() => {
+        const pop = document.querySelector('.pf-tpl-pop');
+        const opts = pop ? [...pop.querySelectorAll('.pf-tpl-opt')] : [];
+        const last = opts[opts.length - 1];
+        const r = last?.getBoundingClientRect();
+        const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+        const pr = pop?.getBoundingClientRect();
+        return {
+          open: !!pop, lastV: last?.dataset?.v || '',
+          lastTop: Math.round(r?.top ?? -9999), lastBottom: Math.round(r?.bottom ?? 9999),
+          lastInView: !!r && r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth,
+          lastHitSelf: !!(last && hit && last.contains(hit)),
+          popTop: Math.round(pr?.top ?? -9999), popBottom: Math.round(pr?.bottom ?? 9999), vh: window.innerHeight
+        };
+      });
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} tpl-pop-last`, ov: 0, poly: tplLastGeom });
+      assert(tplLastGeom.open && tplLastGeom.lastInView && tplLastGeom.lastHitSelf && tplLastGeom.popTop >= 0 && tplLastGeom.popBottom <= tplLastGeom.vh,
+        `${vw}x${vh} 下模板下拉末项滚动后应在视口内且 elementFromPoint 命中自身（${JSON.stringify(tplLastGeom)}）`);
+      // 真实 Playwright 点击首项 ptpl-newcar：无超时、成功套用并关闭下拉（此前勾选过知识点处于脏态，接受覆盖确认弹窗）
+      let tplClickFirstOk = false;
+      const onTplDialog = d => d.accept();
+      page.on('dialog', onTplDialog);
+      try {
+        await page.locator('.pf-tpl-opt[data-v="ptpl-newcar"]').click({ timeout: 4000 });
+        await page.waitForTimeout(100);
+        tplClickFirstOk = await page.evaluate(() => !document.querySelector('.pf-tpl-pop') && pfDraft?.templateId === 'ptpl-newcar');
+      } catch (e) {
+        tplClickFirstOk = false;
+      } finally {
+        page.off('dialog', onTplDialog);
+      }
+      assert(tplClickFirstOk, `${vw}x${vh} 下真实点击模板首项 ptpl-newcar 应成功套用并关闭下拉（无超时）`);
+      await page.evaluate(() => { view.pfTplOpen = false; render(true); });
+      await page.evaluate(() => { dirty = false; pfDraft = null; closeModal(); switchActor('hq'); nav('projects', { sub: 'approve' }); window.scrollTo(0, 0); });
+      await page.waitForTimeout(100);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const apprOv = await page.evaluate(() => {
+        const overflow = document.documentElement.scrollWidth - window.innerWidth;
+        const tr = document.querySelector('.approve-table tbody tr');
+        const cardLayout = window.innerWidth <= 600 ? getComputedStyle(tr).display : 'table-row';
+        const firstBtn = tr?.querySelector('[data-a]')?.getBoundingClientRect();
+        return { overflow, cardLayout, firstBtnVisible: !firstBtn || firstBtn.top < window.innerHeight, firstBtnTop: Math.round(firstBtn?.top || 0), scrollY: Math.round(window.scrollY) };
+      });
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} approve`, ov: apprOv.overflow, card: apprOv.cardLayout, btn: apprOv.firstBtnVisible, btnTop: apprOv.firstBtnTop, scrollY: apprOv.scrollY });
+      await page.evaluate(() => { nav('projects', { sub: 'list' }); const b = document.querySelector('[data-a="viewProjDetail"]'); b?.click(); });
+      await page.waitForTimeout(100);
+      const modalOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth + Math.max(0, (document.querySelector('.modal')?.getBoundingClientRect().right || 0) - window.innerWidth));
+      overflowChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} detail`, ov: modalOv });
+      await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); });
+    };
+    await measureView(1440, 900, false);
+    await measureView(1280, 800, true);
+    await measureView(390, 844, false);
+    assert(overflowChecks.every(x => x.ov <= 0), `PRJ-B 多视口存在水平溢出（${JSON.stringify(overflowChecks)}）`);
+    assert(overflowChecks.some(x => x.name.includes('390x844') && x.card === 'flex' && x.btn), `390×844 审批列表应切换为移动卡片且操作按钮首屏可见（${JSON.stringify(overflowChecks)}）`);
+    assert(overflowChecks.some(x => x.name.includes('1280x800+split form') && x.cols.split(' ').length === 1), `1280×800 手机分屏下项目表单应收敛为单列（${JSON.stringify(overflowChecks)}）`);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      const b = window.__prjBBackup;
+      if (b) {
+        db.projects = b.projects; db.enrollments = b.enrollments; db.remedials = b.remedials; db.mistakes = b.mistakes;
+        db.readiness = b.readiness; db.attemptLog = b.attemptLog; db.diagQuestions = b.diagQuestions; db.tasks = b.tasks;
+        db.notices = b.notices; db.topicsPool = b.topicsPool; db.docs = b.docs; db.drills = b.drills;
+        db.projectTemplates = b.projectTemplates; db.classes = b.classes;
+      }
+      delete window.__prjBBackup; delete window.__prjbPid;
+      dirty = false; pfDraft = null; projExamState = null; splitPhone = false; document.body.classList.remove('split-open');
+      closeModal(); switchActor('hq'); nav('home'); save();
+    });
+    pass('PRJ-B', 'Batch B 可搜索多选选择器与学习项目全链路回归（模板/知识点/门店/节点消费/范围指派/候补/筛选定位/详情统计/换版影响/多视口）', `ov=${overflowChecks.map(x => x.ov).join('/')}`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      const b = window.__prjBBackup;
+      if (b) {
+        db.projects = b.projects; db.enrollments = b.enrollments; db.remedials = b.remedials; db.mistakes = b.mistakes;
+        db.readiness = b.readiness; db.attemptLog = b.attemptLog; db.diagQuestions = b.diagQuestions; db.tasks = b.tasks;
+        db.notices = b.notices; db.topicsPool = b.topicsPool; db.docs = b.docs; db.drills = b.drills;
+        db.projectTemplates = b.projectTemplates; db.classes = b.classes;
+      }
+      delete window.__prjBBackup; delete window.__prjbPid;
+      dirty = false; pfDraft = null; projExamState = null; splitPhone = false; document.body.classList.remove('split-open');
+      closeModal(); switchActor('hq'); nav('home');
+    }).catch(() => {});
+    fail('PRJ-B', 'Batch B 可搜索多选选择器与学习项目全链路回归（模板/知识点/门店/节点消费/范围指派/候补/筛选定位/详情统计/换版影响/多视口）', e.message);
+  }
+
+  // DOC-ALIGN: 知识详情页高亮块与新建/编辑页字段 1:1 拉齐专项验收
+  try {
+    await page.evaluate(() => {
+      window.__docAlignBackup = {
+        docs: structuredClone(db.docs),
+        review: structuredClone(db.review),
+        next: db.next
+      };
+      switchActor('hq');
+    });
+
+    // 1. 新建手工知识（填搜索摘要 + 正文插入提示高亮块/合规红线/对客话术）-> 发布 -> 详情页断言各自仅出现 1 次且无孤儿块
+    await page.evaluate(() => {
+      openDirectNewCanvas({ folder: 'prod-su7' });
+    });
+    await page.fill('#editor [name="title"]', 'DOC-ALIGN 1对1所编即所见验证');
+    await page.fill('#editor [name="answer"]', '核心摘要唯一展示：试驾需核验原件并按报备路线行驶。');
+    await page.evaluate(() => {
+      pages = [
+        freshPage('<p>标准展厅接待说明正文段落。</p><div data-type="feishu-callout" data-theme="info" data-icon="💡"><p>提示高亮块：发车前先确认电量与胎压。</p></div>', '接待要点'),
+        freshPage('<div data-type="feishu-callout" data-theme="danger" data-icon="⚠️"><p>严禁无驾驶证原件发车或承诺脱手驾驶。</p></div>', '合规红线'),
+        freshPage('<div data-type="feishu-callout" data-theme="speech" data-icon="💬"><p>您好，出发前我们先核验驾照原件并签署试驾协议。</p></div>', '对客话术')
+      ];
+      view.data.blocks = pages;
+      mountUnifiedEditor(0, false);
+    });
+    const newDocId = await page.evaluate(async () => {
+      const d = getDraft();
+      d.id = db.next++;
+      d.status = '已发布';
+      d.v = '1.0';
+      d.date = today();
+      d.start = today();
+      db.docs.unshift(d);
+      dirty = false;
+      save();
+      readDoc(d.id);
+      return d.id;
+    });
+    await page.waitForSelector('.article .doc-summary-card');
+
+    const newCheck = await page.evaluate(() => {
+      const art = document.querySelector('.article');
+      const txt = art?.innerText || '';
+      const countOcc = s => (txt.split(s).length - 1);
+      return {
+        hasLegacyTrio: !!art.querySelector('.article-trio'),
+        hasLegacySubcards: !!art.querySelector('.obj-bubble, .batch-pill, .kcs-grid, .okcard, .warncard'),
+        hasOrphanWarn: !!art.querySelector('.warn'),
+        hasOrphanRegion: txt.includes('地区与岗位贴士'),
+        summaryCnt: art.querySelectorAll('.doc-summary-card').length,
+        infoCalloutCnt: art.querySelectorAll('[data-type="feishu-callout"][data-theme="info"]').length,
+        dangerCalloutCnt: art.querySelectorAll('[data-type="feishu-callout"][data-theme="danger"]').length,
+        speechCalloutCnt: art.querySelectorAll('[data-type="feishu-callout"][data-theme="speech"]').length,
+        summaryOcc: countOcc('核心摘要唯一展示'),
+        redlineOcc: countOcc('严禁无驾驶证原件发车'),
+        sayOcc: countOcc('我们先核验驾照原件并签署试驾协议'),
+        syncedRedline: (doc(view.id)?.redline || '').includes('严禁无驾驶证原件发车'),
+        syncedSay: (doc(view.id)?.say || '').includes('先核验驾照原件并签署试驾协议'),
+        overflow1440: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    assert(
+      !newCheck.hasLegacyTrio && !newCheck.hasLegacySubcards && !newCheck.hasOrphanWarn && !newCheck.hasOrphanRegion &&
+      newCheck.summaryCnt === 1 && newCheck.infoCalloutCnt === 1 && newCheck.dangerCalloutCnt === 1 && newCheck.speechCalloutCnt === 1 &&
+      newCheck.summaryOcc === 1 && newCheck.redlineOcc === 1 && newCheck.sayOcc === 1 &&
+      newCheck.syncedRedline && newCheck.syncedSay && newCheck.overflow1440 <= 0,
+      `新建手工知识详情页 1:1 校验失败（${JSON.stringify(newCheck)}）`
+    );
+
+    // 删空搜索摘要并保存后，详情页顶区摘要卡不再占位
+    await page.evaluate(id => { dirty = false; edit(id); }, newDocId);
+    await page.fill('#editor [name="answer"]', '');
+    const emptyAnswerCheck = await page.evaluate(id => {
+      const saved = getDraft();
+      const orig = doc(id);
+      db.docs = [{ ...orig, ...saved, status: '已发布' }, ...db.docs.filter(x => x.id !== id)];
+      dirty = false;
+      save();
+      readDoc(id);
+      return {
+        cnt: document.querySelectorAll('.article .doc-summary-card').length,
+        ans: doc(id)?.answer
+      };
+    }, newDocId);
+    assert(emptyAnswerCheck.cnt === 0 && emptyAnswerCheck.ans === '', `删空搜索摘要后详情页顶区摘要卡不应占位（${JSON.stringify(emptyAnswerCheck)}）`);
+
+    // 2. 存量文档 KB-101 / KB-102 / KB-103：打开编辑页修改原属结构块/红线/话术并保存 -> 详情页新内容生效、旧内容不残留、不丢字段
+    const legacyCases = [
+      { id: 101, secMatch: '产品参数与说明', oldSub: '2026 年 3 月上市公开口径', newSub: '2026 Q4 更新版产品批次口径', oldRed: '严禁直接承诺', newRed: '严禁对客户口头保证实际续航里程', oldSay: '如果主要关注标称续航', newSay: '新版对客话术：按实际选配轮毂核对续航' },
+      { id: 102, secMatch: '前置条件与准备', oldSub: '核对预约时段', newSub: '新版交付前准备：核验电子订单与证件', oldRed: '先签收后补发', newRed: '新版交付红线：缺件必须阻断签收并建单', oldSay: '我们会一起核对订单', newSay: '新版交付话术：逐项核验无异议后再签收' },
+      { id: 103, secMatch: '事件背景与环境', oldSub: '车友群里别人都收到', newSub: '新版现象描述：部分车辆未弹出升级提醒', oldRed: '凭社交平台截图', newRed: '新版OTA红线：严禁口头承诺具体推送日期', oldSay: '可以一起核对您的车型', newSay: '新版OTA话术：以车机系统更新页官方推送为准' }
+    ];
+    for (const lc of legacyCases) {
+      const res = await page.evaluate(c => {
+        edit(c.id);
+        const structSec = pages.find(b => b.label === c.secMatch);
+        const redSec = pages.find(b => isRedlineHeading(b.label));
+        const saySec = pages.find(b => isSayHeading(b.label));
+        const loadedAll = !!(structSec && redSec && saySec &&
+          readPlain(structSec.html).includes(c.oldSub) &&
+          readPlain(redSec.html).includes(c.oldRed) &&
+          readPlain(saySec.html).includes(c.oldSay));
+        if (structSec) structSec.html = `<p>${c.newSub}</p>`;
+        if (redSec) redSec.html = `<div data-type="feishu-callout" data-theme="danger" data-icon="⚠️"><p>${c.newRed}</p></div>`;
+        if (saySec) saySec.html = `<div data-type="feishu-callout" data-theme="speech" data-icon="💬"><p>${c.newSay}</p></div>`;
+        view.data.blocks = pages;
+        mountUnifiedEditor(0, false);
+        const saved = getDraft();
+        const orig = doc(c.id);
+        const updated = { ...orig, ...saved, status: '已发布' };
+        db.docs = [updated, ...db.docs.filter(x => x.id !== c.id)];
+        dirty = false;
+        save();
+        readDoc(c.id);
+        const art = document.querySelector('.article');
+        const txt = art?.innerText || '';
+        const occ = s => txt.split(s).length - 1;
+        return {
+          loadedAll,
+          hasLegacyTrio: !!art.querySelector('.article-trio'),
+          hasNewSub: occ(c.newSub) === 1,
+          hasNewRed: occ(c.newRed) === 1,
+          hasNewSay: occ(c.newSay) === 1,
+          noOldSub: !txt.includes(c.oldSub),
+          noOldRed: !txt.includes(c.oldRed),
+          noOldSay: !txt.includes(c.oldSay),
+          redSynced: (doc(c.id).redline || '').includes(c.newRed),
+          saySynced: (doc(c.id).say || '').includes(c.newSay),
+          keptTitle: txt.includes(orig.title),
+          keptAnswer: occ(orig.answer) === 1,
+          overflow1440: document.documentElement.scrollWidth - window.innerWidth
+        };
+      }, lc);
+      assert(
+        res.loadedAll && !res.hasLegacyTrio && res.hasNewSub && res.hasNewRed && res.hasNewSay &&
+        res.noOldSub && res.noOldRed && res.noOldSay && res.redSynced && res.saySynced &&
+        res.keptTitle && res.keptAnswer && res.overflow1440 <= 0,
+        `存量知识 KB-${lc.id} 编辑保存与详情页 1:1 校验失败（${JSON.stringify(res)}）`
+      );
+    }
+
+    // 3. 导入仅预览文档对齐校验（仅元信息 + 摘要卡如有 + 原件预览，无孤儿高亮块）
+    const impAlign = await page.evaluate(() => {
+      const impDoc = {
+        ...structuredClone(doc(101)),
+        id: db.next++,
+        title: '导入仅预览对齐验证文档',
+        contentMode: 'import',
+        importInfo: { kind: 'pdf', name: '门店交车规范.pdf', pagesCount: 2 },
+        importLead: '重点关注第 2 页验车要求。',
+        answer: '本导入文档仅展示原件预览与摘要。',
+        redline: '',
+        say: '',
+        tplData: { batch: '旧字段不应被额外渲染' },
+        blocks: [
+          freshPage('<p>第 1 页：交车前车辆清洁检查。</p>', '第 1 页'),
+          freshPage('<p>第 2 页：随车资料当面核验签收。</p>', '第 2 页')
+        ],
+        released: null
+      };
+      db.docs.unshift(impDoc);
+      readDoc(impDoc.id);
+      const art = document.querySelector('.article');
+      const txt = art?.innerText || '';
+      return {
+        summaryCnt: art.querySelectorAll('.doc-summary-card').length,
+        hasLead: !!art.querySelector('.imp-lead-read'),
+        hasPages: txt.includes('交车前车辆清洁检查') && txt.includes('随车资料当面核验签收'),
+        noLegacyTrio: !art.querySelector('.article-trio'),
+        noOrphanWarn: !art.querySelector('.warn'),
+        noLegacyTplData: !txt.includes('旧字段不应被额外渲染')
+      };
+    });
+    assert(impAlign.summaryCnt === 1 && impAlign.hasLead && impAlign.hasPages && impAlign.noLegacyTrio && impAlign.noOrphanWarn && impAlign.noLegacyTplData,
+      `导入仅预览文档对齐失败（${JSON.stringify(impAlign)}）`);
+
+    // 4. 390×844 移动端详情页零水平溢出校验（新建手工知识 + 存量 KB-101/KB-102/KB-103）
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const checkId of [newDocId, 101, 102, 103]) {
+      await page.evaluate(id => readDoc(id), checkId);
+      await page.waitForSelector('.article');
+      const mobOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert(mobOv <= 0, `390×844 移动端 KB-${checkId} 详情页水平溢出（+${mobOv}px）`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 还原快照
+    await page.evaluate(() => {
+      if (window.__docAlignBackup) {
+        db.docs = window.__docAlignBackup.docs;
+        db.review = window.__docAlignBackup.review;
+        db.next = window.__docAlignBackup.next;
+        delete window.__docAlignBackup;
+      }
+      dirty = false;
+      save();
+      nav('home');
+    });
+    pass('DOC-ALIGN', '知识详情页高亮块与新建/编辑页字段 1:1 拉齐（无重复/无孤儿/存量编辑不丢不残留/双视口零溢出）');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      if (window.__docAlignBackup) {
+        db.docs = window.__docAlignBackup.docs;
+        db.review = window.__docAlignBackup.review;
+        db.next = window.__docAlignBackup.next;
+        delete window.__docAlignBackup;
+      }
+      dirty = false;
+      nav('home');
+    }).catch(() => {});
+    fail('DOC-ALIGN', '知识详情页高亮块与新建/编辑页字段 1:1 拉齐（无重复/无孤儿/存量编辑不丢不残留/双视口零溢出）', e.message);
+  }
+
+  // STATS-VIEW: 学情与文章浏览统计体系（省/店/人三级下钻 + 文章阅读明细 + 阅读覆盖闭环）
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const sv0 = await page.evaluate(() => {
+      switchActor('hq'); closeModal(); dirty = false; splitPhone = false; document.body.classList.remove('split-open');
+      window.__statsViewBackup = {
+        viewLogs: structuredClone(db.viewLogs), signoffs: structuredClone(db.signoffs), signLogs: structuredClone(db.signLogs),
+        notices: structuredClone(db.notices), docs: structuredClone(db.docs), recent: structuredClone(db.recent),
+        stats: structuredClone(db.stats), enrollments: structuredClone(db.enrollments), projects: structuredClone(db.projects)
+      };
+      // 1) 省份字段补全 + cityToProvince 映射 + v7→v8 无损迁移兜底
+      const pmap = {
+        上海: cityToProvince('上海'), 北京: cityToProvince('北京'), 杭州: cityToProvince('杭州'), 宁波: cityToProvince('宁波'),
+        深圳: cityToProvince('深圳'), 广州: cityToProvince('广州'), 成都: cityToProvince('成都'), 西安: cityToProvince('西安'),
+        苏州: cityToProvince('苏州', '华东'), 南京: cityToProvince('南京'), 天津: cityToProvince('天津')
+      };
+      const peopleProvinceOk = people.every((p, i) => !!p[5] && p[5] === cityToProvince(p[3], p[4]));
+      const storesProvinceOk = storeCatalog().every(s => !!s.province && s.province === cityToProvince(s.city));
+      const storeCasesProvinceOk = (db.storeCases || []).every(c => !!c.province);
+      const migOld = structuredClone(db);
+      delete migOld.schemaVersion; delete migOld.viewLogs; delete migOld.orgProvinceMap;
+      migOld.storeCases.forEach(c => delete c.province); migOld.storeCoaching.forEach(c => delete c.province);
+      migOld.tasks = { services: ['v7-keep-service'] };
+      migOld.serviceLogs = [];
+      const bakKey = primaryKey + '.bak.v7', prevBak = localStorage.getItem(bakKey);
+      let mig = null;
+      try { mig = migrateWorkspace(migOld); } finally { if (prevBak !== null) localStorage.setItem(bakKey, prevBak); else localStorage.removeItem(bakKey); }
+      const migParts = { sv: mig.schemaVersion, arr: Array.isArray(mig.viewLogs), len: mig.viewLogs?.length, badCases: (mig.storeCases || []).filter(c => !c.province).map(c => c.id + ':' + c.city), badCoach: (mig.storeCoaching || []).filter(c => !c.province).map(c => c.id + ':' + c.city), org: mig.orgProvinceMap?.['上海静安体验店'], svc: !!(mig.serviceLogs || []).includes('v7-keep-service') };
+      const migOk = migParts.sv === 8 && migParts.arr && migParts.len === 0 && migParts.badCases.length === 0 && migParts.badCoach.length === 0 && migParts.org === '上海市' && migParts.svc;
+      // 种子台账口径：来源覆盖 5 类 + 零浏览 ≥1 篇 + 低覆盖(<50%) ≥2 篇
+      const seedLogs = (db.viewLogs || []).length;
+      const seedSources = [...new Set((db.viewLogs || []).map(l => l.source))].sort();
+      // 以 initial() 生成的种子台账判定零浏览 / 低覆盖，避免同一轮前置测试新建的文档干扰
+      const seedSnap = initial();
+      const keepLogs = db.viewLogs;
+      let covs = [];
+      db.viewLogs = seedSnap.viewLogs;
+      try {
+        covs = seedSnap.docs.filter(a => valid(a) && !['tech', 'support', 'joint'].includes(scopeOf(a))).map(a => {
+          const c = docReadCoverage(a, { actor: 'hq' });
+          return { id: a.id, total: c.total, read: c.readCount, rate: c.ratePct, views: c.views };
+        });
+      } finally { db.viewLogs = keepLogs; }
+      const zeroDocs = covs.filter(c => c.views === 0).map(c => c.id);
+      const lowDocs = covs.filter(c => c.views > 0 && c.total > 0 && c.rate < 50).map(c => c.id);
+      // 2) recordDocView：真实 readDoc 计数、同人同篇同日合并、render 重绘不重复累加、新记录落盘
+      switchActor('sales');
+      const person = db.person;
+      const logsOf = id => (db.viewLogs || []).filter(l => +l.person === +person && +l.docId === +id);
+      const beforeRow = statsPeopleRows({ actor: 'hq', range: 'all' }).find(r => r.idx === db.person);
+      const beforeOf101 = logsOf(101);
+      nav('lib'); readDoc(101, 'AI搜问');
+      const afterOpen = logsOf(101);
+      const s1 = afterOpen.reduce((s, l) => s + (+l.views || 0), 0), b0 = beforeOf101.reduce((s, l) => s + (+l.views || 0), 0);
+      render(true); render(true); render(true);
+      const s2 = logsOf(101).reduce((s, l) => s + (+l.views || 0), 0);
+      nav('home'); readDoc(101, '学习项目');
+      const s3 = logsOf(101).reduce((s, l) => s + (+l.views || 0), 0), recs3 = logsOf(101).length;
+      nav('lib'); readDoc(101);
+      const latest101 = logsOf(101)[0];
+      const afterRow = statsPeopleRows({ actor: 'hq', range: 'all' }).find(r => r.idx === db.person);
+      const open121Before = logsOf(121).length;
+      const rec121 = recordDocView(121, '首页推荐');
+      const rec121b = recordDocView(121, 'AI搜问');
+      const open121After = logsOf(121);
+      const persisted = (() => { try { const d = JSON.parse(localStorage.getItem(primaryKey) || '{}'); return (d.viewLogs || []).some(l => l.id === rec121.id); } catch { return false; } })();
+      // 3) 聚合一致性 + 时间范围联动 + CSV
+      const sum = (arr, k) => arr.reduce((s, x) => s + (+x[k] || 0), 0);
+      const peAll = statsPeopleRows({ actor: 'hq', range: 'all' }), stAll = statsStoreRows({ actor: 'hq', range: 'all' }), prAll = statsProvinceRows({ actor: 'hq', range: 'all' });
+      const pe7 = statsPeopleRows({ actor: 'hq', range: '7d' }), st7 = statsStoreRows({ actor: 'hq', range: '7d' }), pr7 = statsProvinceRows({ actor: 'hq', range: '7d' });
+      const pe30 = statsPeopleRows({ actor: 'hq', range: '30d' }), pr30 = statsProvinceRows({ actor: 'hq', range: '30d' });
+      const provinceFromStoreOk = prAll.every(p => {
+        const ss = stAll.filter(s => s.province === p.province);
+        return p.stores === ss.length && p.headcount === sum(ss, 'headcount') && p.readDocsSum === sum(ss, 'readDocsSum') && p.views === sum(ss, 'views') && p.signDone === sum(ss, 'signDone') && p.grad === sum(ss, 'grad');
+      });
+      const storeFromPersonOk = stAll.every(s => {
+        const pp = peAll.filter(r => r.store === s.store);
+        return s.headcount === pp.length && s.readDocsSum === sum(pp, 'readDocs') && s.views === sum(pp, 'views') && s.signDone === sum(pp, 'signDone') && s.grad === sum(pp, 'grad') && s.needTrain === pp.filter(r => r.needTrain).length;
+      });
+      const sumsOk = sum(prAll, 'headcount') === peAll.length && sum(stAll, 'headcount') === peAll.length && sum(prAll, 'readDocsSum') === sum(peAll, 'readDocs') && sum(stAll, 'readDocsSum') === sum(peAll, 'readDocs') && sum(prAll, 'views') === sum(peAll, 'views') && sum(stAll, 'views') === sum(peAll, 'views');
+      const rangeOk = sum(prAll, 'views') > sum(pr7, 'views') && sum(pr7, 'views') > 0 && sum(pr7, 'views') <= sum(pr30, 'views') && sum(pr30, 'views') <= sum(prAll, 'views') && pe7.some(r => r.lastAt) && pe7.every(r => !r.lastAt || r.lastAt.slice(0, 10) >= statsRangeCutoff('7d'));
+      // D2：buildStatsCsv 内置角色白名单守卫（仅 hq / manager / regional 可导出人员行），此处先切回总部再验 CSV 内容
+      switchActor('hq');
+      const csvRows = statsPeopleRows({ actor: 'hq', range: 'all' });
+      const csv = buildStatsCsv(csvRows);
+      const csvEsc = buildStatsCsv([{ ...csvRows[0], name: '陈,晓"测试' }]);
+      return {
+        pmap, peopleProvinceOk, storesProvinceOk, storeCasesProvinceOk, migOk, migParts,
+        seedLogs, seedSources, zeroDocs, lowDocs,
+        view: {
+          person, b0, s1, s2, s3, recsBefore: beforeOf101.length, recs3, latestSource: latest101?.source, latestVersion: latest101?.docVersion,
+          latestAt: latest101?.at || '', rowDeltaViews: afterRow.views - beforeRow.views, rowAfterDocs: afterRow.readDocs,
+          open121Before, rec121: rec121 && { ...rec121 }, rec121b: rec121b && { ...rec121b }, open121After: open121After.length, persisted
+        },
+        agg: { provinces: prAll.map(p => p.province), stores: stAll.map(s => s.store), head: peAll.length, provinceFromStoreOk, storeFromPersonOk, sumsOk, rangeOk, allViews: sum(prAll, 'views'), v7: sum(pr7, 'views'), v30: sum(pr30, 'views'), pe7Cnt: pe7.length, pe30Cnt: pe30.length },
+        csv: { bom: csv.charCodeAt(0) === 0xFEFF, head: csv.split('\n')[0], hasName: csv.includes('陈晓'), hasStore: csv.includes('上海静安体验店'), escOk: csvEsc.includes('"陈,晓""测试"') }
+      };
+    });
+    const pv = sv0;
+    assert(pv.peopleProvinceOk && pv.storesProvinceOk && pv.storeCasesProvinceOk, `省份字段补全失败（${JSON.stringify({ peopleProvinceOk: pv.peopleProvinceOk, storesProvinceOk: pv.storesProvinceOk, storeCasesProvinceOk: pv.storeCasesProvinceOk })}）`);
+    assert(pv.pmap['上海'] === '上海市' && pv.pmap['北京'] === '北京市' && pv.pmap['杭州'] === '浙江省' && pv.pmap['宁波'] === '浙江省' && pv.pmap['深圳'] === '广东省' && pv.pmap['广州'] === '广东省' && pv.pmap['成都'] === '四川省' && pv.pmap['西安'] === '陕西省' && pv.pmap['苏州'] === '江苏省' && pv.pmap['南京'] === '江苏省' && pv.pmap['天津'] === '天津市', `cityToProvince 映射错误（${JSON.stringify(pv.pmap)}）`);
+    assert(pv.migOk, `v7→v8 迁移应无损兜底 viewLogs / province / orgProvinceMap（${JSON.stringify(pv.migParts)}）`);
+    assert(pv.seedLogs >= 70 && pv.seedSources.length === 5, `种子 viewLogs 不足或来源渠道未覆盖 5 类（${pv.seedLogs} / ${JSON.stringify(pv.seedSources)}）`);
+    assert(pv.zeroDocs.length >= 1 && pv.zeroDocs.length <= 2 && pv.lowDocs.length >= 2, `零浏览 / 低覆盖文档数量不符合预期（zero=${JSON.stringify(pv.zeroDocs)}, low=${JSON.stringify(pv.lowDocs)}）`);
+    assert(pv.view.s1 === pv.view.b0 + 1, `readDoc 应使同人同篇阅读次数 +1（${JSON.stringify(pv.view)}）`);
+    assert(pv.view.s2 === pv.view.s1, `render 重绘不应重复累加（${JSON.stringify(pv.view)}）`);
+    assert(pv.view.s3 === pv.view.s2 + 1 && pv.view.recs3 === pv.view.recsBefore, `同人同篇同日应合并为 1 条并累加 views（${JSON.stringify(pv.view)}）`);
+    assert(pv.view.latestSource === '知识中心' && pv.view.rowDeltaViews === 3 && pv.view.rowAfterDocs >= 12, `阅读来源 / 统计聚合未联动（${JSON.stringify(pv.view)}）`);
+    assert(pv.view.open121Before === 0 && pv.view.open121After === 1 && pv.view.rec121 && pv.view.rec121.views === 1 && pv.view.rec121b.views === 2 && pv.view.rec121b.source === 'AI搜问' && pv.view.rec121b.docVersion && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(pv.view.rec121.at) && pv.view.persisted, `新留痕创建 / 合并 / 落盘失败（${JSON.stringify(pv.view)}）`);
+    assert(pv.agg.head === 10 && pv.agg.provinceFromStoreOk && pv.agg.storeFromPersonOk && pv.agg.sumsOk, `省=店=人聚合一致性失败（${JSON.stringify(pv.agg)}）`);
+    assert(pv.agg.rangeOk, `7d/30d/all 时间范围联动失败（${JSON.stringify(pv.agg)}）`);
+    assert(pv.csv.bom && pv.csv.head.includes('姓名') && pv.csv.head.includes('省份') && pv.csv.head.includes('文章阅读篇数') && pv.csv.hasName && pv.csv.hasStore && pv.csv.escOk, `buildStatsCsv BOM / 表头 / 转义校验失败（${JSON.stringify(pv.csv)}）`);
+
+    // ===== stats 4 Tab UI：切换 / 省→店→人下钻 / 面包屑回退 / 列头排序 / CSV =====
+    await page.evaluate(() => { switchActor('hq'); nav('stats'); });
+    await page.waitForSelector('.stat-tab-bar');
+    const tabLabels = await page.locator('.stat-tab-bar [data-a="statSub"]').allTextContents();
+    assert(JSON.stringify(tabLabels) === JSON.stringify(['按省份', '按门店', '按人员', '项目效果走势']), `stats 应收口为 4 个 Tab（actual=${JSON.stringify(tabLabels)}）`);
+    const provHead = await page.locator('.stat-table thead').innerText();
+    assert(['省份（所属大区）', '门店数', '在岗人数', '必签完成率', '项目结业率', '考核均分', '演练达标率', '人均文章阅读篇数', '待补训人数'].every(t => provHead.includes(t)), `按省份表头缺失（${provHead}）`);
+    assert(await page.locator('.stat-table tbody tr.stat-row').count() === 4, '按省份表应展示 4 个省份');
+    // 省 → 店下钻
+    await page.locator('.stat-table tr.stat-row[data-v="浙江省"]').click();
+    await page.waitForTimeout(80);
+    const drill1 = await page.evaluate(() => ({ sub: view.statSub, prov: view.statProvince, crumb: document.querySelector('.stat-crumb')?.innerText || '', rows: [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v), hasCoachBtn: document.querySelectorAll('.stat-coach-btn').length }));
+    assert(drill1.sub === 'store' && drill1.prov === '浙江省' && drill1.crumb.includes('全国') && drill1.crumb.includes('浙江省') && drill1.rows.length === 1 && drill1.rows[0] === '杭州滨江交付中心', `省区下钻门店失败（${JSON.stringify(drill1)}）`);
+    assert(await page.locator('[data-a="statCrumb"][data-v="root"]').count() === 1, '面包屑应提供一键回退全国');
+    await page.locator('[data-a="statCrumb"][data-v="root"]').click();
+    await page.waitForTimeout(80);
+    assert(await page.locator('.stat-table tbody tr.stat-row').count() === 7, '面包屑回退全国后门店红黑榜应恢复 7 家门店/中心');
+    // 店 → 人下钻
+    await page.locator('.stat-table tr.stat-row[data-v="上海静安体验店"]').click();
+    await page.waitForTimeout(80);
+    const drill2 = await page.evaluate(() => ({ sub: view.statSub, prov: view.statProvince, store: view.statStore, crumb: document.querySelector('.stat-crumb')?.innerText || '', names: [...document.querySelectorAll('.stat-table .person-chip')].map(b => b.textContent), head: document.querySelector('.stat-table thead')?.innerText || '' }));
+    assert(drill2.sub === 'people' && drill2.prov === '上海市' && drill2.store === '上海静安体验店' && drill2.crumb.includes('全国') && drill2.crumb.includes('上海市') && drill2.crumb.includes('上海静安体验店') && JSON.stringify(drill2.names.slice().sort()) === JSON.stringify(['陈晓', '宋晨', '陆远'].sort()), `门店下钻人员失败（${JSON.stringify(drill2)}）`);
+    assert(['姓名 / 岗位', '省 · 店', '岗位就绪度', '必签完成（已签/应签）', '参训项目（结业/参训）', '考核均分', '文章阅读（篇数/次）', '待补训', '最近活跃时间'].every(t => drill2.head.includes(t)), `按人员表头缺失（${drill2.head}）`);
+    // 逐级回退：省份面包屑 → 上海市 6 人；全国 → 10 人
+    await page.locator('[data-a="statCrumb"][data-v="province"]').click();
+    await page.waitForTimeout(80);
+    const afterProvCrumb = await page.evaluate(() => ({ store: view.statStore, rows: document.querySelectorAll('.stat-table tr.stat-person-row').length }));
+    assert(afterProvCrumb.store === '' && afterProvCrumb.rows === 6, `点击省份面包屑应回退至上海市 6 人（${JSON.stringify(afterProvCrumb)}）`);
+    await page.locator('[data-a="statCrumb"][data-v="root"]').click();
+    await page.waitForTimeout(80);
+    assert(await page.locator('.stat-table tr.stat-person-row').count() === 10, '点击全国面包屑应回退至全员 10 人');
+    // 列头排序：按省份在岗人数正 / 倒序切换
+    await page.locator('.stat-tab-bar [data-a="statSub"][data-v="province"]').click();
+    await page.waitForTimeout(80);
+    const sortBtn = page.locator('.stat-table [data-a="statSort"][data-v="province:headcount"]');
+    await sortBtn.click();
+    await page.waitForTimeout(60);
+    const ascOrder = await page.evaluate(() => ({ dir: view.statSort?.dir, arrow: document.querySelector('.stat-table [data-a="statSort"][data-v="province:headcount"]')?.innerText, vals: [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => +r.children[2].innerText) }));
+    await page.locator('.stat-table [data-a="statSort"][data-v="province:headcount"]').click();
+    await page.waitForTimeout(60);
+    const descOrder = await page.evaluate(() => ({ dir: view.statSort?.dir, arrow: document.querySelector('.stat-table [data-a="statSort"][data-v="province:headcount"]')?.innerText, vals: [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => +r.children[2].innerText) }));
+    assert(ascOrder.dir === 1 && ascOrder.arrow.includes('↑') && ascOrder.vals[0] <= ascOrder.vals[ascOrder.vals.length - 1] && descOrder.dir === -1 && descOrder.arrow.includes('↓') && descOrder.vals[0] >= descOrder.vals[descOrder.vals.length - 1], `列头排序正 / 倒序切换失败（${JSON.stringify({ ascOrder, descOrder })}）`);
+    // 时间范围下拉联动 & 导出 CSV
+    await page.selectOption('.stat-range-bar [data-k="statRange"]', '7d');
+    await page.waitForTimeout(80);
+    const range7Ctrl = await page.evaluate(() => ({ range: view.statRange, note: document.querySelector('.stat-range-bar')?.innerText || '', vals: [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => +r.children[7].innerText.replace(/[^\d.]/g, '')) }));
+    assert(range7Ctrl.range === '7d' && /近 7 天/.test(range7Ctrl.note) && /基准日/.test(range7Ctrl.note), `时间范围口径标注缺失（${JSON.stringify(range7Ctrl)}）`);
+    await page.evaluate(() => { view.statRange = 'all'; render(true); });
+    // 按人员 CSV 导出按钮存在且导出函数返回带 BOM 的真实 CSV
+    await page.locator('.stat-tab-bar [data-a="statSub"][data-v="people"]').click();
+    await page.waitForTimeout(80);
+    assert(await page.locator('[data-a="exportStatsCsv"]').count() === 1, '按人员 Tab 应提供一键导出 CSV');
+    const csvExport = await page.evaluate(() => { const c = exportStatsCsv(); return { bom: c.charCodeAt(0) === 0xFEFF, len: c.length, hasName: c.includes('陈晓') }; });
+    assert(csvExport.bom && csvExport.len > 100 && csvExport.hasName, `exportStatsCsv 导出内容异常（${JSON.stringify(csvExport)}）`);
+    // 雷达仍渲染（U04 兼容） & openPersonModal 文章浏览记录 + 点击跳原文
+    assert(await page.locator('.radar-box svg polygon').count() >= 5, '按人员 Tab 应保留 5 维双圈能力雷达');
+    await page.locator('[data-a="openPerson"][data-v="0"]').first().click();
+    await page.waitForSelector('.modal .person-read-history');
+    const personModal = await page.evaluate(() => ({
+      rows: document.querySelectorAll('.person-read-table tbody tr').length,
+      title: document.querySelector('.modal h3')?.innerText || '',
+      firstDoc: document.querySelector('.person-read-table [data-a="openPersonDoc"]')?.dataset.v || '',
+      txt: document.querySelector('.person-read-history')?.innerText || ''
+    }));
+    assert(personModal.rows >= 5 && personModal.firstDoc && /文章浏览记录/.test(personModal.txt) && /KB-/.test(personModal.txt) && /次/.test(personModal.txt), `个人档案文章浏览记录分区缺失（${JSON.stringify(personModal)}）`);
+    const firstPersonDocId = await page.evaluate(() => +document.querySelector('.person-read-table [data-a="openPersonDoc"]').dataset.v);
+    await page.locator('.person-read-table [data-a="openPersonDoc"]').first().click();
+    await page.waitForSelector('.article');
+    const afterPersonDoc = await page.evaluate(id => ({
+      p: view.p, id: view.id, modal: !!document.querySelector('.modal'),
+      hqLog: (db.viewLogs || []).filter(l => +l.person === 10 && +l.docId === +id).reduce((s, l) => s + (+l.views || 0), 0)
+    }), firstPersonDocId);
+    assert(afterPersonDoc.p === 'detail' && afterPersonDoc.id === firstPersonDocId && !afterPersonDoc.modal && afterPersonDoc.hqLog >= 1, `个人档案文章记录应关闭弹窗并直达原文且实时留痕（${JSON.stringify(afterPersonDoc)}）`);
+
+    // ===== 5 类角色隔离（hq / regional / manager / tech / sales） =====
+    const roleIso = await page.evaluate(() => {
+      const out = {};
+      const staffNames = people.slice(0, 10).map(p => p[0]);
+      // hq
+      switchActor('hq'); nav('stats');
+      out.hq = { tabs: [...document.querySelectorAll('.stat-tab-bar [data-a="statSub"]')].map(b => b.textContent), provinces: [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v) };
+      // regional：仅华东
+      switchActor('regional'); nav('stats');
+      const regProv = [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v);
+      const regProvOpts = [...document.querySelectorAll('[data-k="statProvince"] option')].map(o => o.value).filter(Boolean);
+      switchActor('regional'); nav('stats', { statSub: 'store' });
+      const regStoreNames = [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v);
+      switchActor('regional'); nav('stats', { statSub: 'people' });
+      const regNames = [...document.querySelectorAll('.stat-table .person-chip')].map(b => b.textContent);
+      const regCsv = buildStatsCsv(statsViewModel().peopleRows);
+      const regScope = docReadSummary(119, { actor: 'regional' });
+      out.regional = { tabs: [...document.querySelectorAll('.stat-tab-bar [data-a="statSub"]')].map(b => b.textContent), regProv, regProvOpts, regStoreNames, regNames, regCsv, regAud: regScope.audience.map(i => people[i][0]), regInRegion: regNames.every(n => ['陈晓', '林悦', '周航', '许工', '宋晨', '陆远', '方舟'].includes(n)) };
+      // manager：默认直落按人员并锁定本店
+      switchActor('manager'); nav('stats');
+      const mgrStoreOpts = [...document.querySelectorAll('[data-k="statStore"] option')].map(o => o.value);
+      out.manager = {
+        tabs: [...document.querySelectorAll('.stat-tab-bar [data-a="statSub"]')].map(b => b.textContent),
+        tabCount: document.querySelectorAll('.stat-tab-bar [data-a="statSub"]').length,
+        sub: statsResolveSub(view.statSub, 'manager'),
+        names: [...document.querySelectorAll('.stat-table .person-chip')].map(b => b.textContent),
+        storeOpts: mgrStoreOpts,
+        hasExport: !!document.querySelector('[data-a="exportStatsCsv"]'),
+        csv: buildStatsCsv(statsViewModel().peopleRows),
+        canOther: guardAction('openPerson', 3), canOwn: guardAction('openPerson', 0),
+        aud: docReadSummary(119, { actor: 'manager' }).audience.map(i => people[i][0])
+      };
+      // tech / support：仅省 / 店聚合，无个人明细
+      switchActor('tech'); nav('stats');
+      const techMain = document.querySelector('main')?.innerText || '';
+      out.tech = { tabs: [...document.querySelectorAll('.stat-tab-bar [data-a="statSub"]')].map(b => b.textContent), leaked: staffNames.filter(n => techMain.includes(n)), hasPersonBtn: !!document.querySelector('[data-a="openPerson"]'), hasExport: !!document.querySelector('[data-a="exportStatsCsv"]'), openPersonGuard: guardAction('openPerson', 0), writeGuard: guardAction('signoffDocUnread', 105), resolvePeople: statsResolveSub('people', 'tech') };
+      openPersonModal(0);
+      out.tech.modalBlocked = !document.querySelector('.modal');
+      closeModal();
+      switchActor('support'); nav('stats');
+      const supMain = document.querySelector('main')?.innerText || '';
+      out.support = { tabs: [...document.querySelectorAll('.stat-tab-bar [data-a="statSub"]')].map(b => b.textContent), leaked: staffNames.filter(n => supMain.includes(n)), writeGuard: guardAction('remindDocUnread', 105) };
+      // sales（L4）：不可进后台 stats；learn 仅本人最近阅读
+      switchActor('sales'); nav('stats');
+      out.sales = { blockedP: view.p };
+      nav('learn');
+      const card = document.querySelector('.learn-recent-card');
+      const cardTitles = [...document.querySelectorAll('.learn-recent-item .learn-recent-title')].map(x => x.textContent);
+      const ownRows = personReadHistoryRows(db.person).slice(0, 5).map(r => doc(r.docId)?.title || ('KB-' + r.docId));
+      const ownAll = (db.viewLogs || []).filter(l => +l.person === +db.person);
+      const otherPersonLogs = (db.viewLogs || []).filter(l => +l.person !== +db.person);
+      out.sales.learn = {
+        hasCard: !!card && (card.querySelector('h3')?.innerText || '').includes('我最近阅读的知识'),
+        cardTitles, ownTitles: ownRows,
+        onlyOwn: ownAll.length > 0 && cardTitles.every(t => ownRows.includes(t)) && cardTitles.length <= 5 && !cardTitles.some(t => otherPersonLogs.some(l => { const d = doc(l.docId); return d && d.title === t && !ownAll.some(o => +o.docId === +l.docId); }))
+      };
+      switchActor('manager'); nav('learn');
+      out.sales.mgrLearnTitles = [...document.querySelectorAll('.learn-recent-item .learn-recent-title')].map(x => x.textContent);
+      out.sales.mgrOwnTitles = personReadHistoryRows(db.person).slice(0, 5).map(r => doc(r.docId)?.title || ('KB-' + r.docId));
+      switchActor('hq');
+      return out;
+    });
+    assert(roleIso.hq.tabs.length === 4 && roleIso.hq.provinces.length === 4, `hq 应看全国 4 省与 4 Tab（${JSON.stringify(roleIso.hq)}）`);
+    assert(roleIso.regional.tabs.length === 4 && JSON.stringify(roleIso.regional.regProv.slice().sort()) === JSON.stringify(['上海市', '浙江省'].sort()) && roleIso.regional.regProvOpts.every(p => ['上海市', '浙江省'].includes(p)) && roleIso.regional.regInRegion && !roleIso.regional.regNames.includes('顾宁') && !roleIso.regional.regNames.includes('唐宁') && !roleIso.regional.regCsv.includes('顾宁') && !roleIso.regional.regCsv.includes('唐宁') && roleIso.regional.regAud.every(n => ['陈晓', '周航'].includes(n)), `regional 大区隔离失败（${JSON.stringify(roleIso.regional)}）`);
+    assert(roleIso.manager.tabs.length === 2 && JSON.stringify(roleIso.manager.tabs) === JSON.stringify(['按人员', '项目效果走势']) && roleIso.manager.sub === 'people' && JSON.stringify(roleIso.manager.names.slice().sort()) === JSON.stringify(['陈晓', '宋晨', '陆远'].sort()) && roleIso.manager.storeOpts.every(v => v === '' || v === '上海静安体验店') && roleIso.manager.hasExport && roleIso.manager.csv.includes('陈晓') && !roleIso.manager.csv.includes('顾宁') && !roleIso.manager.csv.includes('唐宁') && roleIso.manager.canOther === false && roleIso.manager.canOwn === true && roleIso.manager.aud.every(n => ['陈晓', '宋晨'].includes(n)), `manager 本店锁定隔离失败（${JSON.stringify(roleIso.manager)}）`);
+    assert(JSON.stringify(roleIso.tech.tabs) === JSON.stringify(['按省份', '按门店']) && roleIso.tech.leaked.length === 0 && !roleIso.tech.hasPersonBtn && !roleIso.tech.hasExport && roleIso.tech.openPersonGuard === false && roleIso.tech.writeGuard === false && roleIso.tech.modalBlocked && roleIso.tech.resolvePeople === 'province', `tech 公开聚合隔离失败（${JSON.stringify(roleIso.tech)}）`);
+    assert(JSON.stringify(roleIso.support.tabs) === JSON.stringify(['按省份', '按门店']) && roleIso.support.leaked.length === 0 && roleIso.support.writeGuard === false, `support 公开聚合隔离失败（${JSON.stringify(roleIso.support)}）`);
+    assert(roleIso.sales.blockedP === 'home' && roleIso.sales.learn.hasCard && roleIso.sales.learn.onlyOwn && JSON.stringify(roleIso.sales.mgrLearnTitles) === JSON.stringify(roleIso.sales.mgrOwnTitles), `L4 stats 拦截 / learn 本人最近阅读隔离失败（${JSON.stringify(roleIso.sales)}）`);
+
+    // ===== manage 阅读覆盖列 / 沉睡 & 低覆盖筛选 / 单篇 4 视图抽屉 / CSV / 必签催读闭环 =====
+    await page.evaluate(() => { switchActor('hq'); nav('manage'); });
+    await page.waitForSelector('.read-filter-bar');
+    const mgManage = await page.evaluate(() => ({ head: document.querySelector('.cms-table thead')?.innerText || '', chips: [...document.querySelectorAll('.read-filter-bar .chip')].map(c => c.textContent), hasWrap: !!document.querySelector('.table-wrap .cms-table'), coverageBtns: document.querySelectorAll('.read-cov-btn').length }));
+    assert(['阅读覆盖'].every(t => mgManage.head.includes(t)) && mgManage.hasWrap && mgManage.coverageBtns > 0, `manage 阅读覆盖列缺失（${JSON.stringify(mgManage)}）`);
+    assert(JSON.stringify(mgManage.chips) === JSON.stringify(['全部', '零浏览沉睡文档', '低覆盖(<50%)']), `阅读覆盖筛选芯片缺失（${JSON.stringify(mgManage.chips)}）`);
+    await page.locator('.read-filter-bar [data-a="mgReadFilter"][data-v="zero"]').click();
+    await page.waitForTimeout(80);
+    const zeroFilter = await page.evaluate(() => ({ rows: [...document.querySelectorAll('.cms-table tbody tr')].map(r => r.innerText), covTxt: [...document.querySelectorAll('.read-cov-cell')].map(c => c.innerText) }));
+    assert(zeroFilter.rows.length === 2 && zeroFilter.covTxt.every(t => t.includes('零浏览')) && zeroFilter.rows.some(t => t.includes('KB-107')) && zeroFilter.rows.some(t => t.includes('KB-121')), `零浏览沉睡文档筛选未真实命中（${JSON.stringify(zeroFilter)}）`);
+    await page.locator('.read-filter-bar [data-a="mgReadFilter"][data-v="low"]').click();
+    await page.waitForTimeout(80);
+    const lowFilter = await page.evaluate(() => ({ rows: [...document.querySelectorAll('.cms-table tbody tr')].map(r => r.innerText), covTxt: [...document.querySelectorAll('.read-cov-cell')].map(c => c.innerText) }));
+    assert(lowFilter.rows.length === 3 && lowFilter.covTxt.every(t => t.includes('低覆盖 <50%')) && ['KB-105', 'KB-119', 'KB-120'].every(id => lowFilter.rows.some(t => t.includes(id))), `低覆盖(<50%)筛选未真实命中（${JSON.stringify(lowFilter)}）`);
+    await page.locator('.read-filter-bar [data-a="mgReadFilter"][data-v="全部"]').click();
+    await page.waitForTimeout(80);
+    // 打开单篇阅读明细抽屉（KB-105）
+    await page.evaluate(() => openDocReadDrawer(105));
+    await page.waitForSelector('.modal .doc-read-kpis');
+    const drawer0 = await page.evaluate(() => ({
+      kpis: [...document.querySelectorAll('.doc-read-kpis section')].map(s => s.innerText.replace(/\n/g, ' ')),
+      src: document.querySelector('.doc-read-sources-card')?.innerText || '',
+      views: [...document.querySelectorAll('.doc-read-tabs-bar [data-a="docReadView"]')].map(b => b.textContent),
+      tableRows: document.querySelectorAll('.doc-read-table tbody tr').length,
+      inTableWrap: !!document.querySelector('.doc-read-view .table-wrap .doc-read-table'),
+      hasFilters: ['docReadProvince', 'docReadStore', 'docReadPos'].every(k => !!document.querySelector(`.modal [data-k="${k}"]`)) && !!document.querySelector('.modal form[data-f="docReadSearch"]'),
+      hasExport: !!document.querySelector('.modal [data-a="exportDocReadCsv"]')
+    }));
+    assert(drawer0.kpis[0].includes('应覆盖人数 4') && drawer0.kpis[1].includes('已读人数 1') && drawer0.kpis[2].includes('25%') && drawer0.kpis[3].includes('累计浏览次 1'), `阅读明细 KPI 口径异常（${JSON.stringify(drawer0.kpis)}）`);
+    assert(['AI搜问', '知识中心', '定向必签', '学习项目', '首页推荐'].every(s => drawer0.src.includes(s)) && drawer0.views.length === 4 && drawer0.tableRows >= 2 && drawer0.inTableWrap && drawer0.hasFilters && drawer0.hasExport, `阅读明细抽屉结构 / 筛选 / 来源分布缺失（${JSON.stringify(drawer0)}）`);
+    // 4 视图切换 + 省/店/岗位筛选联动
+    await page.locator('.modal [data-a="docReadView"][data-v="store"]').click();
+    await page.waitForTimeout(50);
+    const drStore = await page.evaluate(() => ({ rows: document.querySelectorAll('.doc-read-table tbody tr').length, txt: document.querySelector('.doc-read-view')?.innerText || '' }));
+    assert(drStore.rows >= 2 && drStore.txt.includes('上海静安体验店') && drStore.txt.includes('北京朝阳合生汇店'), `抽屉按门店汇总视图异常（${JSON.stringify(drStore)}）`);
+    await page.locator('.modal [data-a="docReadView"][data-v="read"]').click();
+    await page.waitForTimeout(50);
+    const drRead = await page.evaluate(() => document.querySelector('.doc-read-view')?.innerText || '');
+    assert(drRead.includes('宋晨') && drRead.includes('知识中心'), `抽屉已读人员明细异常（${drRead}）`);
+    await page.locator('.modal [data-a="docReadView"][data-v="unread"]').click();
+    await page.waitForTimeout(50);
+    const drUnread = await page.evaluate(() => ({ txt: document.querySelector('.doc-read-view')?.innerText || '', rows: document.querySelectorAll('.doc-read-table tbody tr').length, hasSign: !!document.querySelector('.modal [data-a="signoffDocUnread"]'), hasRemind: !!document.querySelector('.modal [data-a="remindDocUnread"]') }));
+    assert(drUnread.rows === 3 && ['陈晓', '周航', '顾宁'].every(n => drUnread.txt.includes(n)) && drUnread.hasSign && drUnread.hasRemind, `抽屉未读人员名单 / 闭环按钮异常（${JSON.stringify(drUnread)}）`);
+    // 筛选：省份=北京市 → 未读仅顾宁且 KPI 应覆盖 1 人；再重置全部
+    await page.selectOption('.modal [data-k="docReadProvince"]', '北京市');
+    await page.waitForTimeout(80);
+    const drFiltered = await page.evaluate(() => ({ kpi0: document.querySelector('.doc-read-kpis section')?.innerText.replace(/\n/g, ' '), rows: document.querySelectorAll('.doc-read-table tbody tr').length, txt: document.querySelector('.doc-read-view')?.innerText || '' }));
+    assert(drFiltered.kpi0.includes('应覆盖人数 1') && drFiltered.rows === 1 && drFiltered.txt.includes('顾宁') && !drFiltered.txt.includes('陈晓'), `抽屉省份筛选联动失败（${JSON.stringify(drFiltered)}）`);
+    await page.selectOption('.modal [data-k="docReadProvince"]', '全部');
+    await page.waitForTimeout(80);
+    // 抽屉 CSV（省 / 未读）BOM + 转义
+    const docCsv = await page.evaluate(() => {
+      const s = docReadSummary(105);
+      const c1 = buildDocReadCsv('province', s), c2 = buildDocReadCsv('unread', s), c3 = buildDocReadCsv('store', s), c4 = buildDocReadCsv('read', s);
+      const esc = buildDocReadCsv('unread', { unreadRows: [{ name: '陈,晓"测试', pos: '零售顾问', province: '上海市', region: '华东', store: '上海静安体验店', city: '上海', lastActive: '' }] });
+      const exported = exportDocReadCsv(105);
+      return { b1: c1.charCodeAt(0) === 0xFEFF, b2: c2.charCodeAt(0) === 0xFEFF, h1: c1.split('\n')[0], h2: c2.split('\n')[0], hasProv: c1.includes('上海市') && c1.includes('北京市') && c1.includes('33%'), hasUnread: c2.includes('陈晓') && c2.includes('未读'), hasStore: c3.includes('上海静安体验店'), hasRead: c4.includes('宋晨'), escOk: esc.includes('"陈,晓""测试"'), exportedBom: exported.charCodeAt(0) === 0xFEFF };
+    });
+    assert(docCsv.b1 && docCsv.b2 && docCsv.h1.includes('省份') && docCsv.h2.includes('姓名') && docCsv.hasProv && docCsv.hasUnread && docCsv.hasStore && docCsv.hasRead && docCsv.escOk && docCsv.exportedBom, `buildDocReadCsv / 导出 CSV 校验失败（${JSON.stringify(docCsv)}）`);
+    // 闭环动作：对未读人员发起定向必签（真实写入 + 防重复）→ 催读提醒（真实写入 + 防重复）
+    const beforeAct = await page.evaluate(() => ({ signoffs: db.signoffs.length, notices: db.notices.length, logs: db.signLogs.length }));
+    await page.locator('.modal [data-a="signoffDocUnread"]').click();
+    await page.waitForTimeout(100);
+    const afterSign1 = await page.evaluate(() => {
+      const sg = db.signoffs[0];
+      return {
+        len: db.signoffs.length, sg: sg && { id: sg.id, kbId: sg.kbId, personIds: sg.personIds, positions: sg.positions, title: sg.title, due: sg.due, source: sg.source },
+        targets: sg ? signProgress(sg).targets.map(t => t.name) : [],
+        notices: db.notices.filter(n => n.kind === 'doc_signoff' && n.signId === sg?.id).map(n => n.recipient).sort(),
+        msg: document.querySelector('.doc-read-result')?.innerText || ''
+      };
+    });
+    assert(afterSign1.len === beforeAct.signoffs + 1 && afterSign1.sg && afterSign1.sg.kbId === 105 && JSON.stringify(afterSign1.sg.personIds) === JSON.stringify([0, 2, 3]) && afterSign1.sg.positions.includes('零售顾问') && JSON.stringify(afterSign1.targets.slice().sort()) === JSON.stringify(['陈晓', '周航', '顾宁'].sort()) && JSON.stringify(afterSign1.notices) === JSON.stringify([0, 2, 3]) && afterSign1.msg.includes('3 位未读人员') && afterSign1.msg.includes('已签跳过 0 人') && afterSign1.msg.includes('已发跳过 0 人'), `未读人员定向必签写入异常（${JSON.stringify(afterSign1)}）`);
+    await page.locator('.modal [data-a="signoffDocUnread"]').click();
+    await page.waitForTimeout(100);
+    const afterSign2 = await page.evaluate(() => ({ len: db.signoffs.length, msg: document.querySelector('.doc-read-result')?.innerText || '', notices: db.notices.filter(n => n.kind === 'doc_signoff').length }));
+    assert(afterSign2.len === afterSign1.len && afterSign2.msg.includes('已签 0 人') && afterSign2.msg.includes('已发待签 3 人') && afterSign2.notices === 3, `定向必签防重复创建失败（${JSON.stringify(afterSign2)}）`);
+    await page.locator('.modal [data-a="remindDocUnread"]').click();
+    await page.waitForTimeout(100);
+    const afterRem1 = await page.evaluate(() => ({ n: db.notices.filter(n => n.kind === 'doc_remind' && +n.docId === 105).map(n => n.recipient).sort(), msg: document.querySelector('.doc-read-result')?.innerText || '' }));
+    assert(JSON.stringify(afterRem1.n) === JSON.stringify([0, 2, 3]) && afterRem1.msg.includes('3 位未读人员') && afterRem1.msg.includes('已发跳过 0 人'), `催读提醒写入异常（${JSON.stringify(afterRem1)}）`);
+    await page.locator('.modal [data-a="remindDocUnread"]').click();
+    await page.waitForTimeout(100);
+    const afterRem2 = await page.evaluate(() => ({ n: db.notices.filter(n => n.kind === 'doc_remind' && +n.docId === 105).length, msg: document.querySelector('.doc-read-result')?.innerText || '' }));
+    assert(afterRem2.n === 3 && afterRem2.msg.includes('已向 0 位') && afterRem2.msg.includes('今日已发跳过 3 人'), `催读提醒防重复发送失败（${JSON.stringify(afterRem2)}）`);
+    // 目标人员必签页与消息中心可见 + 已签后跳过已签计数
+    const visibleForTarget = await page.evaluate(() => {
+      closeModal(); switchActor('sales'); nav('mySignoff');
+      const signTxt = document.querySelector('main')?.innerText || '';
+      const pendingHas = myPendingSignoffs().some(s => s.kbId === 105 && s.personIds?.includes(db.person));
+      nav('inbox');
+      const inboxTxt = document.querySelector('main')?.innerText || '';
+      const sg = db.signoffs.find(s => s.kbId === 105);
+      openSignRead(sg.id); const canConfirm = !!document.querySelector('[data-a="confirmSign"]'); closeModal();
+      confirmSign(sg.id);
+      const signed = db.signLogs.some(l => l.signId === sg.id && +l.person === db.person);
+      return { pendingHas, signTxtHas: signTxt.includes('定向必签'), inboxHas: inboxTxt.includes('催读提醒'), canConfirm, signed };
+    });
+    assert(visibleForTarget.pendingHas && visibleForTarget.signTxtHas && visibleForTarget.inboxHas && visibleForTarget.canConfirm && visibleForTarget.signed, `未读催办结果在必签 / 消息侧不可见或无法签收（${JSON.stringify(visibleForTarget)}）`);
+    const afterSignedSkip = await page.evaluate(() => {
+      switchActor('hq'); openDocReadDrawer(105);
+      view.docReadView = 'unread'; refreshDocReadDrawer();
+      const before = db.signoffs.length;
+      const res = signoffDocUnread(105);
+      return { res, before, after: db.signoffs.length, msg: view.docReadMsg?.text || '' };
+    });
+    assert(afterSignedSkip.res.created === 0 && afterSignedSkip.res.skippedSigned === 1 && afterSignedSkip.res.skippedSent === 2 && afterSignedSkip.after === afterSignedSkip.before && afterSignedSkip.msg.includes('已签 1 人') && afterSignedSkip.msg.includes('已发待签 2 人'), `已签 / 已发跳过提示不精准（${JSON.stringify(afterSignedSkip)}）`);
+    await page.evaluate(() => closeModal());
+
+    // ===== 多视口：1440×900 / 1280×800+手机分屏 / 390×844 零溢出 & 弹窗不裁切 =====
+    const vpChecks = [];
+    const measureStatsViewport = async (vw, vh, split) => {
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.evaluate(s => { closeModal(); dirty = false; splitPhone = !!s; switchActor('hq'); nav('stats'); render(); window.scrollTo(0, 0); }, split);
+      await page.waitForTimeout(100);
+      for (const tab of ['province', 'store', 'people', 'effect']) {
+        await page.evaluate(t => { view.statSub = t; render(true); window.scrollTo(0, 0); }, tab);
+        await page.waitForTimeout(60);
+        const g = await page.evaluate(() => ({ ov: document.documentElement.scrollWidth - window.innerWidth, mainOv: Math.max(0, (document.querySelector('main')?.scrollWidth || 0) - (document.querySelector('main')?.clientWidth || 0)), wrapOk: !document.querySelector('.stat-table') || !!document.querySelector('.table-wrap .stat-table') }));
+        vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} stats:${tab}`, ov: g.ov, mainOv: g.mainOv });
+        assert(g.ov <= 0 && g.mainOv <= 0 && g.wrapOk, `${vw}x${vh}${split ? '+split' : ''} stats ${tab} 存在水平溢出或未包裹 .table-wrap（${JSON.stringify(g)}）`);
+      }
+      // openPersonModal 不裁切 & 不溢出
+      await page.evaluate(() => { view.statSub = 'people'; render(true); openPersonModal(0); });
+      await page.waitForSelector('.modal .person-read-history');
+      const pm = await page.evaluate(() => {
+        const m = document.querySelector('.modal'), mb = document.querySelector('.modal-body'), r = m.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: window.innerWidth, vh: window.innerHeight, ov: document.documentElement.scrollWidth - window.innerWidth, bodyOv: mb.scrollWidth - mb.clientWidth, hasHist: !!document.querySelector('.person-read-history') };
+      });
+      vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} personModal`, ov: pm.ov + pm.bodyOv, left: Math.round(pm.left), right: Math.round(pm.right) });
+      assert(pm.ov <= 0 && pm.bodyOv <= 1 && pm.hasHist && pm.left >= -1 && pm.right <= pm.vw + 1 && pm.top >= -1 && pm.bottom <= pm.vh + 1, `${vw}x${vh}${split ? '+split' : ''} 个人能力档案弹窗被裁切或溢出（${JSON.stringify(pm)}）`);
+      // manage 列表 & 阅读明细抽屉
+      await page.evaluate(() => { closeModal(); nav('manage'); window.scrollTo(0, 0); });
+      await page.waitForSelector('.read-cov-btn');
+      const mg = await page.evaluate(() => ({ ov: document.documentElement.scrollWidth - window.innerWidth, wrapOk: !!document.querySelector('.table-wrap .cms-table'), covCol: (document.querySelector('.cms-table thead')?.innerText || '').includes('阅读覆盖') }));
+      vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} manage`, ov: mg.ov });
+      assert(mg.ov <= 0 && mg.wrapOk && mg.covCol, `${vw}x${vh}${split ? '+split' : ''} manage 列表溢出或缺少阅读覆盖列（${JSON.stringify(mg)}）`);
+      await page.evaluate(() => openDocReadDrawer(105));
+      await page.waitForSelector('.modal .doc-read-kpis');
+      for (const dv of ['province', 'store', 'read', 'unread']) {
+        await page.locator(`.modal [data-a="docReadView"][data-v="${dv}"]`).click();
+        await page.waitForTimeout(50);
+        const d = await page.evaluate(() => {
+          const m = document.querySelector('.modal'), mb = document.querySelector('.modal-body'), r = m.getBoundingClientRect();
+          return { ov: document.documentElement.scrollWidth - window.innerWidth, bodyOv: mb.scrollWidth - mb.clientWidth, left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: window.innerWidth, vh: window.innerHeight, wrapOk: !document.querySelector('.doc-read-table') || !!document.querySelector('.table-wrap .doc-read-table') };
+        });
+        vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} drawer:${dv}`, ov: d.ov + Math.max(0, d.bodyOv), right: Math.round(d.right) });
+        assert(d.ov <= 0 && d.bodyOv <= 1 && d.left >= -1 && d.right <= d.vw + 1 && d.top >= -1 && d.bottom <= d.vh + 1 && d.wrapOk, `${vw}x${vh}${split ? '+split' : ''} 阅读明细抽屉 ${dv} 被裁切或溢出（${JSON.stringify(d)}）`);
+      }
+      // learn 最近阅读卡
+      await page.evaluate(() => { closeModal(); switchActor('sales'); nav('learn'); window.scrollTo(0, 0); });
+      await page.waitForSelector('.learn-recent-card');
+      const lr = await page.evaluate(() => ({ ov: document.documentElement.scrollWidth - window.innerWidth, hasCard: !!document.querySelector('.learn-recent-card'), items: document.querySelectorAll('.learn-recent-item').length }));
+      vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} learn`, ov: lr.ov });
+      assert(lr.ov <= 0 && lr.hasCard && lr.items >= 1, `${vw}x${vh}${split ? '+split' : ''} learn 最近阅读卡溢出或缺失（${JSON.stringify(lr)}）`);
+      await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); window.scrollTo(0, 0); });
+    };
+    await measureStatsViewport(1440, 900, false);
+    await measureStatsViewport(1280, 800, true);
+    await measureStatsViewport(390, 844, false);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // ===== 盲审缺陷回归（D1–D6 / O4 / O6） =====
+    // D1: tech / support 不可越权打开阅读明细抽屉、切换视图或导出；内容管理覆盖率仅纯文本（O5）
+    const d1 = await page.evaluate(() => {
+      const out = {};
+      for (const role of ['tech', 'support']) {
+        closeModal();
+        switchActor(role);
+        const guardDrawer = guardAction('openDocReadDrawer', 105);
+        const guardView = guardAction('docReadView', 'unread');
+        const guardCsv = guardAction('exportDocReadCsv', 105);
+        view.docReadDocId = 0;
+        openDocReadDrawer(105);
+        const drawerBlocked = !document.querySelector('.modal');
+        const csvOut = buildDocReadCsv('unread', docReadSummary(105));
+        const csvBlocked = csvOut.charCodeAt(0) === 0xFEFF && csvOut.split('\n').length === 1 && !csvOut.includes('陈晓') && !csvOut.includes('周航') && !csvOut.includes('顾宁');
+        nav('manage');
+        const drawerBtns = document.querySelectorAll('[data-a="openDocReadDrawer"]').length;
+        const plainCov = document.querySelectorAll('.read-cov-cell .read-cov-plain').length;
+        out[role] = { guardDrawer, guardView, guardCsv, drawerBlocked, csvBlocked, drawerBtns, plainCov };
+      }
+      switchActor('hq'); nav('home'); closeModal();
+      return out;
+    });
+    assert(d1.tech.guardDrawer === false && d1.tech.guardView === false && d1.tech.guardCsv === false && d1.tech.drawerBlocked && d1.tech.csvBlocked && d1.tech.drawerBtns === 0 && d1.tech.plainCov > 0, `D1 tech 阅读明细越权防护失败（${JSON.stringify(d1)}）`);
+    assert(d1.support.guardDrawer === false && d1.support.guardView === false && d1.support.guardCsv === false && d1.support.drawerBlocked && d1.support.csvBlocked && d1.support.drawerBtns === 0 && d1.support.plainCov > 0, `D1 support 阅读明细越权防护失败（${JSON.stringify(d1)}）`);
+
+    // D2: tech / support 拿不到人员明细且 CSV 仅 BOM + 表头；regional / manager 伪造越权范围参数被钳制（O1）
+    const d2 = await page.evaluate(() => {
+      const out = {};
+      for (const role of ['tech', 'support']) {
+        switchActor(role);
+        const vm = statsViewModel();
+        const fullRows = statsPeopleRows({ actor: 'hq', range: 'all' });
+        const csvDirect = buildStatsCsv(fullRows);
+        const firstLine = csvDirect.split('\n')[0].replace(/^\uFEFF/, '');
+        out[role] = {
+          peopleRows: vm.peopleRows.length, allPeople: vm.allPeople.length,
+          provinceRows: vm.provinceRows.length, storeRows: vm.storeRows.length,
+          csvLines: csvDirect.split('\n').length, bom: csvDirect.charCodeAt(0) === 0xFEFF,
+          csvHeaderOk: firstLine.includes('姓名') && firstLine.includes('省份') && firstLine.includes('文章阅读篇数'),
+          csvHasPerson: ['陈晓', '周航', '顾宁', '宋晨'].some(n => csvDirect.includes(n)),
+          exportGuard: guardAction('exportStatsCsv', 0)
+        };
+      }
+      switchActor('regional');
+      const regRows = statsPeopleRows({ actor: 'regional', regionalScope: '全国' });
+      const regVm = statsViewModel({ actor: 'regional', regionalScope: '全国' });
+      const regStores = statsStoreRows({ actor: 'regional', regionalScope: '全国' });
+      out.regionalClamp = {
+        rows: regRows.map(r => r.name), allEast: regRows.length > 0 && regRows.every(r => r.region === '华东'),
+        noOut: !regRows.some(r => ['顾宁', '唐宁', '林清'].includes(r.name)),
+        vmAllEast: regVm.peopleRows.length > 0 && regVm.peopleRows.every(r => r.region === '华东'),
+        vmProv: regVm.provinceRows.map(p => p.province).sort(),
+        storeAllEast: regStores.length > 0 && regStores.every(s => s.region === '华东')
+      };
+      switchActor('manager');
+      const mgrRows = statsPeopleRows({ actor: 'manager', managerStore: '北京朝阳合生汇店' });
+      const mgrVm = statsViewModel({ actor: 'manager', managerStore: '北京朝阳合生汇店' });
+      out.managerClamp = {
+        rows: mgrRows.map(r => r.name), allOwn: mgrRows.length > 0 && mgrRows.every(r => r.store === managerStore()),
+        vmAllOwn: mgrVm.peopleRows.length > 0 && mgrVm.peopleRows.every(r => r.store === managerStore()),
+        noOut: !mgrRows.some(r => ['顾宁', '唐宁'].includes(r.name))
+      };
+      switchActor('hq'); nav('home');
+      return out;
+    });
+    for (const role of ['tech', 'support']) {
+      const x = d2[role];
+      assert(x.peopleRows === 0 && x.allPeople === 0 && x.provinceRows >= 1 && x.storeRows >= 1 && x.csvLines === 1 && x.bom && x.csvHeaderOk && !x.csvHasPerson && x.exportGuard === false, `D2 ${role} 人员明细越权导出防护失败（${JSON.stringify(x)}）`);
+    }
+    assert(d2.regionalClamp.allEast && d2.regionalClamp.noOut && d2.regionalClamp.vmAllEast && JSON.stringify(d2.regionalClamp.vmProv) === JSON.stringify(['上海市', '浙江省'].sort()) && d2.regionalClamp.storeAllEast, `D2 regional 伪造 regionalScope 越权钳制失败（${JSON.stringify(d2.regionalClamp)}）`);
+    assert(d2.managerClamp.allOwn && d2.managerClamp.vmAllOwn && d2.managerClamp.noOut, `D2 manager 伪造 managerStore 越权钳制失败（${JSON.stringify(d2.managerClamp)}）`);
+
+    // D3: 大区→省份级联（华北大区 + 浙江省残留自动复位、无 0 行假死表、面包屑 / KPI 显示大区名）
+    const d3a = await page.evaluate(() => {
+      switchActor('hq');
+      nav('stats', { statSub: 'store' });
+      view.statRegion = '华北大区';
+      view.statProvince = '浙江省';
+      view.statStore = '上海静安体验店';
+      render(true);
+      const vm = statsViewModel();
+      const out = {
+        provinces: vm.provinces.slice(),
+        rows: vm.storeRows.map(s => s.store),
+        effRegion: vm.filters.region, effProvince: vm.filters.province, effStore: vm.filters.store,
+        crumbRoot: document.querySelector('.stat-crumb > div')?.innerText || '',
+        kpi: document.querySelector('.kpis')?.innerText || '',
+        tableRows: document.querySelectorAll('.stat-table tbody tr.stat-row').length
+      };
+      view.statRegion = ''; view.statProvince = ''; view.statStore = '';
+      render(true);
+      return out;
+    });
+    assert(JSON.stringify(d3a.provinces) === JSON.stringify(['北京市']) && d3a.rows.length > 0 && d3a.effRegion === '华北' && d3a.effProvince === '' && d3a.effStore === '' && d3a.crumbRoot.includes('华北大区') && !d3a.crumbRoot.includes('全国') && d3a.kpi.includes('华北大区') && d3a.tableRows > 0, `D3 大区→省份级联 / 越界复位失败（${JSON.stringify(d3a)}）`);
+    await page.evaluate(() => { switchActor('hq'); nav('stats', { statSub: 'store' }); view.statProvince = '浙江省'; view.statStore = '杭州滨江交付中心'; render(true); });
+    await page.selectOption('.stat-filters [data-k="statRegion"]', '华北');
+    await page.waitForTimeout(80);
+    const d3b = await page.evaluate(() => ({
+      region: view.statRegion, province: view.statProvince, store: view.statStore,
+      rows: [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v),
+      provOpts: [...document.querySelectorAll('.stat-filters [data-k="statProvince"] option')].map(o => o.value).filter(Boolean)
+    }));
+    assert(d3b.region === '华北' && d3b.province === '' && d3b.store === '' && d3b.rows.length > 0 && d3b.provOpts.includes('北京市') && !d3b.provOpts.includes('浙江省'), `D3 切换大区未清空省份 / 门店残留（${JSON.stringify(d3b)}）`);
+    await page.evaluate(() => { view.statRegion = ''; view.statProvince = ''; view.statStore = ''; switchActor('hq'); nav('home'); });
+
+    // D4: sales 在「我的学习」点击「我最近阅读的知识」首项 → 来源记「学习项目」且当日 views 精确 +1 合并
+    await page.evaluate(() => { switchActor('sales'); nav('learn'); window.scrollTo(0, 0); });
+    await page.waitForSelector('.learn-recent-card .learn-recent-item[data-a="readDocSrc"]');
+    const d4Before = await page.evaluate(() => {
+      const btn = document.querySelector('.learn-recent-card .learn-recent-item[data-a="readDocSrc"]');
+      const docId = +String(btn.dataset.v).split('|')[0];
+      const day = today();
+      const cur = (db.viewLogs || []).filter(l => +l.person === +db.person && +l.docId === +docId && String(l.at || '').slice(0, 10) === day);
+      return { docId, dataV: btn.dataset.v, beforeSum: cur.reduce((s, l) => s + (+l.views || 0), 0), beforeRecs: cur.length, person: db.person };
+    });
+    await page.locator('.learn-recent-card .learn-recent-item[data-a="readDocSrc"]').first().click();
+    await page.waitForSelector('.article');
+    const d4After = await page.evaluate(b => {
+      const day = today();
+      const cur = (db.viewLogs || []).filter(l => +l.person === +b.person && +l.docId === +b.docId && String(l.at || '').slice(0, 10) === day);
+      const sum = cur.reduce((s, l) => s + (+l.views || 0), 0);
+      return { sum, delta: sum - b.beforeSum, recs: cur.length, recDelta: cur.length - b.beforeRecs, source: cur[0]?.source, viewP: view.p, viewId: view.id };
+    }, d4Before);
+    assert(d4Before.dataV.endsWith('|学习项目') && d4Before.dataV.split('|')[0] === String(d4Before.docId) && d4After.delta === 1 && d4After.source === '学习项目' && d4After.recDelta === 0 && d4After.viewP === 'detail' && d4After.viewId === d4Before.docId, `D4 学习页最近阅读来源 / 计数异常（${JSON.stringify({ before: d4Before, after: d4After })}）`);
+
+    // D5: manager / regional 在「我的学习」仅可切换本店 / 本大区学员；learnRecentReadsHtml 拒绝渲染范围外人员阅读明细；越界当前学员安全回退
+    const d5 = await page.evaluate(() => {
+      const out = {};
+      switchActor('manager'); nav('learn');
+      const mgrOpts = [...document.querySelectorAll('select[data-k="person"] option')].map(o => ({ v: o.value, t: o.textContent }));
+      const mgrOutHtml = learnRecentReadsHtml(3);
+      const mgrSelfHtml = learnRecentReadsHtml(0);
+      out.manager = {
+        optCount: mgrOpts.length, opts: mgrOpts.map(o => o.t),
+        hasOutside: mgrOpts.some(o => /顾宁|唐宁|林清/.test(o.t)),
+        allOwnStore: mgrOpts.length > 0 && mgrOpts.every(o => people[+o.v]?.[2] === managerStore()),
+        outHtmlEmpty: mgrOutHtml === '', outHtmlHasName: mgrOutHtml.includes('顾宁'),
+        selfHtmlOk: mgrSelfHtml.includes('learn-recent-card') && mgrSelfHtml.includes('learn-recent-item')
+      };
+      switchActor('regional'); nav('learn');
+      const regOpts = [...document.querySelectorAll('select[data-k="person"] option')].map(o => ({ v: o.value, t: o.textContent }));
+      const regOutHtml = learnRecentReadsHtml(3);
+      out.regional = {
+        optCount: regOpts.length, opts: regOpts.map(o => o.t),
+        hasOutside: regOpts.some(o => /顾宁|唐宁|林清|总部演示账号/.test(o.t)),
+        allInRegion: regOpts.length > 0 && regOpts.every(o => learnerInRegion(+o.v)),
+        outHtmlEmpty: regOutHtml === '', outHtmlHasName: regOutHtml.includes('顾宁')
+      };
+      switchActor('hq'); nav('learn');
+      const hqOpts = [...document.querySelectorAll('select[data-k="person"] option')].map(o => o.textContent);
+      out.hq = { optCount: hqOpts.length, hasAll: hqOpts.some(t => t.includes('顾宁')) && hqOpts.some(t => t.includes('唐宁')) && hqOpts.some(t => t.includes('林清')) };
+      // 越界当前学员安全回退：manager 时若 db.person 为他店人员，进入我的学习应自动回退至本店默认学员
+      switchActor('manager');
+      const savedPerson = db.person;
+      db.person = 3;
+      nav('learn');
+      out.fallback = { person: db.person, inStore: people[db.person]?.[2] === managerStore(), hasCard: !!document.querySelector('.learn-recent-card') };
+      db.person = savedPerson; save();
+      switchActor('hq'); nav('home');
+      return out;
+    });
+    assert(d5.manager.optCount === 3 && d5.manager.allOwnStore && !d5.manager.hasOutside && d5.manager.outHtmlEmpty && !d5.manager.outHtmlHasName && d5.manager.selfHtmlOk, `D5 manager 学员范围隔离失败（${JSON.stringify(d5.manager)}）`);
+    assert(d5.regional.optCount >= 1 && d5.regional.allInRegion && !d5.regional.hasOutside && d5.regional.outHtmlEmpty && !d5.regional.outHtmlHasName, `D5 regional 学员范围隔离失败（${JSON.stringify(d5.regional)}）`);
+    assert(d5.hq.optCount === 12 && d5.hq.hasAll, `D5 hq 学员切换候选异常（${JSON.stringify(d5.hq)}）`);
+    assert(d5.fallback.person === 6 && d5.fallback.inStore && d5.fallback.hasCard, `D5 manager 越界当前学员未安全回退（${JSON.stringify(d5.fallback)}）`);
+
+    // R1: 数据视角 regScope × 大区级联：setRegionScope 清空残留 statRegion/Province/Store；regScope 与 statRegion 冲突时越界 fRegion 自动复位为「全部大区」，绝不出现 0 家空表
+    await page.evaluate(() => { switchActor('hq'); nav('stats', { statSub: 'store' }); view.statRegion = '华北'; render(true); });
+    const r1Pre = await page.evaluate(() => ({ rows: [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v), region: view.statRegion }));
+    await page.evaluate(() => { handle('setRegionScope', '华东'); });
+    const r1a = await page.evaluate(() => {
+      const vm = statsViewModel();
+      return {
+        regScope: view.regScope, statRegion: view.statRegion, statProvince: view.statProvince, statStore: view.statStore,
+        storeRows: vm.storeRows.map(s => s.store), filters: vm.filters,
+        label: statsScopeLabel(vm.actor, vm),
+        crumbRoot: document.querySelector('.stat-crumb > div')?.innerText || ''
+      };
+    });
+    assert(r1Pre.rows.length === 2 && r1Pre.region === '华北', `R1 前置：华北筛选应命中 2 家门店（${JSON.stringify(r1Pre)}）`);
+    assert(r1a.regScope === '华东' && r1a.statRegion === '' && r1a.statProvince === '' && r1a.statStore === '' && r1a.storeRows.length > 0 && r1a.storeRows.every(s => ['上海静安体验店', '上海浦东服务中心', '杭州滨江交付中心', '华东技术支持中心'].includes(s)) && r1a.filters.region === '全部大区' && r1a.label === '华东大区' && r1a.crumbRoot.includes('华东大区'), `R1 setRegionScope 未清空残留或门店为空（${JSON.stringify(r1a)}）`);
+    const r1b = await page.evaluate(() => {
+      view.regScope = '华东'; view.statRegion = '华北'; view.statProvince = '北京市'; view.statStore = '北京朝阳合生汇店';
+      render(true);
+      const vm = statsViewModel();
+      const domRows = [...document.querySelectorAll('.stat-table tbody tr.stat-row')].map(r => r.dataset.v);
+      const sel = document.querySelector('.stat-filters [data-k="statRegion"]');
+      const selVal = sel ? sel.value : '';
+      const selOpts = sel ? [...sel.options].map(o => o.value) : [];
+      return {
+        storeRows: vm.storeRows.map(s => s.store), domRows, provinces: vm.provinces.slice(),
+        filters: vm.filters, label: statsScopeLabel(vm.actor, vm),
+        crumbRoot: document.querySelector('.stat-crumb > div')?.innerText || '',
+        kpi: document.querySelector('.kpis')?.innerText || '', selVal, selOpts
+      };
+    });
+    assert(r1b.storeRows.length > 0 && JSON.stringify(r1b.domRows) === JSON.stringify(r1b.storeRows) && r1b.storeRows.every(s => ['上海静安体验店', '上海浦东服务中心', '杭州滨江交付中心', '华东技术支持中心'].includes(s)) && r1b.filters.region === '全部大区' && r1b.filters.province === '' && r1b.filters.store === '' && JSON.stringify(r1b.provinces.slice().sort()) === JSON.stringify(['上海市', '浙江省'].sort()) && r1b.label === '华东大区' && r1b.crumbRoot.includes('华东大区') && r1b.kpi.includes('华东大区') && r1b.selVal === '全部大区' && r1b.selOpts.includes('华东') && !r1b.selOpts.includes('华北'), `R1 regScope 与 statRegion 冲突态未复位（${JSON.stringify(r1b)}）`);
+    await page.evaluate(() => { view.regScope = ''; view.statRegion = ''; view.statProvince = ''; view.statStore = ''; switchActor('hq'); nav('home'); });
+
+    // R2: learnRecentReadsHtml 去掉管理角色自豁免：manager / regional 强改 db.person=3 后直调 learnRecentReadsHtml(3) 与 learnRecentReadsHtml() 均返回空；合法范围仍正常
+    const r2 = await page.evaluate(() => {
+      const out = {};
+      switchActor('manager');
+      const savedMgr = db.person;
+      db.person = 3;
+      const mgrDirect = learnRecentReadsHtml(3), mgrDefault = learnRecentReadsHtml();
+      db.person = savedMgr; save();
+      out.manager = { directEmpty: mgrDirect === '', defaultEmpty: mgrDefault === '', directLen: mgrDirect.length, defaultLen: mgrDefault.length };
+      switchActor('regional');
+      const savedReg = db.person;
+      db.person = 3;
+      const regDirect = learnRecentReadsHtml(3), regDefault = learnRecentReadsHtml();
+      db.person = savedReg; save();
+      out.regional = { directEmpty: regDirect === '', defaultEmpty: regDefault === '', directLen: regDirect.length, defaultLen: regDefault.length };
+      switchActor('manager');
+      out.managerOwnOk = learnRecentReadsHtml().includes('learn-recent-card');
+      out.managerSameStoreOk = learnRecentReadsHtml(0).includes('learn-recent-card');
+      switchActor('regional');
+      out.regionalOwnOk = learnRecentReadsHtml().includes('learn-recent-card');
+      switchActor('hq'); nav('home');
+      return out;
+    });
+    assert(r2.manager.directEmpty && r2.manager.defaultEmpty && r2.regional.directEmpty && r2.regional.defaultEmpty && r2.managerOwnOk && r2.managerSameStoreOk && r2.regionalOwnOk, `R2 learnRecentReadsHtml 授权校验失败（${JSON.stringify(r2)}）`);
+
+    // O4: 非生效文档（模拟过期）覆盖率单元格纯文本 —、不可点，且阅读明细抽屉拒绝打开
+    const o4 = await page.evaluate(() => {
+      switchActor('hq'); nav('manage');
+      const a = doc(105);
+      const prevEnd = a.end;
+      a.end = '2020-01-01';
+      view.words = 'KB-105'; view.mgPg = 1;
+      render(true);
+      const row = [...document.querySelectorAll('.cms-table tbody tr')].find(tr => tr.innerText.includes('KB-105'));
+      const cell = row?.querySelector('.read-cov-cell');
+      const hasBtn = !!cell?.querySelector('[data-a="openDocReadDrawer"]');
+      const txt = cell?.innerText || '';
+      closeModal(); view.docReadDocId = 0;
+      openDocReadDrawer(105);
+      const drawerBlocked = !document.querySelector('.modal');
+      a.end = prevEnd; view.words = ''; view.mgPg = 1;
+      render(true);
+      return { hasBtn, txt, drawerBlocked };
+    });
+    assert(o4.hasBtn === false && o4.txt.includes('—') && o4.drawerBlocked, `O4 非生效文档覆盖率单元格应纯文本且抽屉不可打开（${JSON.stringify(o4)}）`);
+
+    // O6: 脏 docId 浏览记录兜底，严禁渲染 KB-NaN
+    const o6 = await page.evaluate(() => {
+      switchActor('hq');
+      const dirty = { id: 'VL-DIRTY', person: db.person, docId: 'bad-id', docVersion: '1.0', at: today() + ' 00:00', source: '知识中心', views: 1 };
+      db.viewLogs.unshift(dirty);
+      let html = '', lhtml = '';
+      try {
+        html = personReadHistoryHtml(db.person);
+        lhtml = learnRecentReadsHtml(db.person);
+      } finally {
+        db.viewLogs = db.viewLogs.filter(l => l !== dirty);
+      }
+      return { hasNaN: /KB-NaN/.test(html + lhtml), hasFallback: html.includes('KB-未编号') };
+    });
+    assert(!o6.hasNaN && o6.hasFallback, `O6 脏 docId 兜底失败（${JSON.stringify(o6)}）`);
+
+    // D6: 390×844 内容管理「更多新建」下拉浮层完整可见、不裁切、无水平溢出
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('manage'); window.scrollTo(0, 0); });
+    await page.waitForSelector('[data-a="toggleCreateDd"]');
+    await page.locator('[data-a="toggleCreateDd"]').click();
+    await page.waitForTimeout(100);
+    const d6 = await page.evaluate(() => {
+      const pop = document.querySelector('.create-dd-pop');
+      if (!pop) return { noPop: true };
+      const r = pop.getBoundingClientRect();
+      const items = [...pop.querySelectorAll('button')].map(b => {
+        const br = b.getBoundingClientRect();
+        const el = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+        return { txt: b.innerText.trim(), left: br.left, right: br.right, hitSelf: el === b || (el && b.contains(el)) };
+      });
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: window.innerWidth, vh: window.innerHeight, ov: document.documentElement.scrollWidth - window.innerWidth, items };
+    });
+    assert(d6 && !d6.noPop && d6.left >= 0 && d6.right <= d6.vw && d6.top >= 0 && d6.bottom <= d6.vh && d6.ov <= 0 && d6.items.length === 3 && d6.items.every(i => i.left >= 0 && i.right <= d6.vw && i.hitSelf && /导入文件|批量导入|快速录 QA/.test(i.txt)), `D6 390×844 更多新建下拉裁切 / 遮挡（${JSON.stringify(d6)}）`);
+    await page.evaluate(() => { view.createDdOpen = false; closeModal(); switchActor('hq'); nav('home'); window.scrollTo(0, 0); });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 还原快照
+    await page.evaluate(() => {
+      const b = window.__statsViewBackup;
+      if (b) {
+        db.viewLogs = b.viewLogs; db.signoffs = b.signoffs; db.signLogs = b.signLogs; db.notices = b.notices; db.docs = b.docs;
+        db.recent = b.recent; db.stats = b.stats; db.enrollments = b.enrollments; db.projects = b.projects;
+        delete window.__statsViewBackup;
+      }
+      splitPhone = false; document.body.classList.remove('split-open'); closeModal(); switchActor('hq'); nav('home');
+    });
+    pass('STATS-VIEW', '学情与文章浏览统计体系（省/店/人三级下钻 + 阅读明细抽屉 + 5 角色隔离 + 三视口零溢出）', `logs=${pv.seedLogs}, zero=${pv.zeroDocs.join('/')}, low=${pv.lowDocs.join('/')}, vp=${vpChecks.length}`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      const b = window.__statsViewBackup;
+      if (b) {
+        db.viewLogs = b.viewLogs; db.signoffs = b.signoffs; db.signLogs = b.signLogs; db.notices = b.notices; db.docs = b.docs;
+        db.recent = b.recent; db.stats = b.stats; db.enrollments = b.enrollments; db.projects = b.projects;
+        delete window.__statsViewBackup;
+      }
+      splitPhone = false; document.body.classList.remove('split-open'); closeModal(); switchActor('hq'); nav('home');
+    }).catch(() => {});
+    fail('STATS-VIEW', '学情与文章浏览统计体系（省/店/人三级下钻 + 文章阅读明细 + 阅读覆盖闭环）', e.message);
+  }
+
+  // CLASS-ASSIGN: 学习项目 · 报名任务：先报名后分班全流程完善（0班次建项 / 管理班次 / 预分班 / 批量分班 / 视图验收）
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const caErrBase = errors.length;
+    await page.evaluate(() => {
+      dirty = false; pfDraft = null; projExamState = null; closeModal(); switchActor('hq');
+      window.__classAssignBackup = structuredClone({
+        projects: db.projects, enrollments: db.enrollments, notices: db.notices,
+        projectTemplates: db.projectTemplates, tasks: db.tasks || [], revision: db.revision
+      });
+      view.enBatchSel = []; view.enBatchProj = '';
+    });
+
+    // 1. 0 班次建项（先收报名，后按人数建班）+ 文案修正 + 编辑回填不静默补默认班
+    await page.evaluate(() => { switchActor('hq'); openProjectForm(); });
+    await page.waitForSelector('.pf-tile');
+    const signupPos = await page.evaluate(() => {
+      const nodes = pfDraft.modules[0].nodes;
+      const ni = nodes.findIndex(n => n.k === 'signup');
+      pfDraft.openTile = [0, ni]; render(true);
+      return { mi: 0, ni };
+    });
+    await page.waitForSelector('[data-pf-node$="classPlanMode"]');
+    const defaultCopy = await page.locator('.pf-node-drawer').innerText();
+    assert(defaultCopy.includes('发布时同步开放班次与签到（不勾选则先收报名与审批，管理端可先建班与预分班，待一键开班后统一通知并开放签到）'), 'classPub 误导文案未修正');
+    await page.selectOption('[data-pf-node$="classPlanMode"]', 'after_signup');
+    await page.waitForTimeout(100);
+    const afterMode = await page.evaluate(() => {
+      const n = pfOfflineNode();
+      const cb = document.querySelector('.pf-node-drawer input[data-pf-node$="classPub"]');
+      return {
+        mode: n.classPlanMode, text: n.classesText, pub: n.classPub,
+        textareaCount: document.querySelectorAll('.pf-node-drawer textarea[data-pf-node$="classesText"]').length,
+        cb: cb ? { checked: cb.checked, disabled: cb.disabled } : null,
+        drawerTxt: document.querySelector('.pf-node-drawer')?.innerText || ''
+      };
+    });
+    assert(afterMode.mode === 'after_signup' && afterMode.text === '' && afterMode.pub === false && afterMode.textareaCount === 0 && afterMode.cb && afterMode.cb.checked === false && afterMode.cb.disabled === true,
+      `选择 after_signup 应隐藏/清空班次并自动取消勾选 classPub（${JSON.stringify(afterMode)}）`);
+    assert(afterMode.drawerTxt.includes('发布后学员即可报名、管理端先审批，收齐名单后在「报名审批与候补」台按实际人数新建班次并批量分班，最后一键开班通知学员。'), 'after_signup 引导说明文案缺失');
+    await page.fill('[name=pf_name]', 'CLASS-ASSIGN先报名后建班验证营');
+    await page.selectOption(`[data-pf-node="0:${signupPos.ni}:signup"]`, '报名制');
+    await page.waitForTimeout(80);
+    await page.evaluate(() => submitProjectForm());
+    await page.waitForTimeout(160);
+    const created = await page.evaluate(() => {
+      const p = db.projects.find(x => x.name === 'CLASS-ASSIGN先报名后建班验证营');
+      return p ? { id: p.id, classes: [...p.classes], classPub: p.classPub, hasOffline: p.hasOffline, classPlanMode: p.classPlanMode, classCaps: p.classCaps, nodeMode: p.nodeConfig?.classPlanMode, nodeCaps: p.nodeConfig?.classCaps, signup: p.signup, approver: p.approver } : null;
+    });
+    assert(created && Array.isArray(created.classes) && created.classes.length === 0 && created.classPub === false && created.hasOffline === true && created.classPlanMode === 'after_signup' && created.nodeMode === 'after_signup' && created.signup === '报名制' && JSON.stringify(created.classCaps) === '{}' && JSON.stringify(created.nodeCaps) === '{}',
+      `0 班次建项落盘应为 classes:[] / classPub:false / after_signup（${JSON.stringify(created)}）`);
+    const caPid = created.id;
+    await page.evaluate(id => openProjectForm({ editId: id }), caPid);
+    await page.waitForTimeout(100);
+    const editInit = await page.evaluate(() => { const n = pfOfflineNode(); return { mode: n.classPlanMode, text: n.classesText, pub: n.classPub }; });
+    assert(editInit.mode === 'after_signup' && editInit.text === '' && editInit.pub === false, `编辑回填应保持 after_signup 且 classesText===''（${JSON.stringify(editInit)}）`);
+    await page.evaluate(() => submitProjectForm());
+    await page.waitForTimeout(140);
+    const reSaved = await page.evaluate(id => { const p = db.projects.find(x => x.id === id); return { classes: [...p.classes], classPub: p.classPub }; }, caPid);
+    assert(Array.isArray(reSaved.classes) && reSaved.classes.length === 0 && reSaved.classPub === false, `编辑保存不得静默补回默认班次（${JSON.stringify(reSaved)}）`);
+
+    // 2. classPub:false && classes:[] 学员正常报名 + 管理员审批 + 双端文案
+    const enroll0 = await page.evaluate(id => {
+      switchActor('sales'); db.person = 0; save();
+      enrollProject(id);
+      const e = db.enrollments.find(x => x.projId === id && x.person === 0 && x.status !== '已取消');
+      return e ? { id: e.id, status: e.status } : null;
+    }, caPid);
+    assert(enroll0 && enroll0.status === '待审批', `0 班次且 classPub:false 时学员应可正常报名（${JSON.stringify(enroll0)}）`);
+    const caE0 = enroll0.id;
+    const approve0 = await page.evaluate(({ pid, eid }) => {
+      switchActor('hq');
+      const p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.id === eid);
+      enrollmentChange(eid, 'ok');
+      const status = e.status;
+      switchActor('sales'); db.person = 0; save();
+      const learnerTxt = learnerEnrollment(e, p);
+      switchActor('hq');
+      nav('projects', { sub: 'approve', prjFilter: pid });
+      const row = document.querySelector(`.approve-table tr[data-proj-id="${pid}"]`);
+      return { status, learnerTxt, rowTxt: row?.innerText || '', ov: document.querySelector('.cls-overview')?.innerText || '' };
+    }, { pid: caPid, eid: caE0 });
+    assert(approve0.status === '已通过', `管理员应可审批通过 0 班次项目报名（${approve0.status}）`);
+    assert(approve0.rowTxt.includes('已通过 · 待建班/分班'), `管理端未分班文案应为 已通过 · 待建班/分班（${approve0.rowTxt}）`);
+    assert(approve0.ov.includes('0 班次待建班') && approve0.ov.includes('管理班次'), `审批台概览条缺少 0 班次引导/管理班次入口（${approve0.ov}）`);
+    assert(approve0.learnerTxt.includes('已通过 · 待分班') && !approve0.learnerTxt.includes('signInProj'), `学员端 classPub:false 未分班文案/签到露出异常（${approve0.learnerTxt}）`);
+
+    // 3. 管理班次：新建 2+ 班次（含容量）、重命名迁移、容量拦截、删空班/拦截删非空班
+    await page.evaluate(pid => manageClassesModal(pid), caPid);
+    await page.waitForSelector('.modal .cls-manage');
+    const manage0Txt = await page.locator('.modal').innerText();
+    assert(manage0Txt.includes('0 班次待建班') && manage0Txt.includes('当前 0 班次'), '管理班次弹窗缺少 0 班次引导态');
+    for (const [name, cap] of [['华东 1 班', '2'], ['华北 1 班', '1'], ['备用班', '2'], ['空班待删', '']]) {
+      await page.fill('.modal form[data-f="classAdd"] input[name="name"]', name);
+      await page.fill('.modal form[data-f="classAdd"] input[name="cap"]', cap);
+      await page.click('.modal form[data-f="classAdd"] button.primary');
+      await page.waitForTimeout(120);
+    }
+    const classesAdded = await page.evaluate(pid => {
+      const p = db.projects.find(x => x.id === pid);
+      return { classes: [...p.classes], caps: { ...p.classCaps }, nodeCaps: { ...(p.nodeConfig?.classCaps || {}) } };
+    }, caPid);
+    assert(JSON.stringify(classesAdded.classes) === JSON.stringify(['华东 1 班', '华北 1 班', '备用班', '空班待删']) && classesAdded.caps['华东 1 班'] === 2 && classesAdded.caps['华北 1 班'] === 1 && classesAdded.caps['备用班'] === 2 && !('空班待删' in classesAdded.caps) && classesAdded.nodeCaps['华东 1 班'] === 2,
+      `管理班次新建/容量落盘异常（${JSON.stringify(classesAdded)}）`);
+    // 新增 2 名已通过学员，后续测试预分班 / 改名迁移 / 批量分班
+    await page.evaluate(pid => {
+      const mk = (id, person, name, pos, city) => ({ id, projId: pid, person, name, pos, city, status: '已通过', cls: '', signed: false, score: null, grad: false, at: today(), actions: [] });
+      db.enrollments.unshift(mk('EN-CA-LY', 1, '林悦', '零售顾问', '杭州'), mk('EN-CA-GN', 3, '顾宁', '零售顾问', '北京'), mk('EN-CA-ZZ', 8, '周舟', '零售顾问', '成都'));
+      save();
+    }, caPid);
+    const preAssign = await page.evaluate(({ pid, e0 }) => {
+      closeModal(); switchActor('hq');
+      const p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.id === e0);
+      const logB = (p.log || []).length, actB = (e.actions || []).length;
+      enrollmentChange(e0, 'assign', '华东 1 班');
+      const logD1 = (p.log || []).length - logB, actD1 = (e.actions || []).length - actB;
+      enrollmentChange('EN-CA-LY', 'assign', '华东 1 班');
+      const eLy = db.enrollments.find(x => x.id === 'EN-CA-LY'), eGu = db.enrollments.find(x => x.id === 'EN-CA-GN');
+      const logBeforeFull = (p.log || []).length;
+      enrollmentChange('EN-CA-GN', 'assign', '华东 1 班'); // cap2 已满
+      const fullAssign = { cls: eGu.cls, logKept: (p.log || []).length === logBeforeFull, toast: document.getElementById('toast')?.textContent || '' };
+      const e0n = db.enrollments.find(x => x.id === e0);
+      const allowAdminSign = enrollmentAllowed(e0n, p, 'adminSign');
+      const allowGrade = enrollmentAllowed(e0n, p, 'grade');
+      const signedB = e0n.signed, logAS = (p.log || []).length;
+      enrollmentChange(e0, 'adminSign');
+      const adminSignBlocked = !e0n.signed && (p.log || []).length === logAS;
+      e0n.signed = true;
+      const actG = (e0n.actions || []).length;
+      const allowGradeSigned = enrollmentAllowed(e0n, p, 'grade');
+      enrollmentChange(e0, 'grade', '90');
+      const gradeBlocked = e0n.score == null && (e0n.actions || []).length === actG;
+      e0n.signed = signedB; save();
+      switchActor('sales'); db.person = 0; save();
+      const allowSign = enrollmentAllowed(e0n, p, 'sign');
+      enrollmentChange(e0, 'sign');
+      const learnerSignBlocked = !e0n.signed;
+      switchActor('hq');
+      return { cls0: e0n.cls, clsLy: eLy.cls, logD1, actD1, fullAssign, allowAdminSign, allowGrade, adminSignBlocked, allowGradeSigned, gradeBlocked, allowSign, learnerSignBlocked };
+    }, { pid: caPid, e0: caE0 });
+    assert(preAssign.cls0 === '华东 1 班' && preAssign.clsLy === '华东 1 班' && preAssign.logD1 === 1 && preAssign.actD1 === 1, `classPub:false 下应允许预分班并仅记 1 条日志/动作（${JSON.stringify(preAssign)}）`);
+    assert(preAssign.fullAssign.cls === '' && preAssign.fullAssign.logKept && preAssign.fullAssign.toast.includes('已满'), `单班容量已满应拦截分班并提示已满（${JSON.stringify(preAssign.fullAssign)}）`);
+    assert(!preAssign.allowAdminSign && !preAssign.allowGrade && !preAssign.allowGradeSigned && !preAssign.allowSign && preAssign.adminSignBlocked && preAssign.gradeBlocked && preAssign.learnerSignBlocked, `未开班时 sign/adminSign/grade 必须全部拦截（${JSON.stringify(preAssign)}）`);
+    // 3b. 改名迁移班次 + classCaps + 报名记录
+    await page.evaluate(pid => manageClassesModal(pid), caPid);
+    await page.waitForSelector('.modal .cls-manage');
+    const rowOld = page.locator('.modal .cls-row').filter({ hasText: '华东 1 班' }).first();
+    await rowOld.locator('form[data-f="classRename"] input[name="name"]').fill('华东 A 班');
+    await rowOld.locator('form[data-f="classRename"] button').click();
+    await page.waitForTimeout(160);
+    const renamed = await page.evaluate(({ pid, e0 }) => {
+      const p = db.projects.find(x => x.id === pid);
+      const node = (p.nodeConfig?.modules || []).flatMap(m => m.nodes || []).find(n => n.k === 'signup');
+      return { classes: [...p.classes], caps: { ...p.classCaps }, cls0: db.enrollments.find(x => x.id === e0).cls, clsLy: db.enrollments.find(x => x.id === 'EN-CA-LY').cls, nodeTxt: node?.classesText || '', oldInCaps: Object.prototype.hasOwnProperty.call(p.classCaps, '华东 1 班') };
+    }, { pid: caPid, e0: caE0 });
+    assert(renamed.classes.includes('华东 A 班') && !renamed.classes.includes('华东 1 班') && renamed.caps['华东 A 班'] === 2 && !renamed.oldInCaps && renamed.cls0 === '华东 A 班' && renamed.clsLy === '华东 A 班' && renamed.nodeTxt.includes('华东 A 班'),
+      `班次改名应同步迁移报名记录与 classCaps（${JSON.stringify(renamed)}）`);
+    // 3c. 缩容低于已分人数拦截；合法改容量成功
+    const rowA = page.locator('.modal .cls-row').filter({ hasText: '华东 A 班' }).first();
+    await rowA.locator('form[data-f="classCapSave"] input[name="cap"]').fill('1');
+    await rowA.locator('form[data-f="classCapSave"] button').click();
+    await page.waitForTimeout(120);
+    const capBlock = await page.evaluate(pid => ({ cap: db.projects.find(x => x.id === pid).classCaps['华东 A 班'], toast: document.getElementById('toast')?.textContent || '' }), caPid);
+    assert(capBlock.cap === 2 && capBlock.toast.includes('当前已分 2 人，上限不可小于已分人数'), `缩容低于已分人数应拦截（${JSON.stringify(capBlock)}）`);
+    await page.locator('.modal .cls-row').filter({ hasText: '华东 A 班' }).first().locator('form[data-f="classCapSave"] input[name="cap"]').fill('3');
+    await page.locator('.modal .cls-row').filter({ hasText: '华东 A 班' }).first().locator('form[data-f="classCapSave"] button').click();
+    await page.waitForTimeout(140);
+    const capOk = await page.evaluate(pid => db.projects.find(x => x.id === pid).classCaps['华东 A 班'], caPid);
+    assert(capOk === 3, `合法修改单班容量失败（cap=${capOk}）`);
+    // 3d. 删除非空班拦截 + 删除空班成功 + 重名拦截
+    await page.locator(`.modal [data-a="classDel"][data-v="${caPid}|华东 A 班"]`).click();
+    await page.waitForTimeout(120);
+    const delBlock = await page.evaluate(pid => { const p = db.projects.find(x => x.id === pid); return { has: p.classes.includes('华东 A 班'), toast: document.getElementById('toast')?.textContent || '' }; }, caPid);
+    assert(delBlock.has && delBlock.toast.includes('该班已有 2 名学员，请先改派后再删除'), `删除非空班应拦截并提示（${JSON.stringify(delBlock)}）`);
+    await page.locator(`.modal [data-a="classDel"][data-v="${caPid}|空班待删"]`).click();
+    await page.waitForTimeout(140);
+    const delOk = await page.evaluate(pid => { const p = db.projects.find(x => x.id === pid); return { classes: [...p.classes], capHas: Object.prototype.hasOwnProperty.call(p.classCaps, '空班待删') }; }, caPid);
+    assert(!delOk.classes.includes('空班待删') && !delOk.capHas, `删除空班失败（${JSON.stringify(delOk)}）`);
+    await page.fill('.modal form[data-f="classAdd"] input[name="name"]', '备用班');
+    await page.click('.modal form[data-f="classAdd"] button.primary');
+    await page.waitForTimeout(100);
+    const dupToast = await page.evaluate(() => document.getElementById('toast')?.textContent || '');
+    assert(dupToast.includes('已存在'), `新建重名班次应拦截（${dupToast}）`);
+
+    // 4. 单人改派去重日志 + 满班改派拦截 + 已预分班双端文案（含非 HQ 提示）
+    const reassignTests = await page.evaluate(({ pid, e0 }) => {
+      closeModal(); switchActor('hq');
+      const p = db.projects.find(x => x.id === pid);
+      enrollmentChange('EN-CA-GN', 'assign', '华北 1 班'); // cap1 满
+      const e0n = db.enrollments.find(x => x.id === e0);
+      const logBefore = (p.log || []).length;
+      enrollmentChange(e0, 'reassign', '华北 1 班'); // 目标已满
+      const fullBlocked = e0n.cls === '华东 A 班' && (p.log || []).length === logBefore;
+      const logB = (p.log || []).length, actB = (e0n.actions || []).length;
+      enrollmentChange(e0, 'reassign', '备用班');
+      const logDelta = (p.log || []).length - logB, actDelta = (e0n.actions || []).length - actB;
+      const logCount = (p.log || []).filter(l => l.includes('将 陈晓 改派至班次「备用班」')).length;
+      return { cls: e0n.cls, fullBlocked, logDelta, actDelta, logCount, clsGn: db.enrollments.find(x => x.id === 'EN-CA-GN').cls };
+    }, { pid: caPid, e0: caE0 });
+    assert(reassignTests.clsGn === '华北 1 班' && reassignTests.fullBlocked && reassignTests.cls === '备用班' && reassignTests.logDelta === 1 && reassignTests.actDelta === 1 && reassignTests.logCount === 1,
+      `改派应仅写 1 条 p.log / 1 条 e.actions 且满班拦截（${JSON.stringify(reassignTests)}）`);
+    const wording = await page.evaluate(({ pid, e0 }) => {
+      switchActor('hq'); nav('projects', { sub: 'approve', prjFilter: pid });
+      const row0 = document.querySelector(`.approve-table tr[data-proj-id="${pid}"]`);
+      const rowAssigned = [...document.querySelectorAll('.approve-table tbody tr')].find(tr => tr.innerText.includes('陈晓'));
+      const rowUnassigned = [...document.querySelectorAll('.approve-table tbody tr')].find(tr => tr.innerText.includes('周舟'));
+      const p = db.projects.find(x => x.id === pid), e0n = db.enrollments.find(x => x.id === e0);
+      switchActor('sales'); db.person = 0; save();
+      const learnerAssigned = learnerEnrollment(e0n, p);
+      const learnerUnassigned = learnerEnrollment(db.enrollments.find(x => x.id === 'EN-CA-ZZ'), p);
+      switchActor('regional');
+      nav('projects', { sub: 'approve', prjFilter: pid });
+      const regTxt = document.querySelector('main')?.innerText || '';
+      const regOverview = document.querySelector('.cls-overview')?.innerText || '';
+      const regRow = [...document.querySelectorAll('.approve-table tbody tr')].find(tr => tr.innerText.includes('陈晓'))?.innerText || '';
+      switchActor('manager');
+      nav('projects', { sub: 'approve', prjFilter: pid });
+      const mgrRow = [...document.querySelectorAll('.approve-table tbody tr')].find(tr => tr.innerText.includes('陈晓'))?.innerText || '';
+      const mgrOv = document.querySelector('.cls-overview')?.innerText || '';
+      const mgrHasManage = !!document.querySelector('.cls-overview [data-a="manageClassesModal"]');
+      switchActor('hq');
+      return {
+        row0Txt: row0?.innerText || '',
+        assignedTxt: rowAssigned?.innerText || '',
+        unassignedTxt: rowUnassigned?.innerText || '',
+        learnerAssigned, learnerUnassigned,
+        regRow, regOverview, mgrRow, mgrOv, mgrHasManage
+      };
+    }, { pid: caPid, e0: caE0 });
+    assert(wording.assignedTxt.includes('已预分班（备用班）· 待开班'), `管理端已预分班文案缺失（${wording.assignedTxt}）`);
+    assert(wording.unassignedTxt.includes('已通过 · 待分班'), `管理端未分班文案（有班）应为 已通过 · 待分班（${wording.unassignedTxt}）`);
+    assert(wording.learnerAssigned.includes('已分班（备用班）· 待开班通知') && !wording.learnerAssigned.includes('signInProj'), `学员端已预分班文案/提前露签到异常（${wording.learnerAssigned}）`);
+    assert(wording.learnerUnassigned.includes('已通过 · 待分班'), `学员端未分班应显示 已通过 · 待分班（${wording.learnerUnassigned}）`);
+    assert(wording.regRow.includes('待总部开放班次与签到') && wording.regOverview.includes('待总部开放班次与签到'), `非 HQ 角色应提示 待总部开放班次与签到（${JSON.stringify({ regRow: wording.regRow, regOverview: wording.regOverview })}）`);
+    assert(wording.mgrRow.includes('待总部开放班次与签到') && wording.mgrOv.includes('班次与容量概览') && wording.mgrHasManage === false, `manager 应仅可看班次概览、不可出现管理入口（${JSON.stringify({ mgrRow: wording.mgrRow, mgrHasManage: wording.mgrHasManage })}）`);
+
+    // 5. 批量分班：模式 A 统一分班 + 超容拦截；模式 B 智能匹配 + 改派腾出名额 + 越区/无权限拦截
+    await page.evaluate(pid => {
+      const mk = (id, person, name, pos, city) => ({ id, projId: pid, person, name, pos, city, status: '已通过', cls: '', signed: false, score: null, grad: false, at: today(), actions: [] });
+      db.enrollments.unshift(mk('EN-CA-SH1', 0, '沈一', '零售顾问', '上海'), mk('EN-CA-SH2', 0, '沈二', '零售顾问', '上海'), mk('EN-CA-BJ1', 3, '北一', '零售顾问', '北京'), mk('EN-CA-HZ1', 1, '杭一', '零售顾问', '杭州'));
+      save(); switchActor('hq'); nav('projects', { sub: 'approve', prjFilter: pid });
+    }, caPid);
+    await page.waitForTimeout(100);
+    await page.locator('[data-ba-pick="EN-CA-SH1"]').check();
+    await page.locator('[data-ba-pick="EN-CA-SH2"]').check();
+    await page.waitForTimeout(100);
+    const batchBtnTxt = await page.locator('[data-a="batchAssignModal"]').innerText();
+    assert(batchBtnTxt.includes('批量分班 (已选 2 人)'), `批量分班按钮未显示已选人数（${batchBtnTxt}）`);
+    await page.click('[data-a="batchAssignModal"]');
+    await page.waitForSelector('.modal .ba-tabs');
+    await page.selectOption('[data-ba-target]', '华东 A 班');
+    await page.waitForTimeout(100);
+    const modeATxt = await page.locator('.modal').innerText();
+    assert(modeATxt.includes('当前已分 1 / 上限 3 · 本次将分入 2 人 · 剩余 0'), `模式 A 容量预估文案异常（${modeATxt.slice(0, 300)}）`);
+    assert(!(await page.locator('form[data-f="batchAssignSubmit"] button[type="submit"]').isDisabled()), '模式 A 容量足够时提交按钮应可用');
+    await page.click('form[data-f="batchAssignSubmit"] button[type="submit"]');
+    await page.waitForTimeout(180);
+    const modeAResult = await page.evaluate(({ pid }) => {
+      const p = db.projects.find(x => x.id === pid);
+      const sh1 = db.enrollments.find(x => x.id === 'EN-CA-SH1'), sh2 = db.enrollments.find(x => x.id === 'EN-CA-SH2');
+      const logs = (p.log || []).filter(l => l.includes('沈一') || l.includes('沈二'));
+      return { c1: sh1.cls, c2: sh2.cls, a1: (sh1.actions || []).map(a => a.action), a2: (sh2.actions || []).map(a => a.action), logs: logs.length, logOneEach: logs.filter(l => l.includes('沈一')).length === 1 && logs.filter(l => l.includes('沈二')).length === 1, count: classAssignedCount(p, '华东 A 班') };
+    }, { pid: caPid });
+    assert(modeAResult.c1 === '华东 A 班' && modeAResult.c2 === '华东 A 班' && modeAResult.a1.includes('assign') && modeAResult.a2.includes('assign') && modeAResult.logs === 2 && modeAResult.logOneEach && modeAResult.count === 3,
+      `模式 A 批量分班结果异常（${JSON.stringify(modeAResult)}）`);
+    // 模式 A 超容量拦截（华东 A 班现 3/3 已满）
+    await page.locator('[data-ba-pick="EN-CA-BJ1"]').check();
+    await page.locator('[data-ba-pick="EN-CA-HZ1"]').check();
+    await page.waitForTimeout(100);
+    await page.click('[data-a="batchAssignModal"]');
+    await page.waitForSelector('.modal .ba-tabs');
+    await page.selectOption('[data-ba-target]', '华东 A 班');
+    await page.waitForTimeout(120);
+    const overATxt = await page.locator('.modal').innerText();
+    const overADisabled = await page.locator('form[data-f="batchAssignSubmit"] button[type="submit"]').isDisabled();
+    const overABlock = await page.evaluate(pid => {
+      const p = db.projects.find(x => x.id === pid), bj = db.enrollments.find(x => x.id === 'EN-CA-BJ1');
+      const logB = (p.log || []).length;
+      submitBatchAssign();
+      return { cls: bj.cls, logKept: (p.log || []).length === logB, toast: document.getElementById('toast')?.textContent || '' };
+    }, caPid);
+    assert(overADisabled && overATxt.includes('当前已分 3 / 上限 3 · 本次将分入 2 人 · 剩余 -2') && overATxt.includes('容量不足') && overABlock.cls === '' && overABlock.logKept,
+      `模式 A 超容量应实时拦截并禁用提交（${JSON.stringify({ overADisabled, overABlock, txt: overATxt.slice(0, 220) })}）`);
+    await page.evaluate(() => closeModal());
+    // 模式 B 智能匹配：先验证未处理时超容拦截，再手动改派/跳过解决（含腾出名额）
+    await page.evaluate(pid => { view.enBatchSel = []; view.enBatchProj = pid; render(true); }, caPid);
+    await page.waitForTimeout(80);
+    for (const id of ['EN-CA-LY', 'EN-CA-HZ1', 'EN-CA-BJ1', 'EN-CA-ZZ']) {
+      await page.locator(`[data-ba-pick="${id}"]`).check();
+      await page.waitForTimeout(60);
+    }
+    await page.click('[data-a="batchAssignModal"]');
+    await page.waitForSelector('.modal .ba-tabs');
+    await page.click('[data-a="baMode"][data-v="smart"]');
+    await page.waitForTimeout(120);
+    const smartOverTxt = await page.locator('.modal').innerText();
+    const smartOverDisabled = await page.locator('form[data-f="batchAssignSubmit"] button[type="submit"]').isDisabled();
+    assert(smartOverDisabled && smartOverTxt.includes('智能匹配') && smartOverTxt.includes('未匹配') && smartOverTxt.includes('容量不足'), `模式 B 智能匹配预览/超容拦截异常（${smartOverTxt.slice(0, 360)}）`);
+    await page.selectOption('[data-ba-manual="EN-CA-LY"]', '备用班');
+    await page.waitForTimeout(110);
+    await page.selectOption('[data-ba-manual="EN-CA-BJ1"]', '');
+    await page.waitForTimeout(110);
+    const smartOkTxt = await page.locator('.modal').innerText();
+    const smartOkDisabled = await page.locator('form[data-f="batchAssignSubmit"] button[type="submit"]').isDisabled();
+    assert(!smartOkDisabled && smartOkTxt.includes('确认批量分班（2 人）') && smartOkTxt.includes('当前已分 3 → 本次分配后 3 人 · 上限 3 人'), `模式 B 改派腾出名额后应可提交（${JSON.stringify({ smartOkDisabled, txt: smartOkTxt.slice(0, 360) })}）`);
+    await page.click('form[data-f="batchAssignSubmit"] button[type="submit"]');
+    await page.waitForTimeout(180);
+    const smartResult = await page.evaluate(pid => {
+      const p = db.projects.find(x => x.id === pid);
+      const ly = db.enrollments.find(x => x.id === 'EN-CA-LY'), hz = db.enrollments.find(x => x.id === 'EN-CA-HZ1');
+      const bj = db.enrollments.find(x => x.id === 'EN-CA-BJ1'), zz = db.enrollments.find(x => x.id === 'EN-CA-ZZ');
+      const logsLy = (p.log || []).filter(l => l.includes('林悦') && l.includes('批量'));
+      const logsHz = (p.log || []).filter(l => l.includes('杭一') && l.includes('批量'));
+      return {
+        ly: ly.cls, hz: hz.cls, bj: bj.cls, zz: zz.cls,
+        lyAct: (ly.actions || []).slice(-1)[0]?.action, hzAct: (hz.actions || []).slice(-1)[0]?.action,
+        lyLogs: logsLy.length, hzLogs: logsHz.length,
+        cHd: classAssignedCount(p, '华东 A 班'), cBy: classAssignedCount(p, '备用班'), cHb: classAssignedCount(p, '华北 1 班')
+      };
+    }, caPid);
+    assert(smartResult.ly === '备用班' && smartResult.hz === '华东 A 班' && smartResult.bj === '' && smartResult.zz === '' && smartResult.lyAct === 'reassign' && smartResult.hzAct === 'assign' && smartResult.lyLogs === 1 && smartResult.hzLogs === 1 && smartResult.cHd === 3 && smartResult.cBy === 2 && smartResult.cHb === 1,
+      `模式 B 智能匹配落盘/审计异常（${JSON.stringify(smartResult)}）`);
+    // 区域越区拦截 + 无权限角色拦截
+    const regionBlock = await page.evaluate(({ pid }) => {
+      switchActor('regional');
+      const p = db.projects.find(x => x.id === pid), bj = db.enrollments.find(x => x.id === 'EN-CA-BJ1');
+      const logB = (p.log || []).length;
+      batchAssignModal(pid, ['EN-CA-BJ1']);
+      const modalBlocked = !document.querySelector('.modal .ba-tabs') && !batchAssignState;
+      const toast1 = document.getElementById('toast')?.textContent || '';
+      batchAssignState = { projId: pid, ids: ['EN-CA-BJ1'], mode: 'uniform', target: '华东 A 班', manual: {} };
+      submitBatchAssign({ pid, mode: 'uniform' });
+      const submitBlocked = bj.cls === '' && (p.log || []).length === logB;
+      const toast2 = document.getElementById('toast')?.textContent || '';
+      batchAssignState = null; closeModal();
+      nav('projects', { sub: 'approve', prjFilter: pid });
+      const regHasBj = (document.querySelector('main')?.innerText || '').includes('北一');
+      const pickCount = document.querySelectorAll('[data-ba-pick]').length;
+      switchActor('hq');
+      return { modalBlocked, toast1, submitBlocked, toast2, regHasBj, pickCount };
+    }, { pid: caPid });
+    assert(regionBlock.modalBlocked && regionBlock.submitBlocked && regionBlock.toast1.includes('权限范围') && regionBlock.toast2.includes('拦截') && !regionBlock.regHasBj, `regional 越区分班应被拦截（${JSON.stringify(regionBlock)}）`);
+    const roleBlocks = await page.evaluate(pid => {
+      const out = {};
+      for (const role of ['sales', 'tech', 'support', 'manager']) {
+        switchActor(role);
+        const p = db.projects.find(x => x.id === pid);
+        const before = JSON.stringify({ c: p.classes, caps: p.classCaps });
+        addProjectClass({ pid, name: '无权班', cap: '1' });
+        renameProjectClass({ pid, oldName: '备用班', name: '无权改名班' });
+        saveProjectClassCap({ pid, cls: '备用班', cap: '9' });
+        deleteProjectClass(`${pid}|备用班`);
+        const after = JSON.stringify({ c: p.classes, caps: p.classCaps });
+        const guardManage = guardAction('manageClassesModal', pid);
+        const guardDel = guardAction('classDel', `${pid}|备用班`);
+        let batchBlocked = true, guardBatch = null;
+        if (['sales', 'tech', 'support'].includes(role)) {
+          guardBatch = guardAction('batchAssignModal', pid);
+          batchAssignModal(pid, ['EN-CA-BJ1']);
+          batchBlocked = !batchAssignState && !document.querySelector('.modal .ba-tabs');
+          batchAssignState = null; closeModal();
+        }
+        let handleBlocked = true;
+        if (role === 'sales') {
+          handle('classDel', `${pid}|备用班`);
+          handleBlocked = p.classes.includes('备用班');
+        }
+        out[role] = { same: before === after, guardManage, guardDel, guardBatch, batchBlocked, handleBlocked };
+      }
+      switchActor('hq');
+      return out;
+    }, caPid);
+    for (const role of ['sales', 'tech', 'support', 'manager']) {
+      const r = roleBlocks[role];
+      assert(r.same && r.guardManage === false && r.guardDel === false && r.handleBlocked, `无权角色 ${role} 建班/改名/容量/删班必须被拦截（${JSON.stringify(r)}）`);
+    }
+    for (const role of ['sales', 'tech', 'support']) {
+      const r = roleBlocks[role];
+      assert(r.guardBatch === false && r.batchBlocked, `无权角色 ${role} 批量分班必须被拦截（${JSON.stringify(r)}）`);
+    }
+
+    // 6. 死态 classPub:true && classes:[] 提示 + 分班/批量/开班均引导先建班
+    const dead = await page.evaluate(() => {
+      switchActor('hq');
+      const id = 'PRJ-CA-DEAD';
+      db.projects.unshift({ id, name: 'CLASS-ASSIGN零班次死态验证营', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], hasOffline: true, classPub: true, classes: [], classCaps: {}, approver: '总部运营', status: '进行中', start: '2026-12-01', due: addDays(today(), 10), signup: '报名制', quota: 10, modules: ['线下'], log: [] });
+      db.enrollments.unshift({ id: 'EN-CA-DEAD', projId: id, person: 0, name: '陈晓', pos: '零售顾问', city: '上海', status: '已通过', cls: '', signed: false, score: null, grad: false, at: today(), actions: [] });
+      save(); nav('projects', { sub: 'approve', prjFilter: id });
+      const ov = document.querySelector('.cls-overview')?.innerText || '';
+      enrollmentForm('EN-CA-DEAD', 'assign');
+      const assignTitle = document.querySelector('.modal-hd h3')?.innerText || '';
+      const hasEmptySelect = document.querySelectorAll('.modal select[name="value"]').length;
+      closeModal();
+      handle('batchAssignModal', id);
+      const batchTitle = document.querySelector('.modal-hd h3')?.innerText || '';
+      closeModal();
+      openProjectClasses(id);
+      const openTitle = document.querySelector('.modal-hd h3')?.innerText || '';
+      const deadP = db.projects.find(x => x.id === id);
+      closeModal();
+      return { ov, assignTitle, hasEmptySelect, batchTitle, openTitle, cls: deadP.classes.length, pub: deadP.classPub };
+    });
+    assert(dead.ov.includes('当前 0 班次，请先新建班次') && dead.assignTitle.includes('管理班次') && dead.hasEmptySelect === 0 && dead.batchTitle.includes('管理班次') && dead.openTitle.includes('管理班次'),
+      `classPub:true && classes:[] 死态引导异常（${JSON.stringify(dead)}）`);
+
+    // 7. 一键开班通知升级 + 开放签到
+    const opened = await page.evaluate(({ pid, e0 }) => {
+      switchActor('hq');
+      const p = db.projects.find(x => x.id === pid);
+      const logB = (p.log || []).length;
+      openProjectClasses(pid);
+      const e0n = db.enrollments.find(x => x.id === e0);
+      const noticeAssigned = db.notices.find(n => n.recipient === e0n.person && n.text.includes('【备用班】') && n.text.includes('请按时参与签到'));
+      const noticeUnassigned = db.notices.find(n => n.recipient === 8 && n.text.includes('线下班次已开放，请关注后续分班安排'));
+      const logOk = (p.log || []).length === logB + 1;
+      switchActor('sales'); db.person = 0; save();
+      const signAllowed = enrollmentAllowed(e0n, p, 'sign');
+      const learnerTxt = learnerEnrollment(e0n, p);
+      switchActor('hq');
+      const adminSignAllowed = enrollmentAllowed(e0n, p, 'adminSign');
+      return { pub: p.classPub, noticeAssigned: noticeAssigned?.text || '', noticeUnassigned: noticeUnassigned?.text || '', logOk, signAllowed, learnerHasSign: learnerTxt.includes('本人签到') && learnerTxt.includes('signInProj'), adminSignAllowed };
+    }, { pid: caPid, e0: caE0 });
+    assert(opened.pub === true && opened.noticeAssigned && opened.noticeUnassigned && opened.logOk && opened.signAllowed && opened.learnerHasSign && opened.adminSignAllowed,
+      `一键开班通知与开放签到异常（${JSON.stringify(opened)}）`);
+
+    // 8. 三视口零水平溢出 + 按钮视口内可点击（projectForm / approve / manageClassesModal / batchAssignModal / learn）
+    await page.evaluate(id => { const p = db.projects.find(x => x.id === id); p.classCaps = { ...(p.classCaps || {}), '华东 A 班': 9, '华北 1 班': 5, '备用班': 5 }; save(); }, caPid);
+    const caViewportChecks = [];
+    const measureClassView = async (vw, vh, split) => {
+      const tagPrefix = `${vw}x${vh}${split ? '+split' : ''}`;
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.evaluate(s => { dirty = false; pfDraft = null; closeModal(); splitPhone = !!s; switchActor('hq'); render(); }, split);
+      await page.waitForTimeout(100);
+      const rectInfo = async (sel, label) => {
+        await page.locator(sel).first().evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {});
+        await page.waitForTimeout(80);
+        const r = await page.evaluate(s => {
+          const el = document.querySelector(s);
+          if (!el) return null;
+          const b = el.getBoundingClientRect();
+          const pt = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return { left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom), vw: innerWidth, vh: innerHeight, hit: !!(pt && (pt === el || el.contains(pt) || pt.closest('button') === el)), disabled: !!el.disabled };
+        }, sel);
+        return { label, ...(r || { missing: true }) };
+      };
+      // projectForm（展开报名任务节点显示新班次规划 UI）
+      await page.evaluate(id => {
+        closeModal(); switchActor('hq'); openProjectForm({ editId: id });
+        const ni = pfDraft.modules[0].nodes.findIndex(n => n.k === 'signup');
+        if (ni >= 0) { pfDraft.openTile = [0, ni]; render(true); }
+      }, caPid);
+      await page.waitForTimeout(100);
+      const formOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const formSubmit = await rectInfo('[data-a="submitProjectForm"]', 'projectForm 提交按钮');
+      const formMode = await rectInfo('[data-pf-node$="classPlanMode"]', 'projectForm 班次规划方式');
+      caViewportChecks.push({ name: `${tagPrefix} projectForm`, ov: formOv, btn: formSubmit, ctrl: formMode });
+      // approve（班次概览条 + 批量选择）
+      await page.evaluate(id => { dirty = false; pfDraft = null; closeModal(); switchActor('hq'); nav('projects', { sub: 'approve', prjFilter: id }); }, caPid);
+      await page.waitForTimeout(120);
+      const apprOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const hasOverview = await page.locator('.cls-overview').count();
+      const hasPick = await page.locator('[data-ba-pick]').count();
+      const apprManage = await rectInfo('.cls-overview [data-a="manageClassesModal"]', 'approve 管理班次按钮');
+      const apprBatch = await rectInfo('[data-a="batchAssignModal"]', 'approve 批量分班按钮');
+      caViewportChecks.push({ name: `${tagPrefix} approve`, ov: apprOv, overview: hasOverview, picks: hasPick, manageBtn: apprManage, batchBtn: apprBatch });
+      // manageClassesModal
+      await page.evaluate(id => manageClassesModal(id), caPid);
+      await page.waitForSelector('.modal .cls-manage');
+      await page.waitForTimeout(80);
+      const manageOv = await page.evaluate(() => {
+        const m = document.querySelector('.modal'), b = document.querySelector('.modal-body');
+        const r = m?.getBoundingClientRect();
+        return { doc: document.documentElement.scrollWidth - window.innerWidth, modalRight: r ? Math.max(0, Math.round(r.right - window.innerWidth)) : 0, modalLeft: r ? Math.max(0, Math.round(-r.left)) : 0, bodyOv: b ? Math.max(0, b.scrollWidth - b.clientWidth) : 0 };
+      });
+      const manageBtn = await rectInfo('.modal form[data-f="classAdd"] button.primary', 'manageClassesModal 新建按钮');
+      caViewportChecks.push({ name: `${tagPrefix} manageClassesModal`, ov: manageOv.doc + manageOv.modalRight + manageOv.modalLeft, detail: manageOv, btn: manageBtn });
+      await page.evaluate(() => closeModal());
+      // batchAssignModal（需已选学员；直接传 ids 打开，采用默认模式 A）
+      await page.evaluate(({ id }) => { switchActor('hq'); nav('projects', { sub: 'approve', prjFilter: id }); batchAssignModal(id, ['EN-CA-BJ1', 'EN-CA-ZZ']); }, { id: caPid });
+      await page.waitForSelector('.modal .ba-tabs');
+      await page.selectOption('[data-ba-target]', '华东 A 班');
+      await page.waitForTimeout(100);
+      const batchOv = await page.evaluate(() => {
+        const m = document.querySelector('.modal'), b = document.querySelector('.modal-body');
+        const r = m?.getBoundingClientRect();
+        return { doc: document.documentElement.scrollWidth - window.innerWidth, modalRight: r ? Math.max(0, Math.round(r.right - window.innerWidth)) : 0, modalLeft: r ? Math.max(0, Math.round(-r.left)) : 0, bodyOv: b ? Math.max(0, b.scrollWidth - b.clientWidth) : 0 };
+      });
+      const batchSubmit = await rectInfo('.modal form[data-f="batchAssignSubmit"] button[type="submit"]', 'batchAssignModal 提交按钮');
+      const batchCancel = await rectInfo('.modal form[data-f="batchAssignSubmit"] [data-a="close"]', 'batchAssignModal 取消按钮');
+      caViewportChecks.push({ name: `${tagPrefix} batchAssignModal`, ov: batchOv.doc + batchOv.modalRight + batchOv.modalLeft, detail: batchOv, submit: batchSubmit, cancel: batchCancel });
+      await page.evaluate(() => { closeModal(); switchActor('sales'); db.person = 0; save(); nav('learn'); window.scrollTo(0, 0); });
+      await page.waitForTimeout(120);
+      const learnOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const learnBtn = await rectInfo('main [data-a]', 'learn 首个操作按钮');
+      caViewportChecks.push({ name: `${tagPrefix} learn`, ov: learnOv, btn: learnBtn });
+      await page.evaluate(() => { splitPhone = false; document.body.classList.remove('split-open'); closeModal(); switchActor('hq'); nav('home'); });
+    };
+    await measureClassView(1440, 900, false);
+    await measureClassView(1280, 800, true);
+    await measureClassView(390, 844, false);
+    const caBadOv = caViewportChecks.filter(x => x.ov > 0 || (x.detail && (x.detail.bodyOv > 1 || x.detail.modalRight > 1 || x.detail.modalLeft > 1)));
+    assert(caBadOv.length === 0, `CLASS-ASSIGN 三视口存在水平溢出（${JSON.stringify(caBadOv)}）`);
+    const caBtnChecks = [];
+    for (const x of caViewportChecks) {
+      for (const k of ['btn', 'ctrl', 'manageBtn', 'batchBtn', 'submit', 'cancel']) {
+        if (!x[k]) continue;
+        const b = x[k];
+        caBtnChecks.push({ name: x.name + ' / ' + b.label, ok: !b.missing && !b.disabled && b.left >= 0 && b.right <= b.vw && b.top >= -2 && b.bottom <= b.vh + 2 && b.hit, b });
+      }
+    }
+    const caBadBtn = caBtnChecks.filter(x => !x.ok);
+    assert(caBadBtn.length === 0, `CLASS-ASSIGN 三视口按钮不可点击或越界（${JSON.stringify(caBadBtn)}）`);
+    assert(caViewportChecks.filter(x => x.name.includes('approve')).every(x => x.overview >= 1 && x.picks >= 1), 'CLASS-ASSIGN 三视口审批台班次概览条或批量勾选框缺失');
+    assert(errors.length === caErrBase, `CLASS-ASSIGN 执行期间出现控制台/页面报错：${errors.slice(caErrBase).join(' | ')}`);
+
+    // 还原快照
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      const b = window.__classAssignBackup;
+      if (b) {
+        db.projects = b.projects; db.enrollments = b.enrollments; db.notices = b.notices;
+        db.projectTemplates = b.projectTemplates; db.tasks = b.tasks; db.revision = b.revision;
+        delete window.__classAssignBackup;
+      }
+      batchAssignState = null; view.enBatchSel = []; view.enBatchProj = '';
+      dirty = false; pfDraft = null; projExamState = null; splitPhone = false; document.body.classList.remove('split-open');
+      closeModal(); switchActor('hq'); nav('home'); save();
+    });
+    pass('CLASS-ASSIGN', '学习项目报名任务先报名后分班全流程（0班次建项/管理班次/预分班/批量分班/权限与三视口验收）', `vp=${caViewportChecks.length} ov=${caViewportChecks.map(x => x.ov).join('/')}`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      const b = window.__classAssignBackup;
+      if (b) {
+        db.projects = b.projects; db.enrollments = b.enrollments; db.notices = b.notices;
+        db.projectTemplates = b.projectTemplates; db.tasks = b.tasks; db.revision = b.revision;
+        delete window.__classAssignBackup;
+      }
+      try { batchAssignState = null; } catch (_) {}
+      view.enBatchSel = []; view.enBatchProj = '';
+      dirty = false; pfDraft = null; projExamState = null; splitPhone = false; document.body.classList.remove('split-open');
+      closeModal(); switchActor('hq'); nav('home');
+    }).catch(() => {});
+    fail('CLASS-ASSIGN', '学习项目报名任务先报名后分班全流程（0班次建项/管理班次/预分班/批量分班/权限与三视口验收）', e.message);
+  }
+
+  // ===== 盲审遗留 5 处细节瑕疵修复回归 =====
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const fixErrBase = errors.length;
+    const fx = await page.evaluate(() => {
+      dirty = false; closeModal(); switchActor('hq');
+      view.enBatchSel = []; view.enBatchProj = ''; view.prjFilter = ''; view.prjStatus = '全部'; view.radarBase = ''; view.regScope = '全国';
+      const out = {};
+      const mkPrj = (id, name, approver, extra = {}) => ({
+        id, name, kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'],
+        goal: { name: '达标率', unit: '%', base: 70, target: 90, current: 80, dir: '高' },
+        modules: ['线下班次实操'], hasOffline: true, classPub: true, classes: ['A班'], classCaps: { A班: 1 },
+        approver, status: '进行中', start: '2026-12-01', due: addDays(today(), 10), signup: '报名制', roster: '按覆盖角色', quota: 10, log: [], ...extra
+      });
+      const mkEn = (id, pid, person, name, city, extra = {}) => ({ id, projId: pid, person, name, pos: '零售顾问', city, status: '已通过', cls: '', signed: false, score: null, grad: false, at: today(), actions: [], ...extra });
+
+      // 1) 已结项项目拦截一键开班 + 列表卡片 / 审批台 / 详情弹窗隐藏入口
+      const closedId = 'PRJ-FIX-CLOSED';
+      db.projects.unshift(mkPrj(closedId, 'FIX 已结项项目验证营', '总部运营', { status: '已结项', classPub: false, classes: ['结项遗留班'], classCaps: { '结项遗留班': 2 }, log: ['2026-12-01 已结项'] }));
+      db.enrollments.unshift(mkEn('EN-FIX-CLOSED', closedId, 0, '陈晓', '上海', { cls: '结项遗留班' }));
+      const closedP = db.projects.find(p => p.id === closedId);
+      const logB = closedP.log.length, noticeB = db.notices.length;
+      handle('openProjClasses', closedId);
+      const closedBlocked = closedP.classPub === false && closedP.log.length === logB && db.notices.length === noticeB;
+      const closedToast = document.getElementById('toast')?.textContent || '';
+      nav('projects', { sub: 'list' }); view.prjStatus = '已结项'; render(true);
+      const card = [...document.querySelectorAll('main section.panel')].find(s => s.innerText.includes('FIX 已结项项目验证营'));
+      const closedListHide = !!card && card.querySelectorAll('[data-a="openProjClasses"]').length === 0;
+      view.prjStatus = '全部'; render(true);
+      nav('projects', { sub: 'approve', prjFilter: closedId });
+      const closedApprHide = document.querySelectorAll('main [data-a="openProjClasses"]').length === 0;
+      viewProjectDetail(closedId);
+      const closedDetailHide = document.querySelectorAll('.modal [data-a="openProjClasses"]').length === 0;
+      closeModal();
+      out.closed = { closedBlocked, closedToast, closedListHide, closedApprHide, closedDetailHide };
+
+      // 2) 非授权 manager 隐藏批量分班按钮 + 满班下拉禁用（保留后端拦截）
+      const offId = 'PRJ-FIX-OFF', ownId = 'PRJ-FIX-OWN', fullId = 'PRJ-FIX-FULL';
+      db.projects.unshift(
+        mkPrj(offId, 'FIX 非授权店长项目', '总部运营'),
+        mkPrj(ownId, 'FIX 店长可批项目', '门店店长'),
+        mkPrj(fullId, 'FIX 满班下拉项目', '总部运营', { classes: ['满班A', '满班B', '空闲班'], classCaps: { 满班A: 1, 满班B: 1, 空闲班: 5 } })
+      );
+      db.enrollments.unshift(
+        mkEn('EN-FIX-OFF1', offId, 0, '陈晓', '上海'),
+        mkEn('EN-FIX-OWN1', ownId, 0, '陈晓', '上海'),
+        mkEn('EN-FIX-E1', fullId, 1, '林悦', '杭州', { cls: '满班A' }),
+        mkEn('EN-FIX-E2', fullId, 3, '顾宁', '北京', { cls: '满班B' }),
+        mkEn('EN-FIX-E3', fullId, 8, '周舟', '成都')
+      );
+      save();
+      switchActor('manager');
+      nav('projects', { sub: 'approve', prjFilter: offId });
+      const mgrOff = { btn: document.querySelectorAll('[data-a="batchAssignModal"]').length, guard: guardAction('batchAssignModal', offId), toolbar: document.querySelector('.approve-toolbar')?.innerText || '' };
+      nav('projects', { sub: 'approve', prjFilter: ownId });
+      const mgrOwn = { btn: document.querySelectorAll('[data-a="batchAssignModal"]').length, guard: guardAction('batchAssignModal', ownId) };
+      switchActor('hq');
+      enrollmentForm('EN-FIX-E3', 'assign');
+      const assignOpts = [...document.querySelectorAll('.modal select[name="value"] option')].map(o => ({ v: o.value, t: o.textContent, d: o.disabled }));
+      const assignWarn = document.querySelector('.modal .warn')?.innerText || '';
+      closeModal();
+      enrollmentForm('EN-FIX-E1', 'reassign');
+      const reassignOpts = [...document.querySelectorAll('.modal select[name="value"] option')].map(o => ({ v: o.value, t: o.textContent, d: o.disabled }));
+      closeModal();
+      const e3 = db.enrollments.find(x => x.id === 'EN-FIX-E3');
+      enrollmentChange('EN-FIX-E3', 'assign', '满班A');
+      const fullBackend = { cls: e3.cls, toast: document.getElementById('toast')?.textContent || '' };
+      out.perm = { mgrOff, mgrOwn, assignOpts, assignWarn, reassignOpts, fullBackend };
+
+      // 3) 学情口径 ? title + 抽屉副标 + manager 雷达去重与对比口径修正
+      nav('stats', { statSub: 'people' });
+      const tipTitle = document.querySelector('.stat-range-bar .stat-help')?.getAttribute('title') || '';
+      openDocReadDrawer(105);
+      const drawerHead = document.querySelector('.doc-read-head')?.innerText || '';
+      closeModal();
+      switchActor('manager'); nav('stats', { statSub: 'people' });
+      const mgrBtns = [...document.querySelectorAll('[data-a="radarBase"]')];
+      const mgrRadarBefore = { btns: mgrBtns.map(b => b.textContent.trim()), legend: document.querySelector('.radar-legend')?.innerText || '', head: document.querySelector('.radar-tbl thead')?.innerText || '', polygons: document.querySelectorAll('.radar-box svg polygon').length };
+      mgrBtns[1]?.click();
+      const mgrBtnsAfter = [...document.querySelectorAll('[data-a="radarBase"]')];
+      const mgrRadarAfter = { btns: mgrBtnsAfter.map(b => b.textContent.trim()), sel: mgrBtnsAfter.map(b => b.classList.contains('selected')), legend: document.querySelector('.radar-legend')?.innerText || '', head: document.querySelector('.radar-tbl thead')?.innerText || '', targets: [...document.querySelectorAll('.radar-tbl tbody tr')].map(r => r.children[4]?.innerText || '') };
+      const storeRadar = groupRadarItems(statsStaffIndices().filter(i => people[i][2] === managerStore()));
+      view.radarBase = ''; switchActor('hq'); nav('stats', { statSub: 'people' });
+      const hqBtns = [...document.querySelectorAll('[data-a="radarBase"]')].map(b => b.textContent.trim());
+      out.stats = { tipTitle, drawerHead, mgrRadarBefore, mgrRadarAfter, storeTargets: storeRadar.map(x => String(x.innerVal)), hqBtns };
+
+      // 清理临时数据
+      db.projects = db.projects.filter(p => !String(p.id).startsWith('PRJ-FIX-'));
+      db.enrollments = db.enrollments.filter(e => !String(e.id).startsWith('EN-FIX-'));
+      closeModal(); view.enBatchSel = []; view.enBatchProj = ''; view.prjFilter = ''; view.radarBase = ''; switchActor('hq'); nav('home'); save();
+      return out;
+    });
+    assert(fx.closed.closedBlocked && fx.closed.closedToast.includes('项目已结项，无法再开放班次') && fx.closed.closedListHide && fx.closed.closedApprHide && fx.closed.closedDetailHide, `已结项项目一键开班拦截或入口隐藏失败（${JSON.stringify(fx.closed)}）`);
+    assert(fx.perm.mgrOff.btn === 0 && fx.perm.mgrOff.guard === false && !fx.perm.mgrOff.toolbar.includes('批量分班') && fx.perm.mgrOwn.btn === 1 && fx.perm.mgrOwn.guard === true, `非授权 manager 批量分班按钮权限不一致（${JSON.stringify({ off: fx.perm.mgrOff, own: fx.perm.mgrOwn })}）`);
+    const aOpt = Object.fromEntries(fx.perm.assignOpts.map(o => [o.v, o]));
+    const rOpt = Object.fromEntries(fx.perm.reassignOpts.map(o => [o.v, o]));
+    assert(aOpt['满班A']?.d === true && aOpt['满班B']?.d === true && aOpt['空闲班']?.d === false && aOpt['满班A']?.t.includes('已满') && fx.perm.assignWarn.includes('已满班次') && rOpt['满班B']?.d === true && rOpt['空闲班']?.d === false && !('满班A' in rOpt) && fx.perm.fullBackend.cls === '' && fx.perm.fullBackend.toast.includes('已满'), `满班下拉禁用或后端拦截异常（${JSON.stringify(fx.perm)}）`);
+    const tipTxt = '内容管理覆盖率按目标岗位在岗受众统计，学情看板阅读数含全部浏览留痕';
+    assert(fx.stats.tipTitle.includes(tipTxt) && fx.stats.drawerHead.includes(tipTxt), `学情口径提示或抽屉副标缺失（${JSON.stringify({ tip: fx.stats.tipTitle, head: fx.stats.drawerHead })}）`);
+    assert(JSON.stringify(fx.stats.mgrRadarBefore.btns) === JSON.stringify(['对比全国均值', '对比本店均值']) && fx.stats.mgrRadarBefore.legend.includes('全国均值') && fx.stats.mgrRadarBefore.polygons >= 5 && JSON.stringify(fx.stats.mgrRadarAfter.btns) === JSON.stringify(['对比全国均值', '对比本店均值']) && fx.stats.mgrRadarAfter.sel[1] === true && fx.stats.mgrRadarAfter.legend.includes('本店均值') && fx.stats.mgrRadarAfter.head.includes('本店均值') && JSON.stringify(fx.stats.mgrRadarAfter.targets) === JSON.stringify(fx.stats.storeTargets) && JSON.stringify(fx.stats.hqBtns) === JSON.stringify(['对比全国均值']), `店长雷达按钮重名或对比口径不一致（${JSON.stringify(fx.stats)}）`);
+
+    // 4) manage 版本/生失效列：三视口 nowrap 对齐、无碎行断字、零水平溢出
+    const fixMgVp = [];
+    for (const [vw, vh, split] of [[1440, 900, false], [1280, 800, true], [390, 844, false]]) {
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.waitForTimeout(80);
+      const r = await page.evaluate(s => {
+        closeModal(); dirty = false; splitPhone = !!s; switchActor('hq');
+        if (view.p !== 'manage') nav('manage');
+        render(true); window.scrollTo(0, 0);
+        const rows = [...document.querySelectorAll('.cms-table.manage-table tbody tr')];
+        const cells = rows.slice(0, 3).map(tr => {
+          const c = tr.querySelector('.c-ver');
+          return { main: c?.querySelector('.c-ver-main')?.innerText || '', lines: [...(c?.querySelectorAll('.c-exp-line') || [])].map(l => ({ t: l.innerText, ws: getComputedStyle(l).whiteSpace, ov: l.scrollWidth - l.clientWidth })) };
+        });
+        return { ov: document.documentElement.scrollWidth - innerWidth, wrapOk: !!document.querySelector('.table-wrap .manage-table'), cells };
+      }, split);
+      fixMgVp.push({ name: `${vw}x${vh}${split ? '+split' : ''}`, ...r });
+    }
+    const badMgVp = fixMgVp.filter(x => x.ov > 0 || !x.wrapOk || !x.cells.length || x.cells.some(c => !/^v/.test(c.main) || !c.lines.length || c.lines.some(l => l.ws !== 'nowrap' || l.ov > 0 || l.t.endsWith('·'))));
+    assert(badMgVp.length === 0 && fixMgVp.some(x => x.cells.some(c => c.lines.some(l => /^长期$/.test(l.t)) && c.lines.some(l => /^复核 \d{2}-\d{2}$/.test(l.t)))), `manage 版本/生失效列换行或三视口布局异常（${JSON.stringify(badMgVp.length ? badMgVp : fixMgVp)}）`);
+
+    // 5) 390×844 批量「全选本页 / 取消全选」真实可点、复用当前页可操作范围
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      dirty = false; closeModal(); switchActor('hq'); splitPhone = false; document.body.classList.remove('split-open');
+      const id = 'PRJ-FIX-MOB';
+      db.projects.unshift({ id, name: 'FIX 手机全选验证营', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], goal: { name: '达标率', unit: '%', base: 70, target: 90, current: 80, dir: '高' }, modules: ['线下'], hasOffline: true, classPub: true, classes: ['A班'], classCaps: { A班: 5 }, approver: '总部运营', status: '进行中', start: '2026-12-01', due: addDays(today(), 10), signup: '报名制', roster: '按覆盖角色', quota: 10, log: [] });
+      const mk = (id, person, name, city, extra = {}) => ({ id, projId: 'PRJ-FIX-MOB', person, name, pos: '零售顾问', city, status: '已通过', cls: '', signed: false, score: null, grad: false, at: today(), actions: [], ...extra });
+      db.enrollments.unshift(mk('EN-FIX-M1', 0, '沈一', '上海'), mk('EN-FIX-M2', 0, '沈二', '上海'), mk('EN-FIX-M3', 3, '北一', '北京', { status: '待审批' }));
+      view.enBatchSel = []; view.enBatchProj = '';
+      save(); nav('projects', { sub: 'approve', prjFilter: 'PRJ-FIX-MOB' });
+    });
+    await page.waitForSelector('[data-a="batchSelPage"]');
+    await page.waitForTimeout(100);
+    const mob0 = await page.evaluate(() => {
+      const b = document.querySelector('[data-a="batchSelPage"]');
+      const r = b?.getBoundingClientRect();
+      const pt = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+      return { txt: b?.textContent.trim() || '', rect: r ? { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), vw: innerWidth, vh: innerHeight } : null, hit: !!(pt && (pt === b || b.contains(pt))), ov: document.documentElement.scrollWidth - innerWidth, picks: document.querySelectorAll('[data-ba-pick]').length, checked: document.querySelectorAll('[data-ba-pick]:checked').length };
+    });
+    assert(mob0.txt === '全选本页' && mob0.rect && mob0.rect.left >= 0 && mob0.rect.right <= mob0.rect.vw && mob0.rect.top >= 0 && mob0.rect.bottom <= mob0.rect.vh && mob0.hit && mob0.ov <= 0 && mob0.picks === 2 && mob0.checked === 0, `390×844 全选本页按钮不可点或布局溢出（${JSON.stringify(mob0)}）`);
+    await page.locator('[data-a="batchSelPage"]').click();
+    await page.waitForTimeout(100);
+    const mob1 = await page.evaluate(() => ({ txt: document.querySelector('[data-a="batchSelPage"]')?.textContent.trim() || '', checked: document.querySelectorAll('[data-ba-pick]:checked').length, sel: (view.enBatchSel || []).slice().sort(), batchTxt: document.querySelector('[data-a="batchAssignModal"]')?.textContent.trim() || '', ov: document.documentElement.scrollWidth - innerWidth }));
+    assert(mob1.txt === '取消全选' && mob1.checked === 2 && JSON.stringify(mob1.sel) === JSON.stringify(['EN-FIX-M1', 'EN-FIX-M2']) && mob1.batchTxt.includes('已选 2 人') && mob1.ov <= 0, `390×844 全选本页未真实勾选本页可分班学员（${JSON.stringify(mob1)}）`);
+    await page.locator('[data-a="batchSelPage"]').click();
+    await page.waitForTimeout(100);
+    const mob2 = await page.evaluate(() => ({ txt: document.querySelector('[data-a="batchSelPage"]')?.textContent.trim() || '', checked: document.querySelectorAll('[data-ba-pick]:checked').length, sel: (view.enBatchSel || []).slice(), ov: document.documentElement.scrollWidth - innerWidth }));
+    assert(mob2.txt === '全选本页' && mob2.checked === 0 && mob2.sel.length === 0 && mob2.ov <= 0, `390×844 取消全选未清空本页选择（${JSON.stringify(mob2)}）`);
+    await page.evaluate(() => {
+      db.projects = db.projects.filter(p => p.id !== 'PRJ-FIX-MOB');
+      db.enrollments = db.enrollments.filter(e => !String(e.id).startsWith('EN-FIX-M'));
+      view.enBatchSel = []; view.enBatchProj = ''; view.prjFilter = ''; dirty = false; closeModal(); switchActor('hq'); nav('home'); save();
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert(errors.length === fixErrBase, `5 处细节修复回归期间出现控制台/页面报错：${errors.slice(fixErrBase).join(' | ')}`);
+    pass('FIX-5', '盲审遗留 5 处细节修复（已结项开班拦截 / 批量分班权限与满班禁用 / 390 全选本页 / 学情口径与店长雷达去重 / 版本生失效排版）');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      db.projects = (db.projects || []).filter(p => !String(p.id).startsWith('PRJ-FIX-'));
+      db.enrollments = (db.enrollments || []).filter(e => !String(e.id).startsWith('EN-FIX-'));
+      try { closeModal(); } catch (_) {}
+      view.enBatchSel = []; view.enBatchProj = ''; view.prjFilter = ''; view.radarBase = ''; splitPhone = false; document.body.classList.remove('split-open');
+      dirty = false; try { switchActor('hq'); } catch (_) {} nav('home');
+    }).catch(() => {});
+    fail('FIX-5', '盲审遗留 5 处细节修复回归', e.message);
+  }
+
+  // I18: 零控制台报错
+  if (errors.length === 0) {
+    pass('I18', '全流程零控制台报错');
+  } else {
+    fail('I18', '全流程零控制台报错', errors.join(' | '));
+  }
+
+  await browser.close();
+  const failed = results.filter(r => !r.ok);
+  console.log(`\nSummary: ${results.length - failed.length}/${results.length} passed`);
+  if (failed.length) process.exit(1);
+}
+
+run().catch(e => { console.error(e); process.exit(1); });

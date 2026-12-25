@@ -45,7 +45,7 @@ function coachingPage(){
  if(!s||!r||r.person!=db.person||r.v!==s.v||!availableCase(s)){
   const q=norm(view.drQ||''),kpF=view.drKp||'全部'
   const list=allDrills().filter(d=>availableCase(d)&&(kpF=='全部'||(d.kps||[]).includes(kpF))&&(!q||norm(d.title+d.label+d.role+(d.kps||[]).join('')).includes(q)))
-  return pageHead('情景演练','按真实客户异议进行多轮口语对练。',row(learnerControl(),isOwner()?btn('newDrillModal','新增演练','plus','primary'):''))+
+  return pageHead('情景演练','按真实客户异议进行多轮 AI 口语陪练与评分点评。',row(learnerControl(),maySeePage('kp')?btn('goTrainDrillAdmin','去培训后台维护演练 ↗','arrow-up-right','outline slim',''):''))+
   `<div class="panel"><div class="between wrap"><div class="row"><select data-k="drKp" aria-label="按知识点筛选"><option value="全部" ${kpF=='全部'?'selected':''}>全部知识点</option>${db.kps.map(k=>`<option value="${k.id}" ${kpF==k.id?'selected':''}>${k.id} · ${esc(k.name)}</option>`).join('')}</select></div><form class="inlineform" data-f="drSearch">${input('q',view.drQ||'','搜索演练标题或场景')}<button aria-label="搜索">${ic('search')}</button></form></div></div>`+
   (list.length?`<div class="catalog">${list.map(coachCard).join('')}</div>`:empty('暂无匹配的情景演练'))+
   section('我的演练与点评',coachHistory())
@@ -55,12 +55,12 @@ function coachingPage(){
  `<div class="split"><section class="panel coachbox"><div class="row">${tag(s.label,'orange')}<b>${esc(s.role)}</b></div>${s.turns.slice(0,j+1).map(([q],n)=>`<div class="mockmsg">${ic('user-round',20)}<p>${esc(q)}</p></div>${r.answers[n]?'<div class="bubble">'+esc(r.answers[n])+'</div>':''}`).join('')}
  <form data-f="coach">${field('你会如何回答客户？',area('message','','用自己的话作答，切勿输入真实客户信息。',4))}<div class="between wrap"><small>提交本轮后自动保存</small><button class="primary">${j+1>=s.turns.length?'完成并复盘':'发送，继续追问'}${ic('send-horizontal')}</button></div></form></section><div class="column">${section('本轮核查要点',`<p>${j?'解释限制条件，并给客户一个可执行的下一步。':'先理解客户处境，明确回答前需核实的前提。'}</p><details class="spacing"><summary>查看必说点提示</summary>${turn[1].map(([t])=>'<p>· '+esc(t)+'</p>').join('')}</details>${btn('doc','查看依据原文','book-open','link blueText',s.k)}`)}</div></div>`
 }
-function startCoach(did){
+function startCoach(did,projId=''){
  const s=drillById(did)||allDrills()[+did]
  if(!s||!availableCase(s))return toast('演练脚本关联知识不可用或待复核')
  const id=db.person+'-'+s.id
  db.sessions||={};if(db.sessions[id]?.v!==s.v)delete db.sessions[id];db.sessions[id]||={drillId:s.id,person:db.person,v:doc(s.k).v,answers:[]};save()
- nav('coach',{drillId:s.id,session:id})
+ nav('coach',{drillId:s.id,session:id,projId:projId||''})
 }
 function submitCoach(f){
  const r=db.sessions[view.session],s=drillById(r?.drillId),message=f.message.trim()
@@ -91,7 +91,17 @@ function submitCoach(f){
   db.fieldScores[r.person][d.dk]=old!=null?Math.round(old*0.5+score*0.5):score
  })
  db.attemptLog||=[]
- db.attemptLog.push({id:'coach-'+entry.id,person:r.person,kp:(s.kps||[])[0]||'',position:people[r.person]?.[1]||'',startedAt:today(),at:today(),items:[],tasks:[],score,threshold:db.cfg?.passScore??80,passed:score>=(db.cfg?.passScore??80)&&!(entry.redlineHits?.length),practice:true,coachId:entry.id})
+ const passed=score>=(db.cfg?.passScore??80)&&!(entry.redlineHits?.length)
+ db.attemptLog.push({id:'coach-'+entry.id,person:r.person,kp:(s.kps||[])[0]||'',position:people[r.person]?.[1]||'',startedAt:today(),at:today(),items:[],tasks:[],score,threshold:db.cfg?.passScore??80,passed,practice:true,coachId:entry.id})
+ if(typeof markProjectDrillDone==='function'){
+  const linked=new Set()
+  if(view.projId)linked.add(view.projId)
+  ;(db.projects||[]).forEach(p=>{
+   const targets=(p.nodeConfig?.drillIds||[]).length?p.nodeConfig.drillIds:(p.nodeConfig?.modules||[]).flatMap(m=>m.nodes||[]).filter(n=>n.k==='drill').flatMap(n=>n.drillIds||[])
+   if(targets.includes(s.id))linked.add(p.id)
+  })
+  linked.forEach(pid=>markProjectDrillDone(pid,s.id,score,passed))
+ }
  delete db.sessions[view.session];save();nav('coach',{},true);recordCoach(entry.id,false)
 }
 function recordCoach(id,teacher){

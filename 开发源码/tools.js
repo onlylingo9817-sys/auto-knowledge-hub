@@ -8,16 +8,22 @@ function trouble(){
  ${section('排查记录',!valid(a)?empty('关联指引已失效','请转服务专员确认。',btn('gap','提交知识缺口','','outline',text)):`${answers.map((s,j)=>`<div class="between logitem"><p>${x.qs[j]}</p>${tag(s,s=='是'?'teal':'orange')}</div>`).join('')}
  ${finished?`<div class="summary"><b>${transfer?'建议转服务专员跟进':'已确认当前状态'}</b><p>${transfer?'请记录发生时间、设备版本和脱敏提示，生成服务工单。':'向客户说明当前状态和后续安排，确认还有没有其他疑问。'}</p></div>${row(btn('copy','复制排查记录','copy','outline',text),transfer?btn('serviceTicket','生成服务工单','message-square-plus','primary',text):btn('doneIssue','完成服务记录','check','primary',text))}`:`<div class="summary"><small>问题 ${i+1} / ${x.qs.length}</small><h3>${x.qs[i]}</h3></div>${row(btn('answer','是','check','primary','是'),btn('answer','否','x','outline','否'))}`}
  ${answers.length?btn('prevStep','上一步','arrow-left','link subtle spacing'):''}`)}
- ${db.tasks.services?.length?section('已完成记录',db.tasks.services.slice(0,5).map((x,si)=>`<div class="between logitem" style="align-items:flex-start;gap:8px"><p class="pre" style="margin:0;flex:1">${esc(x)}</p>${btn('delServiceLog','删除','trash-2','link err',si)}</div>`).join(''),btn('clearServiceLogs','清空记录','trash-2','link err')):''}</div>
+ ${db.serviceLogs?.length?section('已完成记录',db.serviceLogs.slice(0,5).map((x,si)=>`<div class="between logitem" style="align-items:flex-start;gap:8px"><p class="pre" style="margin:0;flex:1">${esc(x)}</p>${btn('delServiceLog','删除','trash-2','link err',si)}</div>`).join(''),btn('clearServiceLogs','清空记录','trash-2','link err')):''}</div>
  <div class="column">${valid(a)?section('关联处理指引',steps(a)+btn('doc','查看完整依据','book-open','link blueText',x.id)):''}</div></div>`
 }
 
+let prevCollapsedBeforeSplit=false
 function toggleSplitPhone(){
  if(embedded)return
  if(dirty)return toast('请先保存草稿再开启手机分屏')
  splitPhone=!splitPhone
  let dock=$('#splitDock')
- if(!splitPhone){dock?.remove();render(true);return}
+ if(!splitPhone){
+  collapsed=prevCollapsedBeforeSplit
+  dock?.remove();render(true);return
+ }
+ prevCollapsedBeforeSplit=collapsed
+ collapsed=true
  if(!dock){
   dock=document.createElement('div');dock.id='splitDock'
   dock.innerHTML=`<div class="splitbar"><b>📱 零售通手机端 · 实时联调</b><div class="row">${btn('refreshSplit','刷新','refresh-cw','soft slim')}${btn('splitPreview','','x','soft slim')}</div></div><div class="splitbody"><iframe title="手机分屏联调" name="zq-split"></iframe></div><div class="splitfoot">左侧 PC 改口径/发必签 → 右侧手机端秒级同步</div>`
