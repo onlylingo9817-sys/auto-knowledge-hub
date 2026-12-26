@@ -606,6 +606,17 @@ function guardAction(act,id,t,v){
   if(!(isHQ()||isManager()||isRegional()))return false
  }
  if(act==='exportStatsCsv'&&!(isHQ()||isManager()||isRegional()))return false
+ // Item 25：ROI 对照 + 讲师库 / 排期资源 / 年度预算 双重硬校验
+ if(['roiNewSlot','roiEditSlot','roiDelSlot','saveRoiSlot','planEditBudget','saveBudgetPlan'].includes(act)&&!isHQ())return false
+ if(act==='exportRoiCsv'&&!(isHQ()||isManager()||isRegional()))return false
+ if(act==='exportScheduleCsv'&&!(isHQ()||isManager()||isRegional()))return false
+ if(['planNewSchedule','planEditSchedule','planCancelSchedule','saveSchedule','lecNew','lecEdit','lecToggleStatus','saveLecturer','resNew','resEdit','resCycleStatus','saveResource'].includes(act)){
+  if(!(isHQ()||isRegional()))return false
+  if(isRegional()&&v){
+   const item=(db.trainingSchedules||[]).find(x=>x.id===v)||(db.lecturers||[]).find(x=>x.id===v)||(db.resources||[]).find(x=>x.id===v)
+   if(item&&typeof canManageScheduleScope==='function'&&!canManageScheduleScope(item.region,'regional'))return false
+  }
+ }
  if(act==='openProjClasses'&&!isHQ())return false
  if(['manageClassesModal','classDel','classAdd','classRename','classCapSave'].includes(act)){
   const raw=act==='classDel'?String(v??id??'').split('|')[0]:String(v??id??'')
@@ -629,7 +640,7 @@ function guardAction(act,id,t,v){
   }
  }
  if(['vehTplNew','vehTplNewModal','vehTplEdit','vehTplEditModal','vehTplCopy','vehTplPublish','vehTplUpgradeTasks','knowTplNewModal','knowTplEditModal','knowTplCopy','knowTplPublish','knowTplSave','delCustomFolder','confirmDelFolder','dictAdd','dictAddModal','dictToggle','taskRuleToggle','taskRulePreset','taskRuleEdit','taskRuleEditModal','restoreV7Backup','newNodeKindModal','editNodeKindModal','delNodeKind','newRelMethodModal','editRelMethodModal','delRelMethod','saveProjTplModal','delProjTpl','searchRuleNewModal','searchRuleEditModal','searchRuleToggle','searchRuleDel','newIndicatorModal','toggleIndicator','newTypeModal','editTrainType','delTrainType','openSignCreate','runSearchEvalNow','addProbeToEval','closeProjModal','submitProjectForm','revokeGrad'].includes(act)&&!isHQ())return false
- if(['new','draft','submit','preflight','publish','reject','audit','archive','confirmArchive','restore','versions','edit','convert','convertOld','convertNew','recall','renew30','goVehAdmin','openVehAdminModel','newVehicleWizard','vehWizardPreset','editVehSec','setVehStatus','vehicleReadinessTask','confirmVehStatus','vehOfflineModal','vehSyncCommodity','vehAiUpload','vehCfgLoadSample','vehToggleEditMode','vehEditBase','vehAddTrim','vehDupTrim','vehDelTrim','vehExcelPaste','vehAddCustomRow','vehOpenPublish','vehOpenAudit','vehApprovePublish','vehRejectPublish','vehRollbackVer','vehApplyScheduledNow','vehTplSetting','vehTplSettingTab','newDrillModal','editDrillModal','togglePubDrill','toggleFeatDrill','togglePubClass','toggleFeatClass','verifyTaskOk','verifyTaskNo','remindSignoff','signToProject','assignReviewModal','assignTicketModal','compNew','compEdit','compAiImport','compLoadSample','compExtract','compBackToStep1','compAddObj','compDelObj','compSaveDraft','compSaveOnline','compToggleStatus','compDelete','compSwitchPair','vehL1OverrideModal','vehL1Restore','vehAdoptPending','vehSimMasterSync','vehL2EditModal','vehAddL3FieldModal','vehL3Del','vehPromoteCustomField','vehFieldTplMgr','vehFieldTplTab','vehFieldTplDelField','vehFieldTplEditField','vehFieldTplCancelEdit','vehInlineClose','vehAnchorModal'].includes(act)&&!isOwner())return false
+ if(['new','draft','submit','preflight','publish','reject','audit','archive','confirmArchive','restore','versions','edit','convert','convertOld','convertNew','recall','renew30','goVehAdmin','openVehAdminModel','newVehicleWizard','vehWizardPreset','editVehSec','setVehStatus','vehicleReadinessTask','confirmVehStatus','vehOfflineModal','vehSyncCommodity','vehAiUpload','vehCfgLoadSample','vehToggleEditMode','vehEditBase','vehAddTrim','vehDupTrim','vehDelTrim','vehExcelPaste','vehAddCustomRow','vehOpenPublish','vehOpenAudit','vehApprovePublish','vehRejectPublish','vehRollbackVer','vehApplyScheduledNow','vehTplSetting','vehTplSettingTab','newDrillModal','editDrillModal','togglePubDrill','toggleFeatDrill','togglePubClass','toggleFeatClass','verifyTaskOk','verifyTaskNo','remindSignoff','signToProject','assignReviewModal','assignTicketModal','compNew','compEdit','compAiImport','compLoadSample','compExtract','compBackToStep1','compAddObj','compDelObj','compSaveDraft','compSaveOnline','compToggleStatus','compDelete','compSwitchPair','compToggleAddExtra','compAddExtraField','compAiToggleAddExtra','compAiAddExtraRow','compClearOrphan','vehL1OverrideModal','vehL1Restore','vehAdoptPending','vehSimMasterSync','vehL2EditModal','vehAddL3FieldModal','vehL3Del','vehPromoteCustomField','vehFieldTplMgr','vehFieldTplTab','vehFieldTplDelField','vehFieldTplEditField','vehFieldTplCancelEdit','vehInlineClose','vehAnchorModal'].includes(act)&&!isOwner())return false
  if(['buildCourse','renewCourse','remind','roster','showSlide','trainFeedback','goTrainDrillAdmin'].includes(act)&&!(isOwner()||isManager()||isRegional()))return false
  if(['reject','audit','publish'].includes(act)&&!canDraft(byId(id)))return false
  if(['resolve','resolved','accept','convert','convertNew','convertOld'].includes(act)&&(!t||!visibleTicket(t)))return false

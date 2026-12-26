@@ -166,6 +166,11 @@ function handle(act,v){
  case 'cmpBackToAdminOwn':view.tplEditKey='';view.tplAddingField='';return nav('vehAdmin',{vehAdminTab:'own'})
  case 'compSaveDraft':return saveCompetitorFromModal('draft')
  case 'compSaveOnline':return saveCompetitorFromModal('online')
+ case 'compToggleAddExtra':{if(!isOwner()||!compModalState)return;syncCompModalStateFromDom();compModalState.manualExtraOpen=!compModalState.manualExtraOpen;refreshCompDynamicFields();return}
+ case 'compAddExtraField':return addManualCompExtraField()
+ case 'compAiToggleAddExtra':{if(!isOwner()||!compModalState)return;syncCompModalStateFromDom();compModalState.aiExtraOpen=!compModalState.aiExtraOpen;render(true);return}
+ case 'compAiAddExtraRow':return addAiExtraRow()
+ case 'compClearOrphan':return clearCompOrphanField(v)
  case 'compToggleStatus':return toggleCompetitorStatus(v)
  case 'compDelete':return deleteCompetitor(v)
  case 'compCopyScript':return copyText(v)
@@ -1193,6 +1198,46 @@ function handle(act,v){
  case 'revokeGrad':return revokeProjectGrad(v)
  case 'submitProjectForm':return submitProjectForm()
  case 'statSub':view.statSub=v;break
+ case 'roiTab':view.roiTab=v;break
+ case 'roiQuad':view.roiQuad=v;break
+ case 'roiNewSlot':view.roiEditId='__NEW__';break
+ case 'roiEditSlot':view.roiEditId=v;break
+ case 'roiCancelEdit':view.roiEditId=null;break
+ case 'roiDelSlot':return deleteRoiSlot(v)
+ case 'exportRoiCsv':return exportRoiCsv()
+ case 'resTab':view.resTab=v;break
+ case 'planQuarter':view.planQuarter=v;break
+ case 'planToggleConflict':view.planConflictOnly=!view.planConflictOnly;break
+ case 'planEditBudget':view.planBudgetEditing=true;break
+ case 'planCancelBudget':view.planBudgetEditing=false;break
+ case 'planNewSchedule':view.planEditId='__NEW__';break
+ case 'planEditSchedule':view.planEditId=v;break
+ case 'planCancelEdit':view.planEditId=null;break
+ case 'planCancelSchedule':return cancelSchedule(v)
+ case 'exportScheduleCsv':return exportScheduleCsv()
+ case 'lecNew':view.lecEditId='__NEW__';break
+ case 'lecEdit':view.lecEditId=v;break
+ case 'lecCancelEdit':view.lecEditId=null;break
+ case 'lecToggleStatus':return toggleLecturerStatus(v)
+ case 'lecViewSchedule':{
+  view.resTab='plan';view.planQuarter='ALL';view.planConflictOnly=false
+  const l=(db.lecturers||[]).find(x=>x.id===v)
+  if(l&&!isRegional())view.planRegion=l.region
+  toast('已跳转至该讲师所在大区的排期计划')
+  break
+ }
+ case 'resKind':view.resKind=v;break
+ case 'resNew':view.resEditId='__NEW__';break
+ case 'resEdit':view.resEditId=v;break
+ case 'resCancelEdit':view.resEditId=null;break
+ case 'resCycleStatus':return cycleResourceStatus(v)
+ case 'resViewSchedule':{
+  view.resTab='plan';view.planQuarter='ALL';view.planConflictOnly=false
+  const r=(db.resources||[]).find(x=>x.id===v)
+  if(r&&!isRegional())view.planRegion=r.region
+  toast('已跳转至该资源所在大区的排期计划')
+  break
+ }
  case 'statKpFilter':view.statKpFilter=v;view.stKpPg=1;break
  case 'assignTopicKpModal':return assignTopicKpModal(v)
  case 'statSort':{
@@ -1702,6 +1747,11 @@ document.addEventListener('submit',e=>{
  if(f=='remSearch'){view.remQ=x.q;view.remPg=1;render(true);return}
  if(f=='pplSearch'){view.pplQ=x.q;view.pplPg=1;render(true);return}
  if(f=='statStoreSearch'){view.statStoreQ=x.q;view.stStorePg=1;render(true);return}
+ if(f=='saveRoiSlot')return saveRoiSlot(x)
+ if(f=='saveBudgetPlan')return saveBudgetPlan(x)
+ if(f=='saveSchedule')return saveSchedule(x,e.target)
+ if(f=='saveLecturer')return saveLecturer(x,e.target)
+ if(f=='saveResource')return saveResource(x)
  if(f=='statPplSearch'){view.statPplQ=x.q;view.stPplPg=1;render(true);return}
  if(f=='docReadSearch'){view.docReadQ=x.q;view.drProvPg=1;view.drStorePg=1;view.drReadPg=1;view.drUnreadPg=1;refreshDocReadDrawer();return}
  if(f=='misSearch'){view.misQ=x.q;view.misPg=1;render(true);return}
@@ -2013,6 +2063,11 @@ function refreshCascadeTrigger(cid){
 }
 document.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,v=el.value
+ if(el.dataset.planLive==='1'&&typeof updateLiveSchedulePreview==='function'){updateLiveSchedulePreview();return}
+ if(k==='planRegion'){view.planRegion=v;render(true);return}
+ if(k==='planConflictOnly'){view.planConflictOnly=el.checked;render(true);return}
+ if(k==='lecRegion'||k==='lecLevel'||k==='lecStatus'||k==='lecQ'){view[k]=v;render(true);return}
+ if(k==='resRegion'||k==='resStatus'||k==='resQ'){view[k]=v;render(true);return}
  if(el.dataset.baPick!=null){
   const eid=el.dataset.baPick
   if(view.enBatchProj!==(view.prjFilter||'')){view.enBatchProj=view.prjFilter||'';view.enBatchSel=[]}
@@ -2453,6 +2508,9 @@ document.addEventListener('change',e=>{
   if(compModalState)compModalState.step1Targets=sel
   if(typeof renderCompStep1UnionPreview==='function')renderCompStep1UnionPreview(sel)
  }
+ if(e.target?.matches?.('[data-comp-target]')){
+  if(typeof refreshCompDynamicFields==='function')refreshCompDynamicFields()
+ }
 })
 document.addEventListener('compositionend',e=>{if(e.target.id=='search')showMatches(e.target)})
 document.addEventListener('focusin',e=>{if(e.target.id=='search')showMatches(e.target);else if(!e.target.closest('#matches'))hideMatches()})
@@ -2495,4 +2553,32 @@ document.addEventListener('drop',e=>{
 document.addEventListener('dragend',()=>{dragFolderId=null;$$('.cfg-grp-node.is-drop-over').forEach(x=>x.classList.remove('is-drop-over'))})
 document.addEventListener('input',e=>{
  if(e.target?.matches?.('[data-comp-scan]'))updateCompRedlineBanner()
+ if(e.target?.matches?.('[data-comp-union-val]')&&compModalState?.unionRows){
+  const i=+e.target.dataset.compUnionVal
+  const r=compModalState.unionRows[i]
+  if(!r)return
+  const val=String(e.target.value||'').trim()
+  const isUnv=!val||val==='待核实'
+  r.value=val
+  const chk=document.querySelector(`[data-comp-union-pick="${i}"]`)
+  const srcCell=document.querySelector(`[data-cmp-union-src="${i}"]`)
+  const stCell=document.querySelector(`[data-cmp-union-st="${i}"]`)
+  const rowEl=document.querySelector(`[data-cmp-union-row="${i}"]`)
+  if(!isUnv){
+   r.picked=true
+   r.manualFilled=true
+   e.target.classList.remove('is-unverified')
+   if(chk)chk.checked=true
+   if(srcCell)srcCell.innerHTML='<span class="vf-mbadge is-manual">人工</span>'
+   if(stCell)stCell.innerHTML='<span class="vf-mbadge is-manual">已手补</span>'
+   if(rowEl)rowEl.classList.remove('is-cal-warn')
+  }else{
+   r.manualFilled=false
+   r.picked=false
+   e.target.classList.add('is-unverified')
+   if(chk)chk.checked=false
+   if(srcCell)srcCell.innerHTML='<span class="vf-mbadge is-ai">AI</span>'
+   if(stCell)stCell.innerHTML='<span class="vf-mbadge is-master">待核实</span>'
+  }
+ }
 })

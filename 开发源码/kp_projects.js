@@ -1088,7 +1088,8 @@ function projectsPage(){
   ['list',`全部项目 (${db.projects.length})`],
   ['approve',`报名审批与候补 (${pendApps.length})`],
   ['remedial',`补训核销 (${openRem.length})`],
-  ['calendar','培训日历']
+  ['calendar','培训日历'],
+  ...(typeof canViewResourcesTab==='function'&&canViewResourcesTab()?[['resources','讲师与排期']]:[])
  ]
  let body=''
  if(sub=='list'){
@@ -1183,9 +1184,11 @@ function projectsPage(){
   ).sort((a,b)=>b.peak-a.peak||a.st.localeCompare(b.st,'zh-Hans-CN'))
   const calPg=paginate(rows,'calPg',10)
   const hot=allCalRows.reduce((n,r)=>n+r.vals.filter(v=>v>limit).length,0)
-  body=`<div class="kpis"><section class="panel"><div class="muted">覆盖门店</div><h1>${rows.length}</h1><small>在途任务按门店 × 周统计</small></section><section class="panel"><div class="muted">每店每周上限</div><h1>${limit}</h1><small>配置中心可调</small></section><section class="panel"><div class="muted">超限格数</div><h1 style="color:${hot?'#d94342':'#0cad8f'}">${hot}</h1><small>超限需错开下发</small></section><section class="panel"><div class="muted">统计周期</div><h1>${weeks.length}</h1><small>${weeks[0]} 起共 ${weeks.length} 周</small></section></div>`+
+  body=`<div class="between wrap" style="gap:8px;margin-bottom:8px"><small class="muted">门店 × 周在途任务负载视图</small>${typeof canViewResourcesTab==='function'&&canViewResourcesTab()?btn('projSub','年度/季度排期与预算 ↗','calendar-days','outline slim','resources|plan'):''}</div><div class="kpis"><section class="panel"><div class="muted">覆盖门店</div><h1>${rows.length}</h1><small>在途任务按门店 × 周统计</small></section><section class="panel"><div class="muted">每店每周上限</div><h1>${limit}</h1><small>配置中心可调</small></section><section class="panel"><div class="muted">超限格数</div><h1 style="color:${hot?'#d94342':'#0cad8f'}">${hot}</h1><small>超限需错开下发</small></section><section class="panel"><div class="muted">统计周期</div><h1>${weeks.length}</h1><small>${weeks[0]} 起共 ${weeks.length} 周</small></section></div>`+
   section('门店在途任务（门店 × 周，按峰值倒序）',`<div class="between wrap" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px">${pick('calRegion',calRegs,calReg,'大区')}${pick('calProvince',calProvs,calProv,'省份')}<select data-k="calChannel" aria-label="渠道"><option value="全部" ${calCh==='全部'?'selected':''}>全部渠道</option><option value="direct" ${calCh==='direct'?'selected':''}>直营</option><option value="authorized" ${calCh==='authorized'?'selected':''}>授权</option></select><select data-k="calStoreType" aria-label="门店类型"><option value="全部" ${calStType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${calStType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><label class="chkchip"><input type="checkbox" data-k="calOverOnly" ${calOverOnly?'checked':''}>仅看超限门店</label></div><small class="muted">共 ${rows.length} 家</small></div><div class="tblwrap table-wrap"><table class="cms-table"><thead><tr><th class="col-sticky" style="min-width:180px">门店</th>${weeks.map(w=>`<th style="width:78px;text-align:center">${w.slice(5)}</th>`).join('')}<th style="width:70px;text-align:center">峰值</th></tr></thead><tbody>${calPg.slice.map(r=>`<tr><td class="col-sticky"><b>${esc(r.st)}</b><div class="muted" style="font-size:12px">${esc(r.province)} · ${esc(r.city)}</div></td>${r.vals.map(v=>`<td style="text-align:center"><span class="tag ${v>limit?'red':v>=limit-1?'orange':'gray'}">${v}</span></td>`).join('')}<td style="text-align:center"><b>${r.peak}</b></td></tr>`).join('')||`<tr><td colspan="${weeks.length+2}"><p class="muted" style="padding:10px">当前筛选暂无门店</p></td></tr>`}</tbody></table></div>${calPg.barHtml}<p class="muted" style="margin-top:8px">每店每周在途任务 = 现有学习任务下发 + 本次新增项目的叠加；同一批人同周超过 ${limit} 条需错开。</p>`)+
   section('按周下发节奏',`<div class="row wrap">${weeks.map(w=>{const n=db.projects.filter(p=>(p.start||'')<=w&&w<=(p.due||'')).length;return `<div class="subcard" style="min-width:120px"><small class="muted">${w}</small><b>${n} 个项目在途</b></div>`}).join('')}</div>`)
+ }else if(sub=='resources'){
+  body=typeof projectsResourcesTabHtml==='function'?projectsResourcesTabHtml():empty('讲师与排期模块加载中')
  }else{
   const remAll=(db.remedials||[]).filter(r=>personInScope(r.person)),rf=view.remSrc||'全部',rst=view.remSt||'all',rq=norm(view.remQ||'')
   const remSrcAll=remAll.map(r=>r.src).filter(Boolean)
@@ -1456,7 +1459,9 @@ function statsPage(){
  const rangeBar=(sub==='province'||sub==='store'||sub==='people')?`<div class="panel stat-range-bar"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px"><span class="muted" style="font-weight:600">阅读与活跃时间范围</span><span class="mg-help stat-help" tabindex="0" title="${esc(readTipTxt)}" aria-label="${esc(readTipTxt)}">?</span><select data-k="statRange" aria-label="阅读与活跃时间范围">${[['all','全部时间'],['7d','近 7 天'],['30d','近 30 天']].map(([v,l])=>`<option value="${v}" ${range===v?'selected':''}>${l}</option>`).join('')}</select><small class="muted">口径基准日 ${today()}${range==='all'?'':' · 自 '+statsRangeCutoff(range)+' 起（含今日）'}；篇数按文档去重、次数按阅读留痕累计</small></div>${statsBreadcrumbHtml(sub,vm)}</div></div>`:''
  const pctCell=(n,d)=>d?(Math.round(100*n/d)+'%'):'—'
  let body=''
- if(sub==='kbops'){
+ if(sub==='roi'){
+  body=typeof statsRoiViewHtml==='function'?statsRoiViewHtml(actor,vm):empty('ROI 对照模块加载中')
+ }else if(sub==='kbops'){
   const opsCat=view.opsCat||'全部',opsDays=+(view.opsDays||0)
   const rows=buildKbOpsRows(opsCat,opsDays)
   const sumPub=rows.reduce((s,r)=>s+r.pub,0),sumHits=rows.reduce((s,r)=>s+r.hits,0),sumDown=rows.reduce((s,r)=>s+r.down,0),sumExp=rows.reduce((s,r)=>s+r.expCnt,0)
@@ -1514,7 +1519,7 @@ function statsPage(){
   const misByKp=db.kps.map(k=>({k,n:allMis.filter(m=>m.kp==k.id).length})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n)
   body=`<div class="kpis">${kpis.map(([t,num,s,ico],i)=>`<section class="panel"><div class="between">${t}<i class="tile ${palette[i]}">${ic(ico)}</i></div><h1>${num}</h1><small>${s}</small></section>`).join('')}</div>`+
   `<div class="twocol">`+
-  (projFocus?section('培训前后业务指标走势',`<div class="between wrap spacing"><b>${esc(projFocus.name)}</b><select data-k="statProj">${db.projects.map(p=>`<option value="${p.id}" ${p.id==projFocus.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></div>${trendSvg(projFocus)}<div class="row spacing">${projFocus.status!='已结项'&&isHQ()?btn('closeProjModal','结项调优决策','check-check','primary slim',projFocus.id):tag(projFocus.conclusion||'已结项','teal')}${go('projects','查看全部项目','arrow-up-right','link blueText')}</div>`):'')+
+  (projFocus?section('培训前后业务指标走势',`<div class="between wrap spacing"><b>${esc(projFocus.name)}</b><select data-k="statProj">${db.projects.map(p=>`<option value="${p.id}" ${p.id==projFocus.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></div>${trendSvg(projFocus)}<div class="row wrap spacing">${projFocus.status!='已结项'&&isHQ()?btn('closeProjModal','结项调优决策','check-check','primary slim',projFocus.id):tag(projFocus.conclusion||'已结项','teal')}${['hq','regional','manager'].includes(actor)?btn('statSub','查看训战 ROI 对照 ↗','trending-up','outline slim','roi'):''}${go('projects','查看全部项目','arrow-up-right','link blueText')}</div>`):'')+
   section('知识分布与高频薄弱知识点',
    countByCat.map((g,i)=>`<div class="bar row"><span>${esc(g.name)}</span><div class="progress ${palette[i]}"><i style="width:${g.n/Math.max(1,...countByCat.map(x=>x.n))*100}%"></i></div><b>${g.n}</b></div>`).join('')+
    `<div class="divider"></div><h4>未巩固高频错题（${esc(activeRegionScope())}）</h4>`+
@@ -1590,9 +1595,9 @@ function statsPage(){
   )+
   section('群体 5 维双圈能力雷达与均值对比',`<div class="between wrap" style="margin-bottom:10px"><small class="muted">对比当前筛选人员与全国 / ${isMgr?'本店':'本区'}实战均值，快速定位门店薄弱人</small><div class="row">${radarBaseBtns}</div></div><div class="radar-grid">${renderDualRadarSvg(grpRadar,{w:300,h:255,r:88,baseLabel})}${dimScoreTableHtml(grpRadar,baseLabel)}</div>`,isHQ()?btn('goCfgDims','调整维度权重','settings-2','link blueText'):'')
  }
- return pageHead('学情与效果','按省份 / 门店 / 人员三级下钻与项目效果走势追踪学情，阅读与活跃口径按角色自动隔离。',row(go('topics','课题池','lightbulb','outline'),['hq','regional','manager','tech','support'].includes(actor)?btn('statSub','按知识点','network',sub==='kp'?'primary slim':'outline slim','kp'):'',isHQ()?btn('statSub','知识运营通晒','bar-chart-3','outline slim','kbops'):'',go('projects','学习项目','briefcase-business','primary')))+
+ return pageHead('学情与效果','按省份 / 门店 / 人员三级下钻与项目效果走势追踪学情，阅读与活跃口径按角色自动隔离。',row(go('topics','课题池','lightbulb','outline'),['hq','regional','manager','tech','support'].includes(actor)?btn('statSub','按知识点','network',sub==='kp'?'primary slim':'outline slim','kp'):'',['hq','regional','manager'].includes(actor)?btn('statSub','训战 ROI 对照','trending-up',sub==='roi'?'primary slim':'outline slim','roi'):'',isHQ()?btn('statSub','知识运营通晒','chart-column-big','outline slim','kbops'):'',go('projects','学习项目','briefcase-business','primary')))+
  regionScopeBarHtml()+
  tabBar+
- (sub==='kbops'?`<div class="panel" style="padding:10px 16px">${btn('statSub','← 返回项目效果走势','arrow-left','outline slim','effect')}</div>`:sub==='kp'?`<div class="panel" style="padding:10px 16px">${btn('statSub','← 返回学情排行','arrow-left','outline slim',actor==='manager'?'people':'province')}</div>`:'')+
+ (sub==='kbops'?`<div class="panel" style="padding:10px 16px">${btn('statSub','← 返回项目效果走势','arrow-left','outline slim','effect')}</div>`:sub==='kp'?`<div class="panel" style="padding:10px 16px">${btn('statSub','← 返回学情排行','arrow-left','outline slim',actor==='manager'?'people':'province')}</div>`:sub==='roi'?`<div class="panel" style="padding:10px 16px">${btn('statSub','返回学情看板','arrow-left','outline slim',actor==='manager'?'people':'effect')}</div>`:'')+
  rangeBar+body
 }

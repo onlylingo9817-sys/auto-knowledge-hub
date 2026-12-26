@@ -6639,6 +6639,527 @@ async function run() {
     fail('VEH-SCHEMA', 'Item 23 车型三层字段体系专项验收', e.message);
   }
 
+  // CMP-SYNC: Item 24 竞品参数全链路真闭环（手动联动/双向同步/AI勾选落库/手补自动勾选/promote双写/详情Tab+compare同行对齐/权限与三视口）
+  try {
+    const syncErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const backupSync = await page.evaluate(() => JSON.stringify({
+      vehicles: db.vehicles,
+      vehicleFieldTemplates: db.vehicleFieldTemplates,
+      competitors: db.competitors,
+      _item23Seeded: db._item23Seeded
+    }));
+
+    // 路径 1: 新建 L3 字段「后排屏幕尺寸」+ L2 字段「电芯品牌」→ cmpEdit 实时联动（BEV 不混入 EREV）→ 切换 EREV 保护已填值
+    const p1 = await page.evaluate(() => {
+      switchActor('hq');
+      // 1a. 给新一代 SU7 新增 L3 字段「后排屏幕尺寸」
+      saveL3CustomField({ carName: '新一代 SU7', label: '后排屏幕尺寸', value: '8 英寸', unit: '英寸', caliber: '标配/选装', visibility: 'public', scope: 'car' });
+      // 1b. 给纯电 BEV 模板新增 L2 字段「电芯品牌」
+      addFieldTplRow({ groupId: 'grp-bev', label: '电芯品牌', unit: '', caliber: '官方标称', visibility: 'public', ttlDays: 180 });
+      // 1c. 进入手动 cmpEdit 新建竞品
+      openCompEditModal('');
+      // 仅勾选 新一代 SU7
+      document.querySelectorAll('[data-comp-target]').forEach(el => {
+        el.checked = el.dataset.compTarget === '新一代 SU7';
+      });
+      document.querySelector('[data-comp-target="新一代 SU7"]').dispatchEvent(new Event('change', { bubbles: true }));
+      const wrapTextBev = document.querySelector('#compDynamicFieldsWrap')?.textContent || '';
+      const hasScreen = wrapTextBev.includes('后排屏幕尺寸');
+      const hasCell = wrapTextBev.includes('电芯品牌');
+      const hasPromo = wrapTextBev.includes('公开权益');
+      const noErev = !wrapTextBev.includes('油箱容积') && !wrapTextBev.includes('亏电油耗');
+
+      // 填基础信息和动态参数（含 L3 + L2 + L1）
+      document.querySelector('[data-comp-f="brand"]').value = '测试品牌';
+      document.querySelector('[data-comp-f="name"]').value = 'SyncManualEV';
+      document.querySelector('[data-comp-f="sourceLabel"]').value = '官网公开参数（测试）';
+      const setDynByLabel = (lbl, val) => {
+        const el = [...document.querySelectorAll('[data-comp-std-val]')].find(x => x.dataset.compStdLabel === lbl);
+        if (el) el.value = val;
+        return !!el;
+      };
+      const filledPrice = setDynByLabel('公开参考价', '22.99万');
+      const filledScreen = setDynByLabel('后排屏幕尺寸', '15.6 英寸');
+      const filledCell = setDynByLabel('电芯品牌', '宁德时代');
+      const filledCltc = setDynByLabel('标称续航', '720 km');
+
+      // 在右侧话术草稿填入测试文本，验证切换关联自家车时不丢失右侧草稿
+      const objQ0 = document.querySelector('[data-comp-obj-q="0"]');
+      if (objQ0) objQ0.value = '切换保留的话术草稿';
+
+      // 切换关联为增程 SUV（全角括号精确匹配）→ 断言出现 EREV 且已填 L3/L2 收入折叠保护区不丢、右侧草稿未丢
+      const erevChk = document.querySelector('[data-comp-target="大型增程 SUV（示范）"]');
+      const su7Chk = document.querySelector('[data-comp-target="新一代 SU7"]');
+      const erevExists = !!erevChk;
+      if (erevChk) {
+        su7Chk.checked = false;
+        erevChk.checked = true;
+        erevChk.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const wrapTextErev = document.querySelector('#compDynamicFieldsWrap')?.textContent || '';
+      const hasErevNow = erevExists && wrapTextErev.includes('油箱容积') && wrapTextErev.includes('亏电油耗');
+      const orphanProtected = erevExists && !!document.querySelector('.cmp-orphan-box') && wrapTextErev.includes('后排屏幕尺寸') && wrapTextErev.includes('电芯品牌');
+      const draftKept = document.querySelector('[data-comp-obj-q="0"]')?.value === '切换保留的话术草稿';
+
+      // 切回 新一代 SU7 并断言已填值回到原位
+      if (erevChk) {
+        erevChk.checked = false;
+        su7Chk.checked = true;
+        su7Chk.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const restoredScreen = [...document.querySelectorAll('[data-comp-std-val]')].find(x => x.dataset.compStdLabel === '后排屏幕尺寸')?.value || '';
+      const restoredCell = [...document.querySelectorAll('[data-comp-std-val]')].find(x => x.dataset.compStdLabel === '电芯品牌')?.value || '';
+      const restoredOk = restoredScreen === '15.6 英寸' && restoredCell === '宁德时代';
+      saveCompetitorFromModal('online');
+      const saved = allCompetitors().find(c => c.name === 'SyncManualEV');
+      const screenVal = saved && Object.values(saved.stdFields || {}).find(x => x.label === '后排屏幕尺寸')?.value;
+      const cellVal = saved && Object.values(saved.stdFields || {}).find(x => x.label === '电芯品牌')?.value;
+      // 重开 cmpEdit 断言全部值回填保留
+      openCompEditModal(saved?.id || '');
+      const reopenScreen = [...document.querySelectorAll('[data-comp-std-val]')].find(x => x.dataset.compStdLabel === '后排屏幕尺寸')?.value || '';
+      const reopenCell = [...document.querySelectorAll('[data-comp-std-val]')].find(x => x.dataset.compStdLabel === '电芯品牌')?.value || '';
+      return { hasScreen, hasCell, hasPromo, noErev, filledPrice, filledScreen, filledCell, filledCltc, erevExists, hasErevNow, orphanProtected, draftKept, restoredOk, savedOk: !!saved && screenVal === '15.6 英寸' && cellVal === '宁德时代' && saved.priceRange === '22.99万' && saved.specs?.cltc === '720 km', reopenOk: reopenScreen === '15.6 英寸' && reopenCell === '宁德时代' };
+    });
+    assert(p1.hasScreen && p1.hasCell && p1.hasPromo && p1.noErev, `CMP-SYNC 路径1 动态联动失败: ${JSON.stringify(p1)}`);
+    assert(p1.erevExists && p1.hasErevNow && p1.orphanProtected && p1.draftKept && p1.restoredOk && p1.savedOk && p1.reopenOk, `CMP-SYNC 路径1 切换保护或保存重开失败: ${JSON.stringify(p1)}`);
+
+    // 路径 2: 旧竞品 CMP-01 打开回填 + 修改后 stdFields 与顶层字段双向同步
+    const p2 = await page.evaluate(() => {
+      switchActor('hq');
+      openCompEditModal('CMP-01');
+      const getVal = lbl => [...document.querySelectorAll('[data-comp-std-val]')].find(x => x.dataset.compStdLabel === lbl);
+      const priceEl = getVal('公开参考价');
+      const cltcEl = getVal('标称续航');
+      const cockpitEl = getVal('智能座舱');
+      const hydratedOk = !!(priceEl?.value && cltcEl?.value && cockpitEl?.value);
+      priceEl.value = '24.59万 - 34.99万';
+      cltcEl.value = '645km / 720km';
+      saveCompetitorFromModal('online');
+      const c1 = allCompetitors().find(c => c.id === 'CMP-01');
+      return {
+        hydratedOk,
+        syncPrice: c1.priceRange === '24.59万 - 34.99万' && c1.stdFields?.priceRange?.value === '24.59万 - 34.99万',
+        syncCltc: c1.specs?.cltc === '645km / 720km' && c1.stdFields?.cltc?.value === '645km / 720km'
+      };
+    });
+    assert(p2.hydratedOk && p2.syncPrice && p2.syncCltc, `CMP-SYNC 路径2 旧竞品回填与双向同步失败: ${JSON.stringify(p2)}`);
+
+    // 路径 3: AI 导入 L3 + 取消勾选不落库 + 手补自动勾选「已手补」+ promote 双写
+    const p3 = await page.evaluate(() => {
+      switchActor('hq');
+      openCompAiImportModal();
+      loadCompAiSample('p7p');
+      const s1Text = document.querySelector('#compStep1UnionPreview')?.textContent || '';
+      const s1HasAll = s1Text.includes('后排屏幕尺寸') && s1Text.includes('电芯品牌') && s1Text.includes('公开权益') && s1Text.includes('L3');
+      runCompAiExtract();
+      // 断言第 2 步不存在重复的 priceRange / publicPromo 双写输入框
+      const noDupPrice = !document.querySelector('[data-comp-f="priceRange"]');
+      const noDupPromo = !document.querySelector('[data-comp-f="publicPromo"]');
+      // 断言取消勾选「公开参考价」时保存会被拦截，绝不静默覆写落库
+      const priceIdx = compModalState.unionRows.findIndex(r => r.key === 'priceRange');
+      let blockedNoPrice = false;
+      if (priceIdx >= 0) {
+        const pChk = document.querySelector(`[data-comp-union-pick="${priceIdx}"]`);
+        pChk.checked = false;
+        pChk.dispatchEvent(new Event('change', { bubbles: true }));
+        const cntBefore = allCompetitors().length;
+        saveCompetitorFromModal('online');
+        blockedNoPrice = allCompetitors().length === cntBefore;
+        pChk.checked = true;
+        pChk.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      // 取消勾选「补能架构」（key='charge'），断言保存后 stdFields 中没有 charge
+      const chargeIdx = compModalState.unionRows.findIndex(r => r.key === 'charge');
+      if (chargeIdx >= 0) {
+        const chk = document.querySelector(`[data-comp-union-pick="${chargeIdx}"]`);
+        chk.checked = false;
+        chk.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      // 手补「后排屏幕尺寸」（待核实 -> 输入真实值 -> 自动勾选采纳 & 已手补）
+      const screenIdx = compModalState.unionRows.findIndex(r => r.label === '后排屏幕尺寸');
+      let autoChecked = false, autoBadge = false;
+      if (screenIdx >= 0) {
+        const inp = document.querySelector(`[data-comp-union-val="${screenIdx}"]`);
+        inp.value = '8 英寸后排屏';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        autoChecked = document.querySelector(`[data-comp-union-pick="${screenIdx}"]`)?.checked === true;
+        autoBadge = (document.querySelector(`[data-cmp-union-st="${screenIdx}"]`)?.textContent || '').includes('已手补');
+      }
+      // AI 第 2 步页内「添加额外参数」（零弹窗、无重复 + +、保存前不污染模板、保存后原子落库并可见于详情Tab/compare）
+      const tplCountBeforeExtra = ensureVehicleFieldTemplates(db).reduce((s, g) => s + g.fields.length, 0);
+      const addExtraBtn = document.querySelector('[data-a="compAiToggleAddExtra"]');
+      const addBtnClean = !!addExtraBtn && !addExtraBtn.textContent.includes('+ +') && !addExtraBtn.textContent.trim().startsWith('+ ');
+      if (addExtraBtn) addExtraBtn.click();
+      const noModal = !document.querySelector('.modal');
+      // 新增 1 项「仅本竞品」
+      document.querySelector('#cmpAiExLabel').value = '车载压缩机冰箱';
+      document.querySelector('#cmpAiExVal').value = '10 L';
+      document.querySelector('#cmpAiExUnit').value = 'L';
+      document.querySelector('#cmpAiExScope').value = 'self';
+      document.querySelector('[data-a="compAiAddExtraRow"]').click();
+      const fridgeRow = compModalState.unionRows.find(r => r.label === '车载压缩机冰箱');
+      const fridgeInTable = !!fridgeRow && fridgeRow.picked === true && (document.querySelector('.cmp-union-tbl')?.textContent || '').includes('车载压缩机冰箱');
+      // 再新增 1 项「同时补入我方纯电 BEV 模板」
+      document.querySelector('[data-a="compAiToggleAddExtra"]').click();
+      document.querySelector('#cmpAiExLabel').value = '热泵空调标配';
+      document.querySelector('#cmpAiExVal').value = '全系标配';
+      document.querySelector('#cmpAiExScope').value = 'tpl:grp-bev';
+      document.querySelector('[data-a="compAiAddExtraRow"]').click();
+      // 保存前模板绝不被提前污染！
+      const tplCountBeforeSave = ensureVehicleFieldTemplates(db).reduce((s, g) => s + g.fields.length, 0);
+      const noPrematureTpl = tplCountBeforeSave === tplCountBeforeExtra;
+      // 额外亮点选 promote（补入我方对应分类模板），断言既进模板又进当前竞品 stdFields
+      const exChk = document.querySelector('[data-comp-extra-pick="0"]');
+      const exAct = document.querySelector('[data-comp-extra-act="0"]');
+      const exLabel = compModalState.extraHighlights?.[0]?.label || '';
+      if (exChk) exChk.checked = true;
+      if (exAct) exAct.value = 'promote';
+      saveCompetitorFromModal('online');
+      const added = allCompetitors().find(c => c.name === '小鹏 P7+');
+      const chargeAbsent = !added?.stdFields?.charge;
+      const screenSaved = added && Object.values(added.stdFields || {}).find(x => x.label === '后排屏幕尺寸')?.value === '8 英寸后排屏';
+      const fridgeSaved = added && Object.values(added.stdFields || {}).some(x => x.label === '车载压缩机冰箱' && x.value === '10 L');
+      const heatpumpSaved = added && Object.values(added.stdFields || {}).some(x => x.label === '热泵空调标配' && x.value === '全系标配');
+      const heatpumpInTpl = ensureVehicleFieldTemplates(db).find(g => g.id === 'grp-bev')?.fields.some(f => f.label === '热泵空调标配');
+      const inTpl = ensureVehicleFieldTemplates(db).some(g => g.fields.some(f => f.label === exLabel));
+      const inCompStd = added && Object.values(added.stdFields || {}).some(x => x.label === exLabel && !!x.value);
+      return { s1HasAll, noDupPrice, noDupPromo, blockedNoPrice, autoChecked, autoBadge, addBtnClean, noModal, fridgeInTable, noPrematureTpl, chargeAbsent, screenSaved, fridgeSaved, heatpumpSaved, heatpumpInTpl, inTpl, inCompStd, exLabel };
+    });
+    assert(p3.s1HasAll && p3.noDupPrice && p3.noDupPromo && p3.blockedNoPrice && p3.autoChecked && p3.autoBadge && p3.addBtnClean && p3.noModal && p3.fridgeInTable && p3.noPrematureTpl && p3.chargeAbsent && p3.screenSaved && p3.fridgeSaved && p3.heatpumpSaved && p3.heatpumpInTpl && p3.inTpl && p3.inCompStd, `CMP-SYNC 路径3 AI 导入闭环失败: ${JSON.stringify(p3)}`);
+
+    // 路径 4: 前台车型详情「竞品对标」Tab + compare 页精准同行对齐（零拆行）+ 可对客视角隐藏仅内部
+    const p4 = await page.evaluate(() => {
+      switchActor('hq');
+      // 额外给新一代 SU7 新增一个「仅内部」字段，用于验证可对客视角过滤
+      saveL3CustomField({ carName: '新一代 SU7', label: '内部底价参考', value: '仅内部测试值', unit: '', caliber: '内部口径', visibility: 'internal', scope: 'car' });
+      switchActor('sales');
+      nav('models', { modelId: '新一代 SU7', vehTab: 'comp' });
+      const detailText = document.querySelector('main')?.textContent || '';
+      const detailHasScreen = detailText.includes('后排屏幕尺寸');
+      const detailHasCell = detailText.includes('电芯品牌');
+      const detailHasManual = detailText.includes('15.6 英寸');
+      const detailNoDupUnit = !detailText.includes('8 英寸 英寸') && !detailText.includes('10 L L');
+      const detailHasAiExtras = detailText.includes('车载压缩机冰箱') && detailText.includes('10 L') && detailText.includes('热泵空调标配');
+      const detailHidesInternal = !detailText.includes('内部底价参考');
+
+      const su7Idx = variants.findIndex(v => v[0] === '新一代 SU7');
+      const manualComp = allCompetitors().find(c => c.name === 'SyncManualEV');
+      nav('compare', { cmpCols: [su7Idx >= 0 ? su7Idx : 0, 'cmp:' + manualComp.id], diff: false, hideEmpty: false, cmpViewMode: 'internal', cmpShowMore: true });
+      const rows = [...document.querySelectorAll('.cmp-row')];
+      const screenRows = rows.filter(r => (r.querySelector('.cmp-lbl')?.textContent || '').includes('后排屏幕尺寸'));
+      const cellRows = rows.filter(r => (r.querySelector('.cmp-lbl')?.textContent || '').includes('电芯品牌'));
+      const screenAligned = screenRows.length === 1 && screenRows[0].textContent.includes('8 英寸') && screenRows[0].textContent.includes('15.6 英寸') && !screenRows[0].textContent.includes('8 英寸 英寸');
+      const cellAligned = cellRows.length === 1 && cellRows[0].textContent.includes('宁德时代');
+      // 验证 AI 新增的额外参数在 compare 页也正常渲染且无重复单位
+      const aiComp = allCompetitors().find(c => c.name === '小鹏 P7+');
+      nav('compare', { cmpCols: [su7Idx >= 0 ? su7Idx : 0, 'cmp:' + aiComp.id], diff: false, hideEmpty: false, cmpViewMode: 'internal', cmpShowMore: true });
+      const aiCmpText = document.querySelector('main')?.textContent || '';
+      const aiCmpHasExtras = aiCmpText.includes('车载压缩机冰箱') && aiCmpText.includes('10 L') && !aiCmpText.includes('10 L L') && aiCmpText.includes('热泵空调标配');
+      // 切到可对客视角验证隐藏仅内部字段
+      view.cmpViewMode = 'public';
+      render(true);
+      const pubText = document.querySelector('main')?.textContent || '';
+      const pubHidesInternal = !pubText.includes('内部底价参考') && !pubText.includes('合规红线提醒');
+      return { detailHasScreen, detailHasCell, detailHasManual, detailNoDupUnit, detailHasAiExtras, detailHidesInternal, screenAligned, cellAligned, aiCmpHasExtras, pubHidesInternal, screenRowCnt: screenRows.length, cellRowCnt: cellRows.length };
+    });
+    assert(p4.detailHasScreen && p4.detailHasCell && p4.detailHasManual && p4.detailNoDupUnit && p4.detailHasAiExtras && p4.detailHidesInternal && p4.screenAligned && p4.cellAligned && p4.aiCmpHasExtras && p4.pubHidesInternal, `CMP-SYNC 路径4 详情Tab/compare对齐失败: ${JSON.stringify(p4)}`);
+
+    // 路径 5: 权限防线 + 三视口几何（0px 溢出、checkbox/radio <=24px）
+    const permRes = await page.evaluate(() => {
+      const bad = [];
+      ['sales', 'manager', 'regional'].forEach(r => {
+        switchActor(r);
+        if (['compToggleAddExtra', 'compAddExtraField', 'compAiToggleAddExtra', 'compAiAddExtraRow', 'compClearOrphan'].some(a => guardAction(a, '', null, 'x'))) bad.push(r);
+      });
+      switchActor('hq');
+      return bad;
+    });
+    assert(permRes.length === 0, `CMP-SYNC 路径5 权限拦截失败: ${permRes.join(',')}`);
+
+    const syncVps = [
+      { w: 1440, h: 900, split: false, label: '1440x900' },
+      { w: 1280, h: 800, split: true, label: '1280x800+split' },
+      { w: 390, h: 844, split: false, label: '390x844' }
+    ];
+    for (const vp of syncVps) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.evaluate(({ s }) => {
+        splitPhone = s;
+        document.body.classList.toggle('split-open', s);
+        switchActor('hq');
+        const c = allCompetitors().find(x => x.name === 'SyncManualEV');
+        openCompEditModal(c?.id || '');
+      }, { s: vp.split });
+      await page.waitForTimeout(80);
+      const geom = await page.evaluate(() => {
+        const ov = Math.round(document.documentElement.scrollWidth - window.innerWidth);
+        const badChk = [...document.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && (r.width > 24 || r.height > 24 || r.width < 10);
+        }).map(el => ({ w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height) }));
+        return { ov, badChk };
+      });
+      assert(geom.ov <= 1, `CMP-SYNC cmpEdit 在 ${vp.label} 水平溢出 ${geom.ov}px`);
+      assert(geom.badChk.length === 0, `CMP-SYNC cmpEdit 在 ${vp.label} checkbox/radio 尺寸异常: ${JSON.stringify(geom.badChk)}`);
+    }
+
+    // 恢复现场
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate((raw) => {
+      splitPhone = false;
+      document.body.classList.remove('split-open');
+      const parsed = JSON.parse(raw);
+      db.vehicles = parsed.vehicles;
+      db.vehicleFieldTemplates = parsed.vehicleFieldTemplates;
+      db.competitors = parsed.competitors;
+      db._item23Seeded = parsed._item23Seeded;
+      compModalState = null;
+      syncVehicleRegistries();
+      save();
+      switchActor('hq');
+      nav('home');
+    }, backupSync);
+
+    assert(errors.length === syncErrBase, `CMP-SYNC 期间出现控制台/页面报错：${errors.slice(syncErrBase).join(' | ')}`);
+    pass('CMP-SYNC', 'Item 24 竞品参数全链路真闭环（动态联动/双向同步/AI勾选落库/手补自动勾选/promote双写/同行对齐）');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); compModalState = null; switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('CMP-SYNC', 'Item 24 竞品参数全链路真闭环验收', e.message);
+  }
+
+  // ROI-PLAN: Item 25 训战结果与业务指标对照（ROI）+ 讲师库 / 排期资源 / 年度培训计划 + Item 24 手机微瑕回归
+  try {
+    const roiErrBase = errors.length;
+    const backupRoi = await page.evaluate(() => JSON.stringify({
+      roiSlots: db.roiSlots,
+      lecturers: db.lecturers,
+      resources: db.resources,
+      trainingSchedules: db.trainingSchedules,
+      trainingBudgetPlan: db.trainingBudgetPlan,
+      _item25Seeded: db._item25Seeded
+    }));
+
+    // 1. 保护性契约：train 6 项、.stat-tab-bar 4 Tab、schemaVersion === 8
+    const contracts = await page.evaluate(() => {
+      switchActor('hq');
+      nav('stats', { statSub: 'roi', roiTab: 'topic' });
+      const trainItems = (TOP_MODULES.find(m => m.id === 'train')?.items || []).map(x => Array.isArray(x) ? x[0] : x);
+      const tabTexts = [...document.querySelectorAll('.stat-tab-bar button')].map(b => b.textContent.trim());
+      return {
+        trainItems,
+        tabTexts,
+        schemaVersion: db.schemaVersion,
+        storesLen: (db.stores || []).length,
+        kpsLen: (db.kps || []).length,
+        peopleLen: people.length,
+        hasRealBadge: document.body.innerText.includes('真实计算'),
+        hasDemoBadge: document.body.innerText.includes('演示槽位'),
+        hasCorrelationTip: document.body.innerText.includes('非唯一因果归因'),
+        modalCount: document.querySelectorAll('.modal').length
+      };
+    });
+    assert(JSON.stringify(contracts.trainItems) === JSON.stringify(['trainHome', 'kp', 'projects', 'storeCoach', 'stats', 'trainConfig']), `train 菜单契约被破坏: ${JSON.stringify(contracts.trainItems)}`);
+    assert(JSON.stringify(contracts.tabTexts) === JSON.stringify(['按省份', '按门店', '按人员', '项目效果走势']), `stat-tab-bar 4 Tab 契约被破坏: ${JSON.stringify(contracts.tabTexts)}`);
+    assert(contracts.schemaVersion === 8, `schemaVersion 必须为 8，当前 ${contracts.schemaVersion}`);
+    assert(contracts.storesLen === 7 && contracts.kpsLen === 32 && contracts.peopleLen === 12, '受保护种子数量被改变');
+    assert(contracts.hasRealBadge && contracts.hasDemoBadge && contracts.hasCorrelationTip, 'ROI 页缺少真实计算/演示槽位诚信标注');
+    assert(contracts.modalCount === 0, 'ROI 页不应出现弹窗 .modal');
+    assert(!await page.evaluate(() => document.body.innerText.includes('NaN') || document.body.innerText.includes('%%')), 'ROI 页不应出现 NaN 或 %%');
+
+    // 2. ROI 角色隔离与权限拦截
+    const roiRoles = await page.evaluate(() => {
+      const checkRole = (actor) => {
+        switchActor(actor);
+        nav('stats', { statSub: 'roi', roiTab: 'topic' });
+        const resolved = statsResolveSub('roi', actor);
+        const slots = canAccessRoi(actor) ? getScopedRoiSlots(actor) : [];
+        return { actor, resolved, slotCount: slots.length, regions: [...new Set(slots.map(s => s.region))], stores: [...new Set(slots.map(s => s.store))] };
+      };
+      return {
+        hq: checkRole('hq'),
+        regional: checkRole('regional'),
+        manager: checkRole('manager'),
+        tech: checkRole('tech'),
+        support: checkRole('support'),
+        sales: checkRole('sales')
+      };
+    });
+    assert(roiRoles.hq.resolved === 'roi' && roiRoles.hq.slotCount >= 10, 'hq 应可见全量 ROI 槽位');
+    assert(roiRoles.regional.resolved === 'roi' && roiRoles.regional.regions.every(r => r === '华东'), `regional 应钳制华东大区: ${JSON.stringify(roiRoles.regional)}`);
+    assert(roiRoles.manager.resolved === 'roi' && roiRoles.manager.stores.every(s => s === '上海静安体验店'), `manager 应钳制上海静安体验店: ${JSON.stringify(roiRoles.manager)}`);
+    assert(roiRoles.tech.resolved !== 'roi' && roiRoles.support.resolved !== 'roi' && roiRoles.sales.resolved !== 'roi', 'tech/support/sales 不可进入 ROI 子视图');
+
+    // 3. ROI HQ 页内新增槽位 + 刷新 KPI + 非 HQ 写拦截 + CSV 口径标记列
+    const roiCrud = await page.evaluate(() => {
+      switchActor('hq');
+      nav('stats', { statSub: 'roi', roiTab: 'slots' });
+      const beforeLen = db.roiSlots.length;
+      const saved = saveRoiSlot({ projId: 'PRJ-01', topic: '自动化验收专题', store: '上海静安体验店', metric: '验收客诉单量', unit: '单', dir: 'down', beforeVal: 20, afterVal: 10, period: '训前 vs 训后', sourceNote: '演示槽位·单测' });
+      const afterLen = db.roiSlots.length;
+      const added = db.roiSlots.find(x => x.metric === '验收客诉单量');
+      const d = roiDeltaInfo(added);
+      switchActor('regional');
+      const regBlockedGuard = !guardAction('roiNewSlot', '', null, '');
+      const regBlockedDirect = saveRoiSlot({ topic: '越权测试', store: '上海静安体验店', metric: '越权指标', beforeVal: 10, afterVal: 5 }) !== true;
+      switchActor('hq');
+      let capturedCsv = '';
+      const origDownload = downloadItem25Csv;
+      downloadItem25Csv = (fn, headers, rows) => { capturedCsv = [headers, ...rows].map(r => r.join(',')).join('\n'); };
+      exportRoiCsv();
+      downloadItem25Csv = origDownload;
+      if (added) deleteRoiSlot(added.id);
+      return { saved, beforeLen, afterLen, deltaLabel: d.label, regBlockedGuard, regBlockedDirect, csvOk: capturedCsv.includes('口径类型') && capturedCsv.includes('演示槽位') && capturedCsv.includes('真实计算') };
+    });
+    assert(roiCrud.saved && roiCrud.afterLen === roiCrud.beforeLen + 1, 'HQ 新增 ROI 槽位失败');
+    assert(roiCrud.deltaLabel.includes('-50%'), `ROI 变化率计算错误: ${roiCrud.deltaLabel}`);
+    assert(roiCrud.regBlockedGuard && roiCrud.regBlockedDirect, 'regional 写 ROI 槽位必须双拦截');
+    assert(roiCrud.csvOk, '导出 ROI CSV 必须包含口径类型=演示槽位/真实计算');
+
+    // 4. 讲师与资源与冲突检测 + 预算汇总 + 状态告警 + 取消归零
+    const planRes = await page.evaluate(() => {
+      switchActor('hq');
+      nav('projects', { sub: 'resources', resTab: 'plan', planQuarter: 'ALL', planConflictOnly: false });
+      const initConf = detectScheduleConflicts(db.trainingSchedules, db.lecturers, db.resources);
+      const bsAll = budgetSummary(db.trainingSchedules, db.trainingBudgetPlan, 'ALL', '全部');
+      const bsQ4 = budgetSummary(db.trainingSchedules, db.trainingBudgetPlan, 'Q4', '全部');
+      // 实时冲突预检
+      const probe = previewScheduleConflicts({ id: '', title: '测试重叠', startDate: '2026-12-15', endDate: '2026-12-17', lecturerId: 'LEC-01', resourceIds: ['RES-07'], status: '计划中' }, db.trainingSchedules, db.lecturers, db.resources);
+      // 取消 SCH-10 后冲突数应下降
+      const sch10 = db.trainingSchedules.find(s => s.id === 'SCH-10');
+      const prevStatus = sch10.status;
+      cancelSchedule('SCH-10');
+      const afterCancelConf = detectScheduleConflicts(db.trainingSchedules, db.lecturers, db.resources);
+      sch10.status = prevStatus;
+      // 暂停讲师/维护中资源状态告警
+      const statusTest = detectScheduleConflicts([{ id: 'T1', title: '状态测试', startDate: '2026-10-01', endDate: '2026-10-02', lecturerId: 'LEC-08', resourceIds: ['RES-05'], status: '计划中' }], db.lecturers, db.resources);
+      return {
+        lecConf: initConf.lecturerCount,
+        resConf: initConf.resourceCount,
+        bsAllCap: bsAll.capTotal,
+        bsQ4Over: bsQ4.overBudget,
+        probeTotal: probe.total,
+        afterCancelLecConf: afterCancelConf.lecturerCount,
+        afterCancelResConf: afterCancelConf.resourceCount,
+        statusAlerts: statusTest.statusCount
+      };
+    });
+    assert(planRes.lecConf >= 1 && planRes.resConf >= 1, `预设冲突未检出: ${JSON.stringify(planRes)}`);
+    assert(planRes.bsAllCap === 1680000 && planRes.bsQ4Over === true, `年度/Q4 预算汇总异常: ${JSON.stringify(planRes)}`);
+    assert(planRes.probeTotal >= 2, `实时冲突预检应检出讲师+资源撞期: ${planRes.probeTotal}`);
+    assert(planRes.afterCancelLecConf === 0 && planRes.afterCancelResConf === 0, `取消 SCH-10 后讲师与资源撞期应归零: ${JSON.stringify(planRes)}`);
+    assert(planRes.statusAlerts === 2, `停用讲师+维修中资源应触发 2 条状态告警: ${planRes.statusAlerts}`);
+
+    // 5. 权限防线：regional 跨大区写讲师/资源/排期双拦截；manager 只读；sales 无权
+    const permCheck = await page.evaluate(() => {
+      switchActor('regional');
+      const crossGuardSch = !guardAction('planEditSchedule', '', null, 'SCH-01');
+      const crossDirectSch = saveSchedule({ id: 'SCH-01', title: '越权', startDate: '2026-01-12', endDate: '2026-01-15', region: '华北', lecturerId: 'LEC-03' }) !== true;
+      const crossDirectLec = toggleLecturerStatus('LEC-03') !== true;
+      const crossDirectRes = cycleResourceStatus('RES-03') !== true;
+      const crossBudget = !guardAction('saveBudgetPlan', '', null, '') && saveBudgetPlan({ Q1: 1, Q2: 1, Q3: 1, Q4: 1 }) !== true;
+      switchActor('manager');
+      const mgrNoWrite = !guardAction('planNewSchedule', '', null, '') && saveSchedule({ title: '店长越权', startDate: '2026-12-20', endDate: '2026-12-21', region: '华东', lecturerId: 'LEC-01' }) !== true;
+      switchActor('sales');
+      const salesNoRes = !canViewResourcesTab('sales') && !canAccessRoi('sales');
+      switchActor('hq');
+      return { crossGuardSch, crossDirectSch, crossDirectLec, crossDirectRes, crossBudget, mgrNoWrite, salesNoRes };
+    });
+    assert(Object.values(permCheck).every(Boolean), `权限防线存在缺口: ${JSON.stringify(permCheck)}`);
+
+    // 6. 旧工作区幂等迁移 + _item25Seeded 防复活
+    const compatCheck = await page.evaluate(() => {
+      const oldSnap = {};
+      syncDictDefaults(oldSnap);
+      const seededOk = oldSnap._item25Seeded === true && oldSnap.lecturers.length === 8 && oldSnap.resources.length === 10 && oldSnap.trainingSchedules.length === 12 && oldSnap.roiSlots.length === 12;
+      oldSnap.trainingSchedules = [];
+      oldSnap.roiSlots = [];
+      syncDictDefaults(oldSnap);
+      const noResurrect = oldSnap.trainingSchedules.length === 0 && oldSnap.roiSlots.length === 0;
+      return { seededOk, noResurrect };
+    });
+    assert(compatCheck.seededOk && compatCheck.noResurrect, `旧工作区兼容/防复活异常: ${JSON.stringify(compatCheck)}`);
+
+    // 7. 三视口几何与零弹窗 + checkbox/radio <=24px 检查
+    const viewports = [
+      { name: '1440', w: 1440, h: 900, split: false },
+      { name: '1280split', w: 1280, h: 800, split: true },
+      { name: '390', w: 390, h: 844, split: false }
+    ];
+    for (const vp of viewports) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      for (const route of [
+        { name: 'roi-topic', p: 'stats', opts: { statSub: 'roi', roiTab: 'topic' } },
+        { name: 'roi-store', p: 'stats', opts: { statSub: 'roi', roiTab: 'store' } },
+        { name: 'plan', p: 'projects', opts: { sub: 'resources', resTab: 'plan', planEditId: '__NEW__' } },
+        { name: 'lecturers', p: 'projects', opts: { sub: 'resources', resTab: 'lecturers', lecEditId: '__NEW__' } },
+        { name: 'resources', p: 'projects', opts: { sub: 'resources', resTab: 'resources' } }
+      ]) {
+        const g = await page.evaluate(({ vp, route }) => {
+          switchActor('hq');
+          splitPhone = vp.split;
+          document.body.classList.toggle('split-open', vp.split);
+          nav(route.p, route.opts);
+          const overflow = document.documentElement.scrollWidth - window.innerWidth;
+          const modals = document.querySelectorAll('.modal').length;
+          const bigChecks = [...document.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.width > 24 || r.height > 24;
+          }).length;
+          return { overflow, modals, bigChecks };
+        }, { vp, route });
+        assert(g.overflow <= 1, `${vp.name}/${route.name} 页面水平溢出 ${g.overflow}px`);
+        assert(g.modals === 0, `${vp.name}/${route.name} 存在 .modal 弹窗`);
+        assert(g.bigChecks === 0, `${vp.name}/${route.name} 存在超过 24px 的 checkbox/radio`);
+      }
+    }
+
+    // 8. Item 24 手机微瑕回归：390×844 下 cmpAiImport 第 2 步对齐清单表 min-width >= 600 且外层 overflow-x:auto
+    await page.setViewportSize({ width: 390, height: 844 });
+    const cmpFix = await page.evaluate(() => {
+      switchActor('hq');
+      splitPhone = false;
+      document.body.classList.remove('split-open');
+      openCompAiImportModal();
+      loadCompAiSample('l6');
+      runCompAiExtract();
+      const tbl = document.querySelector('.cmp-union-tbl');
+      const wrap = tbl?.closest('.table-wrap');
+      const minW = tbl ? parseFloat(getComputedStyle(tbl).minWidth || '0') : 0;
+      const wrapOv = wrap ? getComputedStyle(wrap).overflowX : '';
+      const pageOv = document.documentElement.scrollWidth - window.innerWidth;
+      return { hasTbl: !!tbl, minW, wrapOv, pageOv };
+    });
+    assert(cmpFix.hasTbl && cmpFix.minW >= 600 && (cmpFix.wrapOv === 'auto' || cmpFix.wrapOv === 'scroll') && cmpFix.pageOv <= 1, `Item 24 手机对齐表修复校验失败: ${JSON.stringify(cmpFix)}`);
+
+    // 还原现场
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate((raw) => {
+      closeModal();
+      splitPhone = false;
+      document.body.classList.remove('split-open');
+      const parsed = JSON.parse(raw);
+      db.roiSlots = parsed.roiSlots;
+      db.lecturers = parsed.lecturers;
+      db.resources = parsed.resources;
+      db.trainingSchedules = parsed.trainingSchedules;
+      db.trainingBudgetPlan = parsed.trainingBudgetPlan;
+      db._item25Seeded = parsed._item25Seeded;
+      compModalState = null;
+      save();
+      switchActor('hq');
+      nav('home');
+    }, backupRoi);
+
+    assert(errors.length === roiErrBase, `ROI-PLAN 期间出现控制台/页面报错：${errors.slice(roiErrBase).join(' | ')}`);
+    pass('ROI-PLAN', 'Item 25 训战 ROI 对照 + 讲师库/排期资源/年度预算 + Item 24 手机表格修复全链路验收');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('ROI-PLAN', 'Item 25 训战 ROI 对照与年度排期验收', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');

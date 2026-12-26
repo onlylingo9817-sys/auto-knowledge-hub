@@ -2241,6 +2241,80 @@ function competitorFreshness(c){
  if(remainDays<=7)return {state:'soon',daysAgo,remainDays,label:`临期（剩 ${remainDays} 天）`}
  return {state:'fresh',daysAgo,remainDays,label:`新鲜（剩 ${remainDays} 天）`}
 }
+/* ---------- Item 25：训战 ROI 外部指标演示槽位 + 讲师库 / 资源池 / 年度排期与预算 ---------- */
+const DEFAULT_ROI_SLOTS=[
+ {id:'ROI-01',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:28,afterVal:19,controlDelta:'对照组 +2%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-02',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.8,afterVal:16.9,controlDelta:'对照组 +0.6pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-03',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:34,afterVal:25,controlDelta:'对照组 +1%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-04',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:11.6,afterVal:14.8,controlDelta:'对照组 +0.4pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-05',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付异议客诉单量',unit:'单',dir:'down',beforeVal:18,afterVal:11,controlDelta:'对照组 -3%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接交付工单/PDI 质检系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-06',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付周期满意度',unit:'分',dir:'up',beforeVal:4.3,afterVal:4.8,controlDelta:'对照组 +0.05分',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 VOC 满意度回访系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-07',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'上海静安体验店',region:'华东',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:9,afterVal:3,controlDelta:'对照组 0%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'},
+ {id:'ROI-08',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.1,afterVal:15.6,controlDelta:'对照组 +0.5pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-09',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:78.5,afterVal:91.2,controlDelta:'对照组 +1.8pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-10',projId:'PRJ-06',topic:'OTA 与座舱排查',store:'上海浦东服务中心',region:'华东',metric:'座舱咨询客诉单量',unit:'单',dir:'down',beforeVal:22,afterVal:16,controlDelta:'对照组 +4%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接售后工单系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-11',projId:'PRJ-11',topic:'竞品对比破冰',store:'上海静安体验店',region:'华东',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:82.0,afterVal:93.4,controlDelta:'对照组 +1.2pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-12',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'北京朝阳合生汇店',region:'华北',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:12,afterVal:6,controlDelta:'对照组 -1%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'}
+]
+const DEFAULT_LECTURERS=[
+ {id:'LEC-01',name:'林知行',level:'总部金牌认证',region:'华东',store:'上海静安体验店',kps:['KP-P01','KP-P02','KP-S01'],courses:['新一代 SU7 场景化讲车','冬季续航异议攻防'],rating:4.9,sessions:42,status:'可排期',bio:'总部首批金牌讲车与竞品攻防认证讲师，擅长实车拆解与双人陪练。'},
+ {id:'LEC-02',name:'周铭',level:'总部金牌认证',region:'华东',store:'杭州滨江交付中心',kps:['KP-D01','KP-D02'],courses:['交付 PDI 零差错认证','异常阻断与关怀沟通'],rating:4.8,sessions:36,status:'可排期',bio:'原交付中心资深主管，主导华东 14 家交付中心实操验收。'},
+ {id:'LEC-03',name:'陈思远',level:'大区认证内训师',region:'华北',store:'北京朝阳合生汇店',kps:['KP-T01','KP-T04','KP-P01'],courses:['试驾安全与辅助驾驶红线','低温补能口径对齐'],rating:4.7,sessions:28,status:'可排期',bio:'华北区域试驾合规官，覆盖北京、天津、石家庄门店巡训。'},
+ {id:'LEC-04',name:'沈嘉禾',level:'大区认证内训师',region:'西南',store:'成都太古里体验店',kps:['KP-P02','KP-S01','KP-O01'],courses:['竞品对比破冰','权益边界与促单合规'],rating:4.8,sessions:24,status:'可排期',bio:'西南大区标杆内训师，专注 DCC 与展厅协同转化提升。'},
+ {id:'LEC-05',name:'许明辉',level:'大区认证内训师',region:'华东',store:'上海浦东服务中心',kps:['KP-A01','KP-A03','KP-B01'],courses:['OTA 灰度排查提速','高压下电挂牌实操'],rating:4.6,sessions:19,status:'可排期',bio:'售后高级技术认证导师，持高压电工与危废合规双证。'},
+ {id:'LEC-06',name:'陆景辰',level:'门店带教导师',region:'华南',store:'深圳南山万象店',kps:['KP-P01','KP-T01'],courses:['展厅三分钟讲车','动态试驾路线风险预判'],rating:4.7,sessions:15,status:'可排期',bio:'华南新晋带教导师，负责新人首月通关签字验收。'},
+ {id:'LEC-07',name:'宋佳宁',level:'门店带教导师',region:'华中',store:'武汉江汉路体验店',kps:['KP-S01','KP-C03'],courses:['报价透明与禁飞单十条红线','政策补贴核算演练'],rating:4.5,sessions:12,status:'可排期',bio:'门店合规与销售双线带教，熟悉地补窗口期实操口径。'},
+ {id:'LEC-08',name:'高远帆',level:'大区认证内训师',region:'西北',store:'西安经开体验店',kps:['KP-P01','KP-D01'],courses:['新人 1 周接待通关','入店辅导转化提升'],rating:4.6,sessions:17,status:'暂停排期',bio:'近期借调总部新品课件研发，本月暂停线下排期。'}
+]
+const DEFAULT_RESOURCES=[
+ {id:'RES-01',kind:'classroom',name:'静安旗舰店 3F 多功能训战厅',region:'华东',store:'上海静安体验店',capacity:'40 人 · 双屏投屏/录播',plateOrCode:'SH-JA-R301',status:'可用',note:'配备实车演练区与无线领夹麦'},
+ {id:'RES-02',kind:'classroom',name:'杭州滨江交付实操工位 A',region:'华东',store:'杭州滨江交付中心',capacity:'18 人 · 交付举升/检具',plateOrCode:'HZ-BJ-W01',status:'可用',note:'支持 PDI 六大环节分组实操'},
+ {id:'RES-03',kind:'classroom',name:'北京朝阳合生汇培训室',region:'华北',store:'北京朝阳合生汇店',capacity:'28 人 · 电子白板',plateOrCode:'BJ-CY-R202',status:'可用',note:'紧邻地库试驾发车口'},
+ {id:'RES-04',kind:'classroom',name:'成都太古里共享路演室',region:'西南',store:'成都太古里体验店',capacity:'32 人 · 环绕音响',plateOrCode:'CD-TG-R105',status:'可用',note:'需提前 2 天同步展厅经理'},
+ {id:'RES-05',kind:'classroom',name:'浦东服务中心高压实训工位',region:'华东',store:'上海浦东服务中心',capacity:'12 人 · 绝缘防护全套',plateOrCode:'SH-PD-HV02',status:'维修保养',note:'本周绝缘地垫年检，预计月底恢复'},
+ {id:'RES-06',kind:'classroom',name:'全国线上客服云端演练室',region:'华北',store:'全国线上客服中心',capacity:'50 人 · 远程呼叫模拟',plateOrCode:'BJ-CS-CLOUD',status:'可用',note:'支持录屏回放与话术质检'},
+ {id:'RES-07',kind:'vehicle',name:'SU7 Max 培训专用试驾车 #1',region:'华东',store:'上海静安体验店',capacity:'SU7 Max · 海湾蓝 / 19寸轮毂',plateOrCode:'沪AD·T201',status:'可用',note:'已安装双机位车内录音复盘设备'},
+ {id:'RES-08',kind:'vehicle',name:'YU7 Pro 实训展车 #2',region:'华北',store:'北京朝阳合生汇店',capacity:'YU7 Pro · 寒武岩灰 / 空悬',plateOrCode:'京AD·T318',status:'可用',note:'用于新品静态拆解与动态试驾'},
+ {id:'RES-09',kind:'vehicle',name:'SU7 Pro 培训试驾车 #3',region:'西南',store:'成都太古里体验店',capacity:'SU7 Pro · 霞光紫 / 智驾包',plateOrCode:'川AD·T509',status:'可用',note:'限西南大区门店调拨实训'},
+ {id:'RES-10',kind:'vehicle',name:'SU7 Ultra 赛道演示车 #4',region:'华东',store:'杭州滨江交付中心',capacity:'SU7 Ultra · 闪电黄 / 碳陶盘',plateOrCode:'浙AD·T888',status:'停用',note:'等待季度轮胎与刹车片更换'}
+]
+const DEFAULT_TRAINING_SCHEDULES=[
+ {id:'SCH-01',projId:'PRJ-03',title:'Q1 试驾安全红线年度启动训',quarter:'Q1',startDate:'2026-01-12',endDate:'2026-01-15',lecturerId:'LEC-03',resourceIds:['RES-03','RES-08'],store:'北京朝阳合生汇店',region:'华北',budget:120000,actualCost:116500,status:'已完成'},
+ {id:'SCH-02',projId:'PRJ-09',title:'Q1 新人展厅接待通关营（华东）',quarter:'Q1',startDate:'2026-02-09',endDate:'2026-02-14',lecturerId:'LEC-01',resourceIds:['RES-01','RES-07'],store:'上海静安体验店',region:'华东',budget:145000,actualCost:141200,status:'已完成'},
+ {id:'SCH-03',projId:'PRJ-02',title:'Q1 交付 PDI 认证春训',quarter:'Q1',startDate:'2026-03-10',endDate:'2026-03-13',lecturerId:'LEC-02',resourceIds:['RES-02'],store:'杭州滨江交付中心',region:'华东',budget:110000,actualCost:104800,status:'已完成'},
+ {id:'SCH-04',projId:'PRJ-06',title:'Q2 OTA 与座舱排查进阶班',quarter:'Q2',startDate:'2026-04-14',endDate:'2026-04-17',lecturerId:'LEC-05',resourceIds:['RES-05'],store:'上海浦东服务中心',region:'华东',budget:130000,actualCost:122000,status:'已完成'},
+ {id:'SCH-05',projId:'PRJ-04',title:'Q2 国地补政策与合规宣讲（华南）',quarter:'Q2',startDate:'2026-05-11',endDate:'2026-05-13',lecturerId:'LEC-06',resourceIds:['RES-06'],store:'深圳南山万象店',region:'华南',budget:95000,actualCost:91000,status:'已完成'},
+ {id:'SCH-06',projId:'PRJ-05',title:'Q2 锁单权益与改配边界专训',quarter:'Q2',startDate:'2026-06-08',endDate:'2026-06-11',lecturerId:'LEC-04',resourceIds:['RES-04','RES-09'],store:'成都太古里体验店',region:'西南',budget:135000,actualCost:129500,status:'已完成'},
+ {id:'SCH-07',projId:'PRJ-07',title:'Q3 备件加急与三包承诺轮训',quarter:'Q3',startDate:'2026-07-15',endDate:'2026-07-18',lecturerId:'LEC-05',resourceIds:['RES-06'],store:'上海浦东服务中心',region:'华东',budget:115000,actualCost:108000,status:'已完成'},
+ {id:'SCH-08',projId:'PRJ-13',title:'Q3 报价透明与禁飞单合规特训',quarter:'Q3',startDate:'2026-08-20',endDate:'2026-08-22',lecturerId:'LEC-07',resourceIds:['RES-04'],store:'武汉江汉路体验店',region:'华中',budget:105000,actualCost:98500,status:'已完成'},
+ // 刻意预置：SCH-09 与 SCH-10 同讲师 LEC-01 在 2026-12-16~2026-12-18 撞期；SCH-10 与 SCH-11 同试驾车 RES-07 在 2026-12-17~2026-12-19 撞期
+ {id:'SCH-09',projId:'PRJ-01',title:'新一代 SU7 续航话术华东 1 班',quarter:'Q4',startDate:'2026-12-14',endDate:'2026-12-18',lecturerId:'LEC-01',resourceIds:['RES-01'],store:'上海静安体验店',region:'华东',budget:150000,actualCost:62000,status:'进行中'},
+ {id:'SCH-10',projId:'PRJ-11',title:'SU7/YU7 冬季专项通关营（静安）',quarter:'Q4',startDate:'2026-12-16',endDate:'2026-12-20',lecturerId:'LEC-01',resourceIds:['RES-07'],store:'上海静安体验店',region:'华东',budget:160000,actualCost:45000,status:'计划中'},
+ {id:'SCH-11',projId:'PRJ-12',title:'华东试驾安全复训实车班',quarter:'Q4',startDate:'2026-12-17',endDate:'2026-12-19',lecturerId:'LEC-02',resourceIds:['RES-07','RES-02'],store:'杭州滨江交付中心',region:'华东',budget:95000,actualCost:28000,status:'计划中'},
+ {id:'SCH-12',projId:'PRJ-08',title:'新品交付体验统一预热班（华北）',quarter:'Q4',startDate:'2026-12-24',endDate:'2026-12-27',lecturerId:'LEC-03',resourceIds:['RES-03','RES-08'],store:'北京朝阳合生汇店',region:'华北',budget:140000,actualCost:0,status:'计划中'}
+]
+const DEFAULT_TRAINING_BUDGET_PLAN={
+ year:2026,
+ annualTotal:1680000,
+ quarters:{Q1:420000,Q2:480000,Q3:400000,Q4:380000}
+}
+function ensureItem25DemoData(d){
+ if(!d||typeof d!=='object')return
+ if(d._item25Seeded){
+  if(!Array.isArray(d.roiSlots))d.roiSlots=[]
+  if(!Array.isArray(d.lecturers))d.lecturers=[]
+  if(!Array.isArray(d.resources))d.resources=[]
+  if(!Array.isArray(d.trainingSchedules))d.trainingSchedules=[]
+  if(!d.trainingBudgetPlan||typeof d.trainingBudgetPlan!=='object')d.trainingBudgetPlan=structuredClone(DEFAULT_TRAINING_BUDGET_PLAN)
+  return
+ }
+ if(!Array.isArray(d.roiSlots))d.roiSlots=structuredClone(DEFAULT_ROI_SLOTS)
+ if(!Array.isArray(d.lecturers))d.lecturers=structuredClone(DEFAULT_LECTURERS)
+ if(!Array.isArray(d.resources))d.resources=structuredClone(DEFAULT_RESOURCES)
+ if(!Array.isArray(d.trainingSchedules))d.trainingSchedules=structuredClone(DEFAULT_TRAINING_SCHEDULES)
+ if(!d.trainingBudgetPlan||typeof d.trainingBudgetPlan!=='object')d.trainingBudgetPlan=structuredClone(DEFAULT_TRAINING_BUDGET_PLAN)
+ d._item25Seeded=true
+}
 function syncDictDefaults(d){
  d.dicts||=structuredClone(DEFAULT_DICTS)
  Object.entries(DEFAULT_DICTS).forEach(([k,v])=>{
@@ -2265,6 +2339,7 @@ function syncDictDefaults(d){
  ensureXiaomiKpsCompat(d)
  ensureWorkspaceProvinces(d)
  seedItem23DemoData(d)
+ ensureItem25DemoData(d)
 }
 
 function migrateWorkspace(d){

@@ -2893,46 +2893,68 @@ function compare(){
   ]:[]),
   {label:'适用条件 / 公开权益',get:s=>s.cond}
  ]
- // 汇总 L2/L3 自定义扩展参数行（支持仅内部字段过滤）
+ // 汇总 L2/L3 自定义扩展参数行（支持归一化键对齐零拆行 + 仅内部字段过滤）
  const extFieldMap=new Map()
+ const normExtLbl=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
+ const coreKeySet=new Set(['priceRange','publicPromo','cltc','charge','cockpit','adas','space'])
+ const registerExtField=(label,visibility='public',key='')=>{
+  const lbl=String(label||'').trim()
+  if(!lbl)return
+  const nk=normExtLbl(lbl)
+  if(!extFieldMap.has(nk))extFieldMap.set(nk,{normKey:nk,key:key||'',label:lbl,visibility:visibility==='internal'?'internal':'public'})
+  else if(visibility==='internal')extFieldMap.get(nk).visibility='internal'
+ }
  cols.forEach(ci=>{
   if(isCompCol(ci)){
    const c=compByCol(ci)
    Object.entries(c?.stdFields||{}).forEach(([k,obj])=>{
-    if(['priceRange','publicPromo','cltc','charge','cockpit','adas','space'].includes(k))return
-    if(!extFieldMap.has(obj.label))extFieldMap.set(obj.label,{label:obj.label,visibility:obj.visibility||'public',calibers:[]})
+    if(coreKeySet.has(k))return
+    if(!obj||typeof obj!=='object')return
+    registerExtField(obj.label||k,obj.visibility||'public',k)
+   })
+   ;(c?.extraHighlights||[]).forEach(ex=>{
+    if(ex?.label)registerExtField(ex.label,ex.visibility||'public','')
    })
   }else{
    const veh=vehRecordByName(variants[ci]?.[0])
    if(!veh)return
    ensureVehicleLayerFields(veh)
    matchingFieldTemplateGroups(veh).forEach(g=>(g.fields||[]).forEach(fd=>{
-    if(!extFieldMap.has(fd.label))extFieldMap.set(fd.label,{label:fd.label,visibility:fd.visibility||'public',calibers:[]})
+    registerExtField(fd.label,fd.visibility||'public',fd.key)
    }))
    ;(veh.customFields||[]).forEach(cf=>{
-    if(!extFieldMap.has(cf.label))extFieldMap.set(cf.label,{label:cf.label,visibility:cf.visibility||'public',calibers:[]})
+    registerExtField(cf.label,cf.visibility||'public',cf.key||'')
    })
   }
  })
- const getExtVal=(ci,label)=>{
+ const getExtVal=(ci,item)=>{
+  const nk=item.normKey
   if(isCompCol(ci)){
    const c=compByCol(ci)
-   const hit=Object.values(c?.stdFields||{}).find(x=>x.label===label)
-   return hit?.value?{v:hit.value,cal:hit.caliber||''}:{v:'—',cal:''}
+   const hitEntry=Object.entries(c?.stdFields||{}).find(([k,x])=>x&&typeof x==='object'&&((item.key&&k===item.key)||normExtLbl(x.label||k)===nk))
+   const hit=hitEntry?hitEntry[1]:null
+   const fComp=fmtValWithUnit(hit?.value,hit?.unit)
+   if(fComp)return {v:fComp,cal:hit.caliber||''}
+   const ex=(c?.extraHighlights||[]).find(x=>x&&normExtLbl(x.label)===nk)
+   const fEx=fmtValWithUnit(ex?.value,'')
+   if(fEx)return {v:fEx,cal:''}
+   return {v:'—',cal:''}
   }
   const veh=vehRecordByName(variants[ci]?.[0])
   if(!veh)return {v:'—',cal:''}
-  const cf=(veh.customFields||[]).find(x=>x.label===label)
-  if(cf)return {v:`${cf.value}${cf.unit?' '+cf.unit:''}`,cal:cf.caliber||''}
-  const gField=matchingFieldTemplateGroups(veh).flatMap(g=>g.fields||[]).find(fd=>fd.label===label)
+  const cf=(veh.customFields||[]).find(x=>normExtLbl(x.label)===nk)
+  const fCf=cf?fmtValWithUnit(cf.value,cf.unit):''
+  if(fCf)return {v:fCf,cal:cf.caliber||''}
+  const gField=matchingFieldTemplateGroups(veh).flatMap(g=>g.fields||[]).find(fd=>(item.key&&fd.key===item.key)||normExtLbl(fd.label)===nk)
   if(gField){
    const tv=veh.tplFieldValues?.[gField.key]
-   if(tv?.value)return {v:`${tv.value}${tv.unit||gField.unit?' '+(tv.unit||gField.unit):''}`,cal:tv.caliber||gField.caliber||''}
+   const fTv=fmtValWithUnit(tv?.value,tv?.unit||gField.unit)
+   if(fTv)return {v:fTv,cal:tv?.caliber||gField.caliber||''}
   }
   return {v:'—',cal:''}
  }
  const extRows=[...extFieldMap.values()].map(item=>{
-  const pairs=cols.map(ci=>getExtVal(ci,item.label))
+  const pairs=cols.map(ci=>getExtVal(ci,item))
   return {label:item.label,visibility:item.visibility,get:(_,pos)=>pairs[pos]?.v||'—',calibers:pairs.map(x=>x.cal).filter(Boolean)}
  })
  const coreSections=[
@@ -3186,15 +3208,59 @@ function renderVehicleCompTab(m,veh,v0,list){
  return `<div class="cmp-front-list">${list.map(c=>{
   const fr=competitorFreshness(c)
   const srcHref=safeHttpUrl(c.sourceUrl)
+  const sf=c.stdFields||{}
+  const coreVal=(k,fallback)=>{const v=String(sf[k]?.value??'').trim();return (v&&v!=='待核实')?v:(fallback||'—')}
   const specRows=[
-   ['动力类型',myPt,compPowerLabel(c.powerType)],
-   ['参考价',myPrice,c.priceRange||'以官网为准'],
-   ['续航参考',myCltc,c.specs?.cltc||'—'],
-   ['补能方式',myCharge,c.specs?.charge||'—'],
-   ['智能座舱',myCockpit,c.specs?.cockpit||'—'],
-   ['智驾能力',myAdas,c.specs?.adas||'—'],
-   ['车身尺寸',veh?.bodyType||'—',c.specs?.space||'—']
-  ]
+   ['动力类型',myPt,compPowerLabel(c.powerType),''],
+   ['参考价',myPrice,coreVal('priceRange',c.priceRange||'以官网为准'),''],
+   ['公开权益',veh?.promo||veh?.policy||'以配置器为准',coreVal('publicPromo',c.publicPromo||'以对方官网最新公告为准'),''],
+   ['续航参考',myCltc,coreVal('cltc',c.specs?.cltc),''],
+   ['补能方式',myCharge,coreVal('charge',c.specs?.charge),''],
+   ['智能座舱',myCockpit,coreVal('cockpit',c.specs?.cockpit),''],
+   ['智驾能力',myAdas,coreVal('adas',c.specs?.adas),''],
+   ['车身尺寸',veh?.bodyType||'—',coreVal('space',c.specs?.space),'']
+  ].map(([k,us,them,meta])=>({label:k,us,them,vis:'public',calMismatch:false}))
+  // 动态追加 L2/L3/stdFields 扩展参数与 extraHighlights（按归一化标签去重、过滤仅内部与双方均空项）
+  const normLbl=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
+  const coreKeySet=new Set(['priceRange','publicPromo','cltc','charge','cockpit','adas','space'])
+  const hideInternal=!isOwner()||view.cmpViewMode==='public'
+  const isEmptyCell=v=>{const s=String(v??'').trim();return !s||s==='—'||s==='待核实'}
+  const seenExt=new Set(specRows.map(r=>normLbl(r.label)))
+  const ownExtLookup=new Map()
+  if(veh){
+   ensureVehicleLayerFields(veh)
+   matchingFieldTemplateGroups(veh).forEach(g=>(g.fields||[]).forEach(fd=>{
+    const tv=veh.tplFieldValues?.[fd.key]
+    const val=fmtValWithUnit(tv?.value,tv?.unit||fd.unit)
+    ownExtLookup.set(normLbl(fd.label),{label:fd.label,val,cal:tv?.caliber||fd.caliber||'',vis:fd.visibility||'public'})
+   }))
+   ;(veh.customFields||[]).forEach(cf=>{
+    const val=fmtValWithUnit(cf.value,cf.unit)
+    ownExtLookup.set(normLbl(cf.label),{label:cf.label,val,cal:cf.caliber||'',vis:cf.visibility||'public'})
+   })
+  }
+  const pushExtRow=(label,compVal,compCal,compVis,compUnit='')=>{
+   const lbl=String(label||'').trim()
+   if(!lbl)return
+   const nk=normLbl(lbl)
+   if(seenExt.has(nk))return
+   seenExt.add(nk)
+   const own=ownExtLookup.get(nk)
+   const vis=(compVis==='internal'||own?.vis==='internal')?'internal':'public'
+   if(hideInternal&&vis==='internal')return
+   const themStr=fmtValWithUnit(compVal,compUnit)||'—'
+   const usStr=own?.val&&String(own.val).trim()?String(own.val).trim():'—'
+   if(isEmptyCell(usStr)&&isEmptyCell(themStr))return
+   const calMismatch=!!(own?.cal&&compCal&&own.cal!==compCal)
+   specRows.push({label:lbl,us:usStr,them:themStr,vis,calMismatch,ownCal:own?.cal||'',compCal:compCal||''})
+  }
+  Object.entries(sf).forEach(([k,obj])=>{
+   if(coreKeySet.has(k)||!obj||typeof obj!=='object')return
+   pushExtRow(obj.label||k,obj.value,obj.caliber||'',obj.visibility||'public',obj.unit||'')
+  })
+  ;(c.extraHighlights||[]).forEach(ex=>{
+   if(ex?.label)pushExtRow(ex.label,ex.value,'',ex.visibility||'public','')
+  })
   return `<section class="panel cmp-card">
    <div class="between wrap" style="gap:8px;margin-bottom:8px">
     <div class="row wrap" style="gap:8px;align-items:center">
@@ -3206,12 +3272,12 @@ function renderVehicleCompTab(m,veh,v0,list){
      ${btn('compareWithComp','加入对比表 PK','git-compare-arrows','outline slim',`${m}|${c.id}`)}
     </div>
    </div>
-   <div class="muted" style="font-size:12.5px;margin-bottom:8px">参考版型：${esc(c.trim||'—')} · 参考价：<b>${esc(c.priceRange||'以官网为准')}</b> · 公开权益：${esc(c.publicPromo||'以对方官网最新公告为准')}</div>
+   <div class="muted" style="font-size:12.5px;margin-bottom:8px">参考版型：${esc(c.trim||'—')} · 参考价：<b>${esc(coreVal('priceRange',c.priceRange||'以官网为准'))}</b> · 公开权益：${esc(coreVal('publicPromo',c.publicPromo||'以对方官网最新公告为准'))}</div>
    ${fr.state==='stale'?`<div class="cmp-stale-banner">⚠ 数据已超 ${esc(c.freshDays||30)} 天待更新（采集于 ${esc(c.collectedAt||'—')}，距今 ${fr.daysAgo} 天），报价请以对方官网最新公告为准。</div>`:''}
    <div class="table-wrap" style="margin:10px 0">
     <table class="data-table cmp-mini-tbl">
      <thead><tr><th>对比维度</th><th>我方 · ${esc(m)}</th><th>竞品参考 · ${esc(competitorDisplayName(c))}</th></tr></thead>
-     <tbody>${specRows.map(([k,us,them])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(us)}</td><td>${esc(them)}</td></tr>`).join('')}</tbody>
+     <tbody>${specRows.map(r=>`<tr><td><b>${esc(r.label)}</b>${r.vis==='internal'?' <span class="vf-mbadge is-internal">仅内部</span>':''}${r.calMismatch?` <span class="cmp-cal-pill" title="自家口径：${esc(r.ownCal)} vs 竞品口径：${esc(r.compCal)}">口径不同</span>`:''}</td><td>${esc(r.us)}</td><td>${esc(r.them)}</td></tr>`).join('')}</tbody>
     </table>
    </div>
    <div class="twocol" style="gap:10px;margin:10px 0">
@@ -3362,9 +3428,7 @@ function runCompAiExtract(){
   pairLinks:{},activePairKey:'__default__',
   stdFields:{}
  }
- unionRows.forEach(r=>{
-  compModalState.stdFields[r.key]={label:r.label,value:r.value==='待核实'?'':r.value,unit:'',caliber:r.aiCaliber||r.ownCaliber,source:'ai',updatedAt:today(),ttlDays:r.ttlDays||90,visibility:r.visibility||'public'}
- })
+ // 严格按第 2 步勾选落库：此处不再提前预写入 st.stdFields，提取结果仅暂存于 st.unionRows
  if(view.p!=='cmpAiImport')nav('cmpAiImport',{step:2})
  else render(true)
 }
@@ -3374,9 +3438,11 @@ function openCompEditModal(id){
  if(existing){
   const cloned=structuredClone(existing)
   ensureCompetitorSchema(cloned)
+  cloned.stdFields=hydrateCompStdFields(cloned)
   compModalState={
    step:2,isNew:false,fromAi:false,
    ...cloned,
+   manualExtraOpen:false,
    activePairKey:(cloned.targetVehicles&&cloned.targetVehicles[0])||'__default__',
    picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}
   }
@@ -3389,7 +3455,7 @@ function openCompEditModal(id){
    prosUs:[],prosThem:[],
    objections:[{q:'',a:''}],
    pairLinks:{},activePairKey:models[0]||'__default__',
-   stdFields:{},extraHighlights:[],
+   stdFields:{},extraHighlights:[],manualExtraOpen:false,
    redline:'严禁贬损竞品安全性或虚构未公开降价传闻；报价与政策必须说明「以对方官网最新公告为准」。',
    sourceLabel:'',sourceUrl:'',collectedAt:today(),freshDays:30,
    status:'draft',reviewStatus:'pending_review',
@@ -3427,13 +3493,207 @@ function getActivePairData(st){
   objections:Array.isArray(st.objections)&&st.objections.length?st.objections:[{q:'',a:''}]
  }
 }
+function findStdFieldEntry(stdFields,u){
+ if(!stdFields||typeof stdFields!=='object')return null
+ if(stdFields[u.key]&&typeof stdFields[u.key]==='object')return {key:u.key,entry:stdFields[u.key]}
+ const nk=normalizeCompFieldLabel(u.label)
+ const hit=Object.entries(stdFields).find(([k,v])=>v&&typeof v==='object'&&normalizeCompFieldLabel(v.label||k)===nk)
+ return hit?{key:hit[0],entry:hit[1]}:null
+}
+function buildCompDynamicFieldsHtml(st){
+ const targets=Array.isArray(st.targetVehicles)?st.targetVehicles.filter(Boolean):[]
+ const union=unionFieldsForVehicles(targets)
+ const std=st.stdFields||{}
+ const groups=ensureVehicleFieldTemplates(db)
+ const coreSet=new Set(union.map(u=>u.key))
+ const coreNormLabels=new Set(union.map(u=>normalizeCompFieldLabel(u.label)))
+ const l1List=union.filter(u=>u.layer==='L1')
+ const l2List=union.filter(u=>u.layer==='L2')
+ const l3List=union.filter(u=>u.layer==='L3')
+ const renderFieldRow=u=>{
+  const hit=findStdFieldEntry(std,u)
+  const val=String(hit?.entry?.value??'').trim()
+  const cal=String(hit?.entry?.caliber??u.caliber??'').trim()
+  const src=hit?.entry?.source||(st.fieldSources?.specs==='ai_import'?'ai':'manual')
+  const vis=hit?.entry?.visibility||u.visibility||'public'
+  const unit=hit?.entry?.unit||u.unit||''
+  const ttl=hit?.entry?.ttlDays||u.ttlDays||90
+  const isCore=CMP_CORE_KEY_SET.has(u.key)
+  const srcCls=src==='ai'||src==='ai_import'?'is-ai':'is-manual'
+  const srcLbl=src==='ai'||src==='ai_import'?'AI':'人工'
+  const fromTip=u.fromVehicles?.length&&u.layer!=='L1'?`<small class="muted" style="font-size:11px">来自：${esc(u.fromVehicles.join('、'))}</small>`:''
+  const placeholder=u.placeholder||`请输入${u.label}${unit?`（${unit}）`:''}`
+  return `<div class="cmp-dyn-row" data-cmp-dyn-key="${esc(u.key)}">
+   <div class="between wrap" style="gap:4px;margin-bottom:3px">
+    <span class="row wrap" style="gap:5px;align-items:center">
+     ${isCore?`<input type="checkbox" data-comp-pick="${esc(u.key)}" ${(st.picks||{})[u.key]!==false?'checked':''} style="width:14px;height:14px;margin:0;flex:0 0 auto">`:''}
+     <b style="font-size:12.5px">${esc(u.label)}${u.key==='priceRange'?' *':''}</b>
+     ${unit?`<span class="vf-mbadge is-cal">${esc(unit)}</span>`:''}
+     <span class="vf-mbadge ${srcCls}">${srcLbl}</span>
+     <span class="vf-mbadge ${vis==='internal'?'is-internal':'is-pub'}">${vis==='internal'?'仅内部':'可对客'}</span>
+    </span>
+    ${fromTip}
+   </div>
+   <div class="cmp-dyn-inputs">
+    <input type="text" data-comp-std-val="${esc(u.key)}" data-comp-std-label="${esc(u.label)}" data-comp-std-layer="${esc(u.layer)}" data-comp-std-unit="${esc(unit)}" data-comp-std-vis="${esc(vis)}" data-comp-std-ttl="${esc(ttl)}" value="${esc(val)}" placeholder="${esc(placeholder)}">
+    <input type="text" class="cmp-dyn-cal" data-comp-std-cal="${esc(u.key)}" value="${esc(cal)}" placeholder="口径" title="口径可微调">
+   </div>
+  </div>`
+ }
+ // 取消勾选自家车时保护已填但不在当前关联并集中的参数（绝不静默丢数据）
+ const orphans=Object.entries(std).filter(([k,obj])=>{
+  if(!obj||typeof obj!=='object')return false
+  const val=String(obj.value??'').trim()
+  if(!val)return false
+  return !coreSet.has(k)&&!coreNormLabels.has(normalizeCompFieldLabel(obj.label||k))
+ })
+ const orphanHtml=orphans.length?`<details class="cmp-orphan-box" open>
+  <summary><b>已填但未在当前关联车型模板中的参数（${orphans.length} 项）</b> <small class="muted">保留数据防丢失，可继续编辑或清空</small></summary>
+  <div class="cmp-dyn-list">${orphans.map(([k,obj])=>`<div class="cmp-dyn-row is-orphan">
+   <div class="between wrap" style="gap:4px;margin-bottom:3px">
+    <span class="row wrap" style="gap:5px;align-items:center">
+     <b style="font-size:12.5px">${esc(obj.label||k)}</b>
+     ${obj.unit?`<span class="vf-mbadge is-cal">${esc(obj.unit)}</span>`:''}
+     <span class="vf-mbadge ${obj.visibility==='internal'?'is-internal':'is-pub'}">${obj.visibility==='internal'?'仅内部':'可对客'}</span>
+    </span>
+    ${btn('compClearOrphan','清空','','link',k)}
+   </div>
+   <div class="cmp-dyn-inputs">
+    <input type="text" data-comp-std-val="${esc(k)}" data-comp-std-label="${esc(obj.label||k)}" data-comp-std-layer="ORPHAN" data-comp-std-unit="${esc(obj.unit||'')}" data-comp-std-vis="${esc(obj.visibility||'public')}" data-comp-std-ttl="${esc(obj.ttlDays||90)}" value="${esc(obj.value||'')}">
+    <input type="text" class="cmp-dyn-cal" data-comp-std-cal="${esc(k)}" value="${esc(obj.caliber||'')}" placeholder="口径">
+   </div>
+  </div>`).join('')}</div>
+ </details>`:''
+ const addFormHtml=st.manualExtraOpen?`<div class="cmp-extra-add-form">
+  <div class="between" style="margin-bottom:6px"><b style="font-size:12.5px">添加额外参数（页内保存即时生效）</b>${btn('compToggleAddExtra','收起','','link','')}</div>
+  <div class="twocol" style="gap:8px;margin-bottom:6px">
+   <input type="text" id="cmpNewExLabel" placeholder="字段名 *（如：零百加速 / 电芯品牌）">
+   <input type="text" id="cmpNewExVal" placeholder="参数值 *">
+  </div>
+  <div class="twocol" style="gap:8px;margin-bottom:6px">
+   <input type="text" id="cmpNewExUnit" placeholder="单位（可选，如 s / mm）">
+   <input type="text" id="cmpNewExCal" placeholder="口径（可选，如 官方标称）">
+  </div>
+  <div class="twocol" style="gap:8px;margin-bottom:8px">
+   <select id="cmpNewExVis"><option value="public">可对客</option><option value="internal">仅内部</option></select>
+   <select id="cmpNewExScope">
+    <option value="self">仅本竞品</option>
+    ${groups.map(g=>`<option value="tpl:${esc(g.id)}">同时补入「${esc(g.name)}」模板</option>`).join('')}
+   </select>
+  </div>
+  <div class="row" style="justify-content:flex-end;gap:6px">
+   ${btn('compAddExtraField','确认添加参数','plus','primary slim','')}
+  </div>
+ </div>`:`<div style="margin-top:8px">${btn('compToggleAddExtra','+ 添加额外参数','','outline slim','')}</div>`
+ return `
+  <div class="cmp-dyn-meta">
+   <span>对齐清单：<b>L1 ${l1List.length} 项</b> · <b>L2 ${l2List.length} 项</b> · <b>L3 ${l3List.length} 项</b>（共 ${union.length} 项）</span>
+   ${!targets.length?'<div class="cmp-dyn-tip">勾选关联自家对标车型后，将自动补齐该车型的分类模板与自定义参数</div>':''}
+  </div>
+  <div class="cmp-dyn-group">
+   <div class="cmp-dyn-hd">L1 通用核心（${l1List.length} 项）</div>
+   <div class="cmp-dyn-list">${l1List.map(renderFieldRow).join('')}</div>
+  </div>
+  ${l2List.length?`<div class="cmp-dyn-group">
+   <div class="cmp-dyn-hd">L2 分类模板（${l2List.length} 项 · 随所选自家车型动力/标签动态生成）</div>
+   <div class="cmp-dyn-list">${l2List.map(renderFieldRow).join('')}</div>
+  </div>`:''}
+  ${l3List.length?`<div class="cmp-dyn-group">
+   <div class="cmp-dyn-hd">L3 单车自定义（${l3List.length} 项 · 同步自所选自家车自定义字段）</div>
+   <div class="cmp-dyn-list">${l3List.map(renderFieldRow).join('')}</div>
+  </div>`:''}
+  ${orphanHtml}
+  ${addFormHtml}`
+}
+function refreshCompDynamicFields(){
+ if(!compModalState)return
+ syncCompModalStateFromDom()
+ const wrap=$('#compDynamicFieldsWrap')
+ if(wrap)wrap.innerHTML=buildCompDynamicFieldsHtml(compModalState)
+ // 同步右侧对标视角 tab，保证勾选/取消勾选自家车时 tab 实时更新
+ const pairTabsWrap=$('#compPairTabsWrap')
+ if(pairTabsWrap){
+  const st=compModalState
+  const activePk=st.activePairKey||'__default__'
+  if(activePk!=='__default__'&&!(st.targetVehicles||[]).includes(activePk)){
+   st.activePairKey='__default__'
+  }
+  const curPk=st.activePairKey||'__default__'
+  pairTabsWrap.innerHTML=`<button type="button" class="chip ${curPk==='__default__'?'selected':''}" data-a="compSwitchPair" data-v="__default__">默认兜底话术</button>`+(st.targetVehicles||[]).map(mn=>`<button type="button" class="chip ${curPk===mn?'selected':''}" data-a="compSwitchPair" data-v="${esc(mn)}">对标 · ${esc(mn)}${st.pairLinks?.[mn]?' ✓':''}</button>`).join('')
+ }
+}
+function addManualCompExtraField(){
+ if(!isOwner()||!compModalState)return toast('无权操作')
+ syncCompModalStateFromDom()
+ const label=($('#cmpNewExLabel')?.value||'').trim()
+ const value=($('#cmpNewExVal')?.value||'').trim()
+ const unit=($('#cmpNewExUnit')?.value||'').trim()
+ const caliber=($('#cmpNewExCal')?.value||'标配/选装').trim()
+ const visibility=$('#cmpNewExVis')?.value==='internal'?'internal':'public'
+ const scope=$('#cmpNewExScope')?.value||'self'
+ if(!label)return toast('请填写参数字段名')
+ if(!value)return toast('请填写参数值')
+ const key='ext_'+Date.now().toString(36).slice(-4)+'_'+Math.random().toString(36).slice(-2)
+ compModalState.stdFields=compModalState.stdFields||{}
+ compModalState.stdFields[key]={label,value,unit,caliber,source:'manual',updatedAt:compModalState.collectedAt||today(),ttlDays:90,visibility}
+ let tplMsg=''
+ if(scope.startsWith('tpl:')){
+  const gid=scope.slice(4)
+  const grp=ensureVehicleFieldTemplates(db).find(g=>g.id===gid)
+  if(grp&&!grp.fields.some(fd=>normalizeCompFieldLabel(fd.label)===normalizeCompFieldLabel(label))){
+   grp.fields.push({key,label,unit,caliber,visibility,ttlDays:90})
+   tplMsg=`，并已补入「${grp.name}」分类模板`
+  }
+ }
+ compModalState.manualExtraOpen=false
+ refreshCompDynamicFields()
+ toast(`已添加额外参数「${label}」${tplMsg}`)
+}
+function addAiExtraRow(){
+ if(!isOwner()||!compModalState)return toast('无权操作')
+ syncCompModalStateFromDom()
+ const label=($('#cmpAiExLabel')?.value||'').trim()
+ const value=($('#cmpAiExVal')?.value||'').trim()
+ const unit=($('#cmpAiExUnit')?.value||'').trim()
+ const caliber=($('#cmpAiExCal')?.value||'标配/选装').trim()
+ const visibility=$('#cmpAiExVis')?.value==='internal'?'internal':'public'
+ const scope=$('#cmpAiExScope')?.value||'self'
+ if(!label)return toast('请填写参数字段名')
+ if(!value)return toast('请填写参数值')
+ const key='ext_'+Date.now().toString(36).slice(-4)+'_'+Math.random().toString(36).slice(-2)
+ let promoteGroupId='',promoteGroupName=''
+ if(scope.startsWith('tpl:')){
+  promoteGroupId=scope.slice(4)
+  const grp=ensureVehicleFieldTemplates(db).find(g=>g.id===promoteGroupId)
+  promoteGroupName=grp?.name||''
+ }
+ compModalState.unionRows=compModalState.unionRows||[]
+ compModalState.unionRows.push({
+  key,label,unit,layer:'EXTRA',
+  sourceGroup:promoteGroupName?`额外新增（保存时补入「${promoteGroupName}」模板）`:'额外新增（仅本竞品）',
+  value,ownCaliber:caliber,aiCaliber:caliber,
+  source:'manual',ttlDays:90,visibility,
+  mismatch:false,picked:true,manualFilled:true,origUnverified:false,
+  isManualAdded:true,promoteGroupId
+ })
+ compModalState.aiExtraOpen=false
+ render(true)
+ toast(`已加入待确认清单「${label}」${promoteGroupName?'（保存时将同步补入分类模板）':''}`)
+}
+function clearCompOrphanField(key){
+ if(!isOwner()||!compModalState)return
+ syncCompModalStateFromDom()
+ if(compModalState.stdFields&&key)delete compModalState.stdFields[key]
+ refreshCompDynamicFields()
+ toast('已清空该未对齐参数')
+}
 function buildCompEditorInnerHtml(st){
  const hits=collectCompRedlineHits(st)
  const p=st.picks||{}
  const chk=(k,lbl)=>`<label class="cmp-fchk"><input type="checkbox" data-comp-pick="${k}" ${p[k]!==false?'checked':''}><span>${lbl}</span></label>`
  const activePk=st.activePairKey||'__default__'
  const pairData=getActivePairData(st)
- const pairTabsHtml=`<div class="cmp-pair-tabs">
+ const pairTabsHtml=`<div class="cmp-pair-tabs" id="compPairTabsWrap">
   <button type="button" class="chip ${activePk==='__default__'?'selected':''}" data-a="compSwitchPair" data-v="__default__">默认兜底话术</button>
   ${(st.targetVehicles||[]).map(mn=>`<button type="button" class="chip ${activePk===mn?'selected':''}" data-a="compSwitchPair" data-v="${esc(mn)}">对标 · ${esc(mn)}${st.pairLinks?.[mn]?' ✓':''}</button>`).join('')}
  </div>`
@@ -3441,22 +3701,48 @@ function buildCompEditorInnerHtml(st){
  const unionSectionHtml=Array.isArray(st.unionRows)&&st.unionRows.length?`<div class="cmp-union-box">
   <div class="between wrap" style="gap:6px;margin-bottom:6px">
    <b style="font-size:13.5px">按自家字段并集对齐提取清单（共 ${st.unionRows.length} 项）</b>
-   <small class="muted">缺值诚实标「待核实」· 口径不一致标黄提醒</small>
+   <small class="muted">模拟 AI 未识别的新增字段已标为「待核实」，可直接输入补齐（填写即自动勾选采纳）</small>
   </div>
   <div class="table-wrap"><table class="data-table cmp-union-tbl">
    <thead><tr><th style="width:52px;white-space:nowrap">采纳</th><th>字段名</th><th>AI 提取值</th><th>口径</th><th>来源</th><th>状态</th></tr></thead>
-   <tbody>${st.unionRows.map((r,i)=>`<tr class="${r.mismatch?'is-cal-warn':''}">
+   <tbody>${st.unionRows.map((r,i)=>{
+    const isUnv=r.value==='待核实'||!String(r.value||'').trim()
+    const statusBadge=r.isManualAdded&&!isUnv?'<span class="vf-mbadge is-manual">已添加</span>':r.manualFilled?'<span class="vf-mbadge is-manual">已手补</span>':isUnv?'<span class="vf-mbadge is-master">待核实</span>':r.mismatch?`<span class="vf-mbadge is-stale" title="自家口径：${esc(r.ownCaliber)} vs AI 口径：${esc(r.aiCaliber)}">口径差异</span>`:'<span class="vf-mbadge is-pub">对齐</span>'
+    const srcBadge=(r.manualFilled||r.isManualAdded)?'<span class="vf-mbadge is-manual">人工</span>':'<span class="vf-mbadge is-ai">AI</span>'
+    return `<tr class="${r.mismatch&&!r.manualFilled?'is-cal-warn':''}" data-cmp-union-row="${i}">
     <td><input type="checkbox" data-comp-union-pick="${i}" ${r.picked?'checked':''} style="width:15px;height:15px"></td>
-    <td><b>${esc(r.label)}</b><br><small class="muted">${esc(r.sourceGroup)}</small></td>
-    <td><input type="text" data-comp-union-val="${i}" value="${esc(r.value)}" class="${r.value==='待核实'?'is-unverified':''}" style="width:100%;padding:5px 8px;font-size:12.5px"></td>
+    <td><b>${esc(r.label)}</b>${r.unit?` <span class="vf-mbadge is-cal">${esc(r.unit)}</span>`:''}${r.visibility==='internal'?' <span class="vf-mbadge is-internal">仅内部</span>':''}<br><small class="muted">${esc(r.sourceGroup)}</small></td>
+    <td><input type="text" data-comp-union-val="${i}" value="${esc(r.value)}" class="${isUnv?'is-unverified':''}" style="width:100%;padding:5px 8px;font-size:12.5px"></td>
     <td><small>${esc(r.aiCaliber||r.ownCaliber||'—')}</small></td>
-    <td><span class="vf-mbadge is-ai">AI</span></td>
-    <td>${r.value==='待核实'?'<span class="vf-mbadge is-master">待核实</span>':r.mismatch?`<span class="vf-mbadge is-stale" title="自家口径：${esc(r.ownCaliber)} vs AI 口径：${esc(r.aiCaliber)}">口径差异</span>`:'<span class="vf-mbadge is-pub">对齐</span>'}</td>
-   </tr>`).join('')}</tbody>
+    <td data-cmp-union-src="${i}">${srcBadge}</td>
+    <td data-cmp-union-st="${i}">${statusBadge}</td>
+   </tr>`}).join('')}</tbody>
   </table></div>
+  ${st.aiExtraOpen?`<div class="cmp-extra-add-form" style="margin-top:8px">
+   <div class="between" style="margin-bottom:6px"><b style="font-size:12.5px">添加额外参数（先加入上方清单，保存时统一落库）</b>${btn('compAiToggleAddExtra','收起','','link','')}</div>
+   <div class="twocol" style="gap:8px;margin-bottom:6px">
+    <input type="text" id="cmpAiExLabel" placeholder="字段名 *（如：车载冰箱 / 电芯品牌）">
+    <input type="text" id="cmpAiExVal" placeholder="字段值 *">
+   </div>
+   <div class="twocol" style="gap:8px;margin-bottom:6px">
+    <input type="text" id="cmpAiExUnit" placeholder="单位（可选，如 L / s）">
+    <input type="text" id="cmpAiExCal" placeholder="口径（可选，如 标配/选装）">
+   </div>
+   <div class="twocol" style="gap:8px;margin-bottom:8px">
+    <select id="cmpAiExVis"><option value="public">可对客</option><option value="internal">仅内部</option></select>
+    <select id="cmpAiExScope">
+     <option value="self">仅本竞品</option>
+     ${groups.map(g=>`<option value="tpl:${esc(g.id)}">同时补入「${esc(g.name)}」模板</option>`).join('')}
+    </select>
+   </div>
+   <div class="row" style="justify-content:flex-end;gap:6px">
+    ${btn('compAiToggleAddExtra','取消','','outline slim','')}
+    ${btn('compAiAddExtraRow','确认加入清单','check','primary slim','')}
+   </div>
+  </div>`:`<div style="margin-top:8px">${btn('compAiToggleAddExtra','添加额外参数','plus','outline slim','')}</div>`}
  </div>`:''
  const extraSectionHtml=Array.isArray(st.extraHighlights)&&st.extraHighlights.length?`<details class="cmp-extra-box" open>
-  <summary><b>发现竞品额外亮点（模板外 · ${st.extraHighlights.length} 项）</b> <small class="muted">可选仅作该竞品备注，或直接补入我方对应分类模板</small></summary>
+  <summary><b>发现竞品额外亮点（模板外 · ${st.extraHighlights.length} 项）</b> <small class="muted">可选仅作该竞品备注，或直接补入我方对应分类模板（两种选择都会保留在当前竞品参数中）</small></summary>
   <div class="cmp-extra-list">${st.extraHighlights.map((ex,i)=>`<div class="cmp-extra-row">
    <label class="cmp-fchk"><input type="checkbox" data-comp-extra-pick="${i}" ${ex.picked?'checked':''}><span><b>${esc(ex.label)}</b></span></label>
    <span class="muted" style="font-size:12px;flex:1;min-width:120px">${esc(ex.value||'')}</span>
@@ -3467,6 +3753,9 @@ function buildCompEditorInnerHtml(st){
   </div>`).join('')}</div>
  </details>`:''
  const stdMetaBadges=st.isNew?'':`<div class="row wrap" style="gap:6px;margin-bottom:4px"><small class="muted">客观参数一份真值：</small>${renderFieldMetaBadges({source:st.fieldSources?.specs==='ai_import'?'ai':'manual',caliber:'指导价',visibility:'public',ttlDays:Number(st.freshDays)||30,updatedAt:st.collectedAt||today()},{showAllVis:true})}</div>`
+ const leftCoreParamsHtml=st.fromAi?`
+    <div class="muted" style="font-size:12px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;line-height:1.55">公开参考价、公开权益及各 L1 / L2 / L3 参数请直接在上方「按自家字段并集对齐提取清单」中核对修改与勾选（单一真值源，未勾选的项不会写入数据库）。</div>
+ `:`<div id="compDynamicFieldsWrap" class="cmp-dyn-wrap">${buildCompDynamicFieldsHtml(st)}</div>`
  return `
   ${st.fromAi?`<div class="cmp-ai-note">演示版 AI 抽取 · 来源：${esc(st.sourceFile||'文本粘贴')} · 已按所选自家车字段并集对齐，请逐项核对确认后再上线</div>`:''}
   <div id="compRedlineAlert" class="cmp-redline-alert" ${hits.length?'':'hidden'}>
@@ -3476,7 +3765,7 @@ function buildCompEditorInnerHtml(st){
   ${extraSectionHtml}
   <div class="cmp-page-grid" id="compEditForm">
    <div class="cmp-ai-col">
-    <h4 class="cmp-col-title">客观参数层（一份真值）</h4>
+    <h4 class="cmp-col-title">基础信息与动态对齐参数（一份真值）</h4>
     ${stdMetaBadges}
     <div class="twocol" style="gap:10px">
      <div class="field">${chk('brand','品牌 *')}<input type="text" data-comp-f="brand" value="${esc(st.brand||'')}" placeholder="如 Tesla / 理想"></div>
@@ -3488,28 +3777,18 @@ function buildCompEditorInnerHtml(st){
     </div>
     <div class="twocol" style="gap:10px">
      <div class="field"><span>动力类型</span><select data-comp-f="powerType"><option value="bev" ${st.powerType==='bev'?'selected':''}>纯电 BEV</option><option value="erev" ${st.powerType==='erev'?'selected':''}>增程 EREV</option><option value="ice" ${st.powerType==='ice'?'selected':''}>燃油 ICE</option></select></div>
-     <div class="field">${chk('priceRange','公开参考价 *')}<input type="text" data-comp-f="priceRange" value="${esc(st.priceRange||'')}" placeholder="如 24.98万 - 27.98万"></div>
-    </div>
-    <div class="twocol" style="gap:10px">
      <div class="field"><span>采集日期</span><input type="date" data-comp-f="collectedAt" value="${esc(st.collectedAt||today())}"></div>
+    </div>
+    <div class="twocol" style="gap:10px">
      <div class="field"><span>保鲜期（天）</span><input type="number" min="1" max="365" data-comp-f="freshDays" value="${esc(st.freshDays||30)}"></div>
+     <div class="field">${chk('sourceLabel','公开来源说明 *')}<input type="text" data-comp-f="sourceLabel" value="${esc(st.sourceLabel||'')}" placeholder="官网公开参数页（演示示例）"></div>
     </div>
-    <div class="field">${chk('sourceLabel','公开来源说明 *')}<input type="text" data-comp-f="sourceLabel" value="${esc(st.sourceLabel||'')}" placeholder="官网公开参数页（演示示例）"></div>
     <div class="field"><span>公开来源 URL（仅支持 https?://）</span><input type="url" data-comp-f="sourceUrl" value="${esc(st.sourceUrl||'')}" placeholder="https://..."></div>
-    <div class="field">${chk('publicPromo','公开权益')}<input type="text" data-comp-f="publicPromo" value="${esc(st.publicPromo||'')}" placeholder="以对方官网最新公告为准"></div>
-    <div class="twocol" style="gap:10px">
-     <div class="field">${chk('cltc','CLTC 续航')}<input type="text" data-comp-spec="cltc" value="${esc(st.specs?.cltc||'')}"></div>
-     <div class="field">${chk('charge','补能架构')}<input type="text" data-comp-spec="charge" value="${esc(st.specs?.charge||'')}"></div>
-    </div>
-    <div class="twocol" style="gap:10px">
-     <div class="field">${chk('cockpit','智能座舱')}<input type="text" data-comp-spec="cockpit" value="${esc(st.specs?.cockpit||'')}"></div>
-     <div class="field">${chk('adas','智驾能力')}<input type="text" data-comp-spec="adas" value="${esc(st.specs?.adas||'')}"></div>
-    </div>
-    <div class="field">${chk('space','车身尺寸')}<input type="text" data-comp-spec="space" value="${esc(st.specs?.space||'')}"></div>
+    ${leftCoreParamsHtml}
    </div>
    <div class="cmp-ai-col">
     <h4 class="cmp-col-title">N:M 对标话术层（按自家车独立维护）</h4>
-    <div class="field"><span>关联自家对标车型 *（可多选）</span>
+    <div class="field"><span>关联自家对标车型 *（可多选，切换后左侧参数实时同步）</span>
      <div class="cmp-target-grid">${models.map(mn=>`<label class="cmp-target-chk"><input type="checkbox" data-comp-target="${esc(mn)}" ${(st.targetVehicles||[]).includes(mn)?'checked':''}><span>${esc(mn)}</span></label>`).join('')}</div>
     </div>
     <div class="field"><span>当前维护视角（未单独配时回退默认兜底）</span>${pairTabsHtml}</div>
@@ -3543,17 +3822,17 @@ function cmpEditPage(){
  if(!compModalState){
   const existing=view.compId?allCompetitors().find(c=>c.id===view.compId):null
   if(existing){
-   const cloned=structuredClone(existing);ensureCompetitorSchema(cloned)
-   compModalState={step:2,isNew:false,fromAi:false,...cloned,activePairKey:(cloned.targetVehicles&&cloned.targetVehicles[0])||'__default__',picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}}
+   const cloned=structuredClone(existing);ensureCompetitorSchema(cloned);cloned.stdFields=hydrateCompStdFields(cloned)
+   compModalState={step:2,isNew:false,fromAi:false,...cloned,manualExtraOpen:false,activePairKey:(cloned.targetVehicles&&cloned.targetVehicles[0])||'__default__',picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}}
   }else{
-   compModalState={step:2,isNew:true,fromAi:false,id:'',brand:'',name:'',trim:'',anchorTrim:'',powerType:'bev',priceRange:'',publicPromo:'',specs:{cltc:'',charge:'',cockpit:'',adas:'',space:''},targetVehicles:[models[0]],prosUs:[],prosThem:[],objections:[{q:'',a:''}],pairLinks:{},activePairKey:models[0]||'__default__',stdFields:{},extraHighlights:[],redline:'严禁贬损竞品安全性或虚构未公开降价传闻；报价与政策必须说明「以对方官网最新公告为准」。',sourceLabel:'',sourceUrl:'',collectedAt:today(),freshDays:30,status:'draft',reviewStatus:'pending_review',fieldSources:{},picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}}
+   compModalState={step:2,isNew:true,fromAi:false,id:'',brand:'',name:'',trim:'',anchorTrim:'',powerType:'bev',priceRange:'',publicPromo:'',specs:{cltc:'',charge:'',cockpit:'',adas:'',space:''},targetVehicles:[models[0]],prosUs:[],prosThem:[],objections:[{q:'',a:''}],pairLinks:{},activePairKey:models[0]||'__default__',stdFields:{},extraHighlights:[],manualExtraOpen:false,redline:'严禁贬损竞品安全性或虚构未公开降价传闻；报价与政策必须说明「以对方官网最新公告为准」。',sourceLabel:'',sourceUrl:'',collectedAt:today(),freshDays:30,status:'draft',reviewStatus:'pending_review',fieldSources:{},picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}}
   }
  }
  const st=compModalState
  const title=st.isNew?'新建竞品对标参考':`编辑竞品对标 · ${competitorDisplayName(st)}`
  return `<div class="cmp-page-shell">
   <div class="cmp-page-back">${btn('cmpBackToAdmin','← 返回车型与竞品','','outline slim','')}</div>
-  ${pageHead(title,'独立宽屏编辑页 · 左侧维护一份客观参数真值，右侧按自家车型独立维护 N:M 对标话术。','')}
+  ${pageHead(title,'独立宽屏编辑页 · 左侧动态跟随所选自家车型维护一份客观参数真值，右侧按自家车型独立维护 N:M 对标话术。','')}
   <div class="cmp-page-card">${buildCompEditorInnerHtml(st)}</div>
  </div>`
 }
@@ -3569,14 +3848,18 @@ function cmpAiImportPage(){
   </div>`
  }
  const union=unionFieldsForVehicles(initTargets)
+ const l1Cnt=union.filter(u=>u.layer==='L1').length
+ const l2Cnt=union.filter(u=>u.layer==='L2').length
+ const l3Cnt=union.filter(u=>u.layer==='L3').length
  const byGrp={}
  union.forEach(u=>{byGrp[u.sourceGroup]=byGrp[u.sourceGroup]||[];byGrp[u.sourceGroup].push(u.label)})
  const previewHtml=`<div class="cmp-union-preview">
   <div class="between wrap" style="gap:6px">
-   <span>将按所选自家车的标准字段清单提取（共 <b>${union.length}</b> 项并集）</span>
+   <span>将按所选自家车的标准字段清单提取：<b>L1 ${l1Cnt} 项 · L2 ${l2Cnt} 项 · L3 ${l3Cnt} 项，共 ${union.length} 项并集</b></span>
    <small class="muted">缺值诚实标「待核实」，绝不杜撰</small>
   </div>
-  <details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;color:#2563eb">展开查看字段来源分组</summary>
+  ${!initTargets.length?'<div class="cmp-dyn-tip" style="margin-top:6px">勾选关联自家对标车型后，将自动补齐该车型的分类模板与自定义参数</div>':''}
+  <details style="margin-top:6px" open><summary style="cursor:pointer;font-size:12px;color:#2563eb">展开查看字段来源分组</summary>
    <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;font-size:12px">${Object.entries(byGrp).map(([g,fs])=>`<div><b>${esc(g)}：</b><span class="muted">${fs.map(esc).join('、')}</span></div>`).join('')}</div>
   </details>
  </div>`
@@ -3620,8 +3903,53 @@ function syncCompModalStateFromDom(){
   else if(k==='freshDays')st[k]=Math.max(1,Number(el.value)||30)
   else st[k]=el.value.trim()
  })
- st.specs=st.specs||{}
- $$('[data-comp-spec]').forEach(el=>{st.specs[el.dataset.compSpec]=el.value.trim()})
+ // 采集动态对齐参数（stdFields 为单一真值源）
+ const stdEls=$$('[data-comp-std-val]')
+ if(stdEls.length){
+  st.stdFields=st.stdFields||{}
+  stdEls.forEach(el=>{
+   const key=el.dataset.compStdVal
+   if(!key)return
+   const val=el.value.trim()
+   const label=el.dataset.compStdLabel||key
+   const unit=el.dataset.compStdUnit||''
+   const vis=el.dataset.compStdVis==='internal'?'internal':'public'
+   const ttl=Math.max(1,Number(el.dataset.compStdTtl)||90)
+   const calEl=document.querySelector(`[data-comp-std-cal="${CSS.escape?CSS.escape(key):key}"]`)
+   const prev=st.stdFields[key]
+   const cal=calEl?calEl.value.trim():(prev?.caliber||'')
+   const isOrphan=el.dataset.compStdLayer==='ORPHAN'
+   if(!val){
+    if(isOrphan||(!CMP_CORE_KEY_SET.has(key)&&!prev?.value)){
+     delete st.stdFields[key]
+    }else if(prev){
+     st.stdFields[key]={...prev,label,value:'',unit,caliber:cal,visibility:vis,ttlDays:ttl}
+    }
+    return
+   }
+   const changed=!prev||String(prev.value??'').trim()!==val||String(prev.caliber??'').trim()!==cal
+   st.stdFields[key]={
+    ...(prev||{}),
+    label,value:val,unit,caliber:cal,
+    source:changed?'manual':(prev?.source||'manual'),
+    updatedAt:changed?today():(prev?.updatedAt||st.collectedAt||today()),
+    ttlDays:ttl,visibility:vis
+   }
+  })
+  // 同步回写顶层兼容字段，保持草稿态单一真值
+  st.priceRange=String(st.stdFields.priceRange?.value??'').trim()
+  st.publicPromo=String(st.stdFields.publicPromo?.value??'').trim()
+  st.specs={
+   cltc:String(st.stdFields.cltc?.value??'').trim(),
+   charge:String(st.stdFields.charge?.value??'').trim(),
+   cockpit:String(st.stdFields.cockpit?.value??'').trim(),
+   adas:String(st.stdFields.adas?.value??'').trim(),
+   space:String(st.stdFields.space?.value??'').trim()
+  }
+ }else{
+  st.specs=st.specs||{}
+  $$('[data-comp-spec]').forEach(el=>{st.specs[el.dataset.compSpec]=el.value.trim()})
+ }
  st.targetVehicles=$$('[data-comp-target]').filter(el=>el.checked).map(el=>el.dataset.compTarget)
  const objEls=[...document.querySelectorAll('[data-comp-obj-q]')]
  const objs=objEls.map(qEl=>{
@@ -3662,13 +3990,96 @@ function saveCompetitorFromModal(mode){
  if(!st)return
  if(st.sourceUrl&&!safeHttpUrl(st.sourceUrl))return toast('公开来源链接仅支持 http:// 或 https://')
  const p=st.picks||{}
+ const stdFields=structuredClone(st.stdFields||{})
+ const unionRowMap=new Map()
+ const promotedNames=[]
+ // 严格按 AI 第 2 步勾选落库；取消勾选的行绝不写入新建竞品，也不覆盖已有人工值；额外新增且选补入模板的仅在保存时原子写入
+ if(Array.isArray(st.unionRows)){
+  const groupsForRows=ensureVehicleFieldTemplates(db)
+  st.unionRows.forEach(r=>{
+   unionRowMap.set(r.key,r)
+   const val=String(r.value||'').trim()
+   if(r.picked&&val&&val!=='待核实'){
+    stdFields[r.key]={
+     label:r.label,value:val,unit:r.unit||'',
+     caliber:r.aiCaliber||r.ownCaliber||'',
+     source:r.manualFilled||r.isManualAdded?'manual':'ai',
+     updatedAt:st.collectedAt||today(),
+     ttlDays:r.ttlDays||90,
+     visibility:r.visibility||'public'
+    }
+    if(r.promoteGroupId){
+     const grp=groupsForRows.find(g=>g.id===r.promoteGroupId)
+     if(grp&&!grp.fields.some(fd=>normalizeCompFieldLabel(fd.label)===normalizeCompFieldLabel(r.label))){
+      grp.fields.push({key:r.key,label:r.label,unit:r.unit||'',caliber:r.aiCaliber||r.ownCaliber||'标配/选装',visibility:r.visibility||'public',ttlDays:r.ttlDays||90})
+      promotedNames.push(`${r.label}→${grp.name}`)
+     }
+    }
+   }else if(st.isNew){
+    delete stdFields[r.key]
+   }
+  })
+ }
+ // 处理「发现竞品额外亮点（模板外）」：promote 双写（目标模板 + 当前竞品 stdFields）；note 亦写入 stdFields
+ const noteHighlights=[]
+ if(Array.isArray(st.extraHighlights)){
+  const groups=ensureVehicleFieldTemplates(db)
+  st.extraHighlights.forEach((ex,idx)=>{
+   if(!ex.picked)return
+   const existingKey=Object.keys(stdFields).find(k=>normalizeCompFieldLabel(stdFields[k]?.label||k)===normalizeCompFieldLabel(ex.label))
+   const exKey=existingKey||('ext_'+(ex.id||('hl_'+idx))+'_'+Date.now().toString(36).slice(-3))
+   const exVal=String(ex.value||'').trim()
+   if(ex.action==='promote'){
+    const grp=groups.find(g=>g.id===ex.targetGroup)||groups[0]
+    let targetFieldKey=exKey
+    if(grp){
+     const existFd=grp.fields.find(fd=>normalizeCompFieldLabel(fd.label)===normalizeCompFieldLabel(ex.label))
+     if(existFd){
+      targetFieldKey=existFd.key
+     }else{
+      const newKey='cmp_'+Date.now().toString(36).slice(-4)+'_'+Math.random().toString(36).slice(-2)
+      grp.fields.push({key:newKey,label:ex.label,unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90})
+      promotedNames.push(`${ex.label}→${grp.name}`)
+      targetFieldKey=newKey
+     }
+    }
+    // 双向回写：既写入我方分类模板，又写入当前竞品自己的 stdFields 与 extraHighlights 溯源
+    stdFields[targetFieldKey]={label:ex.label,value:exVal,unit:'',caliber:'标配/选装',source:'ai',updatedAt:st.collectedAt||today(),ttlDays:90,visibility:'public'}
+    noteHighlights.push({label:ex.label,value:exVal,promotedTo:grp?.name||'',visibility:'public'})
+   }else{
+    if(exVal)stdFields[exKey]={label:ex.label,value:exVal,unit:'',caliber:'标配/选装',source:'ai',updatedAt:st.collectedAt||today(),ttlDays:90,visibility:'public'}
+    noteHighlights.push({label:ex.label,value:exVal,visibility:'public'})
+   }
+  })
+ }
+ // 若非 AI 路径，保留原有 extraHighlights
+ const finalExtraHighlights=st.fromAi?noteHighlights:(Array.isArray(st.extraHighlights)?structuredClone(st.extraHighlights):[])
+ // 单一真值校验与同步：AI 导入时严格以 unionRows 为唯一真值源，手动编辑时以 stdFields 为真值源
+ const coreVal=k=>{
+  if(p[k]===false)return ''
+  const uRow=unionRowMap.get(k)
+  if(st.fromAi&&uRow){
+   if(!uRow.picked)return st.isNew?'':String(stdFields[k]?.value??'').trim()
+   const v=String(uRow.value??'').trim()
+   return (v&&v!=='待核实')?v:''
+  }
+  return String(stdFields[k]?.value??'').trim()
+ }
  const effName=p.name!==false?st.name:''
- const effPrice=p.priceRange!==false?st.priceRange:''
+ const effPrice=coreVal('priceRange')
+ const effPromo=coreVal('publicPromo')
  const effSrc=p.sourceLabel!==false?st.sourceLabel:''
  if(!effName)return toast('请填写或勾选竞品车型名')
- if(!effPrice)return toast('请填写或勾选公开参考价')
+ if(!effPrice)return toast(st.fromAi?'请在上表勾选并填写「公开参考价」':'请填写或勾选公开参考价')
  if(!st.targetVehicles?.length)return toast('请至少关联 1 款自家对标车型')
  if(!effSrc)return toast('请填写或勾选公开来源说明')
+ // 仅当存在有效值时写入核心字段到 stdFields（绝不因取消勾选或空值静默覆写）
+ if(effPrice){
+  stdFields.priceRange={...(stdFields.priceRange||{}),label:'公开参考价',value:effPrice,unit:'',caliber:stdFields.priceRange?.caliber||'指导价',source:stdFields.priceRange?.source||(st.fromAi?'ai':'manual'),updatedAt:st.collectedAt||today(),ttlDays:30,visibility:'public'}
+ }
+ if(effPromo){
+  stdFields.publicPromo={...(stdFields.publicPromo||{}),label:'公开权益',value:effPromo,unit:'',caliber:stdFields.publicPromo?.caliber||'限时权益价',source:stdFields.publicPromo?.source||(st.fromAi?'ai':'manual'),updatedAt:st.collectedAt||today(),ttlDays:30,visibility:'public'}
+ }
  const cleanObj=(st.objections||[]).filter(o=>o.q||o.a)
  const hits=collectCompRedlineHits({...st,objections:cleanObj})
  if(mode==='online'&&hits.length){
@@ -3681,32 +4092,6 @@ function saveCompetitorFromModal(mode){
  ['brand','name','trim','priceRange','publicPromo','sourceLabel','prosUs','prosThem','redline'].forEach(k=>{if(p[k]!==false)fieldSources[k]=srcTag})
  if(cleanObj.length)fieldSources.objections=srcTag
  if(p.cltc!==false||p.charge!==false||p.cockpit!==false||p.adas!==false||p.space!==false)fieldSources.specs=srcTag
- const stdFields=structuredClone(st.stdFields||{})
- if(Array.isArray(st.unionRows)){
-  st.unionRows.forEach(r=>{
-   if(r.picked&&r.value&&r.value!=='待核实'){
-    stdFields[r.key]={label:r.label,value:r.value,unit:'',caliber:r.aiCaliber||r.ownCaliber||'',source:'ai',updatedAt:st.collectedAt||today(),ttlDays:r.ttlDays||90,visibility:r.visibility||'public'}
-   }
-  })
- }
- // 处理「发现竞品额外亮点（模板外）」：支持补入我方对应分类模板
- const promotedNames=[]
- const noteHighlights=[]
- if(Array.isArray(st.extraHighlights)){
-  const groups=ensureVehicleFieldTemplates(db)
-  st.extraHighlights.forEach(ex=>{
-   if(!ex.picked)return
-   if(ex.action==='promote'){
-    const grp=groups.find(g=>g.id===ex.targetGroup)||groups[0]
-    if(grp&&!grp.fields.some(fd=>String(fd.label||'').toLowerCase()===String(ex.label||'').toLowerCase())){
-     grp.fields.push({key:'cmp_'+Date.now().toString(36).slice(-4)+'_'+Math.random().toString(36).slice(-2),label:ex.label,unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90})
-     promotedNames.push(`${ex.label}→${grp.name}`)
-    }
-   }else{
-    noteHighlights.push({label:ex.label,value:ex.value||''})
-   }
-  })
- }
  const rec={
   id:st.id||('CMP-'+String(list.length+1).padStart(2,'0')+'-'+Date.now().toString(36).slice(-3).toUpperCase()),
   brand:p.brand!==false?st.brand:'',
@@ -3716,17 +4101,17 @@ function saveCompetitorFromModal(mode){
   powerType:st.powerType||'bev',
   targetVehicles:[...st.targetVehicles],
   priceRange:effPrice,
-  publicPromo:p.publicPromo!==false?st.publicPromo:'',
+  publicPromo:effPromo,
   specs:{
-   cltc:p.cltc!==false?(st.specs?.cltc||''):'',
-   charge:p.charge!==false?(st.specs?.charge||''):'',
-   cockpit:p.cockpit!==false?(st.specs?.cockpit||''):'',
-   adas:p.adas!==false?(st.specs?.adas||''):'',
-   space:p.space!==false?(st.specs?.space||''):''
+   cltc:coreVal('cltc'),
+   charge:coreVal('charge'),
+   cockpit:coreVal('cockpit'),
+   adas:coreVal('adas'),
+   space:coreVal('space')
   },
   stdFields,
   pairLinks:structuredClone(st.pairLinks||{}),
-  extraHighlights:noteHighlights,
+  extraHighlights:finalExtraHighlights,
   prosUs:p.prosUs!==false?(st.prosUs||[]):[],
   prosThem:p.prosThem!==false?(st.prosThem||[]):[],
   objections:cleanObj,
@@ -3747,7 +4132,7 @@ function saveCompetitorFromModal(mode){
  compModalState=null
  save();closeModal()
  nav('vehAdmin',{vehAdminTab:'comp'})
- const promoTip=promotedNames.length?`；已将 ${promotedNames.length} 项亮点补入我方分类模板（${promotedNames.join('、')}）`:''
+ const promoTip=promotedNames.length?`；已将 ${promotedNames.length} 项亮点补入我方分类模板（${promotedNames.join('、')}）并同步写入本竞品参数`:''
  const impTip=formatImpactToast(rec.targetVehicles[0]||'',rec.name)
  toast((mode==='online'?`已确认上线竞品：${competitorDisplayName(rec)}`:`已存为待审核草稿：${competitorDisplayName(rec)}`)+promoTip+impTip)
 }
@@ -4293,29 +4678,91 @@ function delFieldTplRow(val){
  save();render(true);toast('已移除模板字段')
 }
 
-/* ========== Item 23: 模板驱动竞品采集（按自家车字段并集提取 + 缺值待核实 + 口径差异 + 额外亮点） ========== */
-function unionFieldsForVehicles(vehNames){
- const names=Array.isArray(vehNames)&&vehNames.length?vehNames:[models[0]]
- const map=new Map()
- const add=(key,label,unit,caliber,sourceGroup,visibility='public',ttlDays=90)=>{
-  if(!map.has(key))map.set(key,{key,label,unit:unit||'',caliber:caliber||'',sourceGroup,visibility,ttlDays,fromVehicles:[]})
-  return map.get(key)
+/* ========== Item 23/24: 模板驱动竞品采集（统一真值源 L1+L2+L3 并集 + 缺值待核实 + 口径差异 + 额外亮点） ========== */
+const CMP_CORE_DEFS=[
+ {key:'priceRange',label:'公开参考价',unit:'',caliber:'指导价',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:30,placeholder:'如 24.98万 - 27.98万'},
+ {key:'publicPromo',label:'公开权益',unit:'',caliber:'限时权益价',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:30,placeholder:'以对方官网最新公告为准'},
+ {key:'cltc',label:'标称续航',unit:'',caliber:'CLTC',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:90,placeholder:'如 602km / 710km'},
+ {key:'charge',label:'补能架构',unit:'',caliber:'官方标称',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:90,placeholder:'如 800V 高压快充'},
+ {key:'cockpit',label:'智能座舱',unit:'',caliber:'标配/选装',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:180,placeholder:'如 大屏智能座舱'},
+ {key:'adas',label:'辅助驾驶',unit:'',caliber:'标配/选装',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:180,placeholder:'如 高阶智驾硬件'},
+ {key:'space',label:'车身尺寸',unit:'',caliber:'长×宽×高',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:180,placeholder:'如 4925×1960×1735mm'}
+]
+const CMP_CORE_KEY_SET=new Set(CMP_CORE_DEFS.map(d=>d.key))
+const normalizeCompFieldLabel=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
+function fmtValWithUnit(val,unit){
+ const v=String(val??'').trim()
+ if(!v||v==='—'||v==='待核实')return ''
+ const u=String(unit??'').trim()
+ if(!u)return v
+ const vl=v.toLowerCase(),ul=u.toLowerCase()
+ if(vl===ul||vl.endsWith(ul)||vl.includes(ul))return v
+ return `${v} ${u}`
+}
+function hydrateCompStdFields(c){
+ if(!c||typeof c!=='object')return {}
+ const std=structuredClone(c.stdFields||{})
+ const src=c.fieldSources?.specs==='ai_import'?'ai':'manual'
+ const dt=c.collectedAt||today()
+ const topVals={
+  priceRange:c.priceRange||'',
+  publicPromo:c.publicPromo||'',
+  cltc:c.specs?.cltc||'',
+  charge:c.specs?.charge||'',
+  cockpit:c.specs?.cockpit||'',
+  adas:c.specs?.adas||'',
+  space:c.specs?.space||''
  }
- add('priceRange','公开参考价','','指导价','L1 通用核心','public',30)
- add('cltc','标称续航','','CLTC','L1 通用核心','public',90)
- add('charge','补能架构','','官方标称','L1 通用核心','public',90)
- add('cockpit','智能座舱','','标配/选装','L1 通用核心','public',180)
- add('adas','辅助驾驶','','标配/选装','L1 通用核心','public',180)
- add('space','车身尺寸','','长×宽×高','L1 通用核心','public',180)
+ CMP_CORE_DEFS.forEach(def=>{
+  const cur=std[def.key]
+  const topV=String(topVals[def.key]||'').trim()
+  if(cur&&typeof cur==='object'){
+   if(!String(cur.value??'').trim()&&topV)cur.value=topV
+   if(!cur.label)cur.label=def.label
+   if(!cur.caliber)cur.caliber=def.caliber
+   if(!cur.visibility)cur.visibility=def.visibility
+   if(!cur.ttlDays)cur.ttlDays=def.ttlDays
+  }else{
+   std[def.key]={label:def.label,value:topV,unit:def.unit,caliber:def.caliber,source:src,updatedAt:dt,ttlDays:def.ttlDays,visibility:def.visibility}
+  }
+ })
+ return std
+}
+function unionFieldsForVehicles(vehNames){
+ const names=Array.isArray(vehNames)?vehNames.filter(Boolean):[]
+ const map=new Map()
+ const normToKey=new Map()
+ const add=(key,label,unit,caliber,sourceGroup,visibility='public',ttlDays=90,layer='L2',placeholder='')=>{
+  const lbl=String(label||key||'').trim()
+  const nk=normalizeCompFieldLabel(lbl)
+  if(map.has(key))return map.get(key)
+  if(nk&&normToKey.has(nk))return map.get(normToKey.get(nk))
+  const item={key,label:lbl,unit:unit||'',caliber:caliber||'',sourceGroup,visibility:visibility==='internal'?'internal':'public',ttlDays:ttlDays||90,layer,placeholder:placeholder||'',fromVehicles:[]}
+  map.set(key,item)
+  if(nk)normToKey.set(nk,key)
+  return item
+ }
+ // L1 通用核心（包含 publicPromo 公开权益，key 与 compare 页 100% 统一）
+ CMP_CORE_DEFS.forEach(d=>add(d.key,d.label,d.unit,d.caliber,d.sourceGroup,d.visibility,d.ttlDays,'L1',d.placeholder))
+ // 未勾选任何自家车时，仅返回 L1 通用核心
+ if(!names.length)return [...map.values()]
  names.forEach(n=>{
   const v=vehRecordByName(n)
   if(!v)return
   ensureVehicleLayerFields(v)
+  // L2 分类条件模板（含运营新增/编辑字段）
   matchingFieldTemplateGroups(v).forEach(g=>{
    ;(g.fields||[]).forEach(fd=>{
-    const entry=add(fd.key,fd.label,fd.unit,fd.caliber,g.name,fd.visibility||'public',fd.ttlDays||90)
+    const entry=add(fd.key,fd.label,fd.unit,fd.caliber,g.name,fd.visibility||'public',fd.ttlDays||90,'L2')
     if(!entry.fromVehicles.includes(n))entry.fromVehicles.push(n)
    })
+  })
+  // L3 单车自定义字段（按归一化字段名去重，保留元信息与来源车型）
+  ;(v.customFields||[]).forEach(cf=>{
+   if(!cf||!cf.label)return
+   const cfKey=cf.key||('l3_'+normalizeCompFieldLabel(cf.label))
+   const entry=add(cfKey,cf.label,cf.unit,cf.caliber,'L3 单车自定义',cf.visibility||'public',cf.ttlDays||90,'L3')
+   if(!entry.fromVehicles.includes(n))entry.fromVehicles.push(n)
   })
  })
  return [...map.values()]
@@ -4326,6 +4773,7 @@ function buildAiUnionExtraction(cand,targetNames,rawText=''){
  const isP7p=/P7\+|小鹏/i.test(`${cand.brand} ${cand.name} ${rawText}`)
  const known={
   priceRange:{value:cand.priceRange||'待核实',caliber:'指导价'},
+  publicPromo:{value:cand.publicPromo||'待核实',caliber:'限时权益价'},
   cltc:{value:cand.specs?.cltc||'待核实',caliber:isL6?'WLTC':'CLTC'},
   charge:{value:cand.specs?.charge||'待核实',caliber:'官方标称/高压架构'},
   cockpit:{value:cand.specs?.cockpit||'待核实',caliber:'标配/选装'},
@@ -4346,10 +4794,10 @@ function buildAiUnionExtraction(cand,targetNames,rawText=''){
   const aiCal=hit?.caliber||u.caliber||''
   const mismatch=val!=='待核实'&&!!u.caliber&&!!aiCal&&u.caliber!==aiCal
   return {
-   key:u.key,label:u.label,sourceGroup:u.sourceGroup,
+   key:u.key,label:u.label,unit:u.unit||'',layer:u.layer||'L2',sourceGroup:u.sourceGroup,
    value:val,ownCaliber:u.caliber||'',aiCaliber:aiCal,
    source:'ai',ttlDays:u.ttlDays||90,visibility:u.visibility||'public',
-   mismatch,picked:val!=='待核实'
+   mismatch,picked:val!=='待核实',manualFilled:false,origUnverified:val==='待核实'
   }
  })
  const extraHighlights=isL6?[
@@ -4367,15 +4815,20 @@ function buildAiUnionExtraction(cand,targetNames,rawText=''){
 function renderCompStep1UnionPreview(selectedNames){
  const el=$('#compStep1UnionPreview')
  if(!el)return
- const union=unionFieldsForVehicles(selectedNames)
+ const targets=Array.isArray(selectedNames)?selectedNames.filter(Boolean):[]
+ const union=unionFieldsForVehicles(targets)
+ const l1Cnt=union.filter(u=>u.layer==='L1').length
+ const l2Cnt=union.filter(u=>u.layer==='L2').length
+ const l3Cnt=union.filter(u=>u.layer==='L3').length
  const byGrp={}
  union.forEach(u=>{byGrp[u.sourceGroup]=byGrp[u.sourceGroup]||[];byGrp[u.sourceGroup].push(u.label)})
  el.innerHTML=`<div class="cmp-union-preview">
   <div class="between wrap" style="gap:6px">
-   <span>将按所选自家车的标准字段清单提取（共 <b>${union.length}</b> 项并集）</span>
+   <span>将按所选自家车的标准字段清单提取：<b>L1 ${l1Cnt} 项 · L2 ${l2Cnt} 项 · L3 ${l3Cnt} 项，共 ${union.length} 项并集</b></span>
    <small class="muted">缺值诚实标「待核实」，绝不杜撰</small>
   </div>
-  <details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;color:#2563eb">展开查看字段来源分组</summary>
+  ${!targets.length?'<div class="cmp-dyn-tip" style="margin-top:6px">勾选关联自家对标车型后，将自动补齐该车型的分类模板与自定义参数</div>':''}
+  <details style="margin-top:6px" open><summary style="cursor:pointer;font-size:12px;color:#2563eb">展开查看字段来源分组</summary>
    <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;font-size:12px">${Object.entries(byGrp).map(([g,fs])=>`<div><b>${esc(g)}：</b><span class="muted">${fs.map(esc).join('、')}</span></div>`).join('')}</div>
   </details>
  </div>`
