@@ -1125,7 +1125,117 @@ function openVehBaseModal(modelName){
    <div class="row wrap" style="gap:6px">${v.status==='预热草稿'?btn('setVehStatus','转为在售主力','circle-check','outline slim',modelName+'|在售主力')+btn('setVehStatus','转历史保有','archive','outline slim',modelName+'|历史保有'):v.status==='已下线'?btn('setVehStatus','重新上线','rotate-ccw','primary slim',modelName+'|在售主力'):v.status!=='历史保有'?btn('setVehStatus','转历史保有','archive','outline slim',modelName+'|历史保有')+btn('vehOfflineModal','下线隐藏','eye-off','danger slim',modelName):btn('setVehStatus','恢复在售主力','rotate-ccw','outline slim',modelName+'|在售主力')+btn('vehOfflineModal','下线隐藏','eye-off','danger slim',modelName)}</div>
    <div class="row" style="gap:8px"><button type="button" class="outline" data-a="close">取消</button><button class="primary" type="submit">${isDraft?'写入草稿':'保存'}</button></div>
   </div>
+  ${isOwner()?`<div class="veh-del-zone" style="margin-top:14px;padding-top:12px;border-top:1px dashed #fecaca">
+   <div class="between wrap" style="gap:8px">
+    <small class="muted">危险操作：如系测试/重复引入车型，可安全删除并清理关联引用。</small>
+    <button type="button" class="outline slim veh-del-btn" data-a="vehBaseToggleDel" data-v="${esc(modelName)}">${ic('trash-2',14)}删除此车型</button>
+   </div>
+   <div id="vehBaseDelConfirm" hidden style="margin-top:10px">${vehDelConfirmPanelHtml(modelName,{inline:true})}</div>
+  </div>`:''}
  </form>`)
+}
+
+function computeVehicleDeleteRefs(modelName){
+ const key=String(modelName||'').trim()
+ const explicitDoc=a=>{
+  const cars=Array.isArray(a.cars)&&a.cars.length?a.cars:(a.m?[a.m]:[])
+  return cars.includes(key)||a.m===key
+ }
+ const docs=(db.docs||[]).filter(a=>!a.archived&&!a.recalled&&key&&explicitDoc(a)).length
+ const kpList=key?(db.kps||[]).filter(k=>Array.isArray(k.cars)&&k.cars.includes(key)):[]
+ const kpIds=new Set(kpList.map(k=>k.id))
+ const kps=kpList.length
+ const comps=key?allCompetitors().filter(c=>Array.isArray(c.targetVehicles)&&c.targetVehicles.includes(key)).length:0
+ const questions=key?(db.diagQuestions||[]).filter(q=>`${q.q||''} ${q.why||''} ${(q.opts||[]).join(' ')}`.includes(key)).length:0
+ const projects=key?(db.projects||[]).filter(p=>String(p.name||'').includes(key)||(p.kps||[]).some(kid=>kpIds.has(kid))).length:0
+ const total=docs+kps+comps+questions+projects
+ return {docs,kps,comps,questions,projects,total}
+}
+
+function vehDelConfirmPanelHtml(modelName,opts={}){
+ ensureVehicles()
+ const veh=db.vehicles.find(v=>v.name===modelName)
+ if(!veh)return `<div class="warn"><p style="margin:0">未找到该车型记录。</p></div>`
+ if(db.vehicles.length<=1){
+  return `<div class="warn" style="margin:0;border-color:#fecaca;background:#fef2f2;color:#991b1b">
+   <b>无法删除：至少保留 1 款自家车型</b>
+   <p style="margin:4px 0 0;font-size:12.5px">当前仅剩「${esc(modelName)}」1 款自家车型，系统已拦截删除以保证车型库与知识关联可用。</p>
+  </div>`
+ }
+ const refs=computeVehicleDeleteRefs(modelName)
+ const fromCatalog=ensureCommodityCatalog().some(x=>(veh.spuCode&&x.spuCode===veh.spuCode)||x.name===veh.name)
+ const isOffline=veh.status==='已下线'
+ const cancelBtn=opts.inline
+  ? `<button type="button" class="outline slim" data-a="vehBaseToggleDel" data-v="${esc(modelName)}">收起</button>`
+  : `<button type="button" class="outline slim" data-a="close">取消</button>`
+ if(!refs.total){
+  return `<div class="veh-del-panel" style="padding:12px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px">
+   <b style="color:#991b1b">确认删除无引用车型「${esc(modelName)}」？</b>
+   <p style="margin:6px 0 10px;font-size:12.5px;color:#7f1d1d">当前未检测到关联知识、KP、竞品、考题或学习项目。删除后不可恢复；${fromCatalog?'因该车来自商品中台，删除后将自动回到「待引入」列表。':'如需再次使用需重新录入。'}</p>
+   <div class="row wrap" style="justify-content:flex-end;gap:8px">
+    ${cancelBtn}
+    <button type="button" class="danger slim" data-a="confirmVehDelete" data-v="${esc(modelName)}|0">${ic('trash-2',14)}确认删除</button>
+   </div>
+  </div>`
+ }
+ return `<div class="veh-del-panel" style="padding:12px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px">
+  <b style="color:#991b1b">⚠️ 检测到「${esc(modelName)}」存在业务引用</b>
+  <p style="margin:6px 0 8px;font-size:12.5px;color:#7f1d1d">真实引用统计：<b>知识 ${refs.docs} 篇 · KP ${refs.kps} 个 · 竞品 ${refs.comps} 款 · 考题 ${refs.questions} 道${refs.projects?` · 项目 ${refs.projects} 个`:''}</b></p>
+  <p style="margin:0 0 10px;font-size:12px;color:#7f1d1d">建议优先选择「下线隐藏」或「设为历史保有」以保留历史数据与培训记录。如确需彻底移除，请确认强制解绑并删除${fromCatalog?'（删除后将回到商品中台「待引入」列表）':''}。</p>
+  <div class="row wrap" style="justify-content:space-between;gap:8px">
+   <div class="row wrap" style="gap:6px">
+    ${!isOffline?btn('vehOfflineModal','下线隐藏（推荐）','eye-off','primary slim',modelName):''}
+    ${veh.status!=='历史保有'?btn('setVehStatus','设为历史保有','archive','outline slim',modelName+'|历史保有'):''}
+   </div>
+   <div class="row wrap" style="gap:6px">
+    ${cancelBtn}
+    <button type="button" class="danger slim" data-a="confirmVehDelete" data-v="${esc(modelName)}|1">${ic('trash-2',14)}仍要强制解绑并删除</button>
+   </div>
+  </div>
+ </div>`
+}
+
+function openVehDelModal(modelName){
+ if(!isOwner())return toast('仅总部或内容负责人可删除自家车型')
+ ensureVehicles()
+ const veh=db.vehicles.find(v=>v.name===modelName)
+ if(!veh)return toast('未找到该车型记录')
+ openModal(`安全删除车型 · ${modelName}`,vehDelConfirmPanelHtml(modelName,{inline:false}))
+}
+
+function deleteVehicle(modelName,opts={}){
+ if(!isOwner())return toast('仅总部或内容负责人可删除自家车型')
+ ensureVehicles()
+ if(db.vehicles.length<=1)return toast('至少保留 1 款自家车型')
+ const idx=db.vehicles.findIndex(v=>v.name===modelName)
+ if(idx<0)return toast('未找到该车型记录')
+ const refs=computeVehicleDeleteRefs(modelName)
+ if(refs.total>0&&!opts.force)return toast('该车型存在关联引用，请在确认面板选择「仍要强制解绑并删除」')
+ const removed=db.vehicles.splice(idx,1)[0]
+ // 清理竞品关联与配对链接
+ allCompetitors().forEach(c=>{
+  if(Array.isArray(c.targetVehicles)){
+   c.targetVehicles=c.targetVehicles.filter(x=>x!==modelName)
+  }
+  if(c.pairLinks&&typeof c.pairLinks==='object'&&Object.prototype.hasOwnProperty.call(c.pairLinks,modelName)){
+   delete c.pairLinks[modelName]
+  }
+ })
+ // 清空其他车型的 replaceOld 引用
+ db.vehicles.forEach(v=>{if(v.replaceOld===modelName)v.replaceOld=''})
+ // 安全重置聚焦/上下文/对比栏
+ if(focusCar()?.[0]===modelName){db.focus=-1;if(typeof ctx!=='undefined')ctx.m='全部车型'}
+ if(typeof ctx!=='undefined'&&ctx.m===modelName)ctx.m='全部车型'
+ if(view.modelId===modelName)view.modelId=''
+ if(Array.isArray(view.cmpBar))view.cmpBar=view.cmpBar.filter(it=>it.model!==modelName)
+ syncVehicleRegistries()
+ if(typeof emitChangeEvent==='function'){
+  emitChangeEvent({action:'vehicle.deleted',objectType:'vehicle',objectId:modelName,level:'major',summary:`删除自家车型：${modelName}（引用解绑：知识 ${refs.docs} · KP ${refs.kps} · 竞品 ${refs.comps} · 考题 ${refs.questions}）`,payload:{name:modelName,spuCode:removed.spuCode||'',refs}})
+ }
+ save();closeModal();render(true)
+ const backToCatalog=ensureCommodityCatalog().some(x=>(removed.spuCode&&x.spuCode===removed.spuCode)||x.name===removed.name)
+ toast(`已删除车型「${modelName}」${backToCatalog?'，已回到商品中台「待引入」列表':''}`)
+ return true
 }
 
 function saveVehicleBase(f){
@@ -2608,7 +2718,7 @@ function catalog(){
     <small class="muted" style="font-weight:600">动力：</small>
     ${ptChips.map(([k,lbl])=>btn('setModelPt',lbl,'','chip '+(ptFilter===k?'selected':''),k)).join('')}
    </div>
-   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、版型或参数（如 800V、四驱）" style="width:300px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button></form>
+   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、版型或参数（如 800V、四驱）" style="width:300px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button>${(ptFilter!=='all'||(view.modelQuery||'').trim())?btn('resetModelFilters','重置筛选','rotate-ccw','link subtle',''):''}</form>
   </div>
  </div>`+
  (activeList.length?`<div class="spacing"><small class="muted" style="font-weight:700;display:block;margin-bottom:8px">在售主力车型（${activeList.length}）</small><div class="twocol">${activeList.map(renderCard).join('')}</div></div>`:'')+
@@ -2680,7 +2790,8 @@ function vehAdminPage(){
    isOff?btn('setVehStatus','重新上线','rotate-ccw','primary slim',m+'|在售主力'):'',
    !isDrf&&!isOff&&!isLeg?btn('setVehStatus','设为历史保有','archive','outline slim',m+'|历史保有'):'',
    isLeg?btn('setVehStatus','恢复在售','rotate-ccw','light slim',m+'|在售主力'):'',
-   !isOff?btn('vehOfflineModal','下线隐藏','eye-off','outline slim',m):''
+   !isOff?btn('vehOfflineModal','下线隐藏','eye-off','outline slim',m):'',
+   isOwner()&&(isDrf||isOff)?btn('vehDelModal','删除','trash-2','outline slim veh-del-btn',m):''
   ].filter(Boolean).join('')
   return `<section class="panel veh-card-3l ${isDrf?'is-draft':isLeg?'is-legacy':isOff?'is-offline':''}">
    <div class="between wrap" style="gap:6px">
@@ -2736,7 +2847,7 @@ function vehAdminPage(){
     <small class="muted" style="font-weight:600">动力：</small>
     ${ptChips.map(([k,lbl])=>btn('setModelPt',lbl,'','chip '+(ptFilter===k?'selected':''),k)).join('')}
    </div>
-   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、SPU 编码、版型或参数…" style="width:280px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button></form>
+   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、SPU 编码、版型或参数…" style="width:280px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button>${(stFilter!=='all'||ptFilter!=='all'||q)?btn('resetVehAdminFilters','重置筛选','rotate-ccw','link subtle',''):''}</form>
   </div>
  </div>`+
  (list.length?`<div class="twocol">${list.map(renderAdminCard).join('')}</div>`:empty('当前筛选条件下暂无匹配车型档案'))

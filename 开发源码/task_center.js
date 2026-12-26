@@ -185,7 +185,12 @@ function taskCenterPage(){
      <option value="medium" ${prioF==='medium'?'selected':''}>中优</option>
      <option value="low" ${prioF==='low'?'selected':''}>常规</option>
     </select>
-    <input type="search" class="task-search-input" data-k="taskQ" value="${esc(q)}" placeholder="搜索任务标题、责任人或编号…">
+    <form class="inlineform${q?' has-clear':''}" data-f="taskSearch" style="min-width:230px;max-width:300px;flex:0 1 260px">
+     <input type="search" name="q" class="task-search-input" data-k="taskQ" value="${esc(q)}" placeholder="搜索任务标题、责任人或编号…" style="width:100%;min-width:0">
+     ${q?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="taskQ" aria-label="清空">×</button>`:''}
+     <button type="submit" aria-label="搜索">${ic('search')}</button>
+    </form>
+    ${(overdueOnly||typeF!=='全部'||prioF!=='全部'||q)?btn('resetTaskFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
    </div>
   </div>
   ${pg.slice.length?`<div class="column" style="gap:10px">${pg.slice.map(taskCardHtml).join('')}</div>${pg.barHtml}`:empty('当前分类暂无任务',isFrontlineL4()?'当前没有需要你处理的待办任务，继续保持！':'涉及你的工单、复核、审批或人工派发任务会自动出现在这里。',!isFrontlineL4()?btn('taskNewModal','新建一条常规任务','plus','outline'):'')}

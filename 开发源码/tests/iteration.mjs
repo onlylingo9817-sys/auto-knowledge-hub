@@ -2969,7 +2969,7 @@ async function run() {
       const guMatchPrj01 = projectScopeMatch(db.projects.find(p => p.id === 'PRJ-01'), 3);
       const chenSeePrj10 = (() => { switchActor('sales'); nav('learn'); return (document.querySelector('main')?.innerText || '').includes('西安经开店转化率提升'); })();
       switchActor('hq');
-      const fut = { id: 'PRJ-H11-FUT', name: '未来项目H11', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], status: '进行中', start: '2026-12-26', due: '2027-02-01', signup: '指派制', approver: '门店店长', modules: ['线上'], log: [] };
+      const fut = { id: 'PRJ-H11-FUT', name: '未来项目H11', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], status: '进行中', start: addDays(today(), 7), due: addDays(today(), 20), signup: '指派制', approver: '门店店长', modules: ['线上'], log: [] };
       db.projects.unshift(fut);
       const futOpen = projectOpen(fut);
       switchActor('sales'); enrollProject(fut.id);
@@ -7158,6 +7158,236 @@ async function run() {
     await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
     await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); }).catch(() => {});
     fail('ROI-PLAN', 'Item 25 训战 ROI 对照与年度排期验收', e.message);
+  }
+
+  // VEH-DEL-FILTER: Item 26 安全删除自家车型 + 学习项目搜索与筛选完善 + 全站搜索/筛选排查补齐
+  try {
+    const vdfErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const backupVdf = await page.evaluate(() => {
+      switchActor('hq');
+      return JSON.stringify({
+        vehicles: db.vehicles,
+        competitors: db.competitors,
+        commodityCatalog: db.commodityCatalog,
+        focus: db.focus,
+        cmpBar: view.cmpBar || []
+      });
+    });
+
+    // 1. 非运营角色双路径拦截
+    const nonOwnerCheck = await page.evaluate(() => {
+      switchActor('sales');
+      const g1 = guardAction('vehDelModal', '', null, db.vehicles[0]?.name || '');
+      const g2 = guardAction('confirmVehDelete', '', null, (db.vehicles[0]?.name || '') + '|1');
+      const lenBefore = db.vehicles.length;
+      deleteVehicle(db.vehicles[0]?.name || '', { force: true });
+      const lenAfter = db.vehicles.length;
+      switchActor('manager');
+      const g3 = guardAction('vehDelModal', '', null, db.vehicles[0]?.name || '');
+      switchActor('hq');
+      return { g1, g2, g3, lenBefore, lenAfter };
+    });
+    assert(!nonOwnerCheck.g1 && !nonOwnerCheck.g2 && !nonOwnerCheck.g3 && nonOwnerCheck.lenBefore === nonOwnerCheck.lenAfter, `非运营角色拦截失败: ${JSON.stringify(nonOwnerCheck)}`);
+
+    // 2. 从商品中台引入测试车 -> 无引用一次确认删除 -> 回到待引入列表且刷新不复活
+    const catResult = await page.evaluate(() => {
+      const cat = ensureCommodityCatalog();
+      const unimp = cat.filter(x => !db.vehicles.some(v => v.spuCode === x.spuCode || v.name === x.name));
+      if (!unimp.length) {
+        cat.push({ spuCode: 'SPU-ITEM26-TEST', name: 'Item26 测试车', powertrain: 'bev', bodyType: '纯电轿车', status: '筹备', trims: [] });
+      }
+      const target = cat.filter(x => !db.vehicles.some(v => v.spuCode === x.spuCode || v.name === x.name))[0];
+      const beforeUnimpCnt = cat.filter(x => !db.vehicles.some(v => v.spuCode === x.spuCode || v.name === x.name)).length;
+      db.vehicles.push({
+        name: target.name, spuCode: target.spuCode, status: '预热草稿', powertrain: target.powertrain || 'bev',
+        bodyType: target.bodyType || '纯电轿车', trims: [], gen: '测试款', v: '1.0'
+      });
+      syncVehicleRegistries();
+      save();
+      nav('vehAdmin', { vehAdminTab: 'own', vehAdminStatus: 'all', modelId: '' });
+      const hasDelBtn = !!document.querySelector(`[data-a="vehDelModal"][data-v="${target.name}"]`);
+      const afterAddCnt = cat.filter(x => !db.vehicles.some(v => v.spuCode === x.spuCode || v.name === x.name)).length;
+      // 模拟打开无引用删除弹窗并确认
+      openVehDelModal(target.name);
+      const modalText = document.querySelector('.modal')?.textContent || '';
+      const hasSingleConfirm = modalText.includes('确认删除') && !modalText.includes('仍要强制解绑并删除');
+      deleteVehicle(target.name, { force: false });
+      const afterDelCnt = cat.filter(x => !db.vehicles.some(v => v.spuCode === x.spuCode || v.name === x.name)).length;
+      const stillInVehicles = db.vehicles.some(v => v.name === target.name);
+      return { targetName: target.name, hasDelBtn, beforeUnimpCnt, afterAddCnt, afterDelCnt, hasSingleConfirm, stillInVehicles };
+    });
+    assert(catResult.hasDelBtn && catResult.afterAddCnt === catResult.beforeUnimpCnt - 1 && catResult.afterDelCnt === catResult.beforeUnimpCnt && catResult.hasSingleConfirm && !catResult.stillInVehicles, `商品中台测试车删除闭环失败: ${JSON.stringify(catResult)}`);
+
+    // 3. 刷新验证不复活
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(300);
+    const resurrected = await page.evaluate((tName) => db.vehicles.some(v => v.name === tName), catResult.targetName);
+    assert(!resurrected, `已删除的商品中台测试车 ${catResult.targetName} 刷新后复活！`);
+
+    // 4. 有引用车：真实引用计数 + 主推下线 + 二次强制删除清理竞品/replaceOld/cmpBar
+    const refResult = await page.evaluate(() => {
+      switchActor('hq');
+      const vName = 'Item26 引用车';
+      db.vehicles.push({ name: vName, spuCode: 'SPU-REF-26', status: '预热草稿', powertrain: 'bev', bodyType: '纯电轿车', trims: [{ trim: '标准版', cltc: '600km' }], v: '1.0' });
+      db.vehicles[0].replaceOld = vName;
+      const comp = allCompetitors()[0];
+      if (comp) {
+        comp.targetVehicles = Array.isArray(comp.targetVehicles) ? [...comp.targetVehicles, vName] : [vName];
+        comp.pairLinks = comp.pairLinks || {};
+        comp.pairLinks[vName] = { note: 'test' };
+      }
+      view.cmpBar = [...(view.cmpBar || []), { model: vName, trim: '标准版' }];
+      view.modelId = vName;
+      syncVehicleRegistries();
+      const refs = computeVehicleDeleteRefs(vName);
+      openVehDelModal(vName);
+      const modalText = document.querySelector('.modal')?.textContent || '';
+      const warnsRef = modalText.includes('存在业务引用') && modalText.includes('下线隐藏') && modalText.includes('仍要强制解绑并删除');
+      const blockedNoForce = !deleteVehicle(vName, { force: false });
+      const forcedOk = deleteVehicle(vName, { force: true });
+      const compCleaned = !comp || (!(comp.targetVehicles || []).includes(vName) && !Object.prototype.hasOwnProperty.call(comp.pairLinks || {}, vName));
+      const replaceCleaned = !db.vehicles.some(v => v.replaceOld === vName);
+      const cmpBarCleaned = !(view.cmpBar || []).some(it => it.model === vName);
+      const modelIdReset = view.modelId !== vName;
+      return { refs, warnsRef, blockedNoForce, forcedOk, compCleaned, replaceCleaned, cmpBarCleaned, modelIdReset };
+    });
+    assert(refResult.refs.comps >= 1 && refResult.warnsRef && refResult.blockedNoForce && refResult.forcedOk && refResult.compCleaned && refResult.replaceCleaned && refResult.cmpBarCleaned && refResult.modelIdReset, `有引用车强制删除清理失败: ${JSON.stringify(refResult)}`);
+
+    // 5. 拦截删空最后 1 台车
+    const lastGuard = await page.evaluate(() => {
+      const savedVehs = structuredClone(db.vehicles);
+      db.vehicles = [structuredClone(savedVehs[0])];
+      syncVehicleRegistries();
+      const blocked = !deleteVehicle(db.vehicles[0].name, { force: true });
+      const lenLeft = db.vehicles.length;
+      db.vehicles = savedVehs;
+      syncVehicleRegistries();
+      return { blocked, lenLeft };
+    });
+    assert(lastGuard.blocked && lastGuard.lenLeft === 1, `最后 1 台车拦截失败: ${JSON.stringify(lastGuard)}`);
+
+    // 还原车型数据以便后续测试
+    await page.evaluate((raw) => {
+      const p = JSON.parse(raw);
+      db.vehicles = p.vehicles;
+      db.competitors = p.competitors;
+      db.commodityCatalog = p.commodityCatalog;
+      db.focus = p.focus;
+      view.cmpBar = p.cmpBar;
+      syncVehicleRegistries();
+      save();
+      switchActor('hq');
+    }, backupVdf);
+
+    // 6. 搜索框实测宽度 + 输入修复 + 新筛选维度校验 (1440×900)
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const searchChecks = await page.evaluate(() => {
+      const measure = sel => {
+        const el = document.querySelector(sel);
+        return el ? Math.round(el.getBoundingClientRect().width) : 0;
+      };
+      nav('projects', { sub: 'list', prjQ: '', prjStatus: '全部', prjType: '全部', prjMode: '全部', prjAlertOnly: false });
+      const wPrjList = measure('form[data-f="prjSearch"] input[name="q"]');
+      const hasPrjMode = !!document.querySelector('[data-k="prjMode"]');
+      const hasPrjAlert = !!document.querySelector('[data-k="prjAlertOnly"]');
+      const sampleApprover = (db.projects.find(p => p.approver) || {}).approver || '';
+      if (sampleApprover) { view.prjQ = sampleApprover; render(true); }
+      const prjResetVisible = !!document.querySelector('[data-a="resetPrjFilters"]');
+      const prjApproverMatch = !sampleApprover || document.querySelectorAll('main section.panel').length >= 1;
+      view.prjQ = '';
+
+      nav('projects', { sub: 'approve', enQ: '', enSt: '全部', prjFilter: '' });
+      const wPrjApprove = measure('form[data-f="enSearch"] input[name="q"]');
+
+      nav('projects', { sub: 'remedial', remQ: '', remSrc: '全部', remSt: 'all' });
+      const wPrjRem = measure('form[data-f="remSearch"] input[name="q"]');
+
+      nav('projects', { sub: 'calendar', calQ: '' });
+      const wCal = measure('form[data-f="calSearch"] input[name="q"]');
+
+      nav('projects', { sub: 'resources', resTab: 'plan', planQ: '', planStatus: '全部' });
+      const wPlan = measure('form[data-f="planSearch"] input[name="q"]');
+      const hasPlanStatus = !!document.querySelector('[data-k="planStatus"]');
+
+      nav('projects', { sub: 'resources', resTab: 'lecturers', lecQ: '' });
+      const wLec = measure('[data-k="lecQ"]');
+
+      nav('projects', { sub: 'resources', resTab: 'resources', resQ: '' });
+      const wRes = measure('[data-k="resQ"]');
+
+      nav('manage', { words: '' });
+      const wManage = measure('form[data-f="words"] input[name="q"]');
+
+      nav('review', { words: '' });
+      const wReview = measure('form[data-f="words"] input[name="q"]');
+      const hasReviewFolder = !!document.querySelector('select[data-k="folder"]');
+
+      nav('signoff', { sigQ: '', sigStatus: '全部', sigUrgent: '全部' });
+      const wSignoff = measure('form[data-f="sigSearch"] input[name="q"]');
+
+      nav('ticket', { sub: 'blind', tkQ: '', tkSev: '全部', tkOverOnly: false });
+      const hasTkSev = !!document.querySelector('[data-k="tkSev"]');
+      const hasTkOver = !!document.querySelector('[data-a="toggleTkOverOnly"]');
+
+      nav('stats', { statSub: 'kp', statKpQ: '', statKpDomain: '全部', statKpFilter: 'active' });
+      const wStatKp = measure('form[data-f="statKpSearch"] input[name="q"]');
+      const hasStatKpDom = !!document.querySelector('[data-k="statKpDomain"]');
+
+      nav('tasks', { taskQ: '' });
+      const wTask = measure('form[data-f="taskSearch"] input[name="q"]');
+
+      return { wPrjList, wPrjApprove, wPrjRem, wCal, wPlan, wLec, wRes, wManage, wReview, wSignoff, wStatKp, wTask, hasPrjMode, hasPrjAlert, prjResetVisible, prjApproverMatch, hasPlanStatus, hasReviewFolder, hasTkSev, hasTkOver, hasStatKpDom };
+    });
+    assert(searchChecks.wPrjList >= 250 && searchChecks.wPrjApprove >= 200 && searchChecks.wPrjRem >= 200 && searchChecks.wManage >= 200 && searchChecks.wReview >= 200 && searchChecks.wLec >= 200 && searchChecks.wRes >= 200 && searchChecks.wTask >= 200, `搜索框宽度不达标: ${JSON.stringify(searchChecks)}`);
+    assert(searchChecks.hasPrjMode && searchChecks.hasPrjAlert && searchChecks.prjResetVisible && searchChecks.prjApproverMatch && searchChecks.hasPlanStatus && searchChecks.hasReviewFolder && searchChecks.hasTkSev && searchChecks.hasTkOver && searchChecks.hasStatKpDom, `新增筛选控件缺失: ${JSON.stringify(searchChecks)}`);
+
+    // 7. 三视口零溢出 + checkbox/radio <= 24px
+    const viewports = [
+      { w: 1440, h: 900, split: false, label: '1440x900' },
+      { w: 1280, h: 800, split: true, label: '1280x800+split' },
+      { w: 390, h: 844, split: false, label: '390x844' }
+    ];
+    const pagesToCheck = [
+      ['projects', { sub: 'list' }],
+      ['projects', { sub: 'approve' }],
+      ['projects', { sub: 'remedial' }],
+      ['projects', { sub: 'calendar' }],
+      ['projects', { sub: 'resources', resTab: 'plan' }],
+      ['vehAdmin', { vehAdminTab: 'own', modelId: '' }],
+      ['manage', {}],
+      ['review', {}],
+      ['signoff', {}],
+      ['ticket', { sub: 'blind' }],
+      ['stats', { statSub: 'kp' }],
+      ['tasks', {}]
+    ];
+    for (const vp of viewports) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      for (const [pName, opts] of pagesToCheck) {
+        const res = await page.evaluate(({ pName, opts, split }) => {
+          splitPhone = split;
+          document.body.classList.toggle('split-open', split);
+          nav(pName, opts);
+          const ov = document.documentElement.scrollWidth - window.innerWidth;
+          const badChecks = [...document.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && (r.width > 24 || r.height > 24);
+          }).length;
+          return { ov, badChecks };
+        }, { pName, opts, split: vp.split });
+        assert(res.ov <= 1 && res.badChecks === 0, `${vp.label} ${pName} (${opts.sub || ''}) 溢出/控件异常: ${JSON.stringify(res)}`);
+      }
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); });
+    assert(errors.length === vdfErrBase, `VEH-DEL-FILTER 期间出现控制台/页面报错：${errors.slice(vdfErrBase).join(' | ')}`);
+    pass('VEH-DEL-FILTER', `Item 26 安全删除自家车型 + 全站搜索框加宽与筛选完善（prjList=${searchChecks.wPrjList}px）`);
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('VEH-DEL-FILTER', 'Item 26 安全删除自家车型 + 全站搜索/筛选完善', e.message);
   }
 
   // I18: 零控制台报错

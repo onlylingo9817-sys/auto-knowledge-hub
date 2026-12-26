@@ -208,6 +208,35 @@ function handle(act,v){
  case 'vehTab':view.vehTab=v;break
  case 'vehToggleDiffOnly':view.vehDiffOnly=!view.vehDiffOnly;break
  case 'vehOfflineModal':return openVehOfflineModal(v)
+ case 'vehDelModal':return openVehDelModal(v)
+ case 'confirmVehDelete':{const [mn,f]=String(v||'').split('|');return deleteVehicle(mn,{force:f==='1'})}
+ case 'vehBaseToggleDel':{const box=$('#vehBaseDelConfirm');if(box)box.hidden=!box.hidden;return}
+ case 'clearSearch':{
+  const key=String(v||'')
+  if(key){view[key]='';const pgMap={prjQ:'prjPg',enQ:'enPg',remQ:'remPg',calQ:'calPg',tkQ:'tkPg',taskQ:'taskPg',sigQ:'sigPg',statKpQ:'stKpPg',statStoreQ:'stStorePg',statPplQ:'stPplPg',caseQ:'casePg',words:'mgPg'};if(pgMap[key])view[pgMap[key]]=1;if(key==='words')view.words=''}
+  break
+ }
+ case 'resetModelFilters':view.modelPt='all';view.modelQuery='';break
+ case 'resetVehAdminFilters':view.vehAdminStatus='all';view.modelPt='all';view.modelQuery='';break
+ case 'resetPrjFilters':view.prjStatus='全部';view.prjType='全部';view.prjMode='全部';view.prjAlertOnly=false;view.prjQ='';view.prjPg=1;break
+ case 'resetEnFilters':view.enSt='全部';view.prjFilter='';view.enQ='';view.enClsFilter='all';view.enBatchSel=[];view.enBatchProj='';view.enPg=1;break
+ case 'enClsFilter':view.enClsFilter=(view.enClsFilter===v?'all':v);view.enPg=1;break
+ case 'resetCalFilters':view.calRegion='全部';view.calProvince='全部';view.calChannel='全部';view.calStoreType='全部';view.calOverOnly=false;view.calQ='';view.calPg=1;break
+ case 'resetRemFilters':view.remSrc='全部';view.remSt='all';view.remQ='';view.remPg=1;break
+ case 'resetPlanFilters':view.planQuarter='ALL';if(typeof isRegional==='function'&&!isRegional())view.planRegion='全部';view.planStatus='全部';view.planQ='';view.planConflictOnly=false;break
+ case 'resetLecFilters':if(typeof isRegional==='function'&&!isRegional())view.lecRegion='全部';view.lecLevel='全部';view.lecStatus='全部';view.lecQ='';break
+ case 'resetResFilters':view.resKind='ALL';if(typeof isRegional==='function'&&!isRegional())view.resRegion='全部';view.resStatus='全部';view.resQ='';break
+ case 'resetRoiSlotFilters':view.roiSlotQ='';break
+ case 'resetSigFilters':view.sigStatus='全部';view.sigUrgent='全部';view.sigQ='';view.sigPg=1;break
+ case 'toggleTkOverOnly':view.tkOverOnly=!view.tkOverOnly;view.tkPg=1;break
+ case 'resetTkFilters':view.tab='全部';view.tkSev='全部';view.tkOverOnly=false;view.tkQ='';view.tkPg=1;break
+ case 'resetStatKpFilters':view.statKpFilter='active';view.statKpDomain='全部';view.statKpQ='';view.stKpPg=1;break
+ case 'resetStatStoreFilters':if(typeof isRegional==='function'&&!isRegional())view.statRegion='全部大区';view.statProvince='';view.statChannel='全部';view.statStoreType='全部';view.statStoreQ='';view.statBehindOnly=false;view.statQuick='';view.stStorePg=1;break
+ case 'resetStatPplFilters':view.statProvince='';view.statStore='';view.statChannel='全部';view.statStoreType='全部';view.statPos='全部岗位';view.statPplQ='';view.statPplCare=false;view.statQuick='';view.stPplPg=1;break
+ case 'resetMgFilters':view.folder='';view.tplFilter='全部类型';view.gran='全部粒度';view.m='全部车型';view.pos='全部岗位';view.mgReadFilter='全部';view.words='';view.tab=view.p==='review'?'待审核':'全部';view.mgPg=1;break
+ case 'resetLibFilters':view.gran='全部粒度';view.sceneFilter='';view.onlyPublic=false;view.onlyRedline=false;view.includeArchived=false;view.folder='';view.m='全部车型';view.pos='全部岗位';view.type='全部类型';view.q='';view.libPg=1;break
+ case 'resetCaseFilters':view.caseMine=false;view.caseRegion='全部';view.caseProvince='全部';view.caseCity='全部';view.caseChannel='全部';view.caseStoreType='全部';view.caseOwner='全部';view.caseAlert='全部';view.caseQ='';view.casePg=1;break
+ case 'resetTaskFilters':view.taskOverdueOnly=false;view.taskType='全部';view.taskPrio='全部';view.taskQ='';view.taskPg=1;break
  case 'vehSyncCommodity':return openVehCommoditySyncModal(v)
  case 'vehToggleMasterUnlock':view.vehMasterUnlocked=!view.vehMasterUnlocked;break
  case 'vehToggleOfflineList':view.showOfflineModels=!view.showOfflineModels;break
@@ -1744,6 +1773,14 @@ document.addEventListener('submit',e=>{
  if(f=='drSearch'){view.drQ=x.q;render(true);return}
  if(f=='trSearch'){view.trQ=x.q;view.trPg=1;render(true);return}
  if(f=='prjSearch'){view.prjQ=x.q;view.prjPg=1;render(true);return}
+ if(f=='calSearch'){view.calQ=(x.q||'').trim();view.calPg=1;render(true);return}
+ if(f=='planSearch'){view.planQ=(x.q||'').trim();render(true);return}
+ if(f=='lecSearch'){view.lecQ=(x.q||'').trim();render(true);return}
+ if(f=='resSearch'){view.resQ=(x.q||'').trim();render(true);return}
+ if(f=='roiSlotSearch'){view.roiSlotQ=(x.q||'').trim();render(true);return}
+ if(f=='sigSearch'){view.sigQ=(x.q||'').trim();view.sigPg=1;render(true);return}
+ if(f=='mySignSearch'){view.mySignQ=(x.q||'').trim();render(true);return}
+ if(f=='statKpSearch'){view.statKpQ=(x.q||'').trim();view.stKpPg=1;render(true);return}
  if(f=='remSearch'){view.remQ=x.q;view.remPg=1;render(true);return}
  if(f=='pplSearch'){view.pplQ=x.q;view.pplPg=1;render(true);return}
  if(f=='statStoreSearch'){view.statStoreQ=x.q;view.stStorePg=1;render(true);return}
@@ -1861,9 +1898,10 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
 })
 document.addEventListener('input',e=>{
  if(e.target.dataset.k==='learnerFilter'){
+  if(e.isComposing||window.__imeComposing?.learnerFilter)return
   const pos=e.target.selectionStart
   view.learnerFilter=e.target.value;render(true)
-  const inp=document.querySelector('[data-k="learnerFilter"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  const inp=document.querySelector('[data-k="learnerFilter"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
  if(e.target.dataset.k==='remPersonQ'){
@@ -1924,15 +1962,17 @@ document.addEventListener('input',e=>{
   return
  }
  if(e.target.dataset.k==='clsOvQ'){
+  if(e.isComposing||window.__imeComposing?.clsOvQ)return
   const pos=e.target.selectionStart
   view.clsOvQ=e.target.value;render(true)
-  const inp=document.querySelector('[data-k="clsOvQ"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  const inp=document.querySelector('[data-k="clsOvQ"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
  if(e.target.dataset.k==='clsMgrQ'){
+  if(e.isComposing||window.__imeComposing?.clsMgrQ)return
   const pid=e.target.dataset.clsPid||'',pos=e.target.selectionStart
   view.clsMgrQ=e.target.value;manageClassesModal(pid)
-  const inp=document.querySelector('[data-k="clsMgrQ"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  const inp=document.querySelector('[data-k="clsMgrQ"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
  if(e.target.dataset.k==='coachLogStore'){const dl=$('#coachTargetList'),chips=$('#coachStaffChips'),cur=$('.modal input[name="target"]')?.value||'';if(dl)dl.innerHTML=storeStaffOptionsHtml(e.target.value);if(chips)chips.innerHTML=storeStaffChipsHtml(e.target.value,cur);return}
@@ -2000,9 +2040,22 @@ document.addEventListener('input',e=>{
   return
  }
  if(e.target.id=='lkSearch'&&linkerState){
+  if(e.isComposing||window.__imeComposing?.lkSearch)return
   const pos=e.target.selectionStart
   linkerState.q=e.target.value;linkerState.pg=1;renderLinkerModal()
-  const inp=$('#lkSearch');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  const inp=$('#lkSearch');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
+ if(['lecQ','resQ','taskQ'].includes(e.target.dataset.k)){
+  if(e.isComposing||window.__imeComposing?.[e.target.dataset.k])return
+  const k=e.target.dataset.k,val=e.target.value,pos=e.target.selectionStart
+  view[k]=val
+  if(k==='taskQ')view.taskPg=1
+  clearTimeout(window.__roiSearchTimer)
+  window.__roiSearchTimer=setTimeout(()=>{
+   render(true)
+   const next=$(`[data-k="${k}"]`);if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}
+  },150)
   return
  }
  if(e.target.name==='pfSummary'){
@@ -2065,7 +2118,11 @@ document.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,v=el.value
  if(el.dataset.planLive==='1'&&typeof updateLiveSchedulePreview==='function'){updateLiveSchedulePreview();return}
  if(k==='planRegion'){view.planRegion=v;render(true);return}
+ if(k==='planStatus'){view.planStatus=v;render(true);return}
  if(k==='planConflictOnly'){view.planConflictOnly=el.checked;render(true);return}
+ if(k==='prjAlertOnly'){view.prjAlertOnly=el.checked;view.prjPg=1;render(true);return}
+ if(k==='statKpDomain'){view.statKpDomain=v;view.stKpPg=1;render(true);return}
+ if(k==='tkSev'){view.tkSev=v;view.tkPg=1;render(true);return}
  if(k==='lecRegion'||k==='lecLevel'||k==='lecStatus'||k==='lecQ'){view[k]=v;render(true);return}
  if(k==='resRegion'||k==='resStatus'||k==='resQ'){view[k]=v;render(true);return}
  if(el.dataset.baPick!=null){
@@ -2434,9 +2491,10 @@ else if(k=='hideEmpty')view.hideEmpty=el.checked
    view.srPg=1
   }
  }
- else if(el.tagName==='SELECT'&&['prjStatus','prjType','prjFilter'].includes(k)){
+ else if(el.tagName==='SELECT'&&['prjStatus','prjType','prjMode','prjFilter'].includes(k)){
   view[k]=v
-  if(k==='prjFilter'){view.enQ='';view.enBatchSel=[];view.enBatchProj=v}
+  if(k==='prjFilter'){view.enQ='';view.enClsFilter='all';view.enBatchSel=[];view.enBatchProj=v}
+  if(k==='prjStatus'||k==='prjType'||k==='prjMode')view.prjPg=1
   return render(true)
  }
  else if(['tplFilter','gran','m','pos'].includes(k)){view[k]=v;view.mgPg=1}
@@ -2489,9 +2547,36 @@ function showMatches(el){
  d.addEventListener('click',hideMatches)
  document.body.append(d)
 }
-document.addEventListener('compositionstart',e=>{if(['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(e.target?.dataset?.k))window.__treeImeComposing=true})
+window.__imeComposing=window.__imeComposing||{}
+document.addEventListener('compositionstart',e=>{
+ const k=e.target?.dataset?.k||''
+ if(['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(k))window.__treeImeComposing=true
+ if(['learnerFilter','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k))window.__imeComposing[k]=true
+ if(e.target?.id==='lkSearch')window.__imeComposing.lkSearch=true
+})
 document.addEventListener('compositionend',e=>{
- const k=e.target?.dataset?.k
+ const k=e.target?.dataset?.k||''
+ if(e.target?.id==='lkSearch'&&linkerState){
+  window.__imeComposing.lkSearch=false
+  const pos=e.target.selectionStart
+  linkerState.q=e.target.value;linkerState.pg=1;renderLinkerModal()
+  const inp=$('#lkSearch');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
+ if(['learnerFilter','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k)){
+  window.__imeComposing[k]=false
+  const pos=e.target.selectionStart,val=e.target.value
+  view[k]=val
+  if(k==='taskQ')view.taskPg=1
+  if(k==='clsMgrQ'){
+   const pid=e.target.dataset.clsPid||''
+   manageClassesModal(pid)
+  }else{
+   render(true)
+  }
+  const next=$(`[data-k="${k}"]`);if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
  if(!['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(k))return
  window.__treeImeComposing=false
  const pos=e.target.selectionStart;view[k]=e.target.value

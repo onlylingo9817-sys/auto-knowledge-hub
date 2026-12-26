@@ -268,9 +268,18 @@ dd{margin:0;overflow-wrap:anywhere}
 .field>span{display:block;margin-bottom:7px}
 .field input:not([type=checkbox]):not([type=radio]),.field select,.field textarea{width:100%;color:#40506a;font-weight:400}
 .field textarea[rows="2"]{min-height:68px}
-.inlineform{display:flex;align-items:center;gap:7px;max-width:260px;position:relative}
-.inlineform input{padding:8px 33px 8px 12px;font-size:13px}
+.inlineform{display:flex;align-items:center;gap:7px;width:clamp(220px,24vw,320px);min-width:220px;max-width:340px;flex:0 1 280px;position:relative}
+.inlineform input{width:100%;min-width:0;padding:8px 33px 8px 12px;font-size:13px}
+.inlineform.has-clear input{padding-right:56px}
 .inlineform button{position:absolute;right:10px;color:#6e819e}
+.inlineform .inline-clear{position:absolute;right:32px;color:#94a3b8;padding:2px;border-radius:4px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.inlineform .inline-clear:hover{color:#df520a;background:#fff0e6}
+.prj-search-form{min-width:260px;max-width:340px;flex:0 1 320px}
+.approve-search-form{min-width:240px;max-width:320px;flex:0 1 280px}
+.veh-del-btn{color:#dc2626;border-color:#fecaca}
+.veh-del-btn:hover{background:#fef2f2;border-color:#f87171;color:#b91c1c}
+.filter-reset-btn{color:#64748b;font-size:12px;padding:4px 8px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.filter-reset-btn:hover{color:#df520a;background:#fff4ec;border-radius:6px}
 .record{padding:19px 0;border-bottom:1px solid var(--line)}
 .record:first-of-type{padding-top:0}.record:last-of-type{border-bottom:none;padding-bottom:4px}
 .record .muted{margin-top:7px}.record>div:first-child{min-width:0;flex:1 1 270px}
@@ -379,7 +388,7 @@ h3{font-size:16px}
 .suggestions button{padding:11px}
 #toast{bottom:14vh;white-space:normal;text-align:center;width:max-content}
 #overlay:not(:empty){padding:10px}.modal{padding:16px;max-width:100%}
-.inlineform{width:100%;max-width:100%}
+.inlineform,.prj-search-form,.approve-search-form{width:100%;min-width:0;max-width:100%;flex:1 1 100%}
 .tr{grid-template-columns:.75fr 1fr 1fr;font-size:13px;gap:6px;padding:14px 2px}
 .tr select{font-size:12px;padding:7px 3px}
 .field{margin-top:12px}.twocol{gap:2px}
@@ -767,13 +776,13 @@ aside .side-pair button:hover,aside .side-pair button.active{background:#fff0e6;
 .mg-read-chip{padding:4px 7px;font-size:11.5px;border-radius:7px;white-space:nowrap;line-height:1.45}
 .mg-help{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;flex:none;border-radius:50%;border:1px solid #d5ddea;background:#f8fafd;color:#7a879b;font-size:11px;font-weight:600;cursor:help;line-height:1}
 .mg-help:hover,.mg-help:focus{color:var(--blue);border-color:#b9ccff;background:#f2f6ff}
-.mg-search{flex:0 1 200px;min-width:112px;max-width:220px;width:auto;margin-left:auto}
+.mg-search{flex:1 1 220px;min-width:200px;max-width:280px;width:auto;margin-left:auto}
 .mg-search input{min-width:0;width:100%;padding:8px 30px 8px 10px;font-size:12px}
 .mg-search button{right:8px}
 @media(max-width:1360px){
  .mg-filter-row{flex-wrap:wrap}
  .mg-filter-fields{flex:1 1 100%;flex-wrap:wrap;row-gap:6px;max-width:100%}
- .mg-search{flex:1 1 112px;max-width:220px}
+ .mg-search{flex:1 1 220px;min-width:200px;max-width:280px}
 }
 @media(max-width:760px){
  .mg-tabs-row{flex-wrap:wrap}
@@ -2124,7 +2133,13 @@ button.ed-meta-chip:hover{border-color:#f3a273;background:#fff6ef;color:#c94d0c}
 .home-task-acts{flex:none;flex-wrap:wrap}
 .task-card-title{font-size:15px;overflow-wrap:anywhere}
 .task-card-meta{font-size:12px}
-.task-search-input{min-width:190px;width:auto}
+.task-search-input{min-width:230px;width:auto}
+.roi-filter-input{min-width:220px;max-width:280px;flex:0 1 240px}
+.approve-toolbar{row-gap:8px;align-items:center}
+.approve-toolbar>.row{flex-wrap:wrap}
+@media(max-width:760px){
+ .roi-filter-input,.task-search-input{width:100%;min-width:0;max-width:100%;flex:1 1 100%}
+}
 .task-center-panel .task-tabs{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .table-wrap{width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;margin:10px 0;border-radius:10px}
 .table-wrap table{width:100%;min-width:320px;border-collapse:collapse}
@@ -2343,7 +2358,7 @@ body.split-open .pf-grid{grid-template-columns:1fr}
  .approve-table td.approve-acts button{min-height:34px}
  .approve-toolbar{flex-direction:column;align-items:stretch}
  .approve-toolbar>.row{width:100%}
- .approve-toolbar select,.approve-toolbar .inlineform{width:100%;max-width:100%}
+ .approve-toolbar select,.approve-toolbar .inlineform,.prj-search-form,.approve-search-form{width:100%;min-width:0;max-width:100%;flex:1 1 100%}
  .pf-layout{grid-template-columns:1fr}
  .pf-nav,.pf-sum{position:static}
  .pf-detail-modal{width:min(820px,95vw)}
@@ -8520,7 +8535,12 @@ function taskCenterPage(){
      <option value="medium" ${prioF==='medium'?'selected':''}>中优</option>
      <option value="low" ${prioF==='low'?'selected':''}>常规</option>
     </select>
-    <input type="search" class="task-search-input" data-k="taskQ" value="${esc(q)}" placeholder="搜索任务标题、责任人或编号…">
+    <form class="inlineform${q?' has-clear':''}" data-f="taskSearch" style="min-width:230px;max-width:300px;flex:0 1 260px">
+     <input type="search" name="q" class="task-search-input" data-k="taskQ" value="${esc(q)}" placeholder="搜索任务标题、责任人或编号…" style="width:100%;min-width:0">
+     ${q?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="taskQ" aria-label="清空">×</button>`:''}
+     <button type="submit" aria-label="搜索">${ic('search')}</button>
+    </form>
+    ${(overdueOnly||typeF!=='全部'||prioF!=='全部'||q)?btn('resetTaskFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
    </div>
   </div>
   ${pg.slice.length?`<div class="column" style="gap:10px">${pg.slice.map(taskCardHtml).join('')}</div>${pg.barHtml}`:empty('当前分类暂无任务',isFrontlineL4()?'当前没有需要你处理的待办任务，继续保持！':'涉及你的工单、复核、审批或人工派发任务会自动出现在这里。',!isFrontlineL4()?btn('taskNewModal','新建一条常规任务','plus','outline'):'')}
@@ -9039,7 +9059,7 @@ function library(){
   const srPg=paginate(hitList,'srPg',10)
   contentBody=blockedBannerHtml(q)+searchTools+(useAi?(!view.ans?.id||cited>=0?answerBox(view.ans,true):'<p>原引用已更新或不在当前筛选范围，请重新检索。</p>'):'')+relatedVehicleQuickCardHtml(q,view.ans,hitList)+`<section class="panel lib"><div class="between listbar" style="margin-top:0;border-top:0"><b>命中原文依据列表 <small>共 ${hitList.length} 条 · 点击「展开正文」就地核验</small></b>${pick('sort',['相关度','最新发布','最多浏览'],sort,'排序')}</div>${searchOrigCards(srPg.slice,q)}${srPg.barHtml}</section>`
  }else{
-  contentBody=`<div class="liblayout">${catalogTreePanel({selected:folder,docsPool:basePool})}<section class="panel lib"><div class="filters"><div class="row wrap">${['全部粒度','qa','standard','material'].map(k=>btn('filterGran',k=='全部粒度'?'全部粒度':GRANULARITIES[k].short,'','chip '+(gran==k?'selected':''),k)).join('')}${[{id:'',label:'全部场景'},...KNOWLEDGE_SCENES].map(s=>btn('filterScene',s.label,'','chip '+(sceneFilter==s.id?'selected':''),s.id)).join('')}${btn('togglePublic','💬 可对客','','chip '+(onlyPublic?'selected':''))}${btn('toggleRedline','⚠️ 含红线','','chip '+(onlyRedline?'selected':''))}${btn('toggleIncludeArchived','📦 含历史归档','','chip '+(includeArchived?'selected':''))}</div><div class="row wrap">${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${pick('type',['全部类型',...Object.keys(types)],type,'按类型筛选')}</div></div><div class="between listbar"><div class="row wrap" style="gap:6px;align-items:center"><span>${folderTrail()}</span><small class="muted">共 ${items.length} 条${includeArchived?'（含历史归档）':'（仅生效中）'}</small></div>${pick('sort',[fav?'收藏顺序':recent?'浏览顺序':'最新发布','最多浏览'],sort,'排序')}</div>${listDocs(pg.slice,q)}${pg.barHtml}</section></div>`
+  contentBody=`<div class="liblayout">${catalogTreePanel({selected:folder,docsPool:basePool})}<section class="panel lib"><div class="filters"><div class="row wrap">${['全部粒度','qa','standard','material'].map(k=>btn('filterGran',k=='全部粒度'?'全部粒度':GRANULARITIES[k].short,'','chip '+(gran==k?'selected':''),k)).join('')}${[{id:'',label:'全部场景'},...KNOWLEDGE_SCENES].map(s=>btn('filterScene',s.label,'','chip '+(sceneFilter==s.id?'selected':''),s.id)).join('')}${btn('togglePublic','💬 可对客','','chip '+(onlyPublic?'selected':''))}${btn('toggleRedline','⚠️ 含红线','','chip '+(onlyRedline?'selected':''))}${btn('toggleIncludeArchived','📦 含历史归档','','chip '+(includeArchived?'selected':''))}</div><div class="row wrap">${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${pick('type',['全部类型',...Object.keys(types)],type,'按类型筛选')}${(gran!=='全部粒度'||sceneFilter||onlyPublic||onlyRedline||includeArchived||folder||(m&&m!=='全部车型')||(pos&&pos!=='全部岗位')||(type&&type!=='全部类型')||!!q)?btn('resetLibFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div></div><div class="between listbar"><div class="row wrap" style="gap:6px;align-items:center"><span>${folderTrail()}</span><small class="muted">共 ${items.length} 条${includeArchived?'（含历史归档）':'（仅生效中）'}</small></div>${pick('sort',[fav?'收藏顺序':recent?'浏览顺序':'最新发布','最多浏览'],sort,'排序')}</div>${listDocs(pg.slice,q)}${pg.barHtml}</section></div>`
  }
  return heads+modeBar+searchForm(q)+contentBody
 }
@@ -9352,7 +9372,7 @@ function desk(){
 
  const readFilterBar=audit?'':`<div class="read-filter-bar" role="group" aria-label="阅读覆盖筛选"><span class="muted mg-read-label" title="阅读覆盖">阅读覆盖</span>${[['全部','全部'],['zero','零浏览沉睡文档'],['low','低覆盖(<50%)']].map(([k,l])=>btn('mgReadFilter',l,'','chip mg-read-chip '+(readFilter===k?'selected':''),k)).join('')}<span class="mg-help" tabindex="0" title="覆盖率 = 目标受众已读人数 ÷ 应覆盖人数（按文档可见范围与适用岗位）；低覆盖不含零浏览" aria-label="覆盖率 = 目标受众已读人数 ÷ 应覆盖人数（按文档可见范围与适用岗位）；低覆盖不含零浏览">?</span></div>`
  const rightMain=`<section class="panel" style="min-width:0"><div class="filters mg-tabs-row">${filterBar(audit?['待审核','已退回']:['全部','我的草稿','草稿','待审核','已退回','待生效','已发布','已过期','已熔断','已归档'],byFolder,tab,{compactZero:true})}<div class="row mg-view-toggle">${btn('mgLayout','','table-2','mini '+(layout=='table'?'selected':''),'table','表格视图')}${btn('mgLayout','','list','mini '+(layout=='card'?'selected':''),'card','卡片视图')}</div></div>
- <div class="toolbar-sub mg-filter-row"><div class="row wrap mg-filter-fields"><select class="mg-filter-sel" aria-label="按类型筛选" data-k="tplFilter"><option value="全部类型" ${(view.tplFilter||'全部类型')=='全部类型'?'selected':''}>全部类型</option>${templatesAll().map(t=>`<option value="${t.id}" ${view.tplFilter==t.id?'selected':''}>${t.name}</option>`).join('')}</select><select class="mg-filter-sel" aria-label="按粒度筛选" data-k="gran"><option value="全部粒度" ${gran=='全部粒度'?'selected':''}>全部粒度</option>${Object.entries(GRANULARITIES).map(([k,v])=>`<option value="${k}" ${gran==k?'selected':''}>${v.short}</option>`).join('')}</select>${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${readFilterBar}</div><form class="inlineform mg-search" data-f="words">${input('q',words,'搜标题 / 正文 / 编号')}<button aria-label="筛选">${ic('search')}</button></form></div>
+ <div class="toolbar-sub mg-filter-row"><div class="row wrap mg-filter-fields">${audit?`<select class="mg-filter-sel" style="width:auto;max-width:130px" aria-label="按归属目录筛选" data-k="folder"><option value="" ${!folder?'selected':''}>全部目录</option>${flatFolders().map(fl=>`<option value="${esc(fl.id)}" ${folder===fl.id?'selected':''}>${esc(fl.name)}</option>`).join('')}</select>`:''}<select class="mg-filter-sel" aria-label="按类型筛选" data-k="tplFilter"><option value="全部类型" ${(view.tplFilter||'全部类型')=='全部类型'?'selected':''}>全部类型</option>${templatesAll().map(t=>`<option value="${t.id}" ${view.tplFilter==t.id?'selected':''}>${t.name}</option>`).join('')}</select><select class="mg-filter-sel" aria-label="按粒度筛选" data-k="gran"><option value="全部粒度" ${gran=='全部粒度'?'selected':''}>全部粒度</option>${Object.entries(GRANULARITIES).map(([k,v])=>`<option value="${k}" ${gran==k?'selected':''}>${v.short}</option>`).join('')}</select>${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${readFilterBar}${(folder||(view.tplFilter&&view.tplFilter!=='全部类型')||gran!=='全部粒度'||(m&&m!=='全部车型')||(pos&&pos!=='全部岗位')||(readFilter&&readFilter!=='全部')||!!words||(!audit&&tab!=='全部')||(audit&&tab!=='待审核'))?btn('resetMgFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><form class="inlineform mg-search${words?' has-clear':''}" data-f="words">${input('q',words,'搜标题 / 正文 / 编号')}${words?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="words" aria-label="清空">×</button>`:''}<button type="submit" aria-label="筛选">${ic('search')}</button></form></div>
  ${bulkBar}${layout=='table'?tableView:cardView}${pg.barHtml}</section>`
 
  const treePane=audit?'':catalogTreePanel({selected:folder,docsPool:allItems,canCreateFolder:true,mode:'list'})
@@ -12496,7 +12516,117 @@ function openVehBaseModal(modelName){
    <div class="row wrap" style="gap:6px">${v.status==='预热草稿'?btn('setVehStatus','转为在售主力','circle-check','outline slim',modelName+'|在售主力')+btn('setVehStatus','转历史保有','archive','outline slim',modelName+'|历史保有'):v.status==='已下线'?btn('setVehStatus','重新上线','rotate-ccw','primary slim',modelName+'|在售主力'):v.status!=='历史保有'?btn('setVehStatus','转历史保有','archive','outline slim',modelName+'|历史保有')+btn('vehOfflineModal','下线隐藏','eye-off','danger slim',modelName):btn('setVehStatus','恢复在售主力','rotate-ccw','outline slim',modelName+'|在售主力')+btn('vehOfflineModal','下线隐藏','eye-off','danger slim',modelName)}</div>
    <div class="row" style="gap:8px"><button type="button" class="outline" data-a="close">取消</button><button class="primary" type="submit">${isDraft?'写入草稿':'保存'}</button></div>
   </div>
+  ${isOwner()?`<div class="veh-del-zone" style="margin-top:14px;padding-top:12px;border-top:1px dashed #fecaca">
+   <div class="between wrap" style="gap:8px">
+    <small class="muted">危险操作：如系测试/重复引入车型，可安全删除并清理关联引用。</small>
+    <button type="button" class="outline slim veh-del-btn" data-a="vehBaseToggleDel" data-v="${esc(modelName)}">${ic('trash-2',14)}删除此车型</button>
+   </div>
+   <div id="vehBaseDelConfirm" hidden style="margin-top:10px">${vehDelConfirmPanelHtml(modelName,{inline:true})}</div>
+  </div>`:''}
  </form>`)
+}
+
+function computeVehicleDeleteRefs(modelName){
+ const key=String(modelName||'').trim()
+ const explicitDoc=a=>{
+  const cars=Array.isArray(a.cars)&&a.cars.length?a.cars:(a.m?[a.m]:[])
+  return cars.includes(key)||a.m===key
+ }
+ const docs=(db.docs||[]).filter(a=>!a.archived&&!a.recalled&&key&&explicitDoc(a)).length
+ const kpList=key?(db.kps||[]).filter(k=>Array.isArray(k.cars)&&k.cars.includes(key)):[]
+ const kpIds=new Set(kpList.map(k=>k.id))
+ const kps=kpList.length
+ const comps=key?allCompetitors().filter(c=>Array.isArray(c.targetVehicles)&&c.targetVehicles.includes(key)).length:0
+ const questions=key?(db.diagQuestions||[]).filter(q=>`${q.q||''} ${q.why||''} ${(q.opts||[]).join(' ')}`.includes(key)).length:0
+ const projects=key?(db.projects||[]).filter(p=>String(p.name||'').includes(key)||(p.kps||[]).some(kid=>kpIds.has(kid))).length:0
+ const total=docs+kps+comps+questions+projects
+ return {docs,kps,comps,questions,projects,total}
+}
+
+function vehDelConfirmPanelHtml(modelName,opts={}){
+ ensureVehicles()
+ const veh=db.vehicles.find(v=>v.name===modelName)
+ if(!veh)return `<div class="warn"><p style="margin:0">未找到该车型记录。</p></div>`
+ if(db.vehicles.length<=1){
+  return `<div class="warn" style="margin:0;border-color:#fecaca;background:#fef2f2;color:#991b1b">
+   <b>无法删除：至少保留 1 款自家车型</b>
+   <p style="margin:4px 0 0;font-size:12.5px">当前仅剩「${esc(modelName)}」1 款自家车型，系统已拦截删除以保证车型库与知识关联可用。</p>
+  </div>`
+ }
+ const refs=computeVehicleDeleteRefs(modelName)
+ const fromCatalog=ensureCommodityCatalog().some(x=>(veh.spuCode&&x.spuCode===veh.spuCode)||x.name===veh.name)
+ const isOffline=veh.status==='已下线'
+ const cancelBtn=opts.inline
+  ? `<button type="button" class="outline slim" data-a="vehBaseToggleDel" data-v="${esc(modelName)}">收起</button>`
+  : `<button type="button" class="outline slim" data-a="close">取消</button>`
+ if(!refs.total){
+  return `<div class="veh-del-panel" style="padding:12px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px">
+   <b style="color:#991b1b">确认删除无引用车型「${esc(modelName)}」？</b>
+   <p style="margin:6px 0 10px;font-size:12.5px;color:#7f1d1d">当前未检测到关联知识、KP、竞品、考题或学习项目。删除后不可恢复；${fromCatalog?'因该车来自商品中台，删除后将自动回到「待引入」列表。':'如需再次使用需重新录入。'}</p>
+   <div class="row wrap" style="justify-content:flex-end;gap:8px">
+    ${cancelBtn}
+    <button type="button" class="danger slim" data-a="confirmVehDelete" data-v="${esc(modelName)}|0">${ic('trash-2',14)}确认删除</button>
+   </div>
+  </div>`
+ }
+ return `<div class="veh-del-panel" style="padding:12px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px">
+  <b style="color:#991b1b">⚠️ 检测到「${esc(modelName)}」存在业务引用</b>
+  <p style="margin:6px 0 8px;font-size:12.5px;color:#7f1d1d">真实引用统计：<b>知识 ${refs.docs} 篇 · KP ${refs.kps} 个 · 竞品 ${refs.comps} 款 · 考题 ${refs.questions} 道${refs.projects?` · 项目 ${refs.projects} 个`:''}</b></p>
+  <p style="margin:0 0 10px;font-size:12px;color:#7f1d1d">建议优先选择「下线隐藏」或「设为历史保有」以保留历史数据与培训记录。如确需彻底移除，请确认强制解绑并删除${fromCatalog?'（删除后将回到商品中台「待引入」列表）':''}。</p>
+  <div class="row wrap" style="justify-content:space-between;gap:8px">
+   <div class="row wrap" style="gap:6px">
+    ${!isOffline?btn('vehOfflineModal','下线隐藏（推荐）','eye-off','primary slim',modelName):''}
+    ${veh.status!=='历史保有'?btn('setVehStatus','设为历史保有','archive','outline slim',modelName+'|历史保有'):''}
+   </div>
+   <div class="row wrap" style="gap:6px">
+    ${cancelBtn}
+    <button type="button" class="danger slim" data-a="confirmVehDelete" data-v="${esc(modelName)}|1">${ic('trash-2',14)}仍要强制解绑并删除</button>
+   </div>
+  </div>
+ </div>`
+}
+
+function openVehDelModal(modelName){
+ if(!isOwner())return toast('仅总部或内容负责人可删除自家车型')
+ ensureVehicles()
+ const veh=db.vehicles.find(v=>v.name===modelName)
+ if(!veh)return toast('未找到该车型记录')
+ openModal(`安全删除车型 · ${modelName}`,vehDelConfirmPanelHtml(modelName,{inline:false}))
+}
+
+function deleteVehicle(modelName,opts={}){
+ if(!isOwner())return toast('仅总部或内容负责人可删除自家车型')
+ ensureVehicles()
+ if(db.vehicles.length<=1)return toast('至少保留 1 款自家车型')
+ const idx=db.vehicles.findIndex(v=>v.name===modelName)
+ if(idx<0)return toast('未找到该车型记录')
+ const refs=computeVehicleDeleteRefs(modelName)
+ if(refs.total>0&&!opts.force)return toast('该车型存在关联引用，请在确认面板选择「仍要强制解绑并删除」')
+ const removed=db.vehicles.splice(idx,1)[0]
+ // 清理竞品关联与配对链接
+ allCompetitors().forEach(c=>{
+  if(Array.isArray(c.targetVehicles)){
+   c.targetVehicles=c.targetVehicles.filter(x=>x!==modelName)
+  }
+  if(c.pairLinks&&typeof c.pairLinks==='object'&&Object.prototype.hasOwnProperty.call(c.pairLinks,modelName)){
+   delete c.pairLinks[modelName]
+  }
+ })
+ // 清空其他车型的 replaceOld 引用
+ db.vehicles.forEach(v=>{if(v.replaceOld===modelName)v.replaceOld=''})
+ // 安全重置聚焦/上下文/对比栏
+ if(focusCar()?.[0]===modelName){db.focus=-1;if(typeof ctx!=='undefined')ctx.m='全部车型'}
+ if(typeof ctx!=='undefined'&&ctx.m===modelName)ctx.m='全部车型'
+ if(view.modelId===modelName)view.modelId=''
+ if(Array.isArray(view.cmpBar))view.cmpBar=view.cmpBar.filter(it=>it.model!==modelName)
+ syncVehicleRegistries()
+ if(typeof emitChangeEvent==='function'){
+  emitChangeEvent({action:'vehicle.deleted',objectType:'vehicle',objectId:modelName,level:'major',summary:`删除自家车型：${modelName}（引用解绑：知识 ${refs.docs} · KP ${refs.kps} · 竞品 ${refs.comps} · 考题 ${refs.questions}）`,payload:{name:modelName,spuCode:removed.spuCode||'',refs}})
+ }
+ save();closeModal();render(true)
+ const backToCatalog=ensureCommodityCatalog().some(x=>(removed.spuCode&&x.spuCode===removed.spuCode)||x.name===removed.name)
+ toast(`已删除车型「${modelName}」${backToCatalog?'，已回到商品中台「待引入」列表':''}`)
+ return true
 }
 
 function saveVehicleBase(f){
@@ -13979,7 +14109,7 @@ function catalog(){
     <small class="muted" style="font-weight:600">动力：</small>
     ${ptChips.map(([k,lbl])=>btn('setModelPt',lbl,'','chip '+(ptFilter===k?'selected':''),k)).join('')}
    </div>
-   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、版型或参数（如 800V、四驱）" style="width:300px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button></form>
+   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、版型或参数（如 800V、四驱）" style="width:300px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button>${(ptFilter!=='all'||(view.modelQuery||'').trim())?btn('resetModelFilters','重置筛选','rotate-ccw','link subtle',''):''}</form>
   </div>
  </div>`+
  (activeList.length?`<div class="spacing"><small class="muted" style="font-weight:700;display:block;margin-bottom:8px">在售主力车型（${activeList.length}）</small><div class="twocol">${activeList.map(renderCard).join('')}</div></div>`:'')+
@@ -14051,7 +14181,8 @@ function vehAdminPage(){
    isOff?btn('setVehStatus','重新上线','rotate-ccw','primary slim',m+'|在售主力'):'',
    !isDrf&&!isOff&&!isLeg?btn('setVehStatus','设为历史保有','archive','outline slim',m+'|历史保有'):'',
    isLeg?btn('setVehStatus','恢复在售','rotate-ccw','light slim',m+'|在售主力'):'',
-   !isOff?btn('vehOfflineModal','下线隐藏','eye-off','outline slim',m):''
+   !isOff?btn('vehOfflineModal','下线隐藏','eye-off','outline slim',m):'',
+   isOwner()&&(isDrf||isOff)?btn('vehDelModal','删除','trash-2','outline slim veh-del-btn',m):''
   ].filter(Boolean).join('')
   return `<section class="panel veh-card-3l ${isDrf?'is-draft':isLeg?'is-legacy':isOff?'is-offline':''}">
    <div class="between wrap" style="gap:6px">
@@ -14107,7 +14238,7 @@ function vehAdminPage(){
     <small class="muted" style="font-weight:600">动力：</small>
     ${ptChips.map(([k,lbl])=>btn('setModelPt',lbl,'','chip '+(ptFilter===k?'selected':''),k)).join('')}
    </div>
-   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、SPU 编码、版型或参数…" style="width:280px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button></form>
+   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、SPU 编码、版型或参数…" style="width:280px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button>${(stFilter!=='all'||ptFilter!=='all'||q)?btn('resetVehAdminFilters','重置筛选','rotate-ccw','link subtle',''):''}</form>
   </div>
  </div>`+
  (list.length?`<div class="twocol">${list.map(renderAdminCard).join('')}</div>`:empty('当前筛选条件下暂无匹配车型档案'))
@@ -17489,7 +17620,7 @@ function storeCoachPage(){
   tabBody=section('30 天入店辅导台账',
    `<p class="muted" style="margin:-4px 0 12px;font-size:13px">点「进入档案」按阶段一步步推进；重辅导进这里跟 30 天，日常巡店抽查请切到「巡店随手记」。</p>`+
    `<div class="row wrap" style="gap:6px;margin-bottom:12px">${stageTabs.map(([k,l])=>btn('caseStage',l,'','chip '+(stageFilter===k?'selected':''),k)).join('')}</div>`+
-   `<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:8px">${btn('toggleCaseMine','只看我负责的','','chip '+(mineOnly?'selected':''))}${pick('caseRegion',regions,regionFilter,'大区')}${pick('caseProvince',provs,provFilter,'省份')}${pick('caseCity',cities,cityFilter,'城市')}<select aria-label="渠道筛选" data-k="caseChannel"><option value="全部" ${chFilter==='全部'?'selected':''}>全部渠道</option><option value="direct" ${chFilter==='direct'?'selected':''}>直营门店</option><option value="authorized" ${chFilter==='authorized'?'selected':''}>授权经销</option></select><select aria-label="门店类型" data-k="caseStoreType"><option value="全部" ${stTypeFilter==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${stTypeFilter===k?'selected':''}>${esc(v.label)}</option>`).join('')}</select>${pick('caseOwner',owners,ownerFilter,'负责老师')}${pick('caseAlert',['全部','临期或逾期','已达标','未达标'],alertFilter,'达标/预警')}<form class="inlineform" data-f="caseSearch">${input('q',view.caseQ||'','搜门店、编号、老师或改进项')}<button aria-label="搜索">${ic('search')}</button></form></div><div class="row" style="gap:4px">${btn('caseView','表格','','chip '+(viewMode==='table'?'selected':''),'table')}${btn('caseView','卡片','','chip '+(viewMode==='card'?'selected':''),'card')}</div></div>`+
+   `<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:8px">${btn('toggleCaseMine','只看我负责的','','chip '+(mineOnly?'selected':''))}${pick('caseRegion',regions,regionFilter,'大区')}${pick('caseProvince',provs,provFilter,'省份')}${pick('caseCity',cities,cityFilter,'城市')}<select aria-label="渠道筛选" data-k="caseChannel"><option value="全部" ${chFilter==='全部'?'selected':''}>全部渠道</option><option value="direct" ${chFilter==='direct'?'selected':''}>直营门店</option><option value="authorized" ${chFilter==='authorized'?'selected':''}>授权经销</option></select><select aria-label="门店类型" data-k="caseStoreType"><option value="全部" ${stTypeFilter==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${stTypeFilter===k?'selected':''}>${esc(v.label)}</option>`).join('')}</select>${pick('caseOwner',owners,ownerFilter,'负责老师')}${pick('caseAlert',['全部','临期或逾期','已达标','未达标'],alertFilter,'达标/预警')}<form class="inlineform${view.caseQ?' has-clear':''}" data-f="caseSearch">${input('q',view.caseQ||'','搜门店、编号、老师或改进项')}${view.caseQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="caseQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>${(mineOnly||regionFilter!=='全部'||provFilter!=='全部'||cityFilter!=='全部'||chFilter!=='全部'||stTypeFilter!=='全部'||ownerFilter!=='全部'||alertFilter!=='全部'||!!q)?btn('resetCaseFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row" style="gap:4px">${btn('caseView','表格','','chip '+(viewMode==='table'?'selected':''),'table')}${btn('caseView','卡片','','chip '+(viewMode==='card'?'selected':''),'card')}</div></div>`+
    caseContent
   )
  }else{
@@ -18802,7 +18933,7 @@ function guardAction(act,id,t,v){
   }
  }
  if(['vehTplNew','vehTplNewModal','vehTplEdit','vehTplEditModal','vehTplCopy','vehTplPublish','vehTplUpgradeTasks','knowTplNewModal','knowTplEditModal','knowTplCopy','knowTplPublish','knowTplSave','delCustomFolder','confirmDelFolder','dictAdd','dictAddModal','dictToggle','taskRuleToggle','taskRulePreset','taskRuleEdit','taskRuleEditModal','restoreV7Backup','newNodeKindModal','editNodeKindModal','delNodeKind','newRelMethodModal','editRelMethodModal','delRelMethod','saveProjTplModal','delProjTpl','searchRuleNewModal','searchRuleEditModal','searchRuleToggle','searchRuleDel','newIndicatorModal','toggleIndicator','newTypeModal','editTrainType','delTrainType','openSignCreate','runSearchEvalNow','addProbeToEval','closeProjModal','submitProjectForm','revokeGrad'].includes(act)&&!isHQ())return false
- if(['new','draft','submit','preflight','publish','reject','audit','archive','confirmArchive','restore','versions','edit','convert','convertOld','convertNew','recall','renew30','goVehAdmin','openVehAdminModel','newVehicleWizard','vehWizardPreset','editVehSec','setVehStatus','vehicleReadinessTask','confirmVehStatus','vehOfflineModal','vehSyncCommodity','vehAiUpload','vehCfgLoadSample','vehToggleEditMode','vehEditBase','vehAddTrim','vehDupTrim','vehDelTrim','vehExcelPaste','vehAddCustomRow','vehOpenPublish','vehOpenAudit','vehApprovePublish','vehRejectPublish','vehRollbackVer','vehApplyScheduledNow','vehTplSetting','vehTplSettingTab','newDrillModal','editDrillModal','togglePubDrill','toggleFeatDrill','togglePubClass','toggleFeatClass','verifyTaskOk','verifyTaskNo','remindSignoff','signToProject','assignReviewModal','assignTicketModal','compNew','compEdit','compAiImport','compLoadSample','compExtract','compBackToStep1','compAddObj','compDelObj','compSaveDraft','compSaveOnline','compToggleStatus','compDelete','compSwitchPair','compToggleAddExtra','compAddExtraField','compAiToggleAddExtra','compAiAddExtraRow','compClearOrphan','vehL1OverrideModal','vehL1Restore','vehAdoptPending','vehSimMasterSync','vehL2EditModal','vehAddL3FieldModal','vehL3Del','vehPromoteCustomField','vehFieldTplMgr','vehFieldTplTab','vehFieldTplDelField','vehFieldTplEditField','vehFieldTplCancelEdit','vehInlineClose','vehAnchorModal'].includes(act)&&!isOwner())return false
+ if(['new','draft','submit','preflight','publish','reject','audit','archive','confirmArchive','restore','versions','edit','convert','convertOld','convertNew','recall','renew30','goVehAdmin','openVehAdminModel','newVehicleWizard','vehWizardPreset','editVehSec','setVehStatus','vehicleReadinessTask','confirmVehStatus','vehOfflineModal','vehDelModal','confirmVehDelete','vehBaseToggleDel','vehSyncCommodity','vehAiUpload','vehCfgLoadSample','vehToggleEditMode','vehEditBase','vehAddTrim','vehDupTrim','vehDelTrim','vehExcelPaste','vehAddCustomRow','vehOpenPublish','vehOpenAudit','vehApprovePublish','vehRejectPublish','vehRollbackVer','vehApplyScheduledNow','vehTplSetting','vehTplSettingTab','newDrillModal','editDrillModal','togglePubDrill','toggleFeatDrill','togglePubClass','toggleFeatClass','verifyTaskOk','verifyTaskNo','remindSignoff','signToProject','assignReviewModal','assignTicketModal','compNew','compEdit','compAiImport','compLoadSample','compExtract','compBackToStep1','compAddObj','compDelObj','compSaveDraft','compSaveOnline','compToggleStatus','compDelete','compSwitchPair','compToggleAddExtra','compAddExtraField','compAiToggleAddExtra','compAiAddExtraRow','compClearOrphan','vehL1OverrideModal','vehL1Restore','vehAdoptPending','vehSimMasterSync','vehL2EditModal','vehAddL3FieldModal','vehL3Del','vehPromoteCustomField','vehFieldTplMgr','vehFieldTplTab','vehFieldTplDelField','vehFieldTplEditField','vehFieldTplCancelEdit','vehInlineClose','vehAnchorModal'].includes(act)&&!isOwner())return false
  if(['buildCourse','renewCourse','remind','roster','showSlide','trainFeedback','goTrainDrillAdmin'].includes(act)&&!(isOwner()||isManager()||isRegional()))return false
  if(['reject','audit','publish'].includes(act)&&!canDraft(byId(id)))return false
  if(['resolve','resolved','accept','convert','convertNew','convertOld'].includes(act)&&(!t||!visibleTicket(t)))return false
@@ -19103,18 +19234,23 @@ function mySignoffPage(){
   }).join(''):empty('当前没有待签收的新政或任务','所有必签新政已确认完成，可随时在下方回看历史已签记录或进行随堂小测。')
  )+
  section(`历史已签记录（${myLogs.length}）`,
-  myLogs.length?myLogs.map(l=>{
-   const s=db.signoffs.find(x=>x.id===l.signId)
-   const cur=signCurrent(s)
-   const quizKp=cur?signoffQuizKp(s):''
-   const canQuiz=cur&&typeof diagnosticItems==='function'&&diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0}).length>0
-   return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag('已签收','teal')}<b>${esc(s?.title||('必签 '+l.signId))}</b></div><p class="muted">签收时间：${esc(l.at)} · 版本 v${esc(l.v)}${s?.kbId?' · 关联 KB-'+s.kbId:''}</p></div><div class="row wrap" style="gap:6px">${canQuiz?btn('openSignQuiz','3 题随堂小测','gauge','light slim',s.id+'|'+quizKp):''}${cur?btn('openSignRead','回看口径','eye','outline slim',s.id):tag('旧版归档','gray')}${s?.kbId&&valid(doc(s.kbId))?btn('doc','查看原文','book-open','link blueText',s.kbId):''}</div></div>`
-  }).join(''):'<p class="muted">暂无历史已签记录，完成上方待签收后将自动沉淀于此。</p>'
+  (()=>{
+   const msQ=norm(view.mySignQ||'')
+   const shownLogs=msQ?myLogs.filter(l=>{const s=db.signoffs.find(x=>x.id===l.signId);return norm((s?.title||'')+' '+(l.signId||'')+' KB-'+(s?.kbId||'')).includes(msQ)}):myLogs
+   const searchBar=myLogs.length>5?`<div class="between wrap" style="gap:8px;margin-bottom:10px"><small class="muted">共 ${shownLogs.length} 条记录</small><form class="inlineform${view.mySignQ?' has-clear':''}" data-f="mySignSearch">${input('q',view.mySignQ||'','搜已签标题 / KB 编号')}${view.mySignQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="mySignQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div>`:''
+   return searchBar+(shownLogs.length?shownLogs.map(l=>{
+    const s=db.signoffs.find(x=>x.id===l.signId)
+    const cur=signCurrent(s)
+    const quizKp=cur?signoffQuizKp(s):''
+    const canQuiz=cur&&typeof diagnosticItems==='function'&&diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0}).length>0
+    return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag('已签收','teal')}<b>${esc(s?.title||('必签 '+l.signId))}</b></div><p class="muted">签收时间：${esc(l.at)} · 版本 v${esc(l.v)}${s?.kbId?' · 关联 KB-'+s.kbId:''}</p></div><div class="row wrap" style="gap:6px">${canQuiz?btn('openSignQuiz','3 题随堂小测','gauge','light slim',s.id+'|'+quizKp):''}${cur?btn('openSignRead','回看口径','eye','outline slim',s.id):tag('旧版归档','gray')}${s?.kbId&&valid(doc(s.kbId))?btn('doc','查看原文','book-open','link blueText',s.kbId):''}</div></div>`
+   }).join(''):(myLogs.length?'<p class="muted">未找到匹配的已签记录。</p>':'<p class="muted">暂无历史已签记录，完成上方待签收后将自动沉淀于此。</p>'))
+  })()
  )
 }
 
 function signoffPage(){
- const sigStatus=view.sigStatus||'全部',sigUrgent=view.sigUrgent||'全部'
+ const sigStatus=view.sigStatus||'全部',sigUrgent=view.sigUrgent||'全部',sigQ=norm(view.sigQ||'')
  const all=db.signoffs.map(s=>{
   const pg=signProgress(s),a=doc(s.kbId),isTask=s.kind==='task'
   const daysLeft=Math.ceil((Date.parse(s.due)-Date.parse(today()))/864e5)
@@ -19128,10 +19264,12 @@ function signoffPage(){
   if(sigStatus==='已达标'&&x.pg.rate<100)return false
   if(sigUrgent==='临期或逾期'&&!['已逾期','临期'].includes(x.urgent))return false
   if(sigUrgent==='已逾期'&&x.urgent!=='已逾期')return false
+  if(sigQ&&!norm((x.s.title||'')+' '+(x.s.id||'')+' KB-'+(x.s.kbId||'')+' '+(x.s.kbId||'')).includes(sigQ))return false
   return true
  })
+ const sigDirty=sigStatus!=='全部'||sigUrgent!=='全部'||!!sigQ
  const sgPg=paginate(filtered,'sigPg',10)
- const filterBarHtml=`<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:6px">${['全部','未达标','已达标','通知确认','任务到人'].map(k=>btn('sigStatus',k,'','chip '+(sigStatus===k?'selected':''),k)).join('')}</div><div class="row wrap" style="gap:8px"><select data-k="sigUrgent" aria-label="紧急度筛选"><option value="全部" ${sigUrgent==='全部'?'selected':''}>全部紧急度</option><option value="临期或逾期" ${sigUrgent==='临期或逾期'?'selected':''}>临期 / 已逾期</option><option value="已逾期" ${sigUrgent==='已逾期'?'selected':''}>仅已逾期</option></select><small class="muted">共 ${filtered.length} 项</small></div></div>`
+ const filterBarHtml=`<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:6px">${['全部','未达标','已达标','通知确认','任务到人'].map(k=>btn('sigStatus',k,'','chip '+(sigStatus===k?'selected':''),k)).join('')}<select data-k="sigUrgent" aria-label="紧急度筛选"><option value="全部" ${sigUrgent==='全部'?'selected':''}>全部紧急度</option><option value="临期或逾期" ${sigUrgent==='临期或逾期'?'selected':''}>临期 / 已逾期</option><option value="已逾期" ${sigUrgent==='已逾期'?'selected':''}>仅已逾期</option></select>${sigDirty?btn('resetSigFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row wrap" style="gap:8px"><form class="inlineform${view.sigQ?' has-clear':''}" data-f="sigSearch">${input('q',view.sigQ||'','搜标题 / 关联 KB 编号')}${view.sigQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="sigQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form><small class="muted">共 ${filtered.length} 项</small></div></div>`
  const rowsHtml=sgPg.slice.map(({s,pg,a,isTask,daysLeft,urgent})=>{
   const logs=db.signLogs.filter(l=>l.signId==s.id&&personInScope(+l.person))
   const urgentTag=pg.rate<100?(daysLeft<0?tag('已逾期','red'):daysLeft<=1?tag('距截止 ≤1 天','orange'):''):tag('全员已达标','teal')
@@ -19260,12 +19398,13 @@ function tickets(){
  const sevRank={P0:0,P1:1,P2:2}
  let body=''
  if(sub=='blind'){
-  const tab=view.tab||'全部',tkQ=norm(view.tkQ||'')
+  const tab=view.tab||'全部',tkQ=norm(view.tkQ||''),tkSev=view.tkSev||'全部',tkOverOnly=!!view.tkOverOnly
   const items=db.tickets.filter(visibleTicket).map(t=>({...t,status:t.state,sev:ticketSeverity(t),ov:ticketOverdue(t),ownerName:ticketAssignee(t),slaDue:ticketDueAt(t)}))
    .sort((a,b)=>(Number(a.state==='已解决')-Number(b.state==='已解决'))||(Number(b.ov)-Number(a.ov))||(sevRank[a.sev]-sevRank[b.sev])||((b.hits||0)-(a.hits||0))||String(b.date||'').localeCompare(String(a.date||'')))
-  const list=items.filter(t=>(tab=='全部'||t.state==tab)&&(!tkQ||norm('#'+t.id+' '+t.id+' '+t.msg+t.kind+t.by+t.sev+t.ownerName).includes(tkQ)))
+  const list=items.filter(t=>(tab=='全部'||t.state==tab)&&(tkSev==='全部'||t.sev===tkSev)&&(!tkOverOnly||t.ov)&&(!tkQ||norm('#'+t.id+' '+t.id+' '+t.msg+t.kind+t.by+t.sev+t.ownerName).includes(tkQ)))
+  const tkDirty=tab!=='全部'||tkSev!=='全部'||tkOverOnly||!!tkQ
   const tkPg=paginate(list,'tkPg',10)
-  body=`<section class="panel"><div class="filters">${filterBar(['全部','待受理','处理中','已解决'],items,tab)}<form class="inlineform" data-f="tkSearch">${input('q',view.tkQ||'','搜索盲区、严重度(P0/P1)或负责人')}<button aria-label="搜索">${ic('search')}</button></form></div><div class="divider"></div>${tkPg.slice.length?tkPg.slice.map(t=>`<div class="record ticket"><div><div class="row wrap">${tag(t.sev,t.sev==='P0'?'red':t.sev==='P1'?'orange':'blue')}${ticketSlaBadge(t)}${statusTag(t.state)}${tag(t.kind,t.kind=='合规风险举报'?'red':t.kind=='搜问盲区'?'orange':'blue')}${tag('负责人：'+t.ownerName,'purple')}<b>#${t.id}</b><small>${esc(t.by)} · ${esc(t.date)}${t.hits>1?' · 求助 '+t.hits+' 次':''}</small></div><p class="pre">${esc(t.msg)}</p>${t.doc&&doc(t.doc)?btn('doc','关联 '+esc(doc(t.doc).title)+' v'+t.v,'book-open','link blueText',t.doc):''}${t.response?'<div class="reply">处理结果 · '+esc(t.response)+'</div>':''}</div><div class="row wrap">${t.state=='已解决'?(t.related?btn('doc','已发布知识','file-check-2','light',t.related):tag('已闭环','teal')):row(t.state=='待受理'?btn('accept','受理','check','light',t.id):'',isOwner()?btn('assignTicketModal','指派负责人','user-round','outline slim',t.id):'',isOwner()?btn('convert','补知识/QA','file-plus-2','light',t.id):'',isHQ()?btn('ticketToTopic','转培训课题池','lightbulb','outline',t.id):'',btn('resolve','回复解决','','outline',t.id))}</div></div>`).join(''):empty('暂无此状态的记录')}${tkPg.barHtml}</section>`
+  body=`<section class="panel"><div class="filters" style="gap:8px;flex-wrap:wrap"><div class="row wrap" style="gap:6px">${filterBar(['全部','待受理','处理中','已解决'],items,tab)}<select data-k="tkSev" aria-label="严重度筛选">${['全部','P0','P1','P2'].map(s=>`<option value="${s}" ${tkSev===s?'selected':''}>${s==='全部'?'全部严重度':s}</option>`).join('')}</select>${btn('toggleTkOverOnly','仅看 SLA 超期','','chip '+(tkOverOnly?'selected':''))}${tkDirty?btn('resetTkFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><form class="inlineform${view.tkQ?' has-clear':''}" data-f="tkSearch">${input('q',view.tkQ||'','搜索盲区、严重度(P0/P1)或负责人')}${view.tkQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="tkQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div><div class="divider"></div>${tkPg.slice.length?tkPg.slice.map(t=>`<div class="record ticket"><div><div class="row wrap">${tag(t.sev,t.sev==='P0'?'red':t.sev==='P1'?'orange':'blue')}${ticketSlaBadge(t)}${statusTag(t.state)}${tag(t.kind,t.kind=='合规风险举报'?'red':t.kind=='搜问盲区'?'orange':'blue')}${tag('负责人：'+t.ownerName,'purple')}<b>#${t.id}</b><small>${esc(t.by)} · ${esc(t.date)}${t.hits>1?' · 求助 '+t.hits+' 次':''}</small></div><p class="pre">${esc(t.msg)}</p>${t.doc&&doc(t.doc)?btn('doc','关联 '+esc(doc(t.doc).title)+' v'+t.v,'book-open','link blueText',t.doc):''}${t.response?'<div class="reply">处理结果 · '+esc(t.response)+'</div>':''}</div><div class="row wrap">${t.state=='已解决'?(t.related?btn('doc','已发布知识','file-check-2','light',t.related):tag('已闭环','teal')):row(t.state=='待受理'?btn('accept','受理','check','light',t.id):'',isOwner()?btn('assignTicketModal','指派负责人','user-round','outline slim',t.id):'',isOwner()?btn('convert','补知识/QA','file-plus-2','light',t.id):'',isHQ()?btn('ticketToTopic','转培训课题池','lightbulb','outline',t.id):'',btn('resolve','回复解决','','outline',t.id))}</div></div>`).join(''):empty('暂无此状态的记录')}${tkPg.barHtml}</section>`
  }else if(sub=='health'){
   const likedSet=new Set(db.likes||[])
   const validated=db.docs.filter(a=>canRead(a)&&effective(a)&&!(a.down>0)&&((a.hits||0)>=1500||likedSet.has(a.id))).sort((a,b)=>(b.hits||0)-(a.hits||0)).slice(0,5)
@@ -20402,11 +20541,19 @@ function projectsPage(){
  let body=''
  if(sub=='list'){
   const pq=norm(view.prjQ||'')
-  const stF=view.prjStatus||'全部',tyF=view.prjType||'全部'
+  const stF=view.prjStatus||'全部',tyF=view.prjType||'全部',modeF=view.prjMode||'全部',alertOnly=!!view.prjAlertOnly
   const types=[...new Set(db.projects.map(p=>p.type).filter(Boolean))]
-  const list=db.projects.filter(p=>(stF=='全部'||projectStatusKey(p)===stF)&&(tyF=='全部'||p.type===tyF)&&(!pq||norm(p.name+p.id+projectGoalOf(p).name+(p.positions||[]).join('')+(p.kps||[]).join('')).includes(pq)))
+  const list=db.projects.filter(p=>{
+   const stOk=stF=='全部'||projectStatusKey(p)===stF
+   const tyOk=tyF=='全部'||p.type===tyF
+   const modeOk=modeF=='全部'||(modeF==='offline'?!!p.hasOffline:p.signup===modeF)
+   const alertOk=!alertOnly||(projectReviewStale(p)||(!!p.hasOffline&&!p.classPub))
+   const qOk=!pq||norm((p.name||'')+(p.id||'')+(projectGoalOf(p).name||'')+(p.positions||[]).join('')+(p.kps||[]).join('')+(p.approver||'')).includes(pq)
+   return stOk&&tyOk&&modeOk&&alertOk&&qOk
+  })
+  const prjDirty=stF!=='全部'||tyF!=='全部'||modeF!=='全部'||alertOnly||!!pq
   const pg=paginate(list,'prjPg',10)
-  body=`<div class="panel"><div class="between wrap" style="gap:10px"><div class="row wrap" style="gap:8px"><select data-k="prjStatus" aria-label="状态筛选">${['全部','未生效','进行中','已截止','已结项'].map(s=>`<option value="${s}" ${stF===s?'selected':''}>状态：${s}</option>`).join('')}</select><select data-k="prjType" aria-label="培训类型筛选"><option value="全部" ${tyF=='全部'?'selected':''}>培训类型：全部</option>${types.map(t=>`<option value="${esc(t)}" ${tyF===t?'selected':''}>${esc(t)}</option>`).join('')}</select><small class="muted">共 ${list.length} 个项目</small></div><form class="inlineform" data-f="prjSearch">${input('q',view.prjQ||'','搜索学习项目')}<button aria-label="搜索">${ic('search')}</button></form></div></div>`+
+  body=`<div class="panel"><div class="between wrap" style="gap:10px"><div class="row wrap" style="gap:8px"><select data-k="prjStatus" aria-label="状态筛选">${['全部','未生效','进行中','已截止','已结项'].map(s=>`<option value="${s}" ${stF===s?'selected':''}>状态：${s}</option>`).join('')}</select><select data-k="prjType" aria-label="培训类型筛选"><option value="全部" ${tyF=='全部'?'selected':''}>培训类型：全部</option>${types.map(t=>`<option value="${esc(t)}" ${tyF===t?'selected':''}>${esc(t)}</option>`).join('')}</select><select data-k="prjMode" aria-label="参与或开班方式筛选"><option value="全部" ${modeF==='全部'?'selected':''}>方式：全部</option><option value="报名制" ${modeF==='报名制'?'selected':''}>报名制</option><option value="指派制" ${modeF==='指派制'?'selected':''}>指派制</option><option value="offline" ${modeF==='offline'?'selected':''}>含线下班次</option></select><label class="chkchip"><input type="checkbox" data-k="prjAlertOnly" ${alertOnly?'checked':''}>仅看待办/异常</label>${prjDirty?btn('resetPrjFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}<small class="muted">共 ${list.length} 个项目</small></div><form class="inlineform prj-search-form${view.prjQ?' has-clear':''}" data-f="prjSearch">${input('q',view.prjQ||'','搜项目名 / 编号 / KP / 岗位 / 审批人')}${view.prjQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="prjQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div></div>`+
   (pg.slice.map(p=>{
    const goal=projectGoalOf(p),ens=scopedEns.filter(e=>e.projId==p.id&&e.status!=='已取消'),grads=ens.filter(e=>e.grad).length,met=goal.dir=='低'?goal.current<=goal.target:goal.current>=goal.target
    const seatStr=p.quota>0?`在训席位上限 ${formalSeatCount(p.id)}/${p.quota} · 候补 ${waitlistQueue(p.id).length}`:`${ens.length} 人报名 · ${grads} 人结业`
@@ -20425,17 +20572,25 @@ function projectsPage(){
   }).join('')||empty('暂无匹配学习项目'))+pg.barHtml
  }else if(sub=='approve'){
   const enQ=norm(view.enQ||''),enSt=view.enSt||'全部',prjFilter=view.prjFilter||''
+  const batchProj=prjFilter?db.projects.find(p=>p.id===prjFilter):null
+  const batchOn=!!batchProj&&!!batchProj.hasOffline
+  const enClsFilter=batchOn?(view.enClsFilter||'all'):'all'
   const enMatchSt=(e,s)=>s=='全部'||(s=='已闭环'||s=='已结业'?!!e.grad:e.status===s)
   const stOpts=['全部','待审批','取消待审','候补','已通过','已闭环','已取消']
-  const filteredEn=scopedEns.filter(e=>enMatchSt(e,enSt)&&(!prjFilter||e.projId===prjFilter)&&(!enQ||norm(e.name+e.pos+e.city+(db.projects.find(x=>x.id==e.projId)?.name||'')+(e.cancelReason||'')).includes(enQ)))
+  const filteredEn=scopedEns.filter(e=>{
+   if(!enMatchSt(e,enSt))return false
+   if(prjFilter&&e.projId!==prjFilter)return false
+   if(enClsFilter==='unassigned'&&!(e.status==='已通过'&&!e.grad&&!e.cls))return false
+   if(enClsFilter==='unsigned'&&!(e.status==='已通过'&&!e.grad&&!e.signed))return false
+   if(enQ&&!norm(e.name+e.pos+e.city+(db.projects.find(x=>x.id==e.projId)?.name||'')+(e.cancelReason||'')).includes(enQ))return false
+   return true
+  })
   const focusName=enQ?norm(enQ):''
   const locEn=focusName?filteredEn.find(e=>norm(e.name).includes(focusName)):null
   const focusId=locEn?locEn.id:(filteredEn.length?filteredEn[0].id:'')
   const enPg=paginate(filteredEn,'enPg',10)
   const adminSignable=scopedEns.filter(e=>{const p=db.projects.find(x=>x.id==e.projId);return enrollmentAllowed(e,p,'adminSign')})
   const prjOpt=db.projects.filter(p=>scopedEns.some(e=>e.projId===p.id)||p.hasOffline)
-  const batchProj=prjFilter?db.projects.find(p=>p.id===prjFilter):null
-  const batchOn=!!batchProj&&!!batchProj.hasOffline
   const canBatch=batchOn&&typeof canBatchAssignProject==='function'&&canBatchAssignProject(batchProj)
   const batchEligibleAll=batchOn?scopedEns.filter(e=>canBatchAssignEnrollment(e,batchProj)):[]
   const batchEligibleIds=new Set(batchEligibleAll.map(e=>e.id))
@@ -20445,7 +20600,9 @@ function projectsPage(){
   const overviewHtml=batchOn?classOverviewBarHtml(batchProj):''
   const batchBtnHtml=canBatch?btn('batchAssignModal',`批量分班 (已选 ${selIds.size} 人)`,'users-round','light slim',batchProj.id):''
   const batchSelPageHtml=canBatch&&pageEligible.length?btn('batchSelPage',pageAllSel?'取消全选':'全选本页',pageAllSel?'square-check-big':'list-checks','outline slim batch-sel-page',pageEligible.join(',')):''
-  body=section('报名审批 · 候补自动递补 · 取消参训审批',`<div class="between wrap approve-toolbar" style="margin-bottom:12px;gap:8px"><div class="row wrap">${stOpts.map(s=>{const n=s==='全部'?scopedEns.length:scopedEns.filter(x=>enMatchSt(x,s)).length;return btn('enSt',`${s} (${n})`,'','chip '+(enSt===s?'selected':''),s)}).join('')}</div><div class="row wrap" style="gap:8px">${adminSignable.length?btn('batchAdminSign',`批量点名签到 (${adminSignable.length}人)`,'check-check','light slim',''):''}${batchBtnHtml}${batchSelPageHtml}<select data-k="prjFilter" aria-label="按项目筛选"><option value="">全部项目</option>${prjOpt.map(p=>`<option value="${esc(p.id)}" ${prjFilter===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><form class="inlineform" data-f="enSearch">${input('q',view.enQ||'','搜索学员 / 城市 / 项目 / 原因')}<button aria-label="搜索">${ic('search')}</button></form></div></div>`+overviewHtml+(enPg.slice.length?`<div class="tblwrap approve-table-wrap"><table class="cms-table approve-table"><thead><tr>${batchOn?`<th style="width:36px"><input type="checkbox" data-ba-all="${esc(pageEligible.join(','))}" ${pageAllSel?'checked':''} ${pageEligible.length?'':'disabled'} aria-label="全选当前页可分班学员"></th>`:''}<th>学员 / 岗位 / 城市</th><th>报名项目与席位</th><th style="width:150px">分班 / 签到 / 成绩</th><th style="width:105px">状态</th><th style="width:210px;text-align:right">操作</th></tr></thead><tbody>${enPg.slice.map(e=>{
+  const clsQuickChips=batchOn?`<div class="row wrap" style="gap:6px">${[['unassigned','待分班'],['unsigned','待签到']].map(([k,l])=>btn('enClsFilter',l,'','chip '+(enClsFilter===k?'selected':''),k)).join('')}</div>`:''
+  const enDirty=enSt!=='全部'||!!prjFilter||!!enQ||enClsFilter!=='all'
+  body=section('报名审批 · 候补自动递补 · 取消参训审批',`<div class="between wrap approve-toolbar" style="margin-bottom:12px;gap:8px"><div class="row wrap" style="gap:6px">${stOpts.map(s=>{const n=s==='全部'?scopedEns.length:scopedEns.filter(x=>enMatchSt(x,s)).length;return btn('enSt',`${s} (${n})`,'','chip '+(enSt===s?'selected':''),s)}).join('')}${clsQuickChips}${enDirty?btn('resetEnFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row wrap" style="gap:8px;flex:1 1 auto;justify-content:flex-end">${adminSignable.length?btn('batchAdminSign',`批量点名签到 (${adminSignable.length}人)`,'check-check','light slim',''):''}${batchBtnHtml}${batchSelPageHtml}<select data-k="prjFilter" aria-label="按项目筛选"><option value="">全部项目</option>${prjOpt.map(p=>`<option value="${esc(p.id)}" ${prjFilter===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><form class="inlineform approve-search-form${view.enQ?' has-clear':''}" data-f="enSearch">${input('q',view.enQ||'','搜索学员 / 城市 / 项目 / 原因')}${view.enQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="enQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div></div>`+overviewHtml+(enPg.slice.length?`<div class="tblwrap approve-table-wrap"><table class="cms-table approve-table"><thead><tr>${batchOn?`<th style="width:36px"><input type="checkbox" data-ba-all="${esc(pageEligible.join(','))}" ${pageAllSel?'checked':''} ${pageEligible.length?'':'disabled'} aria-label="全选当前页可分班学员"></th>`:''}<th>学员 / 岗位 / 城市</th><th>报名项目与席位</th><th style="width:150px">分班 / 签到 / 成绩</th><th style="width:105px">状态</th><th style="width:210px;text-align:right">操作</th></tr></thead><tbody>${enPg.slice.map(e=>{
    const p=db.projects.find(x=>x.id==e.projId)
    const wPos=waitlistPos(e)
    const seatInfo=p?.quota>0?`在训席位上限 ${formalSeatCount(p.id)}/${p.quota} · 候补 ${waitlistQueue(p.id).length}`:''
@@ -20480,7 +20637,7 @@ function projectsPage(){
    })
    return {st,city:storeCity,region:sm.region,province:sm.province,channel:sm.channel,storeType:sm.storeType,vals,peak:Math.max(0,...vals)}
   })
-  const calReg=view.calRegion||'全部',calProv=view.calProvince||'全部',calCh=view.calChannel||'全部',calStType=view.calStoreType||'全部',calOverOnly=!!view.calOverOnly
+  const calReg=view.calRegion||'全部',calProv=view.calProvince||'全部',calCh=view.calChannel||'全部',calStType=view.calStoreType||'全部',calOverOnly=!!view.calOverOnly,calQ=norm(view.calQ||'')
   const calProvs=['全部',...new Set(allCalRows.map(r=>r.province).filter(Boolean))]
   const calRegs=['全部',...new Set(allCalRows.map(r=>r.region).filter(Boolean))]
   const rows=allCalRows.filter(r=>
@@ -20488,12 +20645,14 @@ function projectsPage(){
    (calProv==='全部'||r.province===calProv)&&
    (calCh==='全部'||r.channel===calCh)&&
    (calStType==='全部'||r.storeType===calStType)&&
-   (!calOverOnly||r.peak>limit)
+   (!calOverOnly||r.peak>limit)&&
+   (!calQ||norm((r.st||'')+' '+(r.city||'')+' '+(r.province||'')).includes(calQ))
   ).sort((a,b)=>b.peak-a.peak||a.st.localeCompare(b.st,'zh-Hans-CN'))
+  const calDirty=calReg!=='全部'||calProv!=='全部'||calCh!=='全部'||calStType!=='全部'||calOverOnly||!!calQ
   const calPg=paginate(rows,'calPg',10)
   const hot=allCalRows.reduce((n,r)=>n+r.vals.filter(v=>v>limit).length,0)
   body=`<div class="between wrap" style="gap:8px;margin-bottom:8px"><small class="muted">门店 × 周在途任务负载视图</small>${typeof canViewResourcesTab==='function'&&canViewResourcesTab()?btn('projSub','年度/季度排期与预算 ↗','calendar-days','outline slim','resources|plan'):''}</div><div class="kpis"><section class="panel"><div class="muted">覆盖门店</div><h1>${rows.length}</h1><small>在途任务按门店 × 周统计</small></section><section class="panel"><div class="muted">每店每周上限</div><h1>${limit}</h1><small>配置中心可调</small></section><section class="panel"><div class="muted">超限格数</div><h1 style="color:${hot?'#d94342':'#0cad8f'}">${hot}</h1><small>超限需错开下发</small></section><section class="panel"><div class="muted">统计周期</div><h1>${weeks.length}</h1><small>${weeks[0]} 起共 ${weeks.length} 周</small></section></div>`+
-  section('门店在途任务（门店 × 周，按峰值倒序）',`<div class="between wrap" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px">${pick('calRegion',calRegs,calReg,'大区')}${pick('calProvince',calProvs,calProv,'省份')}<select data-k="calChannel" aria-label="渠道"><option value="全部" ${calCh==='全部'?'selected':''}>全部渠道</option><option value="direct" ${calCh==='direct'?'selected':''}>直营</option><option value="authorized" ${calCh==='authorized'?'selected':''}>授权</option></select><select data-k="calStoreType" aria-label="门店类型"><option value="全部" ${calStType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${calStType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><label class="chkchip"><input type="checkbox" data-k="calOverOnly" ${calOverOnly?'checked':''}>仅看超限门店</label></div><small class="muted">共 ${rows.length} 家</small></div><div class="tblwrap table-wrap"><table class="cms-table"><thead><tr><th class="col-sticky" style="min-width:180px">门店</th>${weeks.map(w=>`<th style="width:78px;text-align:center">${w.slice(5)}</th>`).join('')}<th style="width:70px;text-align:center">峰值</th></tr></thead><tbody>${calPg.slice.map(r=>`<tr><td class="col-sticky"><b>${esc(r.st)}</b><div class="muted" style="font-size:12px">${esc(r.province)} · ${esc(r.city)}</div></td>${r.vals.map(v=>`<td style="text-align:center"><span class="tag ${v>limit?'red':v>=limit-1?'orange':'gray'}">${v}</span></td>`).join('')}<td style="text-align:center"><b>${r.peak}</b></td></tr>`).join('')||`<tr><td colspan="${weeks.length+2}"><p class="muted" style="padding:10px">当前筛选暂无门店</p></td></tr>`}</tbody></table></div>${calPg.barHtml}<p class="muted" style="margin-top:8px">每店每周在途任务 = 现有学习任务下发 + 本次新增项目的叠加；同一批人同周超过 ${limit} 条需错开。</p>`)+
+  section('门店在途任务（门店 × 周，按峰值倒序）',`<div class="between wrap" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px">${pick('calRegion',calRegs,calReg,'大区')}${pick('calProvince',calProvs,calProv,'省份')}<select data-k="calChannel" aria-label="渠道"><option value="全部" ${calCh==='全部'?'selected':''}>全部渠道</option><option value="direct" ${calCh==='direct'?'selected':''}>直营</option><option value="authorized" ${calCh==='authorized'?'selected':''}>授权</option></select><select data-k="calStoreType" aria-label="门店类型"><option value="全部" ${calStType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${calStType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><label class="chkchip"><input type="checkbox" data-k="calOverOnly" ${calOverOnly?'checked':''}>仅看超限门店</label>${calDirty?btn('resetCalFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row wrap" style="gap:8px"><form class="inlineform${view.calQ?' has-clear':''}" data-f="calSearch">${input('q',view.calQ||'','搜门店名 / 城市')}${view.calQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="calQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form><small class="muted">共 ${rows.length} 家</small></div></div><div class="tblwrap table-wrap"><table class="cms-table"><thead><tr><th class="col-sticky" style="min-width:180px">门店</th>${weeks.map(w=>`<th style="width:78px;text-align:center">${w.slice(5)}</th>`).join('')}<th style="width:70px;text-align:center">峰值</th></tr></thead><tbody>${calPg.slice.map(r=>`<tr><td class="col-sticky"><b>${esc(r.st)}</b><div class="muted" style="font-size:12px">${esc(r.province)} · ${esc(r.city)}</div></td>${r.vals.map(v=>`<td style="text-align:center"><span class="tag ${v>limit?'red':v>=limit-1?'orange':'gray'}">${v}</span></td>`).join('')}<td style="text-align:center"><b>${r.peak}</b></td></tr>`).join('')||`<tr><td colspan="${weeks.length+2}"><p class="muted" style="padding:10px">当前筛选暂无门店</p></td></tr>`}</tbody></table></div>${calPg.barHtml}<p class="muted" style="margin-top:8px">每店每周在途任务 = 现有学习任务下发 + 本次新增项目的叠加；同一批人同周超过 ${limit} 条需错开。</p>`)+
   section('按周下发节奏',`<div class="row wrap">${weeks.map(w=>{const n=db.projects.filter(p=>(p.start||'')<=w&&w<=(p.due||'')).length;return `<div class="subcard" style="min-width:120px"><small class="muted">${w}</small><b>${n} 个项目在途</b></div>`}).join('')}</div>`)
  }else if(sub=='resources'){
   body=typeof projectsResourcesTabHtml==='function'?projectsResourcesTabHtml():empty('讲师与排期模块加载中')
@@ -20505,11 +20664,12 @@ function projectsPage(){
   const filtered=remAll.filter(r=>{
    const per=people[r.person]||['员工',''],kp=db.kps.find(k=>k.id==r.kp)
    const stOk=rst=='all'||(rst=='done'?r.done:rst=='overdue'?!r.done&&r.due<today():!r.done)
-   return (rf=='全部'||r.src==rf)&&stOk&&(!rq||norm(per[0]+per[1]+r.kp+(kp?.name||'')+r.reason).includes(rq))
+   return (rf=='全部'||r.src==rf)&&stOk&&(!rq||norm((per[0]||'')+(per[1]||'')+(per[2]||'')+(r.kp||'')+(kp?.name||'')+(r.reason||'')).includes(rq))
   })
+  const remDirty=rf!=='全部'||rst!=='all'||!!rq
   const pg=paginate(filtered,'remPg',10)
   body=`<div class="kpis"><section class="panel"><div class="muted">进行中补训</div><h1>${ingN}</h1><small>按人 × 知识点追踪</small></section><section class="panel"><div class="muted">已核销关闭</div><h1 style="color:#0cad8f">${doneN}</h1><small>复测或实操达标自动关闭</small></section><section class="panel"><div class="muted">逾期需催办</div><h1 style="color:${ovN?'#d94342':'inherit'}">${ovN}</h1><small>超截止日未核销</small></section><section class="panel"><div class="muted">触发来源</div><h1>${srcList.length-1} 类</h1><small>${esc(srcList.slice(1).join(' / '))}</small></section></div>`+
-  section('人 × 知识点统一补训核销',`<div class="between wrap" style="margin-bottom:12px"><div class="row"><select data-k="remSrc" aria-label="来源筛选">${srcList.map(o=>`<option ${o==rf?'selected':''}>${esc(o)}</option>`).join('')}</select><select data-k="remSt" aria-label="状态筛选"><option value="all" ${rst=='all'?'selected':''}>全部状态</option><option value="open" ${rst=='open'?'selected':''}>进行中</option><option value="overdue" ${rst=='overdue'?'selected':''}>已逾期</option><option value="done" ${rst=='done'?'selected':''}>已核销</option></select></div><div class="row"><form class="inlineform" data-f="remSearch">${input('q',view.remQ||'','搜学员或知识点')}<button aria-label="搜索">${ic('search')}</button></form>${canCoachManage()?btn('newRemModal','指派补训','plus','primary slim'):''}</div></div>`+(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:155px">学员 / 岗位</th><th style="min-width:210px">知识点与触发原因</th><th style="width:95px">来源</th><th style="width:100px">截止日</th><th style="width:90px">状态</th><th style="width:175px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(r=>{
+  section('人 × 知识点统一补训核销',`<div class="between wrap" style="margin-bottom:12px;gap:8px"><div class="row wrap" style="gap:8px"><select data-k="remSrc" aria-label="来源筛选">${srcList.map(o=>`<option ${o==rf?'selected':''}>${esc(o)}</option>`).join('')}</select><select data-k="remSt" aria-label="状态筛选"><option value="all" ${rst=='all'?'selected':''}>全部状态</option><option value="open" ${rst=='open'?'selected':''}>进行中</option><option value="overdue" ${rst=='overdue'?'selected':''}>已逾期</option><option value="done" ${rst=='done'?'selected':''}>已核销</option></select>${remDirty?btn('resetRemFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row wrap" style="gap:8px"><form class="inlineform prj-search-form${view.remQ?' has-clear':''}" data-f="remSearch">${input('q',view.remQ||'','搜学员 / 门店 / 知识点')}${view.remQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="remQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>${canCoachManage()?btn('newRemModal','指派补训','plus','primary slim'):''}</div></div>`+(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:155px">学员 / 岗位</th><th style="min-width:210px">知识点与触发原因</th><th style="width:95px">来源</th><th style="width:100px">截止日</th><th style="width:90px">状态</th><th style="width:175px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(r=>{
    const per=people[r.person]||['员工',''],kp=db.kps.find(k=>k.id==r.kp),ov=!r.done&&r.due<today()
    return `<tr><td><button type="button" class="person-chip" data-a="openPerson" data-v="${r.person}">${esc(per[0])}</button><div class="muted" style="font-size:12px">${esc(per[1])} · ${esc(per[3]||'')}</div></td><td><div class="row" style="gap:6px">${tag(r.kp,'purple')}<b>${esc(kp?.name||r.kp)}</b></div><div class="muted" style="font-size:12px;margin-top:3px">${esc(r.reason)}</div></td><td>${tag(r.src,r.src=='换版重考'?'orange':r.src=='实操回炉'?'blue':'purple')}</td><td><small style="color:${ov?'#d94342':''}">${esc(r.due)}</small></td><td>${r.done?tag('已核销','teal'):ov?tag('已逾期','red'):tag('进行中','orange')}</td><td style="text-align:right">${r.done?`<small class="muted">${esc(r.doneAt)}</small>`:`<div class="row" style="justify-content:flex-end;gap:6px">${btn('remindRem','催办','bell','outline slim',r.id)}</div>`}</td></tr>`
   }).join('')}</tbody></table></div>${pg.barHtml}`:empty('暂无匹配补训记录')))
@@ -20791,15 +20951,20 @@ function statsPage(){
   <div class="tblwrap"><table class="cms-table"><thead><tr><th>一级归口目录</th><th>目录负责人</th><th>生效发布</th><th>阅读量</th><th>点踩</th><th>临期/待复核</th><th>反馈工单</th><th>已知悉率</th><th>逾期任务</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td><small>${esc(r.owner)}</small></td><td><b>${r.pub}</b> 条</td><td>${r.hits}</td><td>${r.down?tag(r.down+' 次','orange'):'<span class="muted">0</span>'}</td><td>${r.expCnt?tag(r.expCnt+' 条','red'):tag('健康','teal')}</td><td>${r.ticketsCnt}</td><td>${tag(r.signRate+'%',r.signRate>=80?'teal':'orange')}</td><td>${r.overdueTasks?tag(r.overdueTasks+' 项','red'):'<span class="muted">0</span>'}</td></tr>`).join('')}</tbody></table></div>`)
  }else if(sub==='kp'){
   const kpFilter=['active','weak','need_gap'].includes(view.statKpFilter)?view.statKpFilter:'active'
-  const rows=typeof statsKpRows==='function'?statsKpRows({actor,filter:kpFilter}):[]
+  const statKpDomain=view.statKpDomain||'全部'
+  const statKpQ=norm(view.statKpQ||'')
+  const allDomainOpts=['全部',...new Set((db.kps||[]).map(k=>k.domain).filter(Boolean))]
+  const rawRows=typeof statsKpRows==='function'?statsKpRows({actor,filter:kpFilter}):[]
+  const rows=rawRows.filter(r=>(statKpDomain==='全部'||r.domain===statKpDomain)&&(!statKpQ||norm((r.id||'')+' '+(r.name||'')+' '+(r.domain||'')).includes(statKpQ)))
+  const kpDirty=kpFilter!=='active'||statKpDomain!=='全部'||!!statKpQ
   const kpPg=paginate(rows,'stKpPg',10)
   const lvLabel=lv=>lv==='redline'?tag('红线强控','red'):lv==='elective'?tag('进阶选修','gray'):tag('核心能力','blue')
   const stLabel=st=>st==='planned'?tag('规划中','gray'):tag('启用','teal')
-  const filterBar=`<div class="between wrap stat-kp-filters"><div class="row wrap" style="gap:6px">${[
+  const filterBar=`<div class="between wrap stat-kp-filters" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:6px">${[
    ['active','全部活跃知识点'],
    ['weak','最薄弱 Top'],
    ['need_gap','有需求缺备料']
-  ].map(([k,l])=>btn('statKpFilter',l,'','chip '+(kpFilter===k?'selected':''),k)).join('')}</div><small class="muted">共 ${rows.length} 个知识点 · ${actor==='tech'||actor==='support'?'仅展示聚合指标，不含个人明细':'学考均分取 readiness，实战均分取 fieldScores / 演练记录，无数据显 —'}</small></div>`
+  ].map(([k,l])=>btn('statKpFilter',l,'','chip '+(kpFilter===k?'selected':''),k)).join('')}<select data-k="statKpDomain" aria-label="能力域筛选">${allDomainOpts.map(d=>`<option value="${esc(d)}" ${statKpDomain===d?'selected':''}>${d==='全部'?'全部能力域':esc(d)}</option>`).join('')}</select>${kpDirty?btn('resetStatKpFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row wrap" style="gap:8px"><form class="inlineform${view.statKpQ?' has-clear':''}" data-f="statKpSearch">${input('q',view.statKpQ||'','搜 KP 编号 / 名称')}${view.statKpQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="statKpQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form><small class="muted">共 ${rows.length} 个</small></div></div>`
   const tableHtml=rows.length?`<div class="table-wrap"><table class="cms-table stat-table stat-kp-table"><thead><tr><th class="col-sticky" style="min-width:210px">知识点 / 所属域</th><th style="width:128px">等级 / 状态</th><th style="min-width:136px">4 维备料</th><th style="width:118px">学考人数 / 均分</th><th style="width:88px">实战均分</th><th style="width:86px">未巩固错题</th><th style="width:74px">待补训</th><th style="width:94px">课题/辅导需求</th><th style="width:96px;text-align:right">操作</th></tr></thead><tbody>${kpPg.slice.map(r=>{
    const prepTxt=`${r.docs}知 · ${r.courseCnt}课/项 · ${r.qs}题 · ${r.drills}演`
    const gapHtml=r.redlineGap?tag('红线待补','red'):r.missing.length?`<small class="muted">${esc(r.missing.join('·'))}</small>`:tag('齐全','teal')
@@ -20864,7 +21029,7 @@ function statsPage(){
   </div>`+
   section('门店红黑榜（点击任意门店下钻人员明细）',
    `<p class="muted stat-note">聚合口径：门店严格由人员明细聚合；点击表头可正 / 倒序排序；点「入店辅导 ↗」直达对应门店辅导档案。</p>`+
-   `<div class="between wrap stat-filters" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px">${actor==='regional'?tag('大区：'+myRegion(),'purple'):`<select data-k="statRegion" aria-label="按大区筛选">${regionChoices.map(v=>`<option value="${esc(v)}" ${vm.filters.region===v?'selected':''}>${v==='全部大区'?'全部大区':esc(v)+'大区'}</option>`).join('')}</select>`}<select data-k="statProvince" aria-label="按省份筛选"><option value="">全部省份</option>${vm.provinces.map(v=>`<option value="${esc(v)}" ${vm.filters.province===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statChannel" aria-label="按渠道筛选"><option value="全部" ${vm.filters.channel==='全部'?'selected':''}>全部渠道</option><option value="direct" ${vm.filters.channel==='direct'?'selected':''}>直营门店</option><option value="authorized" ${vm.filters.channel==='authorized'?'selected':''}>授权经销</option></select><select data-k="statStoreType" aria-label="按门店类型筛选"><option value="全部" ${vm.filters.storeType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${vm.filters.storeType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><form class="inlineform" data-f="statStoreSearch">${input('q',view.statStoreQ||'','搜门店 / 城市')}<button aria-label="搜索">${ic('search')}</button></form><label class="chkchip"><input type="checkbox" data-k="statBehindOnly" ${view.statBehindOnly?'checked':''}>仅看落后或有待补训</label>${btn('statQuick','落后 Top20','','chip '+(vm.filters.quick==='top20'?'selected':''),'top20')}${btn('statQuick','零阅读','','chip '+(vm.filters.quick==='zero'?'selected':''),'zero')}</div><small class="muted">共 ${rows.length} 家</small></div>`+
+   `<div class="between wrap stat-filters" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px">${actor==='regional'?tag('大区：'+myRegion(),'purple'):`<select data-k="statRegion" aria-label="按大区筛选">${regionChoices.map(v=>`<option value="${esc(v)}" ${vm.filters.region===v?'selected':''}>${v==='全部大区'?'全部大区':esc(v)+'大区'}</option>`).join('')}</select>`}<select data-k="statProvince" aria-label="按省份筛选"><option value="">全部省份</option>${vm.provinces.map(v=>`<option value="${esc(v)}" ${vm.filters.province===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statChannel" aria-label="按渠道筛选"><option value="全部" ${vm.filters.channel==='全部'?'selected':''}>全部渠道</option><option value="direct" ${vm.filters.channel==='direct'?'selected':''}>直营门店</option><option value="authorized" ${vm.filters.channel==='authorized'?'selected':''}>授权经销</option></select><select data-k="statStoreType" aria-label="按门店类型筛选"><option value="全部" ${vm.filters.storeType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${vm.filters.storeType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><form class="inlineform${view.statStoreQ?' has-clear':''}" data-f="statStoreSearch">${input('q',view.statStoreQ||'','搜门店 / 城市')}${view.statStoreQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="statStoreQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form><label class="chkchip"><input type="checkbox" data-k="statBehindOnly" ${view.statBehindOnly?'checked':''}>仅看落后或有待补训</label>${btn('statQuick','落后 Top20','','chip '+(vm.filters.quick==='top20'?'selected':''),'top20')}${btn('statQuick','零阅读','','chip '+(vm.filters.quick==='zero'?'selected':''),'zero')}${(vm.filters.province||vm.filters.channel!=='全部'||vm.filters.storeType!=='全部'||view.statStoreQ||view.statBehindOnly||vm.filters.quick||(actor!=='regional'&&vm.filters.region&&vm.filters.region!=='全部大区'))?btn('resetStatStoreFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><small class="muted">共 ${rows.length} 家</small></div>`+
    (rows.length?`<div class="table-wrap"><table class="cms-table stat-table"><thead><tr>${statSortTh('store','store','门店（省 / 市）','headcount',-1,'position:sticky;left:0;z-index:2;background:#fff')}${statSortTh('store','headcount','在岗人数','headcount',-1,'width:84px')}${statSortTh('store','signRate','必签率','headcount',-1)}${statSortTh('store','gradRate','项目结业率','headcount',-1)}${statSortTh('store','assessAvg','考核均分','headcount',-1,'width:86px')}${statSortTh('store','readPer','人均阅读篇数','headcount',-1)}${statSortTh('store','needTrain','待补训人数','headcount',-1,'width:94px')}${statSortTh('store','coachState','在途入店辅导状态','headcount',-1)}<th style="width:112px;text-align:right">操作</th></tr></thead><tbody>${stPg.slice.map(s=>{const coachTag=s.coachHasCase?(s.coachState==='已结项'?tag('已结项','teal'):tag(s.coachState,s.coachState==='30天陪跑'?'blue':s.coachState==='现场辅导'?'orange':'gray')):'<span class="muted">暂无辅导档案</span>';return `<tr class="stat-row" data-a="statDrillStore" data-v="${esc(s.store)}" title="点击下钻查看 ${esc(s.store)} 人员明细"><td class="col-sticky"><b>${esc(s.store)}</b><div class="muted" style="font-size:12px">${esc(s.province)} · ${esc(s.city)}</div></td><td>${s.headcount}</td><td>${s.signReq?`${tag(s.signRate+'%',s.signRate>=80?'teal':'orange')}<small class="muted"> ${s.signDone}/${s.signReq}</small>`:'<span class="muted">—</span>'}</td><td>${s.enrTotal?`${tag((s.gradRate??0)+'%',s.gradRate>=80?'teal':s.gradRate>=50?'blue':'orange')}<small class="muted"> ${s.grad}/${s.enrTotal}</small>`:'<span class="muted">—</span>'}</td><td>${s.assessAvg!=null?`<b>${s.assessAvg}</b>`:'<span class="muted">—</span>'}</td><td><b>${s.readPer}</b> 篇</td><td>${s.needTrain?tag(s.needTrain+' 人','orange'):'<span class="muted">0</span>'}</td><td>${coachTag}${s.coachHasCase&&s.coachDue?`<div class="muted" style="font-size:11.5px">${esc(s.coachDue)}</div>`:''}</td><td style="text-align:right"><button type="button" class="outline slim stat-coach-btn" data-a="statStoreCoach" data-v="${esc(s.store)}">入店辅导 ↗</button></td></tr>`}).join('')}</tbody></table></div>${stPg.barHtml}`:empty('暂无匹配门店','请调整大区 / 省份 / 关键词或取消「仅看落后」筛选'))
   )
  }else{
@@ -20897,7 +21062,7 @@ function statsPage(){
    <section class="panel"><div class="muted">人均阅读篇数</div><h1>${perCap}</h1><small>${esc(statsRangeLabel(range))} · 累计 ${viewTotal} 次</small></section>
   </div>`+
   section('全员学情明细（点击姓名打开个人能力档案）',
-   `<div class="between wrap stat-filters" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px"><select data-k="statProvince" aria-label="按省份筛选"><option value="">全部省份</option>${vm.provinces.map(v=>`<option value="${esc(v)}" ${vm.filters.province===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statStore" aria-label="按门店筛选"><option value="">全部门店</option>${vm.storeOptions.map(v=>`<option value="${esc(v)}" ${vm.filters.store===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statChannel" aria-label="按渠道筛选"><option value="全部" ${vm.filters.channel==='全部'?'selected':''}>全部渠道</option><option value="direct" ${vm.filters.channel==='direct'?'selected':''}>直营</option><option value="authorized" ${vm.filters.channel==='authorized'?'selected':''}>授权</option></select><select data-k="statStoreType" aria-label="按门店类型筛选"><option value="全部" ${vm.filters.storeType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${vm.filters.storeType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><select data-k="statPos" aria-label="按岗位筛选">${vm.posOptions.map(v=>`<option value="${esc(v)}" ${vm.filters.pos===v?'selected':''}>${v==='全部岗位'?'全部岗位':esc(v)}</option>`).join('')}</select><form class="inlineform" data-f="statPplSearch">${input('q',view.statPplQ||'','搜姓名 / 工号 / 门店 / 岗位')}<button aria-label="搜索">${ic('search')}</button></form><label class="chkchip"><input type="checkbox" data-k="statPplCare" ${view.statPplCare?'checked':''}>仅看待补训或低阅读</label>${btn('statQuick','低分 Top20','','chip '+(vm.filters.quick==='top20'?'selected':''),'top20')}${btn('statQuick','零阅读','','chip '+(vm.filters.quick==='zero'?'selected':''),'zero')}</div><div class="row">${btn('exportStatsCsv','导出 CSV','file-spreadsheet','primary slim')}</div></div>`+
+   `<div class="between wrap stat-filters" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px"><select data-k="statProvince" aria-label="按省份筛选"><option value="">全部省份</option>${vm.provinces.map(v=>`<option value="${esc(v)}" ${vm.filters.province===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statStore" aria-label="按门店筛选"><option value="">全部门店</option>${vm.storeOptions.map(v=>`<option value="${esc(v)}" ${vm.filters.store===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statChannel" aria-label="按渠道筛选"><option value="全部" ${vm.filters.channel==='全部'?'selected':''}>全部渠道</option><option value="direct" ${vm.filters.channel==='direct'?'selected':''}>直营</option><option value="authorized" ${vm.filters.channel==='authorized'?'selected':''}>授权</option></select><select data-k="statStoreType" aria-label="按门店类型筛选"><option value="全部" ${vm.filters.storeType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${vm.filters.storeType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><select data-k="statPos" aria-label="按岗位筛选">${vm.posOptions.map(v=>`<option value="${esc(v)}" ${vm.filters.pos===v?'selected':''}>${v==='全部岗位'?'全部岗位':esc(v)}</option>`).join('')}</select><form class="inlineform${view.statPplQ?' has-clear':''}" data-f="statPplSearch">${input('q',view.statPplQ||'','搜姓名 / 工号 / 门店 / 岗位')}${view.statPplQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="statPplQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form><label class="chkchip"><input type="checkbox" data-k="statPplCare" ${view.statPplCare?'checked':''}>仅看待补训或低阅读</label>${btn('statQuick','低分 Top20','','chip '+(vm.filters.quick==='top20'?'selected':''),'top20')}${btn('statQuick','零阅读','','chip '+(vm.filters.quick==='zero'?'selected':''),'zero')}${(vm.filters.province||vm.filters.store||vm.filters.channel!=='全部'||vm.filters.storeType!=='全部'||(vm.filters.pos&&vm.filters.pos!=='全部岗位')||view.statPplQ||view.statPplCare||vm.filters.quick)?btn('resetStatPplFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row">${btn('exportStatsCsv','导出 CSV','file-spreadsheet','primary slim')}</div></div>`+
    `<p class="muted stat-note">个人明细口径：${esc(statsRangeLabel(range))}（基准日 ${today()}）；阅读篇数按文档去重、次数按阅读留痕累计；最近活跃时间为范围内最近一次阅读时间；点击列头可正 / 倒序排序。${actor==='manager'?'已锁定本店全员，不可查看他店数据。':actor==='regional'?'已按本大区范围隔离，不可越区。':''}</p>`+
    (rows.length?`<div class="table-wrap"><table class="cms-table stat-table"><thead><tr>${statSortTh('people','name','姓名 / 岗位','rdy',-1,'position:sticky;left:0;z-index:2;background:#fff')}${statSortTh('people','province','省 · 店','rdy',-1)}${statSortTh('people','rdy','岗位就绪度','rdy',-1,'width:94px')}${statSortTh('people','signDone','必签完成（已签/应签）','rdy',-1)}${statSortTh('people','grad','参训项目（结业/参训）','rdy',-1)}${statSortTh('people','assessAvg','考核均分','rdy',-1,'width:86px')}${statSortTh('people','readDocs','文章阅读（篇数/次）','rdy',-1)}${statSortTh('people','openRem','待补训','rdy',-1,'width:96px')}${statSortTh('people','lastAt','最近活跃时间','rdy',-1)}</tr></thead><tbody>${pplPg.slice.map(r=>`<tr class="stat-person-row"><td class="col-sticky"><button type="button" class="person-chip" data-a="openPerson" data-v="${r.idx}">${esc(r.name)}</button><div class="muted" style="font-size:12px">${esc(r.pos)}</div></td><td><div>${esc(r.province)} · ${esc(r.store)}</div><small class="muted">${esc(r.city)}</small></td><td>${r.rdy!=null?tag(r.rdy+' 分',r.rdy>=(db.cfg?.passScore||80)?'teal':r.rdy>=65?'orange':'red'):tag('待诊断','gray')}</td><td>${r.signReq?`<b>${r.signDone}</b> / ${r.signReq} <small class="muted">(${r.signRate}%)</small>`:'<span class="muted">—</span>'}</td><td>${r.enrTotal?`<b>${r.grad}</b> / ${r.enrTotal}`:'<span class="muted">—</span>'}</td><td>${r.assessAvg!=null?`<b>${r.assessAvg}</b>`:'<span class="muted">—</span>'}</td><td>${tag(r.readDocs+' 篇 / '+r.views+' 次',r.readDocs===0?'red':r.readDocs<2?'orange':'teal')}</td><td>${r.openRem?tag('待补训 '+r.openRem+' 项','orange'):r.lowRead?tag('低阅读','orange'):'<span class="muted">0</span>'}</td><td>${r.lastAt?`<small>${esc(r.lastAt)}</small>`:'<span class="muted">暂无阅读</span>'}</td></tr>`).join('')}</tbody></table></div>${pplPg.barHtml}`:empty('暂无匹配人员','请调整省份 / 门店 / 岗位 / 时间范围或取消「仅看待补训或低阅读」'))
   )+
@@ -20906,7 +21071,7 @@ function statsPage(){
  return pageHead('学情与效果','按省份 / 门店 / 人员三级下钻与项目效果走势追踪学情，阅读与活跃口径按角色自动隔离。',row(go('topics','课题池','lightbulb','outline'),['hq','regional','manager','tech','support'].includes(actor)?btn('statSub','按知识点','network',sub==='kp'?'primary slim':'outline slim','kp'):'',['hq','regional','manager'].includes(actor)?btn('statSub','训战 ROI 对照','trending-up',sub==='roi'?'primary slim':'outline slim','roi'):'',isHQ()?btn('statSub','知识运营通晒','chart-column-big','outline slim','kbops'):'',go('projects','学习项目','briefcase-business','primary')))+
  regionScopeBarHtml()+
  tabBar+
- (sub==='kbops'?`<div class="panel" style="padding:10px 16px">${btn('statSub','← 返回项目效果走势','arrow-left','outline slim','effect')}</div>`:sub==='kp'?`<div class="panel" style="padding:10px 16px">${btn('statSub','← 返回学情排行','arrow-left','outline slim',actor==='manager'?'people':'province')}</div>`:sub==='roi'?`<div class="panel" style="padding:10px 16px">${btn('statSub','返回学情看板','arrow-left','outline slim',actor==='manager'?'people':'effect')}</div>`:'')+
+ (sub==='kbops'?`<div class="panel" style="padding:10px 16px">${btn('statSub','返回项目效果走势','arrow-left','outline slim','effect')}</div>`:sub==='kp'?`<div class="panel" style="padding:10px 16px">${btn('statSub','返回学情排行','arrow-left','outline slim',actor==='manager'?'people':'province')}</div>`:sub==='roi'?`<div class="panel" style="padding:10px 16px">${btn('statSub','返回学情看板','arrow-left','outline slim',actor==='manager'?'people':'effect')}</div>`:'')+
  rangeBar+body
 }
 
@@ -22258,14 +22423,18 @@ function statsRoiViewHtml(actor,vm){
   const editing=view.roiEditId||null
   const editItem=editing&&editing!=='__NEW__'?(db.roiSlots||[]).find(x=>x.id===editing):null
   const formHtml=canEdit&&editing?roiSlotFormHtml(editItem):''
+  const roiSlotQ=norm(view.roiSlotQ||'')
+  const filteredSlots=roiSlotQ?slots.filter(sl=>norm((sl.topic||'')+' '+(sl.projId||'')+' '+(sl.store||'')+' '+(sl.region||'')+' '+(sl.metric||'')+' '+(sl.sourceNote||'')).includes(roiSlotQ)):slots
   content=section('外部业务指标演示槽位维护',
    `<div class="between wrap" style="gap:8px;margin-bottom:10px">
     <small class="muted">${canEdit?'总部可维护客诉单量、试驾转化率等外部指标演示槽位，保存后实时刷新汇总 KPI 与对照视图。':'当前角色为只读视图，仅总部（hq）可新增/修改/删除外部指标槽位。'}</small>
     <div class="row wrap" style="gap:8px">
+     <form class="inlineform roi-filter-input${view.roiSlotQ?' has-clear':''}" data-f="roiSlotSearch"><input name="q" value="${esc(view.roiSlotQ||'')}" placeholder="搜专题 / 门店 / 指标关键词">${view.roiSlotQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="roiSlotQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>
+     ${view.roiSlotQ?btn('resetRoiSlotFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
      ${canEdit?btn('roiNewSlot','新增外部指标槽位','plus','primary slim',''):''}
     </div>
    </div>`+formHtml+
-   (slots.length?`<div class="table-wrap"><table class="cms-table roi-slot-table">
+   (filteredSlots.length?`<div class="table-wrap"><table class="cms-table roi-slot-table">
     <thead><tr>
      <th>专题 / 关联项目</th>
      <th>门店 / 大区</th>
@@ -22275,7 +22444,7 @@ function statsRoiViewHtml(actor,vm){
      <th>观察周期与来源备注</th>
      ${canEdit?'<th style="width:120px;text-align:right">操作</th>':''}
     </tr></thead>
-    <tbody>${slots.map(sl=>{
+    <tbody>${filteredSlots.map(sl=>{
      const d=roiDeltaInfo(sl)
      return `<tr>
       <td><b>${esc(sl.topic)}</b><div class="muted" style="font-size:11.5px">${sl.projId?esc(sl.projId):'未绑定项目'}</div></td>
@@ -22393,6 +22562,8 @@ function projectsResourcesTabHtml(){
 function planSubHtml(actor,scopedSch,allLec,allRes,conf){
  const qFilter=['ALL','Q1','Q2','Q3','Q4'].includes(view.planQuarter)?view.planQuarter:'ALL'
  const regFilter=actor==='regional'?(typeof myRegion==='function'?myRegion():''):(view.planRegion||'全部')
+ const planStatus=view.planStatus||'全部'
+ const planQ=norm(view.planQ||'')
  const conflictOnly=!!view.planConflictOnly
  const lecMap=new Map(allLec.map(l=>[l.id,l]))
  const resMap=new Map(allRes.map(r=>[r.id,r]))
@@ -22400,8 +22571,11 @@ function planSubHtml(actor,scopedSch,allLec,allRes,conf){
  const list=scopedSch.filter(s=>{
   const qOk=qFilter==='ALL'||(s.quarter||quarterOfDate(s.startDate))===qFilter
   const rOk=regFilter==='全部'||!regFilter||s.region===regFilter
+  const stOk=planStatus==='全部'||s.status===planStatus
+  const lec=lecMap.get(s.lecturerId)
+  const kwOk=!planQ||norm((s.title||'')+' '+(s.projId||'')+' '+(s.store||'')+' '+(s.region||'')+' '+(lec?.name||s.lecturerId||'')).includes(planQ)
   const cOk=!conflictOnly||!!conf.byScheduleId[s.id]?.length
-  return qOk&&rOk&&cOk
+  return qOk&&rOk&&stOk&&kwOk&&cOk
  }).sort((a,b)=>String(a.startDate||'').localeCompare(String(b.startDate||'')))
 
  const bs=budgetSummary(scopedSch,db.trainingBudgetPlan,qFilter,actor==='regional'?'全部':regFilter)
@@ -22500,13 +22674,17 @@ function planSubHtml(actor,scopedSch,allLec,allRes,conf){
  const scheduleFormHtml=canWrite&&editSchId?scheduleInlineFormHtml(actor,editSch,allLec,allRes):''
 
  const regChoices=['全部',...(typeof REGION_LIST!=='undefined'?REGION_LIST:['华东','华北','华南','华中','西南','西北','东北'])]
+ const planDirty=qFilter!=='ALL'||(actor!=='regional'&&regFilter!=='全部')||planStatus!=='全部'||!!planQ||conflictOnly
  const toolbar=`<div class="between wrap" style="gap:8px;margin-bottom:10px">
   <div class="row wrap" style="gap:6px">
    ${[['ALL','全部全年'],['Q1','Q1'],['Q2','Q2'],['Q3','Q3'],['Q4','Q4']].map(([k,l])=>btn('planQuarter',l,'','chip '+(qFilter===k?'selected':''),k)).join('')}
    ${actor==='regional'?tag('大区：'+regFilter,'purple'):`<select data-k="planRegion" aria-label="按大区筛选">${regChoices.map(r=>`<option value="${esc(r)}" ${regFilter===r?'selected':''}>${r==='全部'?'全部大区':esc(r)+'大区'}</option>`).join('')}</select>`}
+   <select data-k="planStatus" aria-label="排期状态筛选">${['全部','计划中','进行中','已完成','已取消'].map(st=>`<option value="${st}" ${planStatus===st?'selected':''}>${st==='全部'?'全部状态':st}</option>`).join('')}</select>
    <label class="chkchip"><input type="checkbox" data-k="planConflictOnly" ${conflictOnly?'checked':''}>仅看冲突 (${confSchCount})</label>
+   ${planDirty?btn('resetPlanFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
   </div>
   <div class="row wrap" style="gap:8px">
+   <form class="inlineform roi-filter-input${view.planQ?' has-clear':''}" data-f="planSearch"><input name="q" value="${esc(view.planQ||'')}" placeholder="搜排期 / 讲师 / 门店 / 项目 ID">${view.planQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="planQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>
    ${btn('exportScheduleCsv','导出排期 CSV','file-spreadsheet','outline slim','')}
    ${canWrite?btn('planNewSchedule','新增排期','plus','primary slim',''):''}
   </div>
@@ -22627,12 +22805,14 @@ function lecturersSubHtml(actor,scopedLec,allSch,conf){
  const editItem=editId&&editId!=='__NEW__'?(db.lecturers||[]).find(x=>x.id===editId):null
  const formHtml=canWrite&&editId?lecturerInlineFormHtml(actor,editItem):''
 
+ const lecDirty=(actor!=='regional'&&regF!=='全部')||lvF!=='全部'||stF!=='全部'||!!q
  const toolbar=`<div class="between wrap" style="gap:8px;margin-bottom:10px">
   <div class="row wrap" style="gap:6px">
    ${actor==='regional'?tag('大区：'+regF,'purple'):`<select data-k="lecRegion" aria-label="大区筛选"><option value="全部">全部大区</option>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${regF===r?'selected':''}>${esc(r)}</option>`).join('')}</select>`}
    <select data-k="lecLevel" aria-label="等级筛选"><option value="全部">全部等级</option>${['总部金牌认证','大区认证内训师','门店带教导师'].map(lv=>`<option value="${esc(lv)}" ${lvF===lv?'selected':''}>${esc(lv)}</option>`).join('')}</select>
    <select data-k="lecStatus" aria-label="状态筛选"><option value="全部">全部状态</option>${['可排期','暂停排期'].map(st=>`<option value="${esc(st)}" ${stF===st?'selected':''}>${esc(st)}</option>`).join('')}</select>
-   <input type="search" data-k="lecQ" value="${esc(view.lecQ||'')}" placeholder="搜索姓名 / 课程 / 知识点" style="width:190px">
+   <form class="inlineform roi-filter-input${view.lecQ?' has-clear':''}" data-f="lecSearch"><input type="search" name="q" data-k="lecQ" value="${esc(view.lecQ||'')}" placeholder="搜索姓名 / 课程 / 知识点">${view.lecQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="lecQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>
+   ${lecDirty?btn('resetLecFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
   </div>
   ${canWrite?btn('lecNew','新增认证讲师','plus','primary slim',''):''}
  </div>`
@@ -22711,12 +22891,14 @@ function resourcesSubHtml(actor,scopedRes,allSch,conf){
  const editItem=editId&&editId!=='__NEW__'?(db.resources||[]).find(x=>x.id===editId):null
  const formHtml=canWrite&&editId?resourceInlineFormHtml(actor,editItem):''
 
+ const resDirty=kindF!=='ALL'||(actor!=='regional'&&regF!=='全部')||stF!=='全部'||!!q
  const toolbar=`<div class="between wrap" style="gap:8px;margin-bottom:10px">
   <div class="row wrap" style="gap:6px">
    ${[['ALL','全部'],['classroom','教室与工位'],['vehicle','试驾培训车']].map(([k,l])=>btn('resKind',l,'','chip '+(kindF===k?'selected':''),k)).join('')}
    ${actor==='regional'?tag('大区：'+regF,'purple'):`<select data-k="resRegion" aria-label="大区筛选"><option value="全部">全部大区</option>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${regF===r?'selected':''}>${esc(r)}</option>`).join('')}</select>`}
    <select data-k="resStatus" aria-label="状态筛选"><option value="全部">全部状态</option>${['可用','维修保养','停用'].map(st=>`<option value="${esc(st)}" ${stF===st?'selected':''}>${esc(st)}</option>`).join('')}</select>
-   <input type="search" data-k="resQ" value="${esc(view.resQ||'')}" placeholder="搜索名称 / 车牌 / 编号" style="width:180px">
+   <form class="inlineform roi-filter-input${view.resQ?' has-clear':''}" data-f="resSearch"><input type="search" name="q" data-k="resQ" value="${esc(view.resQ||'')}" placeholder="搜索名称 / 车牌 / 编号">${view.resQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="resQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>
+   ${resDirty?btn('resetResFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
   </div>
   ${canWrite?btn('resNew','新增资源','plus','primary slim',''):''}
  </div>`
@@ -28111,6 +28293,35 @@ function handle(act,v){
  case 'vehTab':view.vehTab=v;break
  case 'vehToggleDiffOnly':view.vehDiffOnly=!view.vehDiffOnly;break
  case 'vehOfflineModal':return openVehOfflineModal(v)
+ case 'vehDelModal':return openVehDelModal(v)
+ case 'confirmVehDelete':{const [mn,f]=String(v||'').split('|');return deleteVehicle(mn,{force:f==='1'})}
+ case 'vehBaseToggleDel':{const box=$('#vehBaseDelConfirm');if(box)box.hidden=!box.hidden;return}
+ case 'clearSearch':{
+  const key=String(v||'')
+  if(key){view[key]='';const pgMap={prjQ:'prjPg',enQ:'enPg',remQ:'remPg',calQ:'calPg',tkQ:'tkPg',taskQ:'taskPg',sigQ:'sigPg',statKpQ:'stKpPg',statStoreQ:'stStorePg',statPplQ:'stPplPg',caseQ:'casePg',words:'mgPg'};if(pgMap[key])view[pgMap[key]]=1;if(key==='words')view.words=''}
+  break
+ }
+ case 'resetModelFilters':view.modelPt='all';view.modelQuery='';break
+ case 'resetVehAdminFilters':view.vehAdminStatus='all';view.modelPt='all';view.modelQuery='';break
+ case 'resetPrjFilters':view.prjStatus='全部';view.prjType='全部';view.prjMode='全部';view.prjAlertOnly=false;view.prjQ='';view.prjPg=1;break
+ case 'resetEnFilters':view.enSt='全部';view.prjFilter='';view.enQ='';view.enClsFilter='all';view.enBatchSel=[];view.enBatchProj='';view.enPg=1;break
+ case 'enClsFilter':view.enClsFilter=(view.enClsFilter===v?'all':v);view.enPg=1;break
+ case 'resetCalFilters':view.calRegion='全部';view.calProvince='全部';view.calChannel='全部';view.calStoreType='全部';view.calOverOnly=false;view.calQ='';view.calPg=1;break
+ case 'resetRemFilters':view.remSrc='全部';view.remSt='all';view.remQ='';view.remPg=1;break
+ case 'resetPlanFilters':view.planQuarter='ALL';if(typeof isRegional==='function'&&!isRegional())view.planRegion='全部';view.planStatus='全部';view.planQ='';view.planConflictOnly=false;break
+ case 'resetLecFilters':if(typeof isRegional==='function'&&!isRegional())view.lecRegion='全部';view.lecLevel='全部';view.lecStatus='全部';view.lecQ='';break
+ case 'resetResFilters':view.resKind='ALL';if(typeof isRegional==='function'&&!isRegional())view.resRegion='全部';view.resStatus='全部';view.resQ='';break
+ case 'resetRoiSlotFilters':view.roiSlotQ='';break
+ case 'resetSigFilters':view.sigStatus='全部';view.sigUrgent='全部';view.sigQ='';view.sigPg=1;break
+ case 'toggleTkOverOnly':view.tkOverOnly=!view.tkOverOnly;view.tkPg=1;break
+ case 'resetTkFilters':view.tab='全部';view.tkSev='全部';view.tkOverOnly=false;view.tkQ='';view.tkPg=1;break
+ case 'resetStatKpFilters':view.statKpFilter='active';view.statKpDomain='全部';view.statKpQ='';view.stKpPg=1;break
+ case 'resetStatStoreFilters':if(typeof isRegional==='function'&&!isRegional())view.statRegion='全部大区';view.statProvince='';view.statChannel='全部';view.statStoreType='全部';view.statStoreQ='';view.statBehindOnly=false;view.statQuick='';view.stStorePg=1;break
+ case 'resetStatPplFilters':view.statProvince='';view.statStore='';view.statChannel='全部';view.statStoreType='全部';view.statPos='全部岗位';view.statPplQ='';view.statPplCare=false;view.statQuick='';view.stPplPg=1;break
+ case 'resetMgFilters':view.folder='';view.tplFilter='全部类型';view.gran='全部粒度';view.m='全部车型';view.pos='全部岗位';view.mgReadFilter='全部';view.words='';view.tab=view.p==='review'?'待审核':'全部';view.mgPg=1;break
+ case 'resetLibFilters':view.gran='全部粒度';view.sceneFilter='';view.onlyPublic=false;view.onlyRedline=false;view.includeArchived=false;view.folder='';view.m='全部车型';view.pos='全部岗位';view.type='全部类型';view.q='';view.libPg=1;break
+ case 'resetCaseFilters':view.caseMine=false;view.caseRegion='全部';view.caseProvince='全部';view.caseCity='全部';view.caseChannel='全部';view.caseStoreType='全部';view.caseOwner='全部';view.caseAlert='全部';view.caseQ='';view.casePg=1;break
+ case 'resetTaskFilters':view.taskOverdueOnly=false;view.taskType='全部';view.taskPrio='全部';view.taskQ='';view.taskPg=1;break
  case 'vehSyncCommodity':return openVehCommoditySyncModal(v)
  case 'vehToggleMasterUnlock':view.vehMasterUnlocked=!view.vehMasterUnlocked;break
  case 'vehToggleOfflineList':view.showOfflineModels=!view.showOfflineModels;break
@@ -29647,6 +29858,14 @@ document.addEventListener('submit',e=>{
  if(f=='drSearch'){view.drQ=x.q;render(true);return}
  if(f=='trSearch'){view.trQ=x.q;view.trPg=1;render(true);return}
  if(f=='prjSearch'){view.prjQ=x.q;view.prjPg=1;render(true);return}
+ if(f=='calSearch'){view.calQ=(x.q||'').trim();view.calPg=1;render(true);return}
+ if(f=='planSearch'){view.planQ=(x.q||'').trim();render(true);return}
+ if(f=='lecSearch'){view.lecQ=(x.q||'').trim();render(true);return}
+ if(f=='resSearch'){view.resQ=(x.q||'').trim();render(true);return}
+ if(f=='roiSlotSearch'){view.roiSlotQ=(x.q||'').trim();render(true);return}
+ if(f=='sigSearch'){view.sigQ=(x.q||'').trim();view.sigPg=1;render(true);return}
+ if(f=='mySignSearch'){view.mySignQ=(x.q||'').trim();render(true);return}
+ if(f=='statKpSearch'){view.statKpQ=(x.q||'').trim();view.stKpPg=1;render(true);return}
  if(f=='remSearch'){view.remQ=x.q;view.remPg=1;render(true);return}
  if(f=='pplSearch'){view.pplQ=x.q;view.pplPg=1;render(true);return}
  if(f=='statStoreSearch'){view.statStoreQ=x.q;view.stStorePg=1;render(true);return}
@@ -29764,9 +29983,10 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
 })
 document.addEventListener('input',e=>{
  if(e.target.dataset.k==='learnerFilter'){
+  if(e.isComposing||window.__imeComposing?.learnerFilter)return
   const pos=e.target.selectionStart
   view.learnerFilter=e.target.value;render(true)
-  const inp=document.querySelector('[data-k="learnerFilter"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  const inp=document.querySelector('[data-k="learnerFilter"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
  if(e.target.dataset.k==='remPersonQ'){
@@ -29827,15 +30047,17 @@ document.addEventListener('input',e=>{
   return
  }
  if(e.target.dataset.k==='clsOvQ'){
+  if(e.isComposing||window.__imeComposing?.clsOvQ)return
   const pos=e.target.selectionStart
   view.clsOvQ=e.target.value;render(true)
-  const inp=document.querySelector('[data-k="clsOvQ"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  const inp=document.querySelector('[data-k="clsOvQ"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
  if(e.target.dataset.k==='clsMgrQ'){
+  if(e.isComposing||window.__imeComposing?.clsMgrQ)return
   const pid=e.target.dataset.clsPid||'',pos=e.target.selectionStart
   view.clsMgrQ=e.target.value;manageClassesModal(pid)
-  const inp=document.querySelector('[data-k="clsMgrQ"]');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  const inp=document.querySelector('[data-k="clsMgrQ"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
  if(e.target.dataset.k==='coachLogStore'){const dl=$('#coachTargetList'),chips=$('#coachStaffChips'),cur=$('.modal input[name="target"]')?.value||'';if(dl)dl.innerHTML=storeStaffOptionsHtml(e.target.value);if(chips)chips.innerHTML=storeStaffChipsHtml(e.target.value,cur);return}
@@ -29903,9 +30125,22 @@ document.addEventListener('input',e=>{
   return
  }
  if(e.target.id=='lkSearch'&&linkerState){
+  if(e.isComposing||window.__imeComposing?.lkSearch)return
   const pos=e.target.selectionStart
   linkerState.q=e.target.value;linkerState.pg=1;renderLinkerModal()
-  const inp=$('#lkSearch');if(inp){inp.focus();inp.setSelectionRange(pos,pos)}
+  const inp=$('#lkSearch');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
+ if(['lecQ','resQ','taskQ'].includes(e.target.dataset.k)){
+  if(e.isComposing||window.__imeComposing?.[e.target.dataset.k])return
+  const k=e.target.dataset.k,val=e.target.value,pos=e.target.selectionStart
+  view[k]=val
+  if(k==='taskQ')view.taskPg=1
+  clearTimeout(window.__roiSearchTimer)
+  window.__roiSearchTimer=setTimeout(()=>{
+   render(true)
+   const next=$(`[data-k="${k}"]`);if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}
+  },150)
   return
  }
  if(e.target.name==='pfSummary'){
@@ -29968,7 +30203,11 @@ document.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,v=el.value
  if(el.dataset.planLive==='1'&&typeof updateLiveSchedulePreview==='function'){updateLiveSchedulePreview();return}
  if(k==='planRegion'){view.planRegion=v;render(true);return}
+ if(k==='planStatus'){view.planStatus=v;render(true);return}
  if(k==='planConflictOnly'){view.planConflictOnly=el.checked;render(true);return}
+ if(k==='prjAlertOnly'){view.prjAlertOnly=el.checked;view.prjPg=1;render(true);return}
+ if(k==='statKpDomain'){view.statKpDomain=v;view.stKpPg=1;render(true);return}
+ if(k==='tkSev'){view.tkSev=v;view.tkPg=1;render(true);return}
  if(k==='lecRegion'||k==='lecLevel'||k==='lecStatus'||k==='lecQ'){view[k]=v;render(true);return}
  if(k==='resRegion'||k==='resStatus'||k==='resQ'){view[k]=v;render(true);return}
  if(el.dataset.baPick!=null){
@@ -30337,9 +30576,10 @@ else if(k=='hideEmpty')view.hideEmpty=el.checked
    view.srPg=1
   }
  }
- else if(el.tagName==='SELECT'&&['prjStatus','prjType','prjFilter'].includes(k)){
+ else if(el.tagName==='SELECT'&&['prjStatus','prjType','prjMode','prjFilter'].includes(k)){
   view[k]=v
-  if(k==='prjFilter'){view.enQ='';view.enBatchSel=[];view.enBatchProj=v}
+  if(k==='prjFilter'){view.enQ='';view.enClsFilter='all';view.enBatchSel=[];view.enBatchProj=v}
+  if(k==='prjStatus'||k==='prjType'||k==='prjMode')view.prjPg=1
   return render(true)
  }
  else if(['tplFilter','gran','m','pos'].includes(k)){view[k]=v;view.mgPg=1}
@@ -30392,9 +30632,36 @@ function showMatches(el){
  d.addEventListener('click',hideMatches)
  document.body.append(d)
 }
-document.addEventListener('compositionstart',e=>{if(['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(e.target?.dataset?.k))window.__treeImeComposing=true})
+window.__imeComposing=window.__imeComposing||{}
+document.addEventListener('compositionstart',e=>{
+ const k=e.target?.dataset?.k||''
+ if(['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(k))window.__treeImeComposing=true
+ if(['learnerFilter','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k))window.__imeComposing[k]=true
+ if(e.target?.id==='lkSearch')window.__imeComposing.lkSearch=true
+})
 document.addEventListener('compositionend',e=>{
- const k=e.target?.dataset?.k
+ const k=e.target?.dataset?.k||''
+ if(e.target?.id==='lkSearch'&&linkerState){
+  window.__imeComposing.lkSearch=false
+  const pos=e.target.selectionStart
+  linkerState.q=e.target.value;linkerState.pg=1;renderLinkerModal()
+  const inp=$('#lkSearch');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
+ if(['learnerFilter','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k)){
+  window.__imeComposing[k]=false
+  const pos=e.target.selectionStart,val=e.target.value
+  view[k]=val
+  if(k==='taskQ')view.taskPg=1
+  if(k==='clsMgrQ'){
+   const pid=e.target.dataset.clsPid||''
+   manageClassesModal(pid)
+  }else{
+   render(true)
+  }
+  const next=$(`[data-k="${k}"]`);if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
  if(!['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(k))return
  window.__treeImeComposing=false
  const pos=e.target.selectionStart;view[k]=e.target.value
