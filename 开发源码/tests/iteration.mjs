@@ -9137,6 +9137,7 @@ async function run() {
       return { schResFilter, schStoreFilter, lecKpFilter, visKpChk, corpusFilters, hasAqCas };
     });
     assert(pickerRes.schResFilter && pickerRes.schStoreFilter && pickerRes.lecKpFilter && pickerRes.visKpChk > 0 && pickerRes.corpusFilters >= 2 && pickerRes.hasAqCas, `Wave B 搜索/级联组件异常: ${JSON.stringify(pickerRes)}`);
+    assert(await page.evaluate(() => { const p = db.review.find(d => d.status === '待审核'); if (!p) return true; audit(p.id); const h = document.querySelector('#cas_aqCars')?.innerHTML || ''; closeModal(); return h.includes('车系分类') && h.includes('适用车型') && !h.includes('岗位分组') && !h.includes('具体岗位'); }), 'aqCars 级联选择器不应显示岗位表头');
 
     // 4. Wave C 全站业务可见 UI 扫描：零 '演示槽位'、零 'excluded'、零 '解析并导入 JSON' / '查看结构化 JSON'
     const jargonRes = await page.evaluate(() => {

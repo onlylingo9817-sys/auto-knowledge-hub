@@ -7990,7 +7990,7 @@ function cascadePickerHtml(id,tree,selected,namePrefix,placeholder='请选择…
   const item=allItems.find(x=>x.v===v)
   return `<span class="cas-pill">${esc(item?item.label:v)}<button type="button" data-cas-rm="${esc(id)}:${esc(v)}" title="移除">×</button></span>`
  }).join('')
- const isCar=id==='edCars'||namePrefix==='car_'
+ const isCar=id==='edCars'||id==='aqCars'||namePrefix==='car_'||namePrefix==='aqCar_'
  const titleMap={pfKp:['能力域','知识点'],pfStore:['大区','门店'],pfPos:['岗位分组','具体岗位']}
  const colTitles=isCar?['车系分类','适用车型']:(titleMap[id]||['岗位分组','具体岗位'])
  const hint=opt.hint||(isCar?'悬浮上级选项预览下级；勾选车系自动选中该范围内全部车型':'悬浮上级选项预览下级；勾选分组自动选中该范围内全部岗位')
