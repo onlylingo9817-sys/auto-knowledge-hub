@@ -2000,7 +2000,7 @@ function audit(id){
    <label class="field" style="margin:0"><span>生效时间</span><input type="date" name="aqStart" value="${esc(a.start||'')}"></label>
    <label class="field" style="margin:0"><span>失效时间</span><input type="date" name="aqEnd" value="${esc(a.end||'')}"></label>
   </div>
-  <div class="field" style="margin-top:8px"><span>适用车型</span><div class="row wrap" style="gap:6px">${CAR_OPTIONS.map(c=>`<label class="chkchip"><input type="checkbox" name="aqCar" value="${esc(c)}" ${curCars.includes(c)?'checked':''}>${esc(c)}</label>`).join('')}</div></div>
+  <div class="field" style="margin-top:8px"><span>适用车型</span>${cascadePickerHtml('aqCars',CAR_TREE,curCars,'aqCar_','选择适用车型…','aqCar')}</div>
   <div class="field" style="margin-top:8px"><span>应用场景</span><div class="row wrap" style="gap:6px">${KNOWLEDGE_SCENES.map(s=>`<label class="chkchip"><input type="checkbox" name="aqScene" value="${s.id}" ${curSc.includes(s.id)?'checked':''}>${esc(s.label)}</label>`).join('')}</div></div>
  </details>`
  const diffHtml=old?`<details class="subcard spacing" open><summary><b>左右对照高亮比对（旧版 v${esc(old.v)} vs 本次提交）</b></summary>${renderSideBySideDiff(old,a)}</details>`:''
@@ -2044,7 +2044,7 @@ async function decide(id,ok){
   const ns=$('.modal [name=aqStart]')?.value??a.start,ne=$('.modal [name=aqEnd]')?.value??a.end
   if(ns!==(a.start||'')){a.start=ns;aqMods.push('生效日')}
   if(ne!==(a.end||'')){a.end=ne;aqMods.push('失效日')}
-  const ncars=[...$$('.modal input[name=aqCar]:checked')].map(x=>x.value)
+  const ncars=[...$$('.modal input[name^="aqCar_"]:checked,.modal input[name=aqCar]:checked')].map(x=>x.value)
   if(ncars.length&&JSON.stringify(ncars)!==JSON.stringify(a.cars||[])){a.cars=ncars;a.m=ncars.includes('全车系')?'通用':ncars[0];aqMods.push('车型')}
   const nsc=[...$$('.modal input[name=aqScene]:checked')].map(x=>x.value)
   if(nsc.length&&JSON.stringify(nsc)!==JSON.stringify(scenesOf(a))){a.scenes=nsc;aqMods.push('应用场景')}

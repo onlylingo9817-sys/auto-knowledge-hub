@@ -24,6 +24,7 @@ function kpEmptyBox(title,desc,actsHtml='',prereqHtml=''){
 
 function kpPage(){
  if(typeof ensureCoachData==='function')ensureCoachData()
+ if(view.kpView==='drillEdit'&&isOwner()&&typeof drillEditorPage==='function')return drillEditorPage()
  // 向后兼容旧路由：kpTab='qa'|'std' 自动透明映射到 'docs' 并预选对应子筛选
  if(view.kpTab==='qa'||view.kpTab==='std'){
   view.kpDocType=view.kpTab
@@ -586,7 +587,7 @@ function saveEditKp(f){
 function newDiagQModal(kpId,qid=''){
  const docs=live().filter(a=>typeof canReviewOrEdit==='function'?canReviewOrEdit(a):canEdit(a)),existing=qid?db.diagQuestions.find(x=>x.id==qid):null
  if(!docs.length||qid&&!docs.some(x=>x.id===existing?.kb))return toast('请先核对维护权限和依据状态')
- openModal(existing?'编辑考题 · '+existing.id:'新增考题 · '+kpId,`<form data-f="addDiagQ"><input type="hidden" name="kp" value="${esc(kpId||existing?.kp||db.kps[0]?.id)}"><input type="hidden" name="qid" value="${esc(qid)}">${field('关联依据知识',`<select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" value="${d.id}" ${(existing?.kb||docs[0]?.id)==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}${field('场景题干 *',area('q',existing?.q||'','例如：客户询问 20 寸轮毂续航时应如何回应？',2))}${field('选项 A *',input('o0',existing?.opts?.[0]||''))}${field('选项 B *',input('o1',existing?.opts?.[1]||''))}${field('选项 C *',input('o2',existing?.opts?.[2]||''))}${field('正确选项',select('ans',['A','B','C'],'ABC'[existing?.ans||0]))}${field('解析与依据 *',area('why',existing?.why||'','说明为什么选该项',2))}<button class="primary full spacing">${existing?'保存修改':'保存并挂入知识点'}</button></form>`,true)
+ openModal(existing?'编辑考题 · '+existing.id:'新增考题 · '+kpId,`<form data-f="addDiagQ"><input type="hidden" name="kp" value="${esc(kpId||existing?.kp||db.kps[0]?.id)}"><input type="hidden" name="qid" value="${esc(qid)}">${field('关联依据知识',`<input type="search" class="sel-filter-inp" data-k="kbSelectFilter" placeholder="搜索知识编号 / 标题 / 车型…" autocomplete="off" aria-label="筛选依据知识"><select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" data-q="${esc(norm('KB-'+d.id+' '+d.title+' '+(d.cars||[d.m]).join(' ')))}" value="${d.id}" ${(existing?.kb||docs[0]?.id)==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}${field('场景题干 *',area('q',existing?.q||'','例如：客户询问 20 寸轮毂续航时应如何回应？',2))}${field('选项 A *',input('o0',existing?.opts?.[0]||''))}${field('选项 B *',input('o1',existing?.opts?.[1]||''))}${field('选项 C *',input('o2',existing?.opts?.[2]||''))}${field('正确选项',select('ans',['A','B','C'],'ABC'[existing?.ans||0]))}${field('解析与依据 *',area('why',existing?.why||'','说明为什么选该项',2))}<button class="primary full spacing">${existing?'保存修改':'保存并挂入知识点'}</button></form>`,true)
 }
 function addDiagQ(f){
  if(!reviewedSource(f.kb))return toast("请核对知识依据和维护权限")
@@ -607,18 +608,70 @@ function addDiagQ(f){
 function newDrillModal(kpId='',drillId='',autoAiDraft=null){
  const docs=live().filter(a=>typeof canReviewOrEdit==='function'?canReviewOrEdit(a):canEdit(a)),existing=drillId?drillById(drillId):null
  if(!docs.length||drillId&&!docs.some(x=>x.id===existing?.k))return toast('请先核对维护权限和依据状态')
- const dft=autoAiDraft
+ const targetKp=kpId||existing?.kps?.[0]||view.kpId||db.kps[0]?.id||''
+ const returnTo={p:view.p==='kp'?'kp':(view.p||'kp'),kpTab:view.kpTab||'drill',kpView:view.kpView==='drillEdit'?'':(view.kpView||''),kpId:view.kpId||targetKp}
+ closeModal()
+ nav('kp',{kpView:'drillEdit',kpId:targetKp,drillEditor:{kpId:targetKp,drillId:drillId||'',autoAiDraft:autoAiDraft||null,returnTo}})
+}
+function drillEditorPage(){
+ const ed=view.drillEditor||{}
+ const kpId=ed.kpId||view.kpId||db.kps[0]?.id||''
+ const drillId=ed.drillId||''
+ const docs=live().filter(a=>typeof canReviewOrEdit==='function'?canReviewOrEdit(a):canEdit(a)),existing=drillId?drillById(drillId):null
+ if(!docs.length||drillId&&!docs.some(x=>x.id===existing?.k)){
+  return pageHead('情景演练编辑','当前没有可维护的依据知识，请先返回核对权限与状态。',btn('drillEditorBack','返回','arrow-left','outline slim'))
+ }
+ const dft=ed.autoAiDraft||null
  const t1=dft?[[dft.t1q],parseMustPts(dft.t1p),dft.t1s]:(existing?.turns?.[0]||['',[['','']],''])
  const t1q=dft?dft.t1q:t1[0],t1pText=dft?dft.t1p:((t1[1]||[]).map(([n,k])=>n+'='+k).join('\n')),t1s=dft?dft.t1s:t1[2]
  const t2=existing?.turns?.[1]||['',[['','']],'']
  const t2q=dft?dft.t2q:t2[0],t2pText=dft?dft.t2p:((t2[1]||[]).map(([n,k])=>n+'='+k).join('\n')),t2s=dft?dft.t2s:t2[2]
  const selKb=dft?.kb||existing?.k||docs[0]?.id
- const aiBar=isOwner()?`<div class="ai-drill-bar"><div class="ai-demo-banner" style="margin:0 0 8px">${ic('sparkles',14)}<span>${esc(typeof AI_DEMO_NOTICE!=='undefined'?AI_DEMO_NOTICE:'演示版智能生成草稿，须人工核对后上架')}</span></div><div class="between wrap" style="gap:8px"><small class="muted">选定下方「依据知识」后点击生成，自动填入客户画像、2 轮追问、必说点与示范口语（默认待上架）</small>${btn('aiGenDrillScript','AI 生成演练脚本','sparkles','outline slim',kpId||existing?.kps?.[0]||'')}</div></div>`:''
- openModal(existing?'编辑情景演练 · '+existing.id:'新增情景演练',`<form data-f="saveDrill" id="drillEditorForm"><input type="hidden" name="id" value="${esc(drillId)}"><input type="hidden" name="kp" value="${esc(kpId||existing?.kps?.[0]||db.kps[0]?.id)}">${aiBar}<div class="twocol">${field('演练标题 *',input('title',dft?.title||existing?.title||'','例如：冬季续航打折异议应对'))}${field('场景标签',select('label',['展厅销售','交付现场','服务咨询','试驾安全','商政政策'],dft?.label||existing?.label||'展厅销售'))}</div><div class="twocol">${field('客户画像 *',input('role',dft?.role||existing?.role||'','例如：北方首购 · 关注冬季通勤'))}${field('依据知识',`<select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" value="${d.id}" ${selKb==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}</div>
- <div class="subcard spacing"><h4>回合 1</h4>${field('客户原话 *',area('t1q',t1q,'客户提出的问题或异议',2))}${field('必说点（每行：点名=关键词1,关键词2）*',area('t1p',t1pText,'先问通勤环境=通勤,里程,地库,充电',2))}${field('示范口语 *',area('t1s',t1s,'推荐的规范口语答复',2))}</div>
- <div class="subcard spacing"><h4>回合 2（选填，留空则单回合演练）</h4>${field('客户追问',area('t2q',t2q,'客户的进一步追问',2))}${field('必说点（每行：点名=关键词1,关键词2）',area('t2p',t2pText,'不承诺固定折扣=不能,无法,受影响,工况',2))}${field('示范口语',area('t2s',t2s,'推荐的收口答复',2))}</div>
- ${field('禁说红线词（逗号分隔，人工核对）',input('forbidden',dft?.forbidden?dft.forbidden.join('、'):(existing?.forbidden?existing.forbidden.join('、'):''),'例如：自动驾驶、绝对保证、口头承诺'))}
- <button class="primary full spacing">${existing?'保存演练':'创建并挂入知识点（默认待上架）'}</button></form>`,true)
+ const aiBar=isOwner()?`<div class="ai-drill-bar"><div class="ai-demo-banner" style="margin:0 0 8px">${ic('sparkles',14)}<span>${esc(typeof AI_DEMO_NOTICE!=='undefined'?AI_DEMO_NOTICE:'演示版智能生成草稿，须人工核对后上架')}</span></div><div class="between wrap" style="gap:8px"><small class="muted">选定「依据知识」后一键生成客户画像、2 轮追问、必说点与示范口语（默认待上架）</small>${btn('aiGenDrillScript','AI 生成演练脚本','sparkles','outline slim',kpId)}</div></div>`:''
+ return pageHead(existing?'编辑情景演练 · '+existing.id:'新建情景演练',
+  `关联知识点：${esc(kpId||'未指定')} · 独立整页工作台编辑，保存后默认待上架，需人工核对后发布给一线。`,
+  row(btn('drillEditorBack','返回','arrow-left','outline slim'))
+ )+`<form data-f="saveDrill" id="drillEditorForm" class="drill-editor-form">
+  <input type="hidden" name="id" value="${esc(drillId)}">
+  <input type="hidden" name="kp" value="${esc(kpId)}">
+  <div class="drill-editor-grid">
+   <div class="drill-editor-col">
+    <section class="panel">
+     <h3 style="margin:0 0 8px">基础信息与依据知识</h3>
+     ${field('演练标题 *',input('title',dft?.title||existing?.title||'','例如：冬季续航打折异议应对'))}
+     <div class="twocol">
+      ${field('场景标签',select('label',['展厅销售','交付现场','服务咨询','试驾安全','商政政策'],dft?.label||existing?.label||'展厅销售'))}
+      ${field('客户画像 *',input('role',dft?.role||existing?.role||'','例如：北方首购 · 关注冬季通勤'))}
+     </div>
+     ${field('依据知识',`<input type="search" class="sel-filter-inp" data-k="kbSelectFilter" placeholder="搜索知识编号 / 标题 / 车型…" autocomplete="off" aria-label="筛选依据知识"><select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" data-q="${esc(norm('KB-'+d.id+' '+d.title+' '+(d.cars||[d.m]).join(' ')))}" value="${d.id}" ${selKb==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}
+    </section>
+    <section class="panel">
+     <h3 style="margin:0 0 8px">禁说红线词与 AI 草稿</h3>
+     ${field('禁说红线词（逗号分隔，人工核对）',input('forbidden',dft?.forbidden?dft.forbidden.join('、'):(existing?.forbidden?existing.forbidden.join('、'):''),'例如：自动驾驶、绝对保证、口头承诺'))}
+     ${aiBar}
+     <div class="drill-editor-actions">
+      ${btn('drillEditorBack','取消返回','','outline')}
+      <button type="submit" class="primary">${existing?'保存演练':'创建并挂入知识点（默认待上架）'}</button>
+     </div>
+    </section>
+   </div>
+   <div class="drill-editor-col">
+    <section class="panel">
+     <h3 style="margin:0 0 4px">回合 1 · 首次异议 / 提问</h3>
+     ${field('客户原话 *',area('t1q',t1q,'客户提出的问题或异议',2))}
+     ${field('必说点（每行：点名=关键词1,关键词2）*',area('t1p',t1pText,'先问通勤环境=通勤,里程,地库,充电',3))}
+     ${field('示范口语 *',area('t1s',t1s,'推荐的规范口语答复',3))}
+    </section>
+    <section class="panel">
+     <h3 style="margin:0 0 4px">回合 2 · 深度追问（选填）</h3>
+     <small class="muted">留空则为单回合演练。</small>
+     ${field('客户追问',area('t2q',t2q,'客户的进一步追问',2))}
+     ${field('必说点（每行：点名=关键词1,关键词2）',area('t2p',t2pText,'不承诺固定折扣=不能,无法,受影响,工况',3))}
+     ${field('示范口语',area('t2s',t2s,'推荐的收口答复',3))}
+    </section>
+   </div>
+  </div>
+ </form>`
 }
 function parseMustPts(text){
  return String(text||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const [n,...r]=l.split(/[=＝:：]/);return [n.trim(),(r.join('=')||n).trim()]})
@@ -629,6 +682,7 @@ function saveDrill(f){
  const turns=[[f.t1q.trim(),parseMustPts(f.t1p).length?parseMustPts(f.t1p):[['核对前提','核对,确认,前提']],f.t1s.trim()||'请对照依据原文回应。']]
  if(f.t2q.trim())turns.push([f.t2q.trim(),parseMustPts(f.t2p).length?parseMustPts(f.t2p):[['给出下一步','预约,核实,跟进']],f.t2s.trim()||'请按规范跟进处理。'])
  const forbidden=String(f.forbidden||'').split(/[,，、;；]/).map(s=>s.trim()).filter(Boolean)
+ const ret=view.drillEditor?.returnTo
  db.drills||=[]
  if(f.id){
   const d=drillById(f.id)
@@ -638,11 +692,17 @@ function saveDrill(f){
    if(forbidden.length)d.forbidden=forbidden
    if(typeof syncDocReviewTaskDone==='function')syncDocReviewTaskDone(d.k,'review_drill',d.id,`已复核情景演练 ${d.id} 并同步至 KB-${d.k} v${d.v}`)
   }
-  save();closeModal();render(true);toast('已更新情景演练');return
+  save();closeModal()
+  if(ret&&view.kpView==='drillEdit')nav(ret.p||'kp',{kpTab:ret.kpTab||'drill',kpView:ret.kpView||'',kpId:ret.kpId||f.kp,drillEditor:null},true)
+  else render(true)
+  toast('已更新情景演练');return
  }
  const id='DR-'+String(db.drills.length+1).padStart(2,'0')
  db.drills.unshift({id,k:+f.kb,v:doc(f.kb).v,kps:f.kp?[f.kp]:[],icon:'messages-square',label:f.label,title:f.title.trim(),role:f.role.trim()||'门店客户',published:false,featured:false,turns,...(forbidden.length?{forbidden}:{})})
- save();closeModal();render(true);toast('已创建情景演练 '+id+'（可前往上架发布）')
+ save();closeModal()
+ if(ret&&view.kpView==='drillEdit')nav(ret.p||'kp',{kpTab:ret.kpTab||'drill',kpView:ret.kpView||'',kpId:ret.kpId||f.kp,drillEditor:null},true)
+ else render(true)
+ toast('已创建情景演练 '+id+'（可前往上架发布）')
 }
 
 /* ---------- 2. 学习项目全流程（全部项目 / 报名审批与分班 / 补训核销 / 培训日历） ---------- */
@@ -1255,9 +1315,26 @@ function projectsPage(){
  `<div class="panel">${row(...(pubOnly?tabs.filter(([k])=>k==='list'||k==='calendar'):tabs).map(([k,label])=>btn('projSub',label,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
 }
 
+function remKpOptionsForPerson(personIdx,defKp=''){
+ const p=people[+personIdx]
+ const posName=p?p[1]:''
+ const matched=posName?(db.kps||[]).filter(k=>Array.isArray(k.positions)&&k.positions.includes(posName)):[]
+ const optionsHtml=matched.length
+  ? matched.map(k=>`<option value="${k.id}" ${k.id===defKp?'selected':''}>${k.id} · ${esc(k.name)}</option>`).join('')
+  : `<option value="">暂无适用知识点</option>`
+ const hintHtml=posName
+  ? (matched.length
+   ? `当前岗位「<b>${esc(posName)}</b>」适用 <b>${matched.length}</b> 个知识点`
+   : `<span style="color:#b45309">当前岗位「<b>${esc(posName)}</b>」暂无适用知识点，请先配置 KP 岗位映射后再指派</span>`)
+  : '请选择学员'
+ return {matched,count:matched.length,posName,optionsHtml,hintHtml}
+}
 function newRemModal(personArg=''){
  const [personIdx='',defKp='']=String(personArg||'').split('|')
- openModal('指派补训任务（人 × 知识点）',`<form data-f="addRem">${field('搜索筛选学员（支持姓名 / 工号 / 门店）',`<input type="search" data-k="remPersonQ" placeholder="输入关键词过滤下方学员下拉…" autocomplete="off">`)}${field('学员 *',`<select name="person" data-rem-person-sel>${people.map((p,i)=>{if(p[1]==='总部运营'||p[1]==='区域培训老师'||!personInScope(i))return '';const eid=typeof empIdFor==='function'?empIdFor(i):'';return `<option value="${i}" ${String(i)==String(personIdx)?'selected':''}>${esc(p[0])} · ${esc(p[1])} (${esc(p[2]||'')})${eid?' · '+esc(eid):''}</option>`}).join('')}</select>`)}${field('关联知识点 *',`<select name="kp">${db.kps.map(k=>`<option value="${k.id}" ${k.id===defKp?'selected':''}>${k.id} · ${esc(k.name)}</option>`).join('')}</select>`)}${field('触发来源',select('src',['错题专项','换版重考','入店辅导补训','实操回炉','随堂小测补训'],defKp?'入店辅导补训':'错题专项'))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}${field('补训说明 *',area('reason','','说明需补学的口径或实操项',2))}<button class="primary full spacing">创建并下发补训</button></form>`)
+ const validPeople=people.map((p,i)=>({p,i})).filter(({p,i})=>p[1]!=='总部运营'&&p[1]!=='区域培训老师'&&personInScope(i))
+ const initIdx=validPeople.some(x=>String(x.i)===String(personIdx))?String(personIdx):String(validPeople[0]?.i??'')
+ const kpInfo=remKpOptionsForPerson(initIdx,defKp)
+ openModal('指派补训任务（人 × 知识点）',`<form data-f="addRem">${field('搜索筛选学员（支持姓名 / 工号 / 门店）',`<input type="search" data-k="remPersonQ" placeholder="输入关键词过滤下方学员下拉…" autocomplete="off">`)}${field('学员 *',`<select name="person" data-rem-person-sel data-k="remPersonChange">${validPeople.map(({p,i})=>{const eid=typeof empIdFor==='function'?empIdFor(i):'';return `<option value="${i}" ${String(i)===initIdx?'selected':''}>${esc(p[0])} · ${esc(p[1])} (${esc(p[2]||'')})${eid?' · '+esc(eid):''}</option>`}).join('')}</select>`)}${field('关联知识点 *',`<select name="kp" data-rem-kp-sel>${kpInfo.optionsHtml}</select><small id="remKpHint" class="muted" style="display:block;margin-top:4px;font-size:12px">${kpInfo.hintHtml}</small>`)}${field('触发来源',select('src',['错题专项','换版重考','入店辅导补训','实操回炉','随堂小测补训'],defKp?'入店辅导补训':'错题专项'))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}${field('补训说明 *',area('reason','','说明需补学的口径或实操项',2))}<button class="primary full spacing" data-rem-submit ${kpInfo.count===0?'disabled':''}>创建并下发补训</button></form>`)
 }
 function addRem(f){
  if(!canCoachManage())return toast('当前角色无权指派补训')
@@ -1496,7 +1573,7 @@ function renderDualRadarSvg(items,opt={}){
   return `${dot}<text x="${lp[0]}" y="${lp[1]}" font-size="11.5" fill="${it.untested?'#8c98ad':it.gap?'#c8323a':'#4f5e75'}" font-weight="${it.gap?'700':'500'}" text-anchor="${anchor}" dominant-baseline="middle">${esc(it.label)}</text>`
  }).join('')
  const showCorpusLegend=opt.corpusLegend||items.some(it=>it.hasCorpusDemo)
- const legendInner=showCorpusLegend?'内圈：实战（AI 语料测评演示槽位 + 演练 + 辅导）':'实战开口分（橙内圈）'
+ const legendInner=showCorpusLegend?'内圈：实战（外部语料分析（示例） + 演练 + 辅导）':'实战开口分（橙内圈）'
  const legendOuter=showCorpusLegend?'外圈：认知（首测/考试/必签）':'学/考掌握度（蓝外圈）'
  return `<div class="radar-box"><svg viewBox="-30 -10 ${W+60} ${H+20}" style="width:100%;max-width:${W+16}px;height:auto">${grid}${axes}${tgt}${outer}${inner}${dots}${centerHint}</svg><div class="radar-legend"><span><i style="background:#2b6fe0"></i>${legendOuter}</span><span><i style="background:#f35d13"></i>${legendInner}</span><span><i style="background:#98a2b3"></i>${esc(opt.baseLabel||'全城标尺')}（虚线）</span></div></div>`
 }

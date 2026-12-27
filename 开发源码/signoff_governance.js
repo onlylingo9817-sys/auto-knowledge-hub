@@ -108,10 +108,17 @@ function changeSignSource(select){
   select.value=form.dataset.source;return
  }
  const due=form.elements.due.value
- openSignCreateModal(a.id)
- $('[data-f=createSignoff]').elements.due.value=due
+ view.signCreateKbId=a.id
+ render(true)
+ const nextForm=$('[data-f=createSignoff]')
+ if(nextForm&&due)nextForm.elements.due.value=due
 }
 
+function fmtSignoffReachText(r){
+ if(!r)return ''
+ const base=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`
+ return r.noStoreCount>0?`${base} · 含 <b>${r.noStoreCount}</b> 名非门店岗位`:base
+}
 function signoffReachPreview(formEl){
  if(!formEl)return ''
  const pos=[...formEl.querySelectorAll('input[name^="sp_"]:checked')].map(el=>el.name.slice(3))
@@ -131,19 +138,64 @@ function signoffReachPreview(formEl){
   if(storeQ&&!norm(p[2]+p[3]+sm.province).includes(storeQ))return false
   return true
  })
- const stores=new Set(matched.map(x=>x.p[2]).filter(Boolean)).size
- return {count:matched.length,stores,indices:matched.map(x=>x.i)}
+ const isNoSt=({p,i})=>typeof isNoStorePerson==='function'?isNoStorePerson(i):(!p[2]||p[2]==='无固定门店')
+ const noStoreCount=matched.filter(isNoSt).length
+ const stores=new Set(matched.filter(x=>!isNoSt(x)).map(x=>x.p[2]).filter(Boolean)).size
+ return {count:matched.length,stores,noStoreCount,indices:matched.map(x=>x.i)}
 }
 function openSignCreateModal(kbId=''){
  if(!isHQ())return toast('仅总部可下发全员范围的必签')
  const list=live().filter(signSource)
  const a=kbId?list.find(d=>d.id==kbId):list[0]
  if(!a)return toast('暂无可发起必签的有效知识')
+ closeModal()
+ nav('signoff',{signView:'create',signCreateKbId:a.id})
+}
+function signCreatePage(){
+ if(!isHQ())return pageHead('发起定向通知 / 任务下发','仅总部可下发全员范围的必签。',btn('signCreateBack','返回必签管理','arrow-left','outline slim'))
+ const list=live().filter(signSource)
+ const kbId=view.signCreateKbId||list[0]?.id
+ const a=kbId?list.find(d=>d.id==kbId):list[0]
+ if(!a)return pageHead('发起定向通知 / 任务下发','暂无可发起必签的有效知识。',btn('signCreateBack','返回必签管理','arrow-left','outline slim'))
  const allProvs=['全部',...new Set(people.map((_,i)=>personProvince(i)).filter(p=>p&&p!=='全国'&&p!=='未分配省份'))]
  const defPos=(a.positions||[])
- const initReach=people.filter((p)=>p[1]!=='总部运营'&&p[1]!=='区域培训老师'&&defPos.includes(p[1]))
- const initStores=new Set(initReach.map(p=>p[2]).filter(Boolean)).size
- openModal('发起定向通知 / 任务下发',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}" class="sg-create-form"><div class="sg-create-scroll">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}${field('标题 *',input('title','【必签】'+a.title))}${field('条件规则圈选（可选；默认全国直营/授权全业态）',`<div class="sg-rule-grid"><select name="sgRegion" data-k="sgRule" aria-label="大区"><option value="全部">全部大区</option>${REGION_LIST.map(r=>`<option value="${esc(r)}">${esc(r)}大区</option>`).join('')}</select><select name="sgProvince" data-k="sgRule" aria-label="省份">${allProvs.map(pr=>`<option value="${esc(pr)}">${pr==='全部'?'全部省份':esc(pr)}</option>`).join('')}</select><select name="sgChannel" data-k="sgRule" aria-label="渠道"><option value="全部">全部渠道</option><option value="direct">仅直营门店</option><option value="authorized">仅授权经销</option></select><select name="sgStoreType" data-k="sgRule" aria-label="门店类型"><option value="全部">全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('')}</select><input type="search" name="sgStoreQ" data-k="sgRule" class="sg-rule-q" placeholder="按门店名/城市关键词圈选…"></div><div id="sgReachPreview" class="scope-reach" style="margin-top:6px">实时预计命中：<b>${initReach.length}</b> 人 · <b>${initStores}</b> 家门店</div>`)}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" data-k="sgRule" ${defPos.includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',3))}</div><div class="sg-create-foot"><button type="submit" class="primary full">立即定向下发</button></div></form>`,true)
+ const initMatched=people.map((p,i)=>({p,i})).filter(({p})=>p[1]!=='总部运营'&&p[1]!=='区域培训老师'&&defPos.includes(p[1]))
+ const isNoSt=({p,i})=>typeof isNoStorePerson==='function'?isNoStorePerson(i):(!p[2]||p[2]==='无固定门店')
+ const initNoStore=initMatched.filter(isNoSt).length
+ const initStores=new Set(initMatched.filter(x=>!isNoSt(x)).map(x=>x.p[2]).filter(Boolean)).size
+ const initReachTxt=fmtSignoffReachText({count:initMatched.length,stores:initStores,noStoreCount:initNoStore})
+ const defDue=new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10)
+ return pageHead('发起定向通知 / 任务下发','按组织范围与岗位规则精准圈人，右侧常驻实时命中人数预览，确认无误后一键下发。',btn('signCreateBack','返回必签管理','arrow-left','outline slim'))+
+ `<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}" class="sg-create-page">
+  <div class="sg-create-page-grid">
+   <div class="sg-create-main">
+    <section class="panel">
+     <h3 style="margin:0 0 8px">基本信息</h3>
+     ${field('关联有效知识',`<input type="search" class="sel-filter-inp" data-k="kbSelectFilter" placeholder="搜索知识编号 / 标题 / 车型…" autocomplete="off" aria-label="筛选关联知识"><select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" data-q="${esc(norm('KB-'+d.id+' '+d.title+' '+(d.cars||[d.m]).join(' ')))}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}
+     <div class="twocol">
+      ${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}
+      ${field('截止日期 *',input('due',defDue,'','date'))}
+     </div>
+     ${field('标题 *',input('title','【必签】'+a.title))}
+     ${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',4))}
+    </section>
+    <section class="panel">
+     <h3 style="margin:0 0 8px">圈选范围与目标岗位</h3>
+     ${field('条件规则圈选（可选；默认全国直营/授权全业态）',`<div class="sg-rule-grid"><select name="sgRegion" data-k="sgRule" aria-label="大区"><option value="全部">全部大区</option>${REGION_LIST.map(r=>`<option value="${esc(r)}">${esc(r)}大区</option>`).join('')}</select><select name="sgProvince" data-k="sgRule" aria-label="省份">${allProvs.map(pr=>`<option value="${esc(pr)}">${pr==='全部'?'全部省份':esc(pr)}</option>`).join('')}</select><select name="sgChannel" data-k="sgRule" aria-label="渠道"><option value="全部">全部渠道</option><option value="direct">仅直营门店</option><option value="authorized">仅授权经销</option></select><select name="sgStoreType" data-k="sgRule" aria-label="门店类型"><option value="全部">全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('')}</select><input type="search" name="sgStoreQ" data-k="sgRule" class="sg-rule-q" placeholder="按门店名/城市关键词圈选…"></div>`)}
+     ${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" data-k="sgRule" ${defPos.includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}
+    </section>
+   </div>
+   <aside class="sg-create-aside panel">
+    <h3 style="margin:0 0 10px">实时命中预览与下发</h3>
+    <div id="sgReachPreview" class="scope-reach" style="margin:0 0 12px">${initReachTxt}</div>
+    <p class="muted" style="font-size:12.5px;margin:0 0 14px;line-height:1.55">系统将按上方大区、省份、渠道、门店类型及目标岗位实时计算命中范围，并向命中人员同步必签提醒。</p>
+    <div class="sg-create-aside-acts">
+     <button type="submit" class="primary full">立即定向下发</button>
+     ${btn('signCreateBack','取消并返回','','outline full')}
+    </div>
+   </aside>
+  </div>
+ </form>`
 }
 
 function createSignoff(f,formEl){
@@ -170,7 +222,7 @@ function createSignoff(f,formEl){
    const hit=narrowed?reach.indices.includes(i):positions.includes(p[1])
    if(hit)db.notices.unshift({text:(kind==='task'?'新执行任务 · ':'新必签通知 · ')+f.title.trim(),recipient:i,signId:id,id:a.id,page:'mySignoff'})
   })
- },()=>{closeModal();nav('signoff');toast(kind==='task'?'已下发定向执行任务':'已下发定向必签')})
+ },()=>{closeModal();nav('signoff',{signView:''});toast(kind==='task'?'已下发定向执行任务':'已下发定向必签')})
 }
 
 function submitTaskSignoff(f){
@@ -278,6 +330,7 @@ function mySignoffPage(){
 }
 
 function signoffPage(){
+ if(view.signView==='create')return signCreatePage()
  const sigStatus=view.sigStatus||'全部',sigUrgent=view.sigUrgent||'全部',sigQ=norm(view.sigQ||'')
  const all=db.signoffs.map(s=>{
   const pg=signProgress(s),a=doc(s.kbId),isTask=s.kind==='task'

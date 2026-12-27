@@ -5140,7 +5140,7 @@ async function run() {
       // 6) openSignCreateModal 规则圈人
       const signDoc = live().find(signSource);
       openSignCreateModal(signDoc?.id || '');
-      const sgOk = !!document.querySelector('.modal #sgReachPreview') && !!document.querySelector('.modal [name="sgChannel"]') && !!document.querySelector('.modal [name="sgStoreType"]');
+      const sgOk = !!document.querySelector('#sgReachPreview') && !!document.querySelector('form[data-f="createSignoff"] [name="sgChannel"]') && !!document.querySelector('form[data-f="createSignoff"] [name="sgStoreType"]');
       closeModal();
 
       // 7) learnerControl & newRemModal 搜索过滤
@@ -6961,7 +6961,7 @@ async function run() {
         kpsLen: (db.kps || []).length,
         peopleLen: people.length,
         hasRealBadge: document.body.innerText.includes('真实计算'),
-        hasDemoBadge: document.body.innerText.includes('演示槽位'),
+        hasDemoBadge: document.body.innerText.includes('外部业务参考（示例）'),
         hasCorrelationTip: document.body.innerText.includes('非唯一因果归因'),
         modalCount: document.querySelectorAll('.modal').length
       };
@@ -6970,7 +6970,7 @@ async function run() {
     assert(JSON.stringify(contracts.tabTexts) === JSON.stringify(['按省份', '按门店', '按人员', '项目效果走势']), `stat-tab-bar 4 Tab 契约被破坏: ${JSON.stringify(contracts.tabTexts)}`);
     assert(contracts.schemaVersion === 8, `schemaVersion 必须为 8，当前 ${contracts.schemaVersion}`);
     assert(contracts.storesLen === 7 && contracts.kpsLen === 32 && contracts.peopleLen === 12, '受保护种子数量被改变');
-    assert(contracts.hasRealBadge && contracts.hasDemoBadge && contracts.hasCorrelationTip, 'ROI 页缺少真实计算/演示槽位诚信标注');
+    assert(contracts.hasRealBadge && contracts.hasDemoBadge && contracts.hasCorrelationTip, 'ROI 页缺少真实计算/外部业务参考（示例）诚信标注');
     assert(contracts.modalCount === 0, 'ROI 页不应出现弹窗 .modal');
     assert(!await page.evaluate(() => document.body.innerText.includes('NaN') || document.body.innerText.includes('%%')), 'ROI 页不应出现 NaN 或 %%');
 
@@ -7002,7 +7002,7 @@ async function run() {
       switchActor('hq');
       nav('stats', { statSub: 'roi', roiTab: 'slots' });
       const beforeLen = db.roiSlots.length;
-      const saved = saveRoiSlot({ projId: 'PRJ-01', topic: '自动化验收专题', store: '上海静安体验店', metric: '验收客诉单量', unit: '单', dir: 'down', beforeVal: 20, afterVal: 10, period: '训前 vs 训后', sourceNote: '演示槽位·单测' });
+      const saved = saveRoiSlot({ projId: 'PRJ-01', topic: '自动化验收专题', store: '上海静安体验店', metric: '验收客诉单量', unit: '单', dir: 'down', beforeVal: 20, afterVal: 10, period: '训前 vs 训后', sourceNote: '外部业务参考（示例）·单测' });
       const afterLen = db.roiSlots.length;
       const added = db.roiSlots.find(x => x.metric === '验收客诉单量');
       const d = roiDeltaInfo(added);
@@ -7016,12 +7016,12 @@ async function run() {
       exportRoiCsv();
       downloadItem25Csv = origDownload;
       if (added) deleteRoiSlot(added.id);
-      return { saved, beforeLen, afterLen, deltaLabel: d.label, regBlockedGuard, regBlockedDirect, csvOk: capturedCsv.includes('口径类型') && capturedCsv.includes('演示槽位') && capturedCsv.includes('真实计算') };
+      return { saved, beforeLen, afterLen, deltaLabel: d.label, regBlockedGuard, regBlockedDirect, csvOk: capturedCsv.includes('口径类型') && capturedCsv.includes('外部业务参考（示例）') && capturedCsv.includes('真实计算') };
     });
     assert(roiCrud.saved && roiCrud.afterLen === roiCrud.beforeLen + 1, 'HQ 新增 ROI 槽位失败');
     assert(roiCrud.deltaLabel.includes('-50%'), `ROI 变化率计算错误: ${roiCrud.deltaLabel}`);
     assert(roiCrud.regBlockedGuard && roiCrud.regBlockedDirect, 'regional 写 ROI 槽位必须双拦截');
-    assert(roiCrud.csvOk, '导出 ROI CSV 必须包含口径类型=演示槽位/真实计算');
+    assert(roiCrud.csvOk, '导出 ROI CSV 必须包含口径类型=外部业务参考（示例）/真实计算');
 
     // 4. 讲师与资源与冲突检测 + 预算汇总 + 状态告警 + 取消归零
     const planRes = await page.evaluate(() => {
@@ -7710,7 +7710,7 @@ async function run() {
       // 发起定向必签弹窗底部按钮可见
       nav('signoff');
       openSignCreateModal();
-      const sb = document.querySelector('.sg-create-foot button[type="submit"]');
+      const sb = document.querySelector('.sg-create-aside-acts button[type="submit"]');
       const sbRect = sb ? sb.getBoundingClientRect() : null;
       const footerVisible = !!sbRect && sbRect.bottom <= window.innerHeight + 2 && sbRect.top >= 0;
       closeModal();
@@ -7956,7 +7956,7 @@ async function run() {
       view.corpusEvKey = ''; view.corpusDisputeKey = '';
       nav('learn');
       const txt0 = document.querySelector('main')?.innerText || '';
-      const hasLegend = txt0.includes('AI 语料测评演示槽位');
+      const hasLegend = txt0.includes('外部语料分析（示例）');
       const hasQuadTags = txt0.includes('知行断层') && txt0.includes('基础薄弱');
       handle('toggleCorpusEv', '0|KP-P02');
       const evTxt = document.querySelector('.corpus-ev-box')?.innerText || '';
@@ -8796,6 +8796,373 @@ async function run() {
     await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
     await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); }).catch(() => {});
     fail('CONSISTENCY-SELF', 'Item 36 员工端 selfMode 独立能力明细页与全站一致性收口', e.message);
+  }
+
+  // WAVE-A: compare 多级选车 + 版型价格真值源 + 改名级联 + 补训 KP 岗位联动 + 删除版型确认 + 非门店/大区诚实兜底 + 排期影响提示与 beforeunload
+  try {
+    const waErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { switchActor('hq'); nav('home'); });
+
+    // 1. compare 多级选车面板（搜索/阵营/动力/车系→版型/替换列/加车/4列上限/防重复/IME守卫/390px零溢出）
+    const cmpRes = await page.evaluate(() => {
+      const allowed = activeCompareVariantIndices();
+      nav('compare', { cmpCols: [allowed[0], allowed[1]], diff: true });
+      const origCols = [...comparisonCols()];
+      // 打开替换第 1 列
+      document.querySelector('[data-a="cmpPickerOpen"][data-v="replace:0"]')?.click();
+      const openReplace = !!document.querySelector('#cmpPickerPanel') && document.querySelector('#cmpPickerPanel').innerText.includes('替换第 1 列');
+      const hasSeriesLeft = document.querySelectorAll('.cmp-picker-series').length >= 2;
+      const hasItemsRight = document.querySelectorAll('.cmp-picker-item').length >= 1;
+      // 切到包含第 2 列的车系，确认防重复 disabled 生效
+      const col1Model = variants[origCols[1]]?.[0];
+      if (col1Model) {
+        document.querySelector(`.cmp-picker-series[data-v="own:${col1Model}"]`)?.click();
+      }
+      const inColDisabled = document.querySelectorAll('.cmp-picker-item.is-disabled').length >= 1;
+      // 阵营筛选：竞品参考
+      document.querySelector('[data-a="cmpPickerCamp"][data-v="comp"]')?.click();
+      const compCount = document.querySelectorAll('.cmp-picker-item').length;
+      // 切回全部并搜索
+      document.querySelector('[data-a="cmpPickerCamp"][data-v="all"]')?.click();
+      const inp = document.getElementById('cmpPickerSearch');
+      // IME composing 守卫：isComposing=true 不应触发 view.cmpPicker.q 变更
+      const beforeIme = view.cmpPicker.q;
+      inp.value = 'YU7_IME';
+      inp.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      const evComp = new Event('input', { bubbles: true });
+      Object.defineProperty(evComp, 'isComposing', { value: true });
+      inp.dispatchEvent(evComp);
+      const imeBlocked = view.cmpPicker.q === beforeIme;
+      // 正常搜索
+      inp.value = 'YU7';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      const searchHit = [...document.querySelectorAll('.cmp-picker-item')].some(el => el.innerText.includes('YU7'));
+      // 关闭并测试加车到 4 列上限
+      document.querySelector('[data-a="cmpPickerClose"]')?.click();
+      const closedOk = !document.querySelector('#cmpPickerPanel');
+      const pickFirstAvail = () => {
+        const direct = document.querySelector('.cmp-picker-item:not(:disabled)');
+        if (direct) { direct.click(); return true; }
+        const nSeries = document.querySelectorAll('.cmp-picker-series').length;
+        for (let i = 0; i < nSeries; i++) {
+          const sb = document.querySelectorAll('.cmp-picker-series')[i];
+          if (sb) sb.click();
+          const btnItem = document.querySelector('.cmp-picker-item:not(:disabled)');
+          if (btnItem) { btnItem.click(); return true; }
+        }
+        return false;
+      };
+      document.querySelector('[data-a="cmpAdd"]')?.click();
+      const addOpen = !!document.querySelector('#cmpPickerPanel') && document.querySelector('#cmpPickerPanel').innerText.includes('追加对比车型');
+      pickFirstAvail();
+      const cols3 = comparisonCols().length;
+      if (cols3 < 4) {
+        document.querySelector('[data-a="cmpAdd"]')?.click();
+        pickFirstAvail();
+      }
+      const cols4 = comparisonCols().length;
+      const capNoAddBtn = !document.querySelector('[data-a="cmpAdd"]') && document.body.innerText.includes('已满 4 列上限');
+      // 恢复原始对比列
+      view.cmpCols = origCols;
+      view.cmpPicker = null;
+      return { openReplace, hasSeriesLeft, hasItemsRight, inColDisabled, compCount, imeBlocked, searchHit, closedOk, addOpen, cols3, cols4, capNoAddBtn };
+    });
+    assert(cmpRes.openReplace && cmpRes.hasSeriesLeft && cmpRes.hasItemsRight && cmpRes.inColDisabled && cmpRes.imeBlocked && cmpRes.searchHit && cmpRes.closedOk && cmpRes.addOpen && cmpRes.cols3 === 3 && cmpRes.cols4 === 4 && cmpRes.capNoAddBtn, `compare 多级选车面板异常: ${JSON.stringify(cmpRes)}`);
+
+    // 390px 展开选车面板零横向溢出
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { nav('compare'); document.querySelector('[data-a="cmpPickerOpen"][data-v="replace:0"]')?.click(); });
+    await page.waitForTimeout(80);
+    const cmpOv390 = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    assert(cmpOv390.sw <= cmpOv390.cw + 1, `compare 多级选车 390px 横向溢出: ${JSON.stringify(cmpOv390)}`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { view.cmpPicker = null; });
+
+    // 2. 版型 price 真值源 → 车系 priceRange 自动派生
+    const priceRes = await page.evaluate(() => {
+      const dummy = {
+        name: '__WAVE_A_PRICE__', status: '在售主力', priceManual: false, priceEstimate: '约 25 万级', priceRange: '',
+        trims: [
+          { trim: 'A', price: '21.59万' },
+          { trim: 'B', price: '299900' },
+          { trim: 'C', price: '39.99万', status: '已下线' }
+        ]
+      };
+      const multi = computeVehiclePriceRange(dummy);
+      dummy.trims = [{ trim: 'A', price: '21.59' }];
+      const single = computeVehiclePriceRange(dummy);
+      dummy.trims = [{ trim: 'A', price: '待公布' }];
+      const fallback = computeVehiclePriceRange(dummy);
+      dummy.priceManual = true;
+      dummy.priceRange = '23.00万 - 28.00万';
+      const manual = computeVehiclePriceRange(dummy);
+      const nanSafe = parseTrimPriceWan('待公布（参考 35 万级）') === null && parseTrimPriceWan('abc') === null;
+      // 检查新建向导与编辑主档入口
+      openVehicleWizardModal();
+      const wizHasEst = !!document.querySelector('.modal input[name="priceEstimate"]');
+      closeModal();
+      openVehBaseModal(db.vehicles[0].name);
+      const baseHasToggle = !!document.querySelector('.modal input[name="priceManual"]');
+      const baseHasEst = !!document.querySelector('.modal input[name="priceEstimate"]');
+      closeModal();
+      return { multi, single, fallback, manual, nanSafe, wizHasEst, baseHasToggle, baseHasEst };
+    });
+    assert(priceRes.multi === '21.59万 - 29.99万' && priceRes.single === '21.59万' && priceRes.fallback === '约 25 万级' && priceRes.manual === '23.00万 - 28.00万' && priceRes.nanSafe && priceRes.wizHasEst && priceRes.baseHasToggle && priceRes.baseHasEst, `版型价格自动派生异常: ${JSON.stringify(priceRes)}`);
+
+    // 3. P0 cascadeVehicleName 同步 6 处引用且无孤儿旧名
+    const renRes = await page.evaluate(() => {
+      const oldN = '__WA_OLD__', newN = '__WA_NEW__';
+      const docSnap = { id: 999801, title: '测试改名文档', m: oldN, cars: [oldN, 'YU7'], v: '1.0', status: '有效', answer: 'x', positions: ['零售顾问'] };
+      const kpSnap = { id: 'KP-WA1', name: '测试改名KP', cars: [oldN], positions: ['零售顾问'] };
+      const compSnap = { id: 'CMP-WA1', brand: '测试', name: '竞品W', targetVehicles: [oldN], pairLinks: { [oldN]: { prosUs: ['a'] } }, status: 'draft' };
+      const vehSnap = { name: '__WA_CHILD__', status: '预热草稿', replaceOld: oldN, trims: [{ trim: '标配' }] };
+      db.docs.push(docSnap);
+      db.kps.push(kpSnap);
+      db.competitors = db.competitors || [];
+      db.competitors.push(compSnap);
+      db.vehicles.push(vehSnap);
+      const prevCmpBar = view.cmpBar;
+      const prevCtxM = ctx.m;
+      const prevModelId = view.modelId;
+      view.cmpBar = [{ model: oldN, trim: '标配' }];
+      ctx.m = oldN;
+      view.modelId = oldN;
+      cascadeVehicleName(oldN, newN);
+      const ok = docSnap.m === newN && docSnap.cars.includes(newN) && !docSnap.cars.includes(oldN)
+        && kpSnap.cars.includes(newN) && !kpSnap.cars.includes(oldN)
+        && compSnap.targetVehicles.includes(newN) && !compSnap.targetVehicles.includes(oldN)
+        && !!compSnap.pairLinks[newN] && !Object.prototype.hasOwnProperty.call(compSnap.pairLinks, oldN)
+        && vehSnap.replaceOld === newN
+        && view.cmpBar[0].model === newN
+        && ctx.m === newN && view.modelId === newN;
+      // 清理
+      db.docs = db.docs.filter(d => d.id !== 999801);
+      db.kps = db.kps.filter(k => k.id !== 'KP-WA1');
+      db.competitors = db.competitors.filter(c => c.id !== 'CMP-WA1');
+      db.vehicles = db.vehicles.filter(v => v.name !== '__WA_CHILD__');
+      view.cmpBar = prevCmpBar;
+      ctx.m = prevCtxM;
+      view.modelId = prevModelId;
+      return { ok };
+    });
+    assert(renRes.ok, 'cascadeVehicleName 未完整同步 6 处引用');
+
+    // 4. P0 指派补训 KP 下拉按学员岗位联动过滤
+    const remRes = await page.evaluate(() => {
+      newRemModal();
+      const pSel = document.querySelector('.modal [data-rem-person-sel]');
+      const kpSel = document.querySelector('.modal [data-rem-kp-sel]');
+      const hint = document.querySelector('.modal #remKpHint');
+      const opts = [...pSel.options].map(o => ({ val: o.value, pos: people[+o.value]?.[1] || '' }));
+      const salesOpt = opts.find(o => o.pos === '零售顾问');
+      const csOpt = opts.find(o => o.pos === '客服专员');
+      let salesCnt = 0, csCnt = 0, salesTxt = '', csTxt = '';
+      if (salesOpt) {
+        pSel.value = salesOpt.val;
+        pSel.dispatchEvent(new Event('change', { bubbles: true }));
+        salesCnt = kpSel.options.length;
+        salesTxt = hint?.textContent || '';
+      }
+      if (csOpt) {
+        pSel.value = csOpt.val;
+        pSel.dispatchEvent(new Event('change', { bubbles: true }));
+        csCnt = kpSel.options.length;
+        csTxt = hint?.textContent || '';
+      }
+      closeModal();
+      return { hasBoth: !!(salesOpt && csOpt), salesCnt, csCnt, salesTxt, csTxt };
+    });
+    assert(remRes.salesCnt >= 1 && remRes.salesTxt.includes('零售顾问') && (!remRes.hasBoth || remRes.csTxt.includes('客服专员')), `指派补训 KP 岗位联动异常: ${JSON.stringify(remRes)}`);
+
+    // 5. P0 删除版型页内二次确认 + 清理 cmpBar + 重新汇总价格
+    const delTrimRes = await page.evaluate(() => {
+      const vName = '__WA_TRIM_VEH__';
+      const origBar = view.cmpBar;
+      const veh = { name: vName, status: '预热草稿', priceManual: false, trims: [{ trim: '基础版', price: '20万' }, { trim: '高配版', price: '30万' }] };
+      db.vehicles.push(veh);
+      syncVehiclePriceRange(veh);
+      const beforePrice = veh.priceRange;
+      view.cmpBar = [...(view.cmpBar || []), { model: vName, trim: '高配版' }];
+      delVehTrim(vName, '高配版', false);
+      const modalOpened = !!document.querySelector('.modal [data-a="confirmDelVehTrim"]') && document.querySelector('.modal').innerText.includes('对比栏');
+      const stillThere = veh.trims.length === 2;
+      document.querySelector('.modal [data-a="confirmDelVehTrim"]')?.click();
+      const deleted = veh.trims.length === 1 && veh.trims[0].trim === '基础版';
+      const cmpBarCleaned = !(view.cmpBar || []).some(it => it.model === vName && it.trim === '高配版');
+      const afterPrice = veh.priceRange;
+      // 清理
+      db.vehicles = db.vehicles.filter(v => v.name !== vName);
+      view.cmpBar = origBar;
+      syncVehicleRegistries();
+      return { beforePrice, modalOpened, stillThere, deleted, cmpBarCleaned, afterPrice };
+    });
+    assert(delTrimRes.beforePrice === '20万 - 30万' && delTrimRes.modalOpened && delTrimRes.stillThere && delTrimRes.deleted && delTrimRes.cmpBarCleaned && delTrimRes.afterPrice === '20万', `删除版型二次确认/清理异常: ${JSON.stringify(delTrimRes)}`);
+
+    // 6. P1 regionOfStore 诚实返回「未分配大区」+ 必签命中含非门店岗位人数
+    const p1Res = await page.evaluate(() => {
+      const rUnknown = regionOfStore('不存在的测试店XYZ');
+      const rNoStore = regionOfStore('无固定门店');
+      const rVirtual = regionOfStore('全国客服虚拟中心');
+      openSignCreateModal();
+      const form = document.querySelector('form[data-f="createSignoff"]');
+      // 全选岗位以触发包含无固定门店人员
+      form.querySelectorAll('input[name^="sp_"]').forEach(chk => { chk.checked = true; });
+      const prev = signoffReachPreview(form);
+      const firstChk = form.querySelector('input[name^="sp_"]');
+      firstChk?.dispatchEvent(new Event('change', { bubbles: true }));
+      const previewTxt = document.querySelector('#sgReachPreview')?.innerText || '';
+      closeModal();
+      return { rUnknown, rNoStore, rVirtual, noStoreCount: prev.noStoreCount, previewTxt };
+    });
+    assert(p1Res.rUnknown === '未分配大区' && p1Res.rNoStore === '未分配大区' && p1Res.rVirtual === '未分配大区' && p1Res.previewTxt.includes('实时预计命中') && (p1Res.noStoreCount === 0 || p1Res.previewTxt.includes('非门店岗位')), `regionOfStore 或必签非门店提示异常: ${JSON.stringify(p1Res)}`);
+
+    // 7. P2 讲师暂停/资源停用 toast 提示受影响排期数 + beforeunload 条件
+    const p2Res = await page.evaluate(() => {
+      const origLecs = structuredClone(db.lecturers || []);
+      const origRes = structuredClone(db.resources || []);
+      const origSch = structuredClone(db.trainingSchedules || []);
+      db.lecturers.push({ id: 'LEC-WA1', name: '测试讲师W', region: '华东', status: '可排期' });
+      db.resources.push({ id: 'RES-WA1', name: '测试教室W', kind: 'classroom', region: '华东', store: '上海静安体验店', status: '可用' });
+      db.trainingSchedules.push({ id: 'SCH-WA1', title: '在途排期W', region: '华东', startDate: '2026-12-28', endDate: '2026-12-29', lecturerId: 'LEC-WA1', resourceIds: ['RES-WA1'], status: '计划中' });
+      toggleLecturerStatus('LEC-WA1');
+      const lecToast = document.querySelector('#toast, .toast')?.textContent || '';
+      saveResource({ id: 'RES-WA1', name: '测试教室W', kind: 'classroom', region: '华东', store: '上海静安体验店', status: '停用' });
+      const resToast = document.querySelector('#toast, .toast')?.textContent || '';
+      // 还原
+      db.lecturers = origLecs;
+      db.resources = origRes;
+      db.trainingSchedules = origSch;
+      // beforeunload 脏态判断
+      const origDirty = dirty;
+      dirty = true;
+      const evDirty = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(evDirty);
+      dirty = origDirty;
+      return { lecToast, resToast, dirtyPrevented: evDirty.defaultPrevented };
+    });
+    assert(p2Res.lecToast.includes('影响 1 场在途排期') && p2Res.resToast.includes('影响 1 场在途排期') && p2Res.dirtyPrevented, `讲师/资源排期提示或 beforeunload 异常: ${JSON.stringify(p2Res)}`);
+
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); });
+    assert(errors.length === waErrBase, `WAVE-A 期间出现报错: ${errors.slice(waErrBase).join(' | ')}`);
+    pass('WAVE-A', 'Item 37 Wave A 全 7 项端到端验证通过（多级选车/价格派生/改名级联/KP岗位联动/版型删前确认/大区与非门店诚实口径/排期影响与beforeunload）');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('WAVE-A', 'Item 37 Wave A 全 7 项端到端验证', e.message);
+  }
+
+  // WAVE-BC: Item 38 独立整页编辑（情景演练/定向必签）+ 长下拉与勾选墙过滤 + 全站去工程黑话
+  try {
+    const wbcErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 1. 情景演练独立整页（原 newDrillModal 入口跳转、AI 生成草稿、KB 筛选、← 返回、390px 零溢出）
+    const drillPageRes = await page.evaluate(() => {
+      switchActor('hq');
+      nav('kp', { kpId: 'KP-P01', kpTab: 'drill', kpView: '' });
+      newDrillModal('KP-P01');
+      const isPage = view.p === 'kp' && view.kpView === 'drillEdit' && !document.querySelector('.modal');
+      const hasGrid = !!document.querySelector('.drill-editor-grid');
+      const hasKbFilter = !!document.querySelector('[data-k="kbSelectFilter"]');
+      const hasBackBtn = !!document.querySelector('[data-a="drillEditorBack"]');
+      handle('aiGenDrillScript', 'KP-P01');
+      const filledTitle = document.querySelector('#drillEditorForm input[name="title"]')?.value || '';
+      const kbSel = document.querySelector('#drillEditorForm select[name="kb"]');
+      const totalKbOpts = kbSel ? kbSel.options.length : 0;
+      const kbInp = document.querySelector('#drillEditorForm [data-k="kbSelectFilter"]');
+      if (kbInp) { kbInp.value = 'KB-101'; kbInp.dispatchEvent(new Event('input', { bubbles: true })); }
+      const visKbOpts = kbSel ? [...kbSel.options].filter(o => !o.hidden).length : 0;
+      if (kbInp) { kbInp.value = ''; kbInp.dispatchEvent(new Event('input', { bubbles: true })); }
+      return { isPage, hasGrid, hasKbFilter, hasBackBtn, filledTitle, totalKbOpts, visKbOpts };
+    });
+    assert(drillPageRes.isPage && drillPageRes.hasGrid && drillPageRes.hasKbFilter && drillPageRes.hasBackBtn, `情景演练独立整页结构异常: ${JSON.stringify(drillPageRes)}`);
+    assert(!!drillPageRes.filledTitle && drillPageRes.visKbOpts > 0 && drillPageRes.visKbOpts <= drillPageRes.totalKbOpts, `情景演练 AI 草稿或 KB 过滤异常: ${JSON.stringify(drillPageRes)}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const drill390 = await page.evaluate(() => ({ docW: document.documentElement.scrollWidth, winW: window.innerWidth }));
+    assert(drill390.docW <= drill390.winW + 1, `情景演练独立整页 390px 横向溢出: ${drill390.docW} > ${drill390.winW}`);
+    await page.click('[data-a="drillEditorBack"]');
+    const drillBackOk = await page.evaluate(() => view.p === 'kp' && view.kpView !== 'drillEdit');
+    assert(drillBackOk, '情景演练独立整页点击返回未回到原知识点视图');
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 2. 定向必签创建独立整页（零嵌套滚动 sg-create-scroll、实时命中预览、← 返回必签管理、390px 零溢出）
+    const signPageRes = await page.evaluate(() => {
+      switchActor('hq');
+      nav('signoff');
+      openSignCreateModal();
+      const isPage = view.p === 'signoff' && view.signView === 'create' && !document.querySelector('.modal');
+      const hasNestedScroll = !!document.querySelector('.sg-create-scroll');
+      const hasAside = !!document.querySelector('.sg-create-aside #sgReachPreview');
+      const hasBackBtn = !!document.querySelector('[data-a="signCreateBack"]');
+      const reachTxt = document.querySelector('#sgReachPreview')?.innerText || '';
+      return { isPage, hasNestedScroll, hasAside, hasBackBtn, reachTxt };
+    });
+    assert(signPageRes.isPage && !signPageRes.hasNestedScroll && signPageRes.hasAside && signPageRes.hasBackBtn && signPageRes.reachTxt.includes('实时预计命中'), `定向必签独立整页异常: ${JSON.stringify(signPageRes)}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const sign390 = await page.evaluate(() => ({ docW: document.documentElement.scrollWidth, winW: window.innerWidth }));
+    assert(sign390.docW <= sign390.winW + 1, `定向必签独立整页 390px 横向溢出: ${sign390.docW} > ${sign390.winW}`);
+    await page.click('[data-a="signCreateBack"]');
+    const signBackOk = await page.evaluate(() => view.p === 'signoff' && view.signView !== 'create');
+    assert(signBackOk, '定向必签独立整页点击返回未回到必签管理');
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 3. audit-quickfix 复用级联车型选择器 + roi_plan 资源/KP 过滤 + corpus_diag 员工/KP 过滤
+    const pickerRes = await page.evaluate(() => {
+      switchActor('hq');
+      // roi_plan 排期表单资源搜索过滤
+      nav('projects', { sub: 'resources', resTab: 'plan' });
+      handle('planNewSchedule', '');
+      const schResFilter = !!document.querySelector('#planScheduleForm [data-k="roiCheckFilter"]');
+      const schStoreFilter = !!document.querySelector('#planScheduleForm [data-k="roiOptFilter"][data-target="store"]');
+      // roi_plan 讲师表单 KP 搜索过滤
+      nav('projects', { sub: 'resources', resTab: 'lecturers' });
+      handle('lecNew', '');
+      const lecKpFilter = !!document.querySelector('form[data-f="saveLecturer"] [data-k="roiCheckFilter"]');
+      const kpFilterInp = document.querySelector('form[data-f="saveLecturer"] [data-k="roiCheckFilter"]');
+      if (kpFilterInp) { kpFilterInp.value = 'KP-P01'; kpFilterInp.dispatchEvent(new Event('input', { bubbles: true })); }
+      const visKpChk = [...document.querySelectorAll('form[data-f="saveLecturer"] .roi-check-item')].filter(el => !el.hidden).length;
+      if (kpFilterInp) { kpFilterInp.value = ''; kpFilterInp.dispatchEvent(new Event('input', { bubbles: true })); }
+      // corpus_diag 员工/KP 搜索过滤
+      nav('stats', { statSub: 'person', corpusIngestOpen: true });
+      const corpusFilters = document.querySelectorAll('.corpus-ingest-form [data-k="corpusOptFilter"]').length;
+      // audit-quickfix 级联车型选择器
+      const pendDoc = db.review.find(d => d.status === '待审核');
+      let hasAqCas = true;
+      if (pendDoc) {
+        audit(pendDoc.id);
+        hasAqCas = !!document.querySelector('.modal .audit-quickfix [data-cas-id="aqCars"]');
+        closeModal();
+      }
+      return { schResFilter, schStoreFilter, lecKpFilter, visKpChk, corpusFilters, hasAqCas };
+    });
+    assert(pickerRes.schResFilter && pickerRes.schStoreFilter && pickerRes.lecKpFilter && pickerRes.visKpChk > 0 && pickerRes.corpusFilters >= 2 && pickerRes.hasAqCas, `Wave B 搜索/级联组件异常: ${JSON.stringify(pickerRes)}`);
+
+    // 4. Wave C 全站业务可见 UI 扫描：零 '演示槽位'、零 'excluded'、零 '解析并导入 JSON' / '查看结构化 JSON'
+    const jargonRes = await page.evaluate(() => {
+      const checks = [];
+      const scan = (label) => {
+        const txt = document.body.innerText || '';
+        const bad = ['演示槽位', '解析并导入 JSON', '查看结构化 JSON', '复制 JSON', '同构外部 JSON'].filter(w => txt.includes(w));
+        if (bad.length) checks.push({ label, bad });
+      };
+      nav('stats', { statSub: 'roi', roiTab: 'topic' }); scan('roi-topic');
+      nav('stats', { statSub: 'roi', roiTab: 'slots' }); scan('roi-slots');
+      nav('stats', { statSub: 'person', corpusIngestOpen: true }); scan('stats-corpus');
+      const corpusTxt = document.querySelector('.corpus-ingest-panel')?.innerText || '';
+      if (corpusTxt.includes('excluded')) checks.push({ label: 'corpus-ingest', bad: ['excluded'] });
+      nav('detail', { id: 101 }); scan('doc-detail');
+      return checks;
+    });
+    assert(jargonRes.length === 0, `Wave C 仍残留工程黑话: ${JSON.stringify(jargonRes)}`);
+
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); });
+    assert(errors.length === wbcErrBase, `WAVE-BC 期间出现报错: ${errors.slice(wbcErrBase).join(' | ')}`);
+    pass('WAVE-BC', 'Item 38 Wave B+C 全量验证通过（情景演练/定向必签独立整页+390px零溢出+搜索/级联收口+全站去工程黑话）');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('WAVE-BC', 'Item 38 Wave B+C 全量验证', e.message);
   }
 
   // I18: 零控制台报错

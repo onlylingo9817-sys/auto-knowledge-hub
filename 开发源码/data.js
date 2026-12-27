@@ -2243,18 +2243,18 @@ function competitorFreshness(c){
 }
 /* ---------- Item 25：训战 ROI 外部指标演示槽位 + 讲师库 / 资源池 / 年度排期与预算 ---------- */
 const DEFAULT_ROI_SLOTS=[
- {id:'ROI-01',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:28,afterVal:19,controlDelta:'对照组 +2%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
- {id:'ROI-02',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.8,afterVal:16.9,controlDelta:'对照组 +0.6pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
- {id:'ROI-03',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:34,afterVal:25,controlDelta:'对照组 +1%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
- {id:'ROI-04',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:11.6,afterVal:14.8,controlDelta:'对照组 +0.4pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
- {id:'ROI-05',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付异议客诉单量',unit:'单',dir:'down',beforeVal:18,afterVal:11,controlDelta:'对照组 -3%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接交付工单/PDI 质检系统',isDemoSlot:true,updatedAt:'2026-12-21'},
- {id:'ROI-06',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付周期满意度',unit:'分',dir:'up',beforeVal:4.3,afterVal:4.8,controlDelta:'对照组 +0.05分',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 VOC 满意度回访系统',isDemoSlot:true,updatedAt:'2026-12-21'},
- {id:'ROI-07',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'上海静安体验店',region:'华东',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:9,afterVal:3,controlDelta:'对照组 0%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'},
- {id:'ROI-08',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.1,afterVal:15.6,controlDelta:'对照组 +0.5pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-22'},
- {id:'ROI-09',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:78.5,afterVal:91.2,controlDelta:'对照组 +1.8pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
- {id:'ROI-10',projId:'PRJ-06',topic:'OTA 与座舱排查',store:'上海浦东服务中心',region:'华东',metric:'座舱咨询客诉单量',unit:'单',dir:'down',beforeVal:22,afterVal:16,controlDelta:'对照组 +4%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接售后工单系统',isDemoSlot:true,updatedAt:'2026-12-21'},
- {id:'ROI-11',projId:'PRJ-11',topic:'竞品对比破冰',store:'上海静安体验店',region:'华东',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:82.0,afterVal:93.4,controlDelta:'对照组 +1.2pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
- {id:'ROI-12',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'北京朝阳合生汇店',region:'华北',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:12,afterVal:6,controlDelta:'对照组 -1%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'}
+ {id:'ROI-01',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:28,afterVal:19,controlDelta:'对照组 +2%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-02',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.8,afterVal:16.9,controlDelta:'对照组 +0.6pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-03',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:34,afterVal:25,controlDelta:'对照组 +1%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-04',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:11.6,afterVal:14.8,controlDelta:'对照组 +0.4pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-05',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付异议客诉单量',unit:'单',dir:'down',beforeVal:18,afterVal:11,controlDelta:'对照组 -3%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接交付工单/PDI 质检系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-06',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付周期满意度',unit:'分',dir:'up',beforeVal:4.3,afterVal:4.8,controlDelta:'对照组 +0.05分',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 VOC 满意度回访系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-07',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'上海静安体验店',region:'华东',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:9,afterVal:3,controlDelta:'对照组 0%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'},
+ {id:'ROI-08',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.1,afterVal:15.6,controlDelta:'对照组 +0.5pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-09',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:78.5,afterVal:91.2,controlDelta:'对照组 +1.8pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-10',projId:'PRJ-06',topic:'OTA 与座舱排查',store:'上海浦东服务中心',region:'华东',metric:'座舱咨询客诉单量',unit:'单',dir:'down',beforeVal:22,afterVal:16,controlDelta:'对照组 +4%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接售后工单系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-11',projId:'PRJ-11',topic:'竞品对比破冰',store:'上海静安体验店',region:'华东',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:82.0,afterVal:93.4,controlDelta:'对照组 +1.2pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-12',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'北京朝阳合生汇店',region:'华北',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:12,afterVal:6,controlDelta:'对照组 -1%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'}
 ]
 const DEFAULT_LECTURERS=[
  {id:'LEC-01',name:'林知行',level:'总部金牌认证',region:'华东',store:'上海静安体验店',kps:['KP-P01','KP-P02','KP-S01'],courses:['新一代 SU7 场景化讲车','冬季续航异议攻防'],rating:4.9,sessions:42,status:'可排期',bio:'总部首批金牌讲车与竞品攻防认证讲师，擅长实车拆解与双人陪练。'},
@@ -2755,7 +2755,7 @@ function save(){
   })
  }catch{local=false;return false}
 }
-window.addEventListener('beforeunload',e=>{if(pendingSave){e.preventDefault();e.returnValue=true}})
+window.addEventListener('beforeunload',e=>{if(pendingSave||(typeof dirty!=='undefined'&&dirty)||(typeof pfDraft!=='undefined'&&pfDraft?._dirty)){e.preventDefault();e.returnValue=true}})
 /* 旧工作区安全兼容：schemaVersion 8 早期存档 / v7 迁移可能没有种子浏览台账（viewLogs 缺失或被兜底为 []），
    会导致内容管理「阅读覆盖」把所有种子文档误判为 0/N 零浏览。仅对仍包含种子文档（101/102）且未做过兼容标记的工作区，
    按 person|docId|day 去重补齐缺失种子留痕；一次补齐后写入 viewLogsSeeded 标记，后续真实阅读与清零不再被覆盖。 */

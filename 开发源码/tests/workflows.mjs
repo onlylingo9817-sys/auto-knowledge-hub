@@ -120,8 +120,8 @@ for(const [key,state] of [['ok','已通过'],['wait','候补']]){
 check('R03 · 变更必签依据时，未编辑的默认摘要应随之更新', async (p,click) => {
   await p.evaluate(() => nav('signoff'))
   await click('openSignCreate')
-  await p.selectOption('.modal [name=kbId]','102')
-  assert.ok(await p.evaluate(() => $('.modal [name=summary]').value === doc(102).answer))
+  await p.selectOption('form[data-f=createSignoff] [name=kbId]','102')
+  assert.ok(await p.evaluate(() => $('form[data-f=createSignoff] [name=summary]').value === doc(102).answer))
 })
 
 check('R03 · 技术稿发布后不能把技术摘要预填到无关的其他知识上', async (p,click) => {
@@ -552,10 +552,10 @@ check('R01 / R03 · 取消离开保留未保存输入，取消切换来源保留
  await p.fill('#editor [name=answer]','未保存的流程结论')
  await p.evaluate(()=>switchActor('support'))
  assert.deepEqual(await p.evaluate(()=>[whoAmI(),getDraft().answer]),['hq','未保存的流程结论'])
- await p.evaluate(()=>openSignCreateModal(101))
- await p.fill('.modal [name=summary]','手写内容')
- await p.selectOption('.modal [name=kbId]','102')
- assert.deepEqual(await p.evaluate(()=>[$('.modal [name=kbId]').value,$('.modal [name=summary]').value]),['101','手写内容'])
+ await p.evaluate(()=>{dirty=false;openSignCreateModal(101)})
+ await p.fill('form[data-f=createSignoff] [name=summary]','手写内容')
+ await p.selectOption('form[data-f=createSignoff] [name=kbId]','102')
+ assert.deepEqual(await p.evaluate(()=>[$('form[data-f=createSignoff] [name=kbId]').value,$('form[data-f=createSignoff] [name=summary]').value]),['101','手写内容'])
 })
 
 check('R05 · KB-102 换版，已完成单保留当时步骤，在途单要求重新核验',async p=>{

@@ -505,7 +505,7 @@ function article(){
  <div class="column">
  ${section('适用条件与来源',`<dl>${[['知识编号','KB-'+a.id],['知识类型',tpl.name],['应用场景',scenesLabelText(a)],['权威度',authorityMeta(a).label],...(projRefs.length?[['消费去向','学堂项目：'+projRefs.map(p=>p.id+' '+p.name).join('、')]]:[]),['归属目录',folderName(a.folder)],['适用车型',(a.cars||[a.m]).join(' / ')],['可见与适用岗位',posSummary(a)],['生效时间',a.start||'立即生效'],['失效时间',a.end||'长期有效'],['权威依据',a.importInfo?(a.importInfo.kind==='feishu'?'飞书文档 · '+a.importInfo.name:a.importInfo.name):(a.ref||'—')]].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${citeLinks(a.id)}${canEdit(a)?row(btn('versions','版本记录','history','outline',a.id),isExpiring(a)?btn('renew30','续期 30 天','calendar-clock','light',a.id):'',isHQ()&&!isRestricted(a)&&!a.internalOnly&&authorityOf(a)!=='experience'&&!release(a)?btn('publicEdit','制作对外卡片','plus','outline',a.id):''):''}`)}
  ${section(`同目录知识 (${sameFolderDocs.length+1})`,sameFolderDocs.slice(0,5).map(x=>btn('doc',esc(x.title)+ic('chevron-right',16),'','lineitem',x.id)).join('')||'<p class="muted">该目录下暂无其他条目</p>',sub?btn('openFolderInLib','查看本目录全部 →','','link blueText',sub.id):'')}
- ${section('相似问与检索词',`<div class="row spacing">${(a.tags||'').split(/\s+/).filter(Boolean).map(x=>tag(x)).join('')}</div>${isHQ()&&!isRestricted(a)?btn('json','查看结构化 JSON','scan-text','link blueText',a.id):''}`)}
+ ${section('相似问与检索词',`<div class="row spacing">${(a.tags||'').split(/\s+/).filter(Boolean).map(x=>tag(x)).join('')}</div>${isHQ()&&!isRestricted(a)?btn('json','查看结构化数据','scan-text','link blueText',a.id):''}`)}
  </div></div>`
 }
 
@@ -517,5 +517,5 @@ function chat(){
 function toEnd(){const t=$('#thread');if(t)t.scrollTop=t.scrollHeight}
 function jsonView(a){
  const str=JSON.stringify({knowledge_id:'KB-'+a.id,version:a.v,granularity:a.granularity||'standard',folder:folderName(a.folder),status:'published',title:a.title,type:a.type,applicability:{cars:a.cars||[a.m],positions:a.positions||[],customer_type:a.customerType||'通用',market:a.area,effective_from:a.date,expires_on:a.end||null},kps:a.kps||[],redline:a.redline||null,region_notes:a.regionNotes||{},role_notes:a.roleNotes||{},aliases:(a.tags||'').split(/\s+/).filter(Boolean),visibility:scopeOf(a),internal_only:!!a.internalOnly,external_card:!!release(a),source:a.ref,owner:a.owner},null,2)
- openModal('结构化知识 · KB-'+a.id,`<pre>${esc(str)}</pre>${btn('copy','复制 JSON','copy','primary',str)}`,true)
+ openModal('结构化知识 · KB-'+a.id,`<pre>${esc(str)}</pre>${btn('copy','复制结构化数据','copy','primary',str)}`,true)
 }

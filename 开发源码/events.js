@@ -476,6 +476,26 @@ function handle(act,v){
  case 'vehAddTrim':return openAddTrimModal(v)
  case 'vehDupTrim':{const [mn,tn]=v.split('|');return dupVehTrim(mn,tn)}
  case 'vehDelTrim':{const [mn,tn]=v.split('|');return delVehTrim(mn,tn)}
+ case 'confirmDelVehTrim':{const [mn,tn]=v.split('|');return delVehTrim(mn,tn,true)}
+ case 'vehPriceAuto':{
+  const {target:veh,isDraft}=vehWorkObj(v)
+  if(veh){
+   veh.priceManual=false
+   const autoVal=syncVehiclePriceRange(veh)
+   if(!isDraft)syncVehicleRegistries()
+   const form=document.querySelector('form[data-f="saveVehicleBase"]')
+   if(form){
+    const chk=form.querySelector('input[name="priceManual"]')
+    const rng=form.querySelector('input[name="priceRange"]')
+    if(chk)chk.checked=false
+    if(rng)rng.value=autoVal==='待定价'?'':autoVal
+    const badge=form.querySelector('.veh-price-box .veh-flag-badge')
+    if(badge){badge.className='veh-flag-badge is-auto';badge.textContent='版型自动汇总'}
+   }
+   toast(`已切换回版型自动汇总：${autoVal}`)
+  }
+  return
+ }
  case 'vehExcelPaste':return openExcelPasteModal(v)
  case 'vehAddCustomRow':return openAddCustomSpecRowModal(v)
  case 'vehConfirmFlag':{const [mn,fk]=v.split('|');return confirmVehReviewFlag(mn,fk)}
@@ -483,9 +503,42 @@ function handle(act,v){
  case 'vehFixedDrawer':{const [mn,kind,iid]=v.split('|');return openVehFixedDrawer(mn,kind,iid||'')}
  case 'vehFixedAiFetch':return fetchVehFixedAi()
  case 'vehToggleRlItem':view['vehRlExp_'+v]=!view['vehRlExp_'+v];break
- case 'cmpPreset':{const p=CMP_PRESETS.find(x=>x.id===v);if(p){const cols=resolvePresetCols(p);if(cols.length>=2){view.cmpCols=cols;delete view.l;delete view.r}};break}
- case 'cmpAdd':{const cols=comparisonCols();if(cols.length>=4)return toast('最多同屏对比 4 款车型');const next=activeCompareVariantIndices().find(i=>!cols.includes(i));if(next===undefined)return toast('当前无更多可添加的自家版型');view.cmpCols=[...cols,next];break}
- case 'cmpRemove':{const cols=comparisonCols();if(cols.length<=2)return;cols.splice(+v,1);view.cmpCols=cols;break}
+ case 'cmpPreset':{const p=CMP_PRESETS.find(x=>x.id===v);if(p){const cols=resolvePresetCols(p);if(cols.length>=2){view.cmpCols=cols;delete view.l;delete view.r;view.cmpPicker=null}};break}
+ case 'cmpAdd':{const cols=comparisonCols();if(cols.length>=4)return toast('最多同屏对比 4 款车型');view.cmpPicker={open:true,mode:'add',colPos:-1,q:'',camp:'all',pt:'all',series:''};render(true);setTimeout(()=>{const inp=document.getElementById('cmpPickerSearch');if(inp)inp.focus()},0);return}
+ case 'cmpPickerOpen':{
+  const [m,posStr]=String(v||'').split(':')
+  const mode=m==='add'?'add':'replace'
+  const colPos=mode==='add'?-1:(+posStr||0)
+  const cur=view.cmpPicker
+  if(cur?.open&&cur.mode===mode&&cur.colPos===colPos){view.cmpPicker=null;break}
+  if(mode==='add'&&comparisonCols().length>=4)return toast('最多同屏对比 4 款车型')
+  view.cmpPicker={open:true,mode,colPos,q:'',camp:'all',pt:'all',series:''}
+  render(true);setTimeout(()=>{const inp=document.getElementById('cmpPickerSearch');if(inp)inp.focus()},0);return
+ }
+ case 'cmpPickerClose':view.cmpPicker=null;break
+ case 'cmpPickerCamp':if(view.cmpPicker){view.cmpPicker.camp=v||'all';view.cmpPicker.series=''};break
+ case 'cmpPickerPt':if(view.cmpPicker){view.cmpPicker.pt=v||'all';view.cmpPicker.series=''};break
+ case 'cmpPickerSeries':if(view.cmpPicker){view.cmpPicker.series=v||''};break
+ case 'cmpPickerClearQ':if(view.cmpPicker){view.cmpPicker.q='';render(true);setTimeout(()=>{const inp=document.getElementById('cmpPickerSearch');if(inp)inp.focus()},0);return};break
+ case 'cmpPickerSelect':{
+  const pk=view.cmpPicker
+  if(!pk)return
+  const cols=[...comparisonCols()]
+  const parsed=String(v).startsWith('cmp:')?String(v):+v
+  if(pk.mode==='add'){
+   if(cols.length>=4)return toast('最多同屏对比 4 款车型')
+   if(cols.some(x=>String(x)===String(parsed)))return toast('该车型已在对比栏中')
+   cols.push(parsed)
+  }else{
+   const pos=Math.max(0,Math.min(cols.length-1,pk.colPos||0))
+   if(cols.some((x,i)=>i!==pos&&String(x)===String(parsed)))return toast('该车型已在其他列对比中')
+   cols[pos]=parsed
+  }
+  view.cmpCols=cols
+  view.cmpPicker=null
+  break
+ }
+ case 'cmpRemove':{const cols=comparisonCols();if(cols.length<=2)return;cols.splice(+v,1);view.cmpCols=cols;view.cmpPicker=null;break}
  case 'scrollCmpSec':{const el=document.getElementById(v);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});return}
  case 'homeTab':homeTab=id;break
  case 'switchHot':hotPage=1-hotPage;break
@@ -1193,6 +1246,11 @@ function handle(act,v){
   return openDiagModal(kp,{miniCount:2,kbId:a.id,stayOnPage:true,source:'doc_quiz',title:'随堂快测 · '+a.title.slice(0,18)})
  }
  case 'openSignCreate':return openSignCreateModal(v)
+ case 'signCreateBack':return nav('signoff',{signView:''},true)
+ case 'drillEditorBack':{
+  const ret=view.drillEditor?.returnTo
+  return nav(ret?.p||'kp',{kpTab:ret?.kpTab||'drill',kpView:ret?.kpView||'',kpId:ret?.kpId||view.kpId,drillEditor:null},true)
+ }
  case 'signToProject':{const s=db.signoffs.find(x=>x.id==v);return newProjModal({name:'【未签速通训】'+s.title,positions:s.positions,kps:doc(s.kbId)?.kps||['KP-P01'],goalName:'必签与核心口径达标率'})}
  case 'hubSub':view.sub=v;break
  case 'newTopicModal':return newTopicModal()
@@ -2201,12 +2259,35 @@ document.addEventListener('input',e=>{
   const inp=document.querySelector(`[data-k="${k}"]`);if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
+ if(e.target.dataset.k==='cmpPickerQ'){
+  if(e.isComposing)return
+  if(!view.cmpPicker)return
+  const pos=e.target.selectionStart
+  view.cmpPicker.q=e.target.value
+  view.cmpPicker.series=''
+  render(true)
+  const inp=document.getElementById('cmpPickerSearch')
+  if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
  if(e.target.dataset.k==='remPersonQ'){
-  const q=norm(e.target.value),sel=e.target.closest('form')?.querySelector('[data-rem-person-sel]')
+  const form=e.target.closest('form')
+  const q=norm(e.target.value),sel=form?.querySelector('[data-rem-person-sel]')
   if(sel){
    let firstVis=null
    ;[...sel.options].forEach(opt=>{const hit=!q||norm(opt.textContent).includes(q);opt.hidden=!hit;if(hit&&firstVis==null)firstVis=opt})
-   if(sel.selectedOptions[0]?.hidden&&firstVis)sel.value=firstVis.value
+   if(sel.selectedOptions[0]?.hidden&&firstVis){
+    sel.value=firstVis.value
+    if(typeof remKpOptionsForPerson==='function'){
+     const kpSel=form.querySelector('[data-rem-kp-sel]')
+     const hint=form.querySelector('#remKpHint')
+     const btnEl=form.querySelector('[data-rem-submit]')
+     const info=remKpOptionsForPerson(sel.value)
+     if(kpSel)kpSel.innerHTML=info.optionsHtml
+     if(hint)hint.innerHTML=info.hintHtml
+     if(btnEl)btnEl.disabled=info.count===0
+    }
+   }
   }
   return
  }
@@ -2236,9 +2317,37 @@ document.addEventListener('input',e=>{
   if(form&&bar){const r=pushScopeReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店（直营/授权按下方规则生效）`}
   return
  }
+ if(e.target.dataset.k==='kbSelectFilter'||e.target.dataset.k==='roiOptFilter'||e.target.dataset.k==='corpusOptFilter'){
+  if(e.isComposing)return
+  const q=norm(e.target.value)
+  const sel=e.target.dataset.target?e.target.closest('form')?.querySelector(`select[name="${e.target.dataset.target}"]`):e.target.nextElementSibling
+  if(sel&&sel.tagName==='SELECT'){
+   let firstVis=null
+   ;[...sel.options].forEach(opt=>{
+    const hay=norm((opt.dataset.q||'')+' '+opt.textContent)
+    const hit=!q||hay.includes(q)||opt.value===''
+    opt.hidden=!hit
+    if(hit&&firstVis==null)firstVis=opt
+   })
+   if(sel.selectedOptions[0]?.hidden&&firstVis)sel.value=firstVis.value
+  }
+  return
+ }
+ if(e.target.dataset.k==='roiCheckFilter'){
+  if(e.isComposing)return
+  const q=norm(e.target.value)
+  const grid=e.target.parentElement?.querySelector('.roi-check-grid')
+  if(grid){
+   grid.querySelectorAll('.roi-check-item').forEach(lb=>{
+    const hay=norm((lb.dataset.q||'')+' '+lb.textContent)
+    lb.hidden=!!q&&!hay.includes(q)
+   })
+  }
+  return
+ }
  if(e.target.dataset.k==='sgRule'&&typeof signoffReachPreview==='function'){
   const form=e.target.closest('form'),bar=$('#sgReachPreview')
-  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
+  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=typeof fmtSignoffReachText==='function'?fmtSignoffReachText(r):`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
   return
  }
  if(e.target.dataset.k==='rosterRule'){
@@ -2465,9 +2574,22 @@ document.addEventListener('change',e=>{
   if(form&&bar){const r=pushScopeReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店（直营/授权按下方规则生效）`}
   return
  }
+ if(k==='remPersonChange'){
+  const form=el.closest('form')
+  if(form&&typeof remKpOptionsForPerson==='function'){
+   const kpSel=form.querySelector('[data-rem-kp-sel]')
+   const hint=form.querySelector('#remKpHint')
+   const btnEl=form.querySelector('[data-rem-submit]')
+   const info=remKpOptionsForPerson(el.value)
+   if(kpSel)kpSel.innerHTML=info.optionsHtml
+   if(hint)hint.innerHTML=info.hintHtml
+   if(btnEl)btnEl.disabled=info.count===0
+  }
+  return
+ }
  if(k==='sgRule'&&typeof signoffReachPreview==='function'){
   const form=el.closest('form'),bar=$('#sgReachPreview')
-  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
+  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=typeof fmtSignoffReachText==='function'?fmtSignoffReachText(r):`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
   return
  }
  if(k==='rosterRule'){
@@ -2865,6 +2987,14 @@ document.addEventListener('compositionstart',e=>{
 })
 document.addEventListener('compositionend',e=>{
  const k=e.target?.dataset?.k||''
+ if(k==='cmpPickerQ'&&view.cmpPicker){
+  const pos=e.target.selectionStart
+  view.cmpPicker.q=e.target.value
+  view.cmpPicker.series=''
+  render(true)
+  const inp=document.getElementById('cmpPickerSearch');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
  if(e.target?.id==='lkSearch'&&linkerState){
   window.__imeComposing.lkSearch=false
   const pos=e.target.selectionStart

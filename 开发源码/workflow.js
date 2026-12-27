@@ -869,6 +869,6 @@ function reviewActions(a){
  return parts.join('')
 }
 function reviewedSource(id){
- const option=$('.modal select[name=kb]')?.selectedOptions[0],a=doc(id)
+ const option=($('.modal select[name=kb]')||$('#drillEditorForm select[name=kb]')||$('select[name=kb]'))?.selectedOptions[0],a=doc(id)
  return valid(a)&&canReviewOrEdit(a)&&option?.value===String(id)&&option.dataset.version===a.v
 }

@@ -616,15 +616,15 @@ function importExternalCorpusJson(raw){
  let payload=raw
  if(typeof raw==='string'){
   try{payload=JSON.parse(raw)}catch(err){
-   const res={ok:false,imported:0,skipped:0,unmatched:0,details:['JSON 解析失败，请检查括号与逗号格式']}
+   const res={ok:false,imported:0,skipped:0,unmatched:0,details:['数据格式解析失败，请检查括号与逗号格式']}
    view.corpusImportResult=res
-   toast('JSON 解析失败')
+   toast('数据格式解析失败')
    render(true)
    return res
   }
  }
  if(!payload||typeof payload!=='object'){
-  const res={ok:false,imported:0,skipped:0,unmatched:0,details:['导入内容必须为 JSON 对象或数组']}
+  const res={ok:false,imported:0,skipped:0,unmatched:0,details:['导入内容必须为有效的结构化对象或数组']}
   view.corpusImportResult=res
   toast('导入内容格式无效')
   render(true)
@@ -638,7 +638,7 @@ function importExternalCorpusJson(raw){
  else if(Array.isArray(payload))storeList=[{shortName:'',orgId:null,advisors:payload}]
  else if(hasSingleData)storeList=[{shortName:payload.store||'',orgId:payload.orgId??null,advisors:[payload]}]
  else{
-  const res={ok:false,imported:0,skipped:0,unmatched:0,details:['无效的导入结构：请提供包含 stores / advisors 数组或有效记录字段的 JSON']}
+  const res={ok:false,imported:0,skipped:0,unmatched:0,details:['无效的导入结构：请提供包含门店或顾问记录数组的外部导出数据']}
   view.corpusImportResult=res
   toast('导入结构无效，请检查字段')
   render(true)
@@ -667,7 +667,7 @@ function importExternalCorpusJson(raw){
    const isInactive=adv.edp&&adv.edp.posStatus&&adv.edp.posStatus!=='有效'
    if(isExcluded||isNonFrontline||isInactive){
     skipped++
-    details.push(`跳过：${aName||aMid||'未知'}（${isExcluded?'excluded 排除':isNonFrontline?'非一线岗位':'岗位状态非有效'}）`)
+    details.push(`跳过：${aName||aMid||'未知'}（${isExcluded?'非一线/离职已跳过':isNonFrontline?'非一线岗位':'岗位状态非有效'}）`)
     return
    }
    let pIdx=-1
@@ -705,7 +705,7 @@ function importExternalCorpusJson(raw){
     period:String(st.periodV2||adv.period||'近 30 天抽检').trim(),
     corpusWindow:String(adv.corpusWindow||st.periodV2||'近 9 天语料窗（示例）').trim(),
     perfWindow:String(adv.perfWindow||st.period90||'近 90 天业绩窗（示例）').trim(),
-    sourceNote:'外部语料分析（示例）· 同构 JSON 字段映射导入',
+    sourceNote:'外部语料分析（示例）· 批量导入',
     isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:today()
    }
    if(adv.validCount!=null)rec.validCount=Math.max(0,Math.round(Number(adv.validCount)||0))
@@ -737,7 +737,7 @@ function fillSampleCorpusJson(){
  view.corpusJsonDraft=JSON.stringify(SAMPLE_EXTERNAL_V8_JSON,null,2)
  view.corpusIngestOpen=true
  render(true)
- toast('已填入脱敏样例 JSON，点击「解析并导入 JSON」即可体验字段映射')
+ toast('已填入脱敏样例数据，点击「解析并导入数据」即可体验批量导入')
 }
 
 function learnCorpusKpCardExtra(personIdx,kpId){
@@ -797,14 +797,14 @@ function statsCorpusIngestPanelHtml(){
   <div class="between wrap" style="gap:8px;margin-bottom:10px">
    <div>
     <h3 style="margin:0;font-size:15px">导入语料结果 <span class="corpus-slot-chip">外部语料分析（示例）</span></h3>
-    <small class="muted">支持单条录入或同构外部 JSON 批量导入（优先按门店 orgId / 门店名 + mid / 姓名匹配；无门店岗位仅按 mid / 姓名匹配，自动跳过 excluded 与非一线人员）。</small>
+    <small class="muted">支持单条录入或外部评估数据（批量导入）（优先按门店编号 / 门店名 + 工号 / 姓名匹配；无门店岗位仅按工号 / 姓名匹配，自动跳过非一线与离职人员）。</small>
    </div>
    <button type="button" class="outline slim" data-a="toggleCorpusIngest">收起</button>
   </div>
   <form class="corpus-ingest-form" data-f="saveCorpusSignalIngest">
    <div class="corpus-ingest-grid">
-    <label>员工 *<select name="personIdx">${staffOpts.map(({p,i})=>`<option value="${i}">${esc(p[0])} · ${esc(p[1])}（${esc(personStoreDisplay(i))}）</option>`).join('')}</select></label>
-    <label>知识点 KP *<select name="kp">${db.kps.map(k=>`<option value="${esc(k.id)}">${esc(k.id)} · ${esc(k.name)}</option>`).join('')}</select></label>
+    <label>员工 *<input type="search" class="sel-filter-inp" data-k="corpusOptFilter" placeholder="搜索姓名 / 工号 / 门店…" autocomplete="off" aria-label="筛选员工"><select name="personIdx">${staffOpts.map(({p,i})=>`<option value="${i}" data-q="${esc(norm(p[0]+' '+p[1]+' '+personStoreDisplay(i)+' '+(typeof personMid==='function'?personMid(i):'')))}">${esc(p[0])} · ${esc(p[1])}（${esc(personStoreDisplay(i))}）</option>`).join('')}</select></label>
+    <label>知识点 KP *<input type="search" class="sel-filter-inp" data-k="corpusOptFilter" placeholder="搜索 KP 编号 / 名称…" autocomplete="off" aria-label="筛选知识点"><select name="kp">${db.kps.map(k=>`<option value="${esc(k.id)}" data-q="${esc(norm(k.id+' '+k.name))}">${esc(k.id)} · ${esc(k.name)}</option>`).join('')}</select></label>
     <label>抽检通数 *<input type="number" name="sampleCount" min="1" max="999" value="12" required></label>
     <label>必说点命中率 (0-100) *<input type="number" name="mustHitRate" min="0" max="100" value="60" required></label>
     <label>红线触发次数<input type="number" name="redlineHits" min="0" max="99" value="0"></label>
@@ -819,13 +819,13 @@ function statsCorpusIngestPanelHtml(){
   <div class="divider" style="margin:14px 0"></div>
   <form class="corpus-json-form" data-f="runCorpusJsonImport">
    <div class="between wrap" style="gap:8px;margin-bottom:6px">
-    <b style="font-size:13.5px">批量导入同构外部 JSON（含字段映射与排除过滤）</b>
-    <button type="button" class="outline slim" data-a="fillSampleCorpusJson">填入脱敏样例 JSON</button>
+    <b style="font-size:13.5px">外部评估数据（批量导入）</b>
+    <button type="button" class="outline slim" data-a="fillSampleCorpusJson">填入脱敏样例数据</button>
    </div>
-   <textarea name="jsonText" rows="6" class="corpus-json-textarea" placeholder='粘贴同构 JSON，例如 {"stores":[{"shortName":"...","orgId":"...","advisors":[...]}]}'>${esc(view.corpusJsonDraft||'')}</textarea>
+   <textarea name="jsonText" rows="6" class="corpus-json-textarea" placeholder='粘贴外部系统导出数据'>${esc(view.corpusJsonDraft||'')}</textarea>
    <div class="row wrap" style="gap:8px;margin-top:8px">
-    <button type="submit" class="primary slim">解析并导入 JSON</button>
-    <small class="muted">已配置字段映射：${Object.keys(EXTERNAL_CORPUS_FIELD_MAP).slice(0,5).join(' / ')} 等 8 项</small>
+    <button type="submit" class="primary slim">解析并导入数据</button>
+    <small class="muted">已配置指标口径对照：${Object.keys(EXTERNAL_CORPUS_FIELD_MAP).slice(0,5).join(' / ')} 等 8 项</small>
    </div>
   </form>
   ${resHtml}

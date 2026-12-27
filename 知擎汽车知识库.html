@@ -1945,6 +1945,48 @@ button.ed-meta-chip:hover{border-color:#f3a273;background:#fff6ef;color:#c94d0c}
 .cmp-corner{padding:14px 16px;background:#f8fafd;border-right:1px solid #eef1f6;display:flex;flex-direction:column;justify-content:center;gap:2px}
 .cmp-col-hd{padding:12px 14px;border-right:1px solid #eef1f6;background:#fff}
 .cmp-col-hd:last-child{border-right:none}
+.cmp-col-hd.is-picking{background:#eff6ff;box-shadow:inset 0 0 0 2px #93c5fd}
+.cmp-col-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font-size:13px;font-weight:600;cursor:pointer;text-align:left;transition:border-color .15s,background .15s}
+.cmp-col-trigger:hover,.cmp-col-trigger.active{border-color:#2563eb;background:#f8fbff;color:#1d4ed8}
+.cmp-col-trigger-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.cmp-col-trigger-ico{flex:none;display:inline-flex;color:#64748b}
+.cmp-col-native-sync{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;pointer-events:none!important}
+.cmp-picker-panel{margin:10px 0 8px;border:1px solid #bfdbfe;border-radius:12px;background:#fff;box-shadow:0 10px 28px rgba(15,23,42,.08);overflow:hidden}
+.cmp-picker-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#f0f7ff;border-bottom:1px solid #dbeafe;font-size:13.5px}
+.cmp-picker-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid #eef2f7;background:#fafcff}
+.cmp-picker-search-wrap{position:relative;display:flex;align-items:center;flex:1 1 220px;min-width:180px;max-width:340px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:0 8px;gap:6px}
+.cmp-picker-search-wrap input{border:0!important;outline:0!important;box-shadow:none!important;padding:7px 2px!important;width:100%;font-size:13px;background:transparent}
+.cmp-picker-pills{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.cmp-picker-body{display:grid;grid-template-columns:220px minmax(0,1fr);max-height:320px;min-height:200px}
+.cmp-picker-left{border-right:1px solid #eef2f7;overflow-y:auto;padding:8px;background:#f8fafc;display:flex;flex-direction:column;gap:4px}
+.cmp-picker-series{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:#334155;font-size:13px;font-weight:500;cursor:pointer;text-align:left;transition:all .12s}
+.cmp-picker-series:hover{background:#eef2f7;color:#0f172a}
+.cmp-picker-series.active{background:#0f172a;color:#fff;font-weight:600}
+.cmp-series-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.cmp-series-cnt{font-size:11px;padding:1px 6px;border-radius:999px;background:rgba(100,116,139,.14);color:inherit;flex:none}
+.cmp-picker-series.active .cmp-series-cnt{background:rgba(255,255,255,.22)}
+.cmp-picker-right{overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:6px;background:#fff}
+.cmp-picker-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:9px 12px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;cursor:pointer;text-align:left;transition:border-color .12s,background .12s}
+.cmp-picker-item:hover:not(:disabled){border-color:#2563eb;background:#f8fbff}
+.cmp-picker-item.is-current{border-color:#2563eb;background:#eff6ff}
+.cmp-picker-item.is-disabled{opacity:.6;cursor:not-allowed;background:#f8fafc}
+.cmp-item-main{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.cmp-item-main b{font-size:13px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmp-item-main small{font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmp-item-meta{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.cmp-item-price{font-size:12px;font-weight:600;color:#0f172a;white-space:nowrap}
+.cmp-item-st{font-size:11px;color:#64748b;white-space:nowrap}
+.cmp-in-pill{font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:#dbeafe;color:#1d4ed8;white-space:nowrap}
+.cmp-picker-empty{padding:24px 12px;text-align:center;color:#64748b;font-size:13px}
+.veh-flag-badge.is-auto{background:#dcfce7;color:#166534;border:1px solid #bbf7d0}
+@media(max-width:640px){
+ .cmp-picker-body{grid-template-columns:1fr;max-height:none}
+ .cmp-picker-left{border-right:0;border-bottom:1px solid #eef2f7;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:6px 8px;gap:6px}
+ .cmp-picker-series{width:auto;flex:none;white-space:nowrap;padding:6px 10px;font-size:12.5px}
+ .cmp-picker-search-wrap{max-width:none;width:100%}
+ .cmp-picker-item{flex-direction:column;align-items:flex-start;gap:6px}
+ .cmp-item-meta{justify-content:flex-start}
+}
 .cmp-sec-hd{padding:9px 16px;background:#f1f5f9;font-size:13px;font-weight:700;color:#334155;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;scroll-margin-top:96px}
 .cmp-row{display:grid;border-bottom:1px solid #eef1f6;transition:background .12s}
 .cmp-row:hover{background:#f8fafd}
@@ -3110,6 +3152,29 @@ mark.ai-hl{background:#ffe599;color:#4a2f00;padding:0 3px;border-radius:3px;font
  .pp-dim-card{padding:10px}
  .pp-pk-label{width:100%;justify-content:space-between}
  .person-dim-tbl{min-width:0}
+}
+
+/* Wave B: 独立整页编辑（情景演练 + 定向必签创建）与轻量下拉过滤条 */
+.sel-filter-inp{width:100%;margin-bottom:6px;padding:7px 10px;border:1px solid #d5dce8;border-radius:8px;font-size:12.5px;background:#fafbfd;color:#1f2a3d;box-sizing:border-box}
+.sel-filter-inp:focus{outline:none;border-color:#ff6600;background:#fff;box-shadow:0 0 0 2px rgba(255,102,0,.1)}
+.drill-editor-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px;align-items:start}
+.drill-editor-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.drill-editor-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #eaecf0}
+.sg-create-page-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.sg-create-main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.sg-create-aside{position:sticky;top:76px;min-width:0}
+.sg-create-aside-acts{display:flex;flex-direction:column;gap:8px}
+.sg-create-page .checkgrid{display:flex;flex-wrap:wrap;gap:8px}
+.roi-filter-bar{margin-bottom:6px}
+@media(max-width:960px){
+ .drill-editor-grid{grid-template-columns:minmax(0,1fr)}
+ .sg-create-page-grid{grid-template-columns:minmax(0,1fr)}
+ .sg-create-aside{position:static}
+}
+@media(max-width:640px){
+ .drill-editor-actions{flex-direction:column-reverse}
+ .drill-editor-actions button{width:100%}
+ .sg-rule-grid{grid-template-columns:minmax(0,1fr)}
 }
 
 
@@ -6163,18 +6228,18 @@ function competitorFreshness(c){
 }
 /* ---------- Item 25：训战 ROI 外部指标演示槽位 + 讲师库 / 资源池 / 年度排期与预算 ---------- */
 const DEFAULT_ROI_SLOTS=[
- {id:'ROI-01',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:28,afterVal:19,controlDelta:'对照组 +2%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
- {id:'ROI-02',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.8,afterVal:16.9,controlDelta:'对照组 +0.6pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
- {id:'ROI-03',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:34,afterVal:25,controlDelta:'对照组 +1%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
- {id:'ROI-04',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:11.6,afterVal:14.8,controlDelta:'对照组 +0.4pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
- {id:'ROI-05',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付异议客诉单量',unit:'单',dir:'down',beforeVal:18,afterVal:11,controlDelta:'对照组 -3%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接交付工单/PDI 质检系统',isDemoSlot:true,updatedAt:'2026-12-21'},
- {id:'ROI-06',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付周期满意度',unit:'分',dir:'up',beforeVal:4.3,afterVal:4.8,controlDelta:'对照组 +0.05分',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 VOC 满意度回访系统',isDemoSlot:true,updatedAt:'2026-12-21'},
- {id:'ROI-07',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'上海静安体验店',region:'华东',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:9,afterVal:3,controlDelta:'对照组 0%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'},
- {id:'ROI-08',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.1,afterVal:15.6,controlDelta:'对照组 +0.5pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-22'},
- {id:'ROI-09',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:78.5,afterVal:91.2,controlDelta:'对照组 +1.8pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
- {id:'ROI-10',projId:'PRJ-06',topic:'OTA 与座舱排查',store:'上海浦东服务中心',region:'华东',metric:'座舱咨询客诉单量',unit:'单',dir:'down',beforeVal:22,afterVal:16,controlDelta:'对照组 +4%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接售后工单系统',isDemoSlot:true,updatedAt:'2026-12-21'},
- {id:'ROI-11',projId:'PRJ-11',topic:'竞品对比破冰',store:'上海静安体验店',region:'华东',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:82.0,afterVal:93.4,controlDelta:'对照组 +1.2pp',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
- {id:'ROI-12',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'北京朝阳合生汇店',region:'华北',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:12,afterVal:6,controlDelta:'对照组 -1%',period:'训前30天 vs 训后30天',sourceNote:'演示槽位 · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'}
+ {id:'ROI-01',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:28,afterVal:19,controlDelta:'对照组 +2%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-02',projId:'PRJ-01',topic:'冬季续航话术专项',store:'上海静安体验店',region:'华东',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.8,afterVal:16.9,controlDelta:'对照组 +0.6pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-03',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'续航客诉单量',unit:'单',dir:'down',beforeVal:34,afterVal:25,controlDelta:'对照组 +1%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接客诉工单/BI 系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-04',projId:'PRJ-01',topic:'冬季续航话术专项',store:'北京朝阳合生汇店',region:'华北',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:11.6,afterVal:14.8,controlDelta:'对照组 +0.4pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-20'},
+ {id:'ROI-05',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付异议客诉单量',unit:'单',dir:'down',beforeVal:18,afterVal:11,controlDelta:'对照组 -3%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接交付工单/PDI 质检系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-06',projId:'PRJ-02',topic:'交付 PDI 规范',store:'杭州滨江交付中心',region:'华东',metric:'交付周期满意度',unit:'分',dir:'up',beforeVal:4.3,afterVal:4.8,controlDelta:'对照组 +0.05分',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 VOC 满意度回访系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-07',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'上海静安体验店',region:'华东',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:9,afterVal:3,controlDelta:'对照组 0%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'},
+ {id:'ROI-08',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'试驾→锁单转化率',unit:'%',dir:'up',beforeVal:12.1,afterVal:15.6,controlDelta:'对照组 +0.5pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 DMS 试驾与锁单系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-09',projId:'PRJ-11',topic:'竞品对比破冰',store:'成都太古里体验店',region:'西南',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:78.5,afterVal:91.2,controlDelta:'对照组 +1.8pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-10',projId:'PRJ-06',topic:'OTA 与座舱排查',store:'上海浦东服务中心',region:'华东',metric:'座舱咨询客诉单量',unit:'单',dir:'down',beforeVal:22,afterVal:16,controlDelta:'对照组 +4%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接售后工单系统',isDemoSlot:true,updatedAt:'2026-12-21'},
+ {id:'ROI-11',projId:'PRJ-11',topic:'竞品对比破冰',store:'上海静安体验店',region:'华东',metric:'线索24h跟进率',unit:'%',dir:'up',beforeVal:82.0,afterVal:93.4,controlDelta:'对照组 +1.2pp',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接 CRM 线索系统',isDemoSlot:true,updatedAt:'2026-12-22'},
+ {id:'ROI-12',projId:'PRJ-03',topic:'试驾红线与合规复训',store:'北京朝阳合生汇店',region:'华北',metric:'试驾投诉与违规单量',unit:'单',dir:'down',beforeVal:12,afterVal:6,controlDelta:'对照组 -1%',period:'训前30天 vs 训后30天',sourceNote:'外部业务参考（示例） · 待对接试驾合规巡检系统',isDemoSlot:true,updatedAt:'2026-12-19'}
 ]
 const DEFAULT_LECTURERS=[
  {id:'LEC-01',name:'林知行',level:'总部金牌认证',region:'华东',store:'上海静安体验店',kps:['KP-P01','KP-P02','KP-S01'],courses:['新一代 SU7 场景化讲车','冬季续航异议攻防'],rating:4.9,sessions:42,status:'可排期',bio:'总部首批金牌讲车与竞品攻防认证讲师，擅长实车拆解与双人陪练。'},
@@ -6675,7 +6740,7 @@ function save(){
   })
  }catch{local=false;return false}
 }
-window.addEventListener('beforeunload',e=>{if(pendingSave){e.preventDefault();e.returnValue=true}})
+window.addEventListener('beforeunload',e=>{if(pendingSave||(typeof dirty!=='undefined'&&dirty)||(typeof pfDraft!=='undefined'&&pfDraft?._dirty)){e.preventDefault();e.returnValue=true}})
 /* 旧工作区安全兼容：schemaVersion 8 早期存档 / v7 迁移可能没有种子浏览台账（viewLogs 缺失或被兜底为 []），
    会导致内容管理「阅读覆盖」把所有种子文档误判为 0/N 零浏览。仅对仍包含种子文档（101/102）且未做过兼容标记的工作区，
    按 person|docId|day 去重补齐缺失种子留痕；一次补齐后写入 viewLogsSeeded 标记，后续真实阅读与清零不再被覆盖。 */
@@ -9112,7 +9177,7 @@ function article(){
  <div class="column">
  ${section('适用条件与来源',`<dl>${[['知识编号','KB-'+a.id],['知识类型',tpl.name],['应用场景',scenesLabelText(a)],['权威度',authorityMeta(a).label],...(projRefs.length?[['消费去向','学堂项目：'+projRefs.map(p=>p.id+' '+p.name).join('、')]]:[]),['归属目录',folderName(a.folder)],['适用车型',(a.cars||[a.m]).join(' / ')],['可见与适用岗位',posSummary(a)],['生效时间',a.start||'立即生效'],['失效时间',a.end||'长期有效'],['权威依据',a.importInfo?(a.importInfo.kind==='feishu'?'飞书文档 · '+a.importInfo.name:a.importInfo.name):(a.ref||'—')]].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${citeLinks(a.id)}${canEdit(a)?row(btn('versions','版本记录','history','outline',a.id),isExpiring(a)?btn('renew30','续期 30 天','calendar-clock','light',a.id):'',isHQ()&&!isRestricted(a)&&!a.internalOnly&&authorityOf(a)!=='experience'&&!release(a)?btn('publicEdit','制作对外卡片','plus','outline',a.id):''):''}`)}
  ${section(`同目录知识 (${sameFolderDocs.length+1})`,sameFolderDocs.slice(0,5).map(x=>btn('doc',esc(x.title)+ic('chevron-right',16),'','lineitem',x.id)).join('')||'<p class="muted">该目录下暂无其他条目</p>',sub?btn('openFolderInLib','查看本目录全部 →','','link blueText',sub.id):'')}
- ${section('相似问与检索词',`<div class="row spacing">${(a.tags||'').split(/\s+/).filter(Boolean).map(x=>tag(x)).join('')}</div>${isHQ()&&!isRestricted(a)?btn('json','查看结构化 JSON','scan-text','link blueText',a.id):''}`)}
+ ${section('相似问与检索词',`<div class="row spacing">${(a.tags||'').split(/\s+/).filter(Boolean).map(x=>tag(x)).join('')}</div>${isHQ()&&!isRestricted(a)?btn('json','查看结构化数据','scan-text','link blueText',a.id):''}`)}
  </div></div>`
 }
 
@@ -9124,7 +9189,7 @@ function chat(){
 function toEnd(){const t=$('#thread');if(t)t.scrollTop=t.scrollHeight}
 function jsonView(a){
  const str=JSON.stringify({knowledge_id:'KB-'+a.id,version:a.v,granularity:a.granularity||'standard',folder:folderName(a.folder),status:'published',title:a.title,type:a.type,applicability:{cars:a.cars||[a.m],positions:a.positions||[],customer_type:a.customerType||'通用',market:a.area,effective_from:a.date,expires_on:a.end||null},kps:a.kps||[],redline:a.redline||null,region_notes:a.regionNotes||{},role_notes:a.roleNotes||{},aliases:(a.tags||'').split(/\s+/).filter(Boolean),visibility:scopeOf(a),internal_only:!!a.internalOnly,external_card:!!release(a),source:a.ref,owner:a.owner},null,2)
- openModal('结构化知识 · KB-'+a.id,`<pre>${esc(str)}</pre>${btn('copy','复制 JSON','copy','primary',str)}`,true)
+ openModal('结构化知识 · KB-'+a.id,`<pre>${esc(str)}</pre>${btn('copy','复制结构化数据','copy','primary',str)}`,true)
 }
 
 const issues=[{title:'App 远程控车无响应',id:110,stopOnYes:true,qs:['车辆状态是否已经刷新？','核对选中车辆和网络提示后是否恢复？']},{title:'未收到 OTA 升级推送',id:103,stopOnYes:true,qs:['系统升级页是否显示待安装任务？','是否已确认该车暂不在本次更新范围？']},{title:'车机蓝牙没有声音',id:118,stopOnYes:false,qs:['当前手机和车机的媒体来源是否一致？','在停车状态下核对音频输出后是否恢复？']},{title:'家充订单没有更新',id:107,stopOnYes:true,qs:['家充服务页是否显示最新进度？','服务商是否已给出新的跟进时间？']}]
@@ -11195,7 +11260,7 @@ function audit(id){
    <label class="field" style="margin:0"><span>生效时间</span><input type="date" name="aqStart" value="${esc(a.start||'')}"></label>
    <label class="field" style="margin:0"><span>失效时间</span><input type="date" name="aqEnd" value="${esc(a.end||'')}"></label>
   </div>
-  <div class="field" style="margin-top:8px"><span>适用车型</span><div class="row wrap" style="gap:6px">${CAR_OPTIONS.map(c=>`<label class="chkchip"><input type="checkbox" name="aqCar" value="${esc(c)}" ${curCars.includes(c)?'checked':''}>${esc(c)}</label>`).join('')}</div></div>
+  <div class="field" style="margin-top:8px"><span>适用车型</span>${cascadePickerHtml('aqCars',CAR_TREE,curCars,'aqCar_','选择适用车型…','aqCar')}</div>
   <div class="field" style="margin-top:8px"><span>应用场景</span><div class="row wrap" style="gap:6px">${KNOWLEDGE_SCENES.map(s=>`<label class="chkchip"><input type="checkbox" name="aqScene" value="${s.id}" ${curSc.includes(s.id)?'checked':''}>${esc(s.label)}</label>`).join('')}</div></div>
  </details>`
  const diffHtml=old?`<details class="subcard spacing" open><summary><b>左右对照高亮比对（旧版 v${esc(old.v)} vs 本次提交）</b></summary>${renderSideBySideDiff(old,a)}</details>`:''
@@ -11239,7 +11304,7 @@ async function decide(id,ok){
   const ns=$('.modal [name=aqStart]')?.value??a.start,ne=$('.modal [name=aqEnd]')?.value??a.end
   if(ns!==(a.start||'')){a.start=ns;aqMods.push('生效日')}
   if(ne!==(a.end||'')){a.end=ne;aqMods.push('失效日')}
-  const ncars=[...$$('.modal input[name=aqCar]:checked')].map(x=>x.value)
+  const ncars=[...$$('.modal input[name^="aqCar_"]:checked,.modal input[name=aqCar]:checked')].map(x=>x.value)
   if(ncars.length&&JSON.stringify(ncars)!==JSON.stringify(a.cars||[])){a.cars=ncars;a.m=ncars.includes('全车系')?'通用':ncars[0];aqMods.push('车型')}
   const nsc=[...$$('.modal input[name=aqScene]:checked')].map(x=>x.value)
   if(nsc.length&&JSON.stringify(nsc)!==JSON.stringify(scenesOf(a))){a.scenes=nsc;aqMods.push('应用场景')}
@@ -11671,8 +11736,62 @@ function ensureVehicles(){
  return (typeof db!=='undefined'&&db?.vehicles)?db.vehicles:DEFAULT_VEHICLES
 }
 
+function fmtPriceWan(num){
+ if(!Number.isFinite(num)||num<=0)return ''
+ const rounded=Math.round(num*100)/100
+ return (Number.isInteger(rounded)?String(rounded):rounded.toFixed(2).replace(/0$/,''))+'万'
+}
+function parseTrimPriceWan(raw){
+ const s=String(raw??'').trim()
+ if(!s||/待公布|待定|未知|面议|^[-—]+$/.test(s))return null
+ const cleaned=s.replace(/[¥￥,\s]/g,'')
+ const mWan=cleaned.match(/^(\d+(?:\.\d+)?)万/)
+ if(mWan){const n=parseFloat(mWan[1]);return Number.isFinite(n)&&n>0?n:null}
+ if(/^\d+(?:\.\d+)?$/.test(cleaned)){
+  const n=parseFloat(cleaned)
+  if(!Number.isFinite(n)||n<=0)return null
+  return n>=1000?Math.round((n/10000)*100)/100:n
+ }
+ return null
+}
+function isTrimOffline(t){
+ if(!t)return true
+ const st=String(t.status||'').trim()
+ return !!t.offline||st==='已下线'||st==='offline'||st==='停售下线'
+}
+function computeVehiclePriceRange(veh,opts={}){
+ if(!veh)return '待定价'
+ const forceAuto=!!opts.forceAuto
+ if(!forceAuto&&veh.priceManual===true){
+  return String(veh.priceRange||veh.priceEstimate||'待定价').trim()||'待定价'
+ }
+ const activeTrims=(Array.isArray(veh.trims)?veh.trims:[]).filter(t=>!isTrimOffline(t))
+ const nums=[...new Set(activeTrims.map(t=>parseTrimPriceWan(t.price)).filter(n=>n!=null))].sort((a,b)=>a-b)
+ if(nums.length>=2)return `${fmtPriceWan(nums[0])} - ${fmtPriceWan(nums[nums.length-1])}`
+ if(nums.length===1)return fmtPriceWan(nums[0])
+ return String(veh.priceEstimate||veh.priceRange||'待定价').trim()||'待定价'
+}
+function syncVehiclePriceRange(veh){
+ if(!veh)return '待定价'
+ const derived=computeVehiclePriceRange(veh,{forceAuto:true})
+ veh._derivedPriceRange=derived
+ if(!veh.priceManual){
+  const activeTrims=(Array.isArray(veh.trims)?veh.trims:[]).filter(t=>!isTrimOffline(t))
+  const hasNumeric=activeTrims.some(t=>parseTrimPriceWan(t.price)!=null)
+  if(hasNumeric){
+   veh.priceRange=derived
+   if(veh.fieldOverrides?.priceRange&&!veh.fieldOverrides.priceRange.locked){
+    veh.fieldOverrides.priceRange.masterVal=derived
+   }
+  }else if(veh.priceEstimate&&!veh.priceRange){
+   veh.priceRange=veh.priceEstimate
+  }
+ }
+ return computeVehiclePriceRange(veh)
+}
 function syncVehicleRegistries(){
  const list=(typeof db!=='undefined'&&Array.isArray(db.vehicles)&&db.vehicles.length)?db.vehicles:DEFAULT_VEHICLES
+ list.forEach(v=>syncVehiclePriceRange(v))
  if(typeof models!=='undefined'){
   models.length=0
   list.forEach(v=>models.push(v.name))
@@ -12208,6 +12327,7 @@ function openVehicleWizardModal(){
     ${field('② 知识库初始上线状态 *',`<select name="status"><option value="预热草稿" selected>未上线（筹备中 · 仅运营可见）</option><option value="在售主力">已上线（一线立即可见）</option></select>`)}
     ${field('换代联动（选填）',`<select name="replaceOld"><option value="">全新车系（不替代老款）</option>${activeOldOpts}</select>`)}
    </div>
+   ${field('预售价区间（可选，版型定价前占位）',input('priceEstimate',curSpu?.priceRange||'','例：21.59万 - 29.99万（版型录入价格后将自动汇总）'))}
    <div class="modal-group" style="margin-top:10px">
     ${field('③ 可选：从同系老款一键继承运营层（仅继承话术/红线/维保，不覆盖中台参数）',`<select name="inheritFrom"><option value="">暂不继承，稍后手动补充</option>${activeOldOpts}</select>`)}
     <div class="row wrap" style="gap:12px;margin-top:6px;font-size:12.5px">
@@ -12239,8 +12359,9 @@ function saveNewVehicle(f){
  const status=f.status||'预热草稿'
  const batch=today().slice(0,7).replace('-',' 年 ')+' 月'
 
+ const priceEst=(f.priceEstimate||'').trim()
  const newVeh={
-  name,spuCode:spu.spuCode,catalogStatus:spu.catalogStatus||'预售',priceRange:spu.priceRange||'',
+  name,spuCode:spu.spuCode,catalogStatus:spu.catalogStatus||'预售',priceRange:spu.priceRange||priceEst||'',priceEstimate:priceEst,priceManual:false,
   syncedAt:spu.syncedAt||today()+' '+new Date().toTimeString().slice(0,5),fromCommodityCenter:true,
   status,powertrain:ptVal,templateId:tplObj.id,templateVersion:tplObj.version||1,
   bodyType:spu.bodyType||'纯电 SUV',gen:spu.gen||'2027 款（第一代）',batch,docId:0,draftDocId:0,
@@ -12456,6 +12577,26 @@ function openVehBaseModal(modelName){
   </div>
   ${field('一句话定位（运营层）',input('tagline',v.tagline,'例：新一代主销纯电轿车，全系 CLTC 续航与智能配置全面升级'))}
   ${field('适用人群（运营层）',input('targetUsers',v.targetUsers,'例：追求长续航、高颜值操控的年轻家庭与通勤用户'))}
+  ${(()=>{
+   const autoPreview=computeVehiclePriceRange(v,{forceAuto:true})
+   const hasNumeric=(v.trims||[]).some(t=>!isTrimOffline(t)&&parseTrimPriceWan(t.price)!=null)
+   const isMan=!!v.priceManual
+   return `<div class="subcard veh-price-box" style="background:#f8fafc;margin-top:10px;padding:10px 12px">
+    <div class="between wrap" style="gap:6px;margin-bottom:6px">
+     <b style="font-size:12.5px">车系参考价口径 ${isMan?'<span class="veh-flag-badge is-inh">预估/手动区间</span>':'<span class="veh-flag-badge is-auto">版型自动汇总</span>'}</b>
+     ${isMan?`<button type="button" class="link blueText" style="font-size:12px" data-a="vehPriceAuto" data-v="${esc(modelName)}">切换回版型自动汇总</button>`:''}
+    </div>
+    <small class="muted" style="display:block;margin-bottom:6px">${hasNumeric?`当前在售版型自动汇总：<b>${esc(autoPreview)}</b>`:`暂无已定价在售版型，自动回退：<b>${esc(autoPreview)}</b>`}</small>
+    <label class="row" style="gap:6px;font-size:12.5px;margin-bottom:6px;cursor:pointer">
+     <input type="checkbox" name="priceManual" value="1" ${isMan?'checked':''} style="width:auto">
+     <span>手动覆盖车系参考价 / 填写预售价区间</span>
+    </label>
+    <div class="twocol">
+     ${field('手动覆盖/预售价区间',input('priceRange',v.priceRange||'','例：21.59万 - 29.99万'))}
+     ${field('占位预售价（版型未定价时回退）',input('priceEstimate',v.priceEstimate||'','例：约 25 万级'))}
+    </div>
+   </div>`
+  })()}
   <div class="between wrap" style="margin-top:14px;padding-top:12px;border-top:1px solid #eef1f6">
    <div class="row wrap" style="gap:6px">${v.status==='预热草稿'?btn('setVehStatus','转为在售主力','circle-check','outline slim',modelName+'|在售主力')+btn('setVehStatus','转历史保有','archive','outline slim',modelName+'|历史保有'):v.status==='已下线'?btn('setVehStatus','重新上线','rotate-ccw','primary slim',modelName+'|在售主力'):v.status!=='历史保有'?btn('setVehStatus','转历史保有','archive','outline slim',modelName+'|历史保有')+btn('vehOfflineModal','下线隐藏','eye-off','danger slim',modelName):btn('setVehStatus','恢复在售主力','rotate-ccw','outline slim',modelName+'|在售主力')+btn('vehOfflineModal','下线隐藏','eye-off','danger slim',modelName)}</div>
    <div class="row" style="gap:8px"><button type="button" class="outline" data-a="close">取消</button><button class="primary" type="submit">${isDraft?'写入草稿':'保存'}</button></div>
@@ -12580,6 +12721,46 @@ function deleteVehicle(modelName,opts={}){
  return true
 }
 
+function cascadeVehicleName(oldName,newName){
+ if(!oldName||!newName||oldName===newName)return
+ // 1. db.docs 中的 m / cars
+ ;(db.docs||[]).forEach(a=>{
+  if(Array.isArray(a.cars)&&a.cars.includes(oldName)){
+   a.cars=[...new Set(a.cars.map(x=>x===oldName?newName:x))]
+  }
+  if(a.m===oldName)a.m=newName
+ })
+ // 2. db.kps 中的 cars
+ ;(db.kps||[]).forEach(k=>{
+  if(Array.isArray(k.cars)&&k.cars.includes(oldName)){
+   k.cars=[...new Set(k.cars.map(x=>x===oldName?newName:x))]
+  }
+ })
+ // 3. allCompetitors() 的 targetVehicles 与 pairLinks key
+ allCompetitors().forEach(c=>{
+  if(Array.isArray(c.targetVehicles)&&c.targetVehicles.includes(oldName)){
+   c.targetVehicles=[...new Set(c.targetVehicles.map(x=>x===oldName?newName:x))]
+  }
+  if(c.pairLinks&&typeof c.pairLinks==='object'&&Object.prototype.hasOwnProperty.call(c.pairLinks,oldName)){
+   if(!Object.prototype.hasOwnProperty.call(c.pairLinks,newName)){
+    c.pairLinks[newName]=c.pairLinks[oldName]
+   }
+   delete c.pairLinks[oldName]
+  }
+ })
+ // 4. db.vehicles[].replaceOld
+ ;(db.vehicles||[]).forEach(v=>{
+  if(v.replaceOld===oldName)v.replaceOld=newName
+ })
+ // 5. view.cmpBar 中的 model
+ if(Array.isArray(view.cmpBar)){
+  view.cmpBar.forEach(it=>{if(it&&it.model===oldName)it.model=newName})
+ }
+ // 6. 当前上下文 ctx.m / view.modelId
+ if(typeof ctx!=='undefined'&&ctx.m===oldName)ctx.m=newName
+ if(view.modelId===oldName)view.modelId=newName
+}
+
 function saveVehicleBase(f){
  const {veh,target:v,isDraft}=vehWorkObj(f.origName)
  if(!v)return
@@ -12595,7 +12776,17 @@ function saveVehicleBase(f){
  v.bodyType=(f.bodyType||'').trim()||v.bodyType
  v.tagline=(f.tagline||'').trim()
  v.targetUsers=(f.targetUsers||'').trim()
+ v.priceEstimate=(f.priceEstimate??v.priceEstimate??'').trim()
+ v.priceManual=!!f.priceManual
+ if(v.priceManual){
+  v.priceRange=(f.priceRange||'').trim()||v.priceEstimate||v.priceRange||''
+ }else{
+  syncVehiclePriceRange(v)
+ }
  if(!isDraft){
+  if(nextName&&nextName!==oldName){
+   cascadeVehicleName(oldName,nextName)
+  }
   syncVehicleRegistries()
   if(view.modelId===oldName)view.modelId=nextName
  }
@@ -13275,7 +13466,7 @@ function updateVehSpecCell(carName,trimName,key,val,isState=false){
   else setTrimColVal(tObj,key,val)
   if(veh.reviewFlags)delete veh.reviewFlags['trim:'+trimName]
  }
- if(!isDraft)syncVehicleRegistries()
+ if(!isDraft){syncVehiclePriceRange(veh);syncVehicleRegistries()}
  save();render(true)
 }
 
@@ -13292,11 +13483,13 @@ function openAddTrimModal(carName){
  const cols=typeof trimColumnsOf==='function'?trimColumnsOf(veh):DEFAULT_VEHICLE_TEMPLATES[0].trimColumns
  const nameCol=cols[0]||{key:'name',label:'版型名',ph:'例：Pro 长续航版'}
  const restCols=cols.slice(1)
+ const hasPriceCol=restCols.some(c=>c.key==='price')
  openModal(`新增版型列 · ${carName}`,`<form data-f="addVehTrim">
   <input type="hidden" name="carName" value="${esc(carName)}">
   ${field(`${nameCol.label} *`,input('trim','',nameCol.ph||'例：Pro 长续航版'))}
   <div class="twocol">
    ${restCols.map(c=>field(c.label+(c.required?' *':''),input('col_'+c.key,'',c.ph||''))).join('')}
+   ${!hasPriceCol?field('官方指导价（可选，如 21.59万）',input('price','','例：21.59万')):''}
   </div>
   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button class="primary" type="submit">保存</button></div>
  </form>`)
@@ -13315,8 +13508,10 @@ function addVehTrim(f){
   const val=f['col_'+c.key]??f[c.key]??''
   if(val)setTrimColVal(obj,c.key,val)
  })
+ if(!obj.price&&f.price)obj.price=String(f.price).trim()
  if(!obj.cltc&&f.cltc)obj.cltc=f.cltc
  veh.trims.push(obj)
+ syncVehiclePriceRange(veh)
  if(!isDraft)syncVehicleRegistries()
  save();closeModal();render(true);toast(`已新增版型「${trim}」${isDraft?'（草稿）':''}`)
 }
@@ -13329,17 +13524,36 @@ function dupVehTrim(carName,trimName){
  const copy=structuredClone(src)
  copy.trim=src.trim+' 副本'
  veh.trims.push(copy)
+ syncVehiclePriceRange(veh)
  if(!isDraft)syncVehicleRegistries()
  save();render(true);toast(`已复制版型「${copy.trim}」${isDraft?'（草稿）':''}`)
 }
 
-function delVehTrim(carName,trimName){
+function delVehTrim(carName,trimName,confirmed=false){
  const {target:veh,isDraft}=vehWorkObj(carName)
  if(!veh)return
  if((veh.trims||[]).length<=1)return toast('至少保留 1 个版型')
+ if(!confirmed){
+  const inCmp=(Array.isArray(view.cmpBar)?view.cmpBar:[]).some(it=>it&&it.model===carName&&it.trim===trimName)
+  return openModal(`确认删除版型 · ${trimName}`,`
+   <div style="padding:4px 0">
+    <p style="margin:0 0 8px">确定要删除「<b>${esc(carName)}</b>」的版型「<b>${esc(trimName)}</b>」吗？${isDraft?'（仅影响当前草稿）':''}</p>
+    ${inCmp?`<div class="warn" style="margin:8px 0"><b>对比栏清理提示：</b>该版型当前在对比栏中，删除后将自动从对比栏移除。</div>`:''}
+    <p class="muted" style="margin:6px 0 0;font-size:12.5px">删除后将自动重新汇总车系参考价区间。</p>
+    <div class="modal-foot" style="margin-top:14px">
+     <button type="button" class="outline" data-a="close">取消</button>
+     <button type="button" class="danger" data-a="confirmDelVehTrim" data-v="${esc(carName+'|'+trimName)}">${ic('trash-2',14)}确认删除</button>
+    </div>
+   </div>
+  `)
+ }
  veh.trims=veh.trims.filter(t=>t.trim!==trimName)
+ if(Array.isArray(view.cmpBar)){
+  view.cmpBar=view.cmpBar.filter(it=>!(it&&it.model===carName&&it.trim===trimName))
+ }
+ syncVehiclePriceRange(veh)
  if(!isDraft)syncVehicleRegistries()
- save();render(true);toast(`已删除版型「${trimName}」${isDraft?'（草稿）':''}`)
+ save();closeModal();render(true);toast(`已删除版型「${trimName}」${isDraft?'（草稿）':''}`)
 }
 
 function openAddCustomSpecRowModal(carName){
@@ -13386,6 +13600,7 @@ function applyExcelPaste(f){
  if(!added.length)return toast('未解析出有效版型行')
  veh.trims=added
  view.vehMasterUnlocked=true
+ syncVehiclePriceRange(veh)
  if(!isDraft)syncVehicleRegistries()
  save();closeModal();render(true);toast(`已按模板列解析并导入 ${added.length} 个版型${isDraft?'至草稿':''}`)
 }
@@ -14227,6 +14442,7 @@ function variantSpec(idx){
  return {
   pt,ptLabel,
   status:vehKbStatusMeta(p).short,gen:p.gen||v[3],body:v[2],batch:v[3],
+  priceRange:computeVehiclePriceRange(p),trimPrice:raw.price||'',
   cltc:rangePrimary,rangePrimary,pureCltc:available(v)?pureCltc:'待复核',combCltc,fuelCons,engineSpec,tankVolume,
   cond:available(v)?v[5]:'待复核',
   drive,battery,chassis,optImpact,adas,
@@ -14309,6 +14525,104 @@ function comparisonCols(){
  const second=allowed.find(i=>i!==l)??l
  return [l,second]
 }
+const CMP_PT_LABEL={bev:'纯电 BEV',erev:'增程 EREV',ice:'燃油 ICE'}
+function cmpPickerItems(allowedIdx,onlineComps){
+ const own=allowedIdx.map(vi=>{
+  const v=variants[vi]
+  if(!v)return null
+  const veh=VEHICLE_PROFILES[v[0]]||{}
+  const pt=typeof powertrainMeta==='function'?powertrainMeta(veh.powertrain).id:(isIceVeh(veh)?'ice':isErevVeh(veh)?'erev':'bev')
+  const raw=v[7]||{}
+  const price=String(raw.price||'').trim()||computeVehiclePriceRange(veh)
+  const st=vehKbStatusMeta(veh).short||'在售'
+  return {val:vi,valKey:String(vi),camp:'own',campLabel:'自家',seriesKey:'own:'+v[0],seriesLabel:'自家 · '+v[0],title:v[1],sub:v[2]||'',pt,ptLabel:CMP_PT_LABEL[pt]||'纯电 BEV',price,status:st,search:`${v[0]} ${v[1]} ${v[2]||''} ${CMP_PT_LABEL[pt]||''} ${price} 自家`.toLowerCase()}
+ }).filter(Boolean)
+ const comps=onlineComps.map(c=>{
+  const pt=typeof powertrainMeta==='function'?powertrainMeta(c.powerType||'bev').id:'bev'
+  const brand=String(c.brand||'竞品').trim()
+  const price=c.priceRange||'以官网为准'
+  return {val:'cmp:'+c.id,valKey:'cmp:'+c.id,camp:'comp',campLabel:'竞品参考',seriesKey:'comp:'+brand,seriesLabel:'竞品 · '+brand,title:c.name+(c.trim?' · '+c.trim:''),sub:c.collectedAt?'采集于 '+c.collectedAt:'已上线竞品',pt,ptLabel:CMP_PT_LABEL[pt]||'纯电 BEV',price,status:'竞品参考',search:`${brand} ${c.name||''} ${c.trim||''} ${CMP_PT_LABEL[pt]||''} ${price} 竞品 参考`.toLowerCase()}
+ })
+ return [...own,...comps]
+}
+function renderCmpPickerPanel(cols,allowedIdx,onlineComps){
+ const pk=view.cmpPicker
+ if(!pk||!pk.open)return ''
+ const allItems=cmpPickerItems(allowedIdx,onlineComps)
+ const inColsSet=new Set(cols.map(x=>String(x)))
+ const q=String(pk.q||'').trim().toLowerCase()
+ const camp=pk.camp||'all'
+ const pt=pk.pt||'all'
+ const ptTypes=[...new Set(allItems.map(x=>x.pt))]
+ const filtered=allItems.filter(it=>{
+  if(camp!=='all'&&it.camp!==camp)return false
+  if(pt!=='all'&&it.pt!==pt)return false
+  if(q&&!it.search.includes(q))return false
+  return true
+ })
+ const groupMap=new Map()
+ filtered.forEach(it=>{
+  if(!groupMap.has(it.seriesKey))groupMap.set(it.seriesKey,{key:it.seriesKey,label:it.seriesLabel,camp:it.camp,items:[]})
+  groupMap.get(it.seriesKey).items.push(it)
+ })
+ const groups=[...groupMap.values()]
+ const activeSeriesKey=groups.some(g=>g.key===pk.series)?pk.series:(groups[0]?.key||'')
+ const activeGroup=groups.find(g=>g.key===activeSeriesKey)||null
+ const rightItems=q?filtered:(activeGroup?activeGroup.items:[])
+ const isAdd=pk.mode==='add'
+ const modeTitle=isAdd?`追加对比车型（当前 ${cols.length}/4）`:`替换第 ${(pk.colPos??0)+1} 列车型`
+ return `<div class="cmp-picker-panel" id="cmpPickerPanel" role="dialog" aria-label="${esc(modeTitle)}">
+  <div class="cmp-picker-hd">
+   <div class="row wrap" style="gap:8px;align-items:center">
+    <b>${esc(modeTitle)}</b>
+    <small class="muted">支持按品牌 / 车系 / 版型 / 动力检索，最多同屏对比 4 款</small>
+   </div>
+   <button type="button" class="kpp-clr" data-a="cmpPickerClose" aria-label="关闭选车面板" title="关闭">×</button>
+  </div>
+  <div class="cmp-picker-toolbar">
+   <div class="cmp-picker-search-wrap">
+    ${ic('search',14)}
+    <input type="search" id="cmpPickerSearch" data-k="cmpPickerQ" value="${esc(pk.q||'')}" placeholder="搜品牌 / 车系 / 版型 / 动力…" autocomplete="off">
+    ${pk.q?`<button type="button" class="inline-clear" data-a="cmpPickerClearQ" aria-label="清空搜索">×</button>`:''}
+   </div>
+   <div class="row wrap" style="gap:6px">
+    <div class="cmp-picker-pills" aria-label="阵营筛选">
+     ${[['all','全部'],['own','自家车型'],['comp','竞品参考']].map(([k,lbl])=>`<button type="button" class="chip ${camp===k?'selected':''}" data-a="cmpPickerCamp" data-v="${k}">${lbl}</button>`).join('')}
+    </div>
+    <div class="cmp-picker-pills" aria-label="动力筛选">
+     <button type="button" class="chip ${pt==='all'?'selected':''}" data-a="cmpPickerPt" data-v="all">全部动力</button>
+     ${ptTypes.map(t=>`<button type="button" class="chip ${pt===t?'selected':''}" data-a="cmpPickerPt" data-v="${t}">${CMP_PT_LABEL[t]||t}</button>`).join('')}
+    </div>
+   </div>
+  </div>
+  <div class="cmp-picker-body">
+   <div class="cmp-picker-left" role="listbox" aria-label="品牌与车系">
+    ${groups.length?groups.map(g=>`<button type="button" class="cmp-picker-series ${!q&&g.key===activeSeriesKey?'active':''}" data-a="cmpPickerSeries" data-v="${esc(g.key)}">
+     <span class="cmp-series-name">${esc(g.label)}</span>
+     <span class="cmp-series-cnt">${g.items.length}</span>
+    </button>`).join(''):`<div class="cmp-picker-empty">无匹配车系</div>`}
+   </div>
+   <div class="cmp-picker-right" aria-label="具体版型与竞品款">
+    ${rightItems.length?rightItems.map(it=>{
+     const inUse=inColsSet.has(it.valKey)
+     const isCurCol=!isAdd&&String(cols[pk.colPos??0])===it.valKey
+     const disabled=isAdd?inUse:(inUse&&!isCurCol)
+     return `<button type="button" class="cmp-picker-item ${isCurCol?'is-current':''} ${disabled?'is-disabled':''}" data-a="cmpPickerSelect" data-v="${esc(it.valKey)}" ${disabled?'disabled':''}>
+      <div class="cmp-item-main">
+       <b>${esc(q?`${it.seriesLabel.replace(/^自家 · |^竞品 · /,'')} · ${it.title}`:it.title)}</b>
+       <small class="muted">${esc(it.sub||it.seriesLabel)}</small>
+      </div>
+      <div class="cmp-item-meta">
+       ${tag(it.ptLabel,it.pt==='erev'?'purple':it.pt==='ice'?'orange':'blue')}
+       <span class="cmp-item-price">${esc(it.price)}</span>
+       ${inUse?`<span class="cmp-in-pill">${isCurCol?'当前列':'对比中'}</span>`:`<span class="cmp-item-st">${esc(it.status)}</span>`}
+      </div>
+     </button>`
+    }).join(''):`<div class="cmp-picker-empty">没有符合当前筛选条件的版型或竞品，请放宽搜索词或筛选条件。</div>`}
+   </div>
+  </div>
+ </div>`
+}
 function compare(){
  ensureVehicles()
  const allowedIdx=activeCompareVariantIndices()
@@ -14333,7 +14647,7 @@ function compare(){
  const coreRows=[
   {label:'动力类型',get:s=>s.ptLabel},
   {label:'在售 / 上线状态',get:s=>s.status},
-  {label:'代际 / 参考价',get:s=>s.gen},
+  {label:'代际 / 参考价',get:s=>s.isComp?s.gen:(s.trimPrice?`${s.trimPrice} · ${s.gen}`:(s.priceRange&&s.priceRange!=='待定价'?`${s.priceRange} · ${s.gen}`:s.gen))},
   {label:'车身 / 版型',get:s=>s.body},
   {label:'核心续航 / 油耗',get:s=>s.rangePrimary,isKey:true,calibers:cols.map((_,k)=>ownRangeCal(k))},
   ...(hasErev?[
@@ -14469,8 +14783,9 @@ function compare(){
  `<div class="panel" style="padding:12px 16px">
   <div class="between wrap" style="gap:8px;margin-bottom:8px">
    <div class="row wrap" style="gap:6px"><small class="muted">高频对比组合：</small>${CMP_PRESETS.map(p=>btn('cmpPreset',p.label,'','chip '+(activePreset===p.id?'selected':''),p.id)).join('')}</div>
-   ${cols.length<4?btn('cmpAdd','+ 加一款对比','','outline slim'):''}
+   ${cols.length<4?btn('cmpAdd','加车对比','plus','outline slim'):tag('已满 4 列上限','gray')}
   </div>
+  ${renderCmpPickerPanel(cols,allowedIdx,onlineComps)}
   <div class="between wrap cmp-ctrl-bar" style="gap:10px;padding-top:8px;border-top:1px solid #eef2f7">
    <div class="row wrap" style="gap:14px">
     <label class="cmp-fchk"><input type="checkbox" data-k="diff" ${onlyDiff?'checked':''}><span>仅看差异项</span></label>
@@ -14491,8 +14806,10 @@ function compare(){
   `<div class="cmp-head" style="${colGrid}"><div class="cmp-corner"><b>对比车型 (${cols.length}/4)</b><small class="muted">顶部锁定列头</small></div>${cols.map((ci,pos)=>{
    const sp=specs[pos]
    const anchor=colAnchor[pos]
+   const colTitle=sp.isComp?competitorDisplayName(sp.comp):allCars[ci]
    const compHdr=sp.isComp?`<div class="cmp-col-ref"><span class="cmp-ref-pill">竞品参考</span><small class="muted">采集于 ${esc(sp.comp?.collectedAt||'—')}</small>${sp.fresh?.state==='stale'?`<div class="cmp-stale-mini">⚠ 已超 ${esc(sp.comp?.freshDays||30)} 天待更新</div>`:''}</div>`:''
-   return `<div class="cmp-col-hd ${sp.isComp?'is-comp-col':''}"><div class="between" style="gap:4px;margin-bottom:6px">${tag(sp.ptLabel,sp.pt==='erev'?'purple':sp.pt==='ice'?'orange':'blue')}${cols.length>2?`<button type="button" class="kpp-clr" data-a="cmpRemove" data-v="${pos}" title="移除此列">×</button>`:''}</div>${compHdr}<select data-k="cmpCol" data-col="${pos}" style="width:100%;font-weight:600;font-size:13px"><optgroup label="自家车型">${allowedIdx.map(vi=>`<option value="${vi}" ${!isCompCol(ci)&&vi===ci?'selected':''}>${esc(allCars[vi])}</option>`).join('')}</optgroup>${onlineComps.length?`<optgroup label="已上线竞品参考">${onlineComps.map(c=>`<option value="cmp:${esc(c.id)}" ${ci==='cmp:'+c.id?'selected':''}>[竞品] ${esc(competitorDisplayName(c))}</option>`).join('')}</optgroup>`:''}</select>${anchor?`<div class="cmp-anchor-mini">主力锚点：${esc(anchor)}</div>`:''}</div>`
+   const isPicking=view.cmpPicker?.open&&view.cmpPicker?.mode==='replace'&&view.cmpPicker?.colPos===pos
+   return `<div class="cmp-col-hd ${sp.isComp?'is-comp-col':''} ${isPicking?'is-picking':''}"><div class="between" style="gap:4px;margin-bottom:6px">${tag(sp.ptLabel,sp.pt==='erev'?'purple':sp.pt==='ice'?'orange':'blue')}${cols.length>2?`<button type="button" class="kpp-clr" data-a="cmpRemove" data-v="${pos}" title="移除此列">×</button>`:''}</div>${compHdr}<button type="button" class="cmp-col-trigger ${isPicking?'active':''}" data-a="cmpPickerOpen" data-v="replace:${pos}" title="点击切换本列车型"><span class="cmp-col-trigger-txt">${esc(colTitle||'选择车型')}</span><span class="cmp-col-trigger-ico">${ic('chevron-down',14)}</span></button><select data-k="cmpCol" data-col="${pos}" class="cmp-col-native-sync" tabindex="-1" aria-hidden="true"><optgroup label="自家车型">${allowedIdx.map(vi=>`<option value="${vi}" ${!isCompCol(ci)&&vi===ci?'selected':''}>${esc(allCars[vi])}</option>`).join('')}</optgroup>${onlineComps.length?`<optgroup label="已上线竞品参考">${onlineComps.map(c=>`<option value="cmp:${esc(c.id)}" ${ci==='cmp:'+c.id?'selected':''}>[竞品] ${esc(competitorDisplayName(c))}</option>`).join('')}</optgroup>`:''}</select>${!sp.isComp&&sp.priceRange&&sp.priceRange!=='待定价'?`<div class="cmp-anchor-mini">参考价：${esc(sp.trimPrice||sp.priceRange)}</div>`:''}${anchor?`<div class="cmp-anchor-mini">主力锚点：${esc(anchor)}</div>`:''}</div>`
   }).join('')}</div>`+
   coreSections.map(renderSec).join('')+
   (moreCount?`<div class="cmp-more-bar">${btn('cmpToggleMore',showMore?`收起更多参数（${moreCount} 项）`:`展开更多参数（${moreCount} 项）`,showMore?'chevron-up':'chevron-down','outline slim','')}</div>`:'')+
@@ -19367,10 +19684,17 @@ function changeSignSource(select){
   select.value=form.dataset.source;return
  }
  const due=form.elements.due.value
- openSignCreateModal(a.id)
- $('[data-f=createSignoff]').elements.due.value=due
+ view.signCreateKbId=a.id
+ render(true)
+ const nextForm=$('[data-f=createSignoff]')
+ if(nextForm&&due)nextForm.elements.due.value=due
 }
 
+function fmtSignoffReachText(r){
+ if(!r)return ''
+ const base=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`
+ return r.noStoreCount>0?`${base} · 含 <b>${r.noStoreCount}</b> 名非门店岗位`:base
+}
 function signoffReachPreview(formEl){
  if(!formEl)return ''
  const pos=[...formEl.querySelectorAll('input[name^="sp_"]:checked')].map(el=>el.name.slice(3))
@@ -19390,19 +19714,64 @@ function signoffReachPreview(formEl){
   if(storeQ&&!norm(p[2]+p[3]+sm.province).includes(storeQ))return false
   return true
  })
- const stores=new Set(matched.map(x=>x.p[2]).filter(Boolean)).size
- return {count:matched.length,stores,indices:matched.map(x=>x.i)}
+ const isNoSt=({p,i})=>typeof isNoStorePerson==='function'?isNoStorePerson(i):(!p[2]||p[2]==='无固定门店')
+ const noStoreCount=matched.filter(isNoSt).length
+ const stores=new Set(matched.filter(x=>!isNoSt(x)).map(x=>x.p[2]).filter(Boolean)).size
+ return {count:matched.length,stores,noStoreCount,indices:matched.map(x=>x.i)}
 }
 function openSignCreateModal(kbId=''){
  if(!isHQ())return toast('仅总部可下发全员范围的必签')
  const list=live().filter(signSource)
  const a=kbId?list.find(d=>d.id==kbId):list[0]
  if(!a)return toast('暂无可发起必签的有效知识')
+ closeModal()
+ nav('signoff',{signView:'create',signCreateKbId:a.id})
+}
+function signCreatePage(){
+ if(!isHQ())return pageHead('发起定向通知 / 任务下发','仅总部可下发全员范围的必签。',btn('signCreateBack','返回必签管理','arrow-left','outline slim'))
+ const list=live().filter(signSource)
+ const kbId=view.signCreateKbId||list[0]?.id
+ const a=kbId?list.find(d=>d.id==kbId):list[0]
+ if(!a)return pageHead('发起定向通知 / 任务下发','暂无可发起必签的有效知识。',btn('signCreateBack','返回必签管理','arrow-left','outline slim'))
  const allProvs=['全部',...new Set(people.map((_,i)=>personProvince(i)).filter(p=>p&&p!=='全国'&&p!=='未分配省份'))]
  const defPos=(a.positions||[])
- const initReach=people.filter((p)=>p[1]!=='总部运营'&&p[1]!=='区域培训老师'&&defPos.includes(p[1]))
- const initStores=new Set(initReach.map(p=>p[2]).filter(Boolean)).size
- openModal('发起定向通知 / 任务下发',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}" class="sg-create-form"><div class="sg-create-scroll">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}${field('标题 *',input('title','【必签】'+a.title))}${field('条件规则圈选（可选；默认全国直营/授权全业态）',`<div class="sg-rule-grid"><select name="sgRegion" data-k="sgRule" aria-label="大区"><option value="全部">全部大区</option>${REGION_LIST.map(r=>`<option value="${esc(r)}">${esc(r)}大区</option>`).join('')}</select><select name="sgProvince" data-k="sgRule" aria-label="省份">${allProvs.map(pr=>`<option value="${esc(pr)}">${pr==='全部'?'全部省份':esc(pr)}</option>`).join('')}</select><select name="sgChannel" data-k="sgRule" aria-label="渠道"><option value="全部">全部渠道</option><option value="direct">仅直营门店</option><option value="authorized">仅授权经销</option></select><select name="sgStoreType" data-k="sgRule" aria-label="门店类型"><option value="全部">全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('')}</select><input type="search" name="sgStoreQ" data-k="sgRule" class="sg-rule-q" placeholder="按门店名/城市关键词圈选…"></div><div id="sgReachPreview" class="scope-reach" style="margin-top:6px">实时预计命中：<b>${initReach.length}</b> 人 · <b>${initStores}</b> 家门店</div>`)}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" data-k="sgRule" ${defPos.includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',3))}</div><div class="sg-create-foot"><button type="submit" class="primary full">立即定向下发</button></div></form>`,true)
+ const initMatched=people.map((p,i)=>({p,i})).filter(({p})=>p[1]!=='总部运营'&&p[1]!=='区域培训老师'&&defPos.includes(p[1]))
+ const isNoSt=({p,i})=>typeof isNoStorePerson==='function'?isNoStorePerson(i):(!p[2]||p[2]==='无固定门店')
+ const initNoStore=initMatched.filter(isNoSt).length
+ const initStores=new Set(initMatched.filter(x=>!isNoSt(x)).map(x=>x.p[2]).filter(Boolean)).size
+ const initReachTxt=fmtSignoffReachText({count:initMatched.length,stores:initStores,noStoreCount:initNoStore})
+ const defDue=new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10)
+ return pageHead('发起定向通知 / 任务下发','按组织范围与岗位规则精准圈人，右侧常驻实时命中人数预览，确认无误后一键下发。',btn('signCreateBack','返回必签管理','arrow-left','outline slim'))+
+ `<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}" class="sg-create-page">
+  <div class="sg-create-page-grid">
+   <div class="sg-create-main">
+    <section class="panel">
+     <h3 style="margin:0 0 8px">基本信息</h3>
+     ${field('关联有效知识',`<input type="search" class="sel-filter-inp" data-k="kbSelectFilter" placeholder="搜索知识编号 / 标题 / 车型…" autocomplete="off" aria-label="筛选关联知识"><select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" data-q="${esc(norm('KB-'+d.id+' '+d.title+' '+(d.cars||[d.m]).join(' ')))}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}
+     <div class="twocol">
+      ${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}
+      ${field('截止日期 *',input('due',defDue,'','date'))}
+     </div>
+     ${field('标题 *',input('title','【必签】'+a.title))}
+     ${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',4))}
+    </section>
+    <section class="panel">
+     <h3 style="margin:0 0 8px">圈选范围与目标岗位</h3>
+     ${field('条件规则圈选（可选；默认全国直营/授权全业态）',`<div class="sg-rule-grid"><select name="sgRegion" data-k="sgRule" aria-label="大区"><option value="全部">全部大区</option>${REGION_LIST.map(r=>`<option value="${esc(r)}">${esc(r)}大区</option>`).join('')}</select><select name="sgProvince" data-k="sgRule" aria-label="省份">${allProvs.map(pr=>`<option value="${esc(pr)}">${pr==='全部'?'全部省份':esc(pr)}</option>`).join('')}</select><select name="sgChannel" data-k="sgRule" aria-label="渠道"><option value="全部">全部渠道</option><option value="direct">仅直营门店</option><option value="authorized">仅授权经销</option></select><select name="sgStoreType" data-k="sgRule" aria-label="门店类型"><option value="全部">全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('')}</select><input type="search" name="sgStoreQ" data-k="sgRule" class="sg-rule-q" placeholder="按门店名/城市关键词圈选…"></div>`)}
+     ${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" data-k="sgRule" ${defPos.includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}
+    </section>
+   </div>
+   <aside class="sg-create-aside panel">
+    <h3 style="margin:0 0 10px">实时命中预览与下发</h3>
+    <div id="sgReachPreview" class="scope-reach" style="margin:0 0 12px">${initReachTxt}</div>
+    <p class="muted" style="font-size:12.5px;margin:0 0 14px;line-height:1.55">系统将按上方大区、省份、渠道、门店类型及目标岗位实时计算命中范围，并向命中人员同步必签提醒。</p>
+    <div class="sg-create-aside-acts">
+     <button type="submit" class="primary full">立即定向下发</button>
+     ${btn('signCreateBack','取消并返回','','outline full')}
+    </div>
+   </aside>
+  </div>
+ </form>`
 }
 
 function createSignoff(f,formEl){
@@ -19429,7 +19798,7 @@ function createSignoff(f,formEl){
    const hit=narrowed?reach.indices.includes(i):positions.includes(p[1])
    if(hit)db.notices.unshift({text:(kind==='task'?'新执行任务 · ':'新必签通知 · ')+f.title.trim(),recipient:i,signId:id,id:a.id,page:'mySignoff'})
   })
- },()=>{closeModal();nav('signoff');toast(kind==='task'?'已下发定向执行任务':'已下发定向必签')})
+ },()=>{closeModal();nav('signoff',{signView:''});toast(kind==='task'?'已下发定向执行任务':'已下发定向必签')})
 }
 
 function submitTaskSignoff(f){
@@ -19537,6 +19906,7 @@ function mySignoffPage(){
 }
 
 function signoffPage(){
+ if(view.signView==='create')return signCreatePage()
  const sigStatus=view.sigStatus||'全部',sigUrgent=view.sigUrgent||'全部',sigQ=norm(view.sigQ||'')
  const all=db.signoffs.map(s=>{
   const pg=signProgress(s),a=doc(s.kbId),isTask=s.kind==='task'
@@ -19765,6 +20135,7 @@ function kpEmptyBox(title,desc,actsHtml='',prereqHtml=''){
 
 function kpPage(){
  if(typeof ensureCoachData==='function')ensureCoachData()
+ if(view.kpView==='drillEdit'&&isOwner()&&typeof drillEditorPage==='function')return drillEditorPage()
  // 向后兼容旧路由：kpTab='qa'|'std' 自动透明映射到 'docs' 并预选对应子筛选
  if(view.kpTab==='qa'||view.kpTab==='std'){
   view.kpDocType=view.kpTab
@@ -20327,7 +20698,7 @@ function saveEditKp(f){
 function newDiagQModal(kpId,qid=''){
  const docs=live().filter(a=>typeof canReviewOrEdit==='function'?canReviewOrEdit(a):canEdit(a)),existing=qid?db.diagQuestions.find(x=>x.id==qid):null
  if(!docs.length||qid&&!docs.some(x=>x.id===existing?.kb))return toast('请先核对维护权限和依据状态')
- openModal(existing?'编辑考题 · '+existing.id:'新增考题 · '+kpId,`<form data-f="addDiagQ"><input type="hidden" name="kp" value="${esc(kpId||existing?.kp||db.kps[0]?.id)}"><input type="hidden" name="qid" value="${esc(qid)}">${field('关联依据知识',`<select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" value="${d.id}" ${(existing?.kb||docs[0]?.id)==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}${field('场景题干 *',area('q',existing?.q||'','例如：客户询问 20 寸轮毂续航时应如何回应？',2))}${field('选项 A *',input('o0',existing?.opts?.[0]||''))}${field('选项 B *',input('o1',existing?.opts?.[1]||''))}${field('选项 C *',input('o2',existing?.opts?.[2]||''))}${field('正确选项',select('ans',['A','B','C'],'ABC'[existing?.ans||0]))}${field('解析与依据 *',area('why',existing?.why||'','说明为什么选该项',2))}<button class="primary full spacing">${existing?'保存修改':'保存并挂入知识点'}</button></form>`,true)
+ openModal(existing?'编辑考题 · '+existing.id:'新增考题 · '+kpId,`<form data-f="addDiagQ"><input type="hidden" name="kp" value="${esc(kpId||existing?.kp||db.kps[0]?.id)}"><input type="hidden" name="qid" value="${esc(qid)}">${field('关联依据知识',`<input type="search" class="sel-filter-inp" data-k="kbSelectFilter" placeholder="搜索知识编号 / 标题 / 车型…" autocomplete="off" aria-label="筛选依据知识"><select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" data-q="${esc(norm('KB-'+d.id+' '+d.title+' '+(d.cars||[d.m]).join(' ')))}" value="${d.id}" ${(existing?.kb||docs[0]?.id)==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}${field('场景题干 *',area('q',existing?.q||'','例如：客户询问 20 寸轮毂续航时应如何回应？',2))}${field('选项 A *',input('o0',existing?.opts?.[0]||''))}${field('选项 B *',input('o1',existing?.opts?.[1]||''))}${field('选项 C *',input('o2',existing?.opts?.[2]||''))}${field('正确选项',select('ans',['A','B','C'],'ABC'[existing?.ans||0]))}${field('解析与依据 *',area('why',existing?.why||'','说明为什么选该项',2))}<button class="primary full spacing">${existing?'保存修改':'保存并挂入知识点'}</button></form>`,true)
 }
 function addDiagQ(f){
  if(!reviewedSource(f.kb))return toast("请核对知识依据和维护权限")
@@ -20348,18 +20719,70 @@ function addDiagQ(f){
 function newDrillModal(kpId='',drillId='',autoAiDraft=null){
  const docs=live().filter(a=>typeof canReviewOrEdit==='function'?canReviewOrEdit(a):canEdit(a)),existing=drillId?drillById(drillId):null
  if(!docs.length||drillId&&!docs.some(x=>x.id===existing?.k))return toast('请先核对维护权限和依据状态')
- const dft=autoAiDraft
+ const targetKp=kpId||existing?.kps?.[0]||view.kpId||db.kps[0]?.id||''
+ const returnTo={p:view.p==='kp'?'kp':(view.p||'kp'),kpTab:view.kpTab||'drill',kpView:view.kpView==='drillEdit'?'':(view.kpView||''),kpId:view.kpId||targetKp}
+ closeModal()
+ nav('kp',{kpView:'drillEdit',kpId:targetKp,drillEditor:{kpId:targetKp,drillId:drillId||'',autoAiDraft:autoAiDraft||null,returnTo}})
+}
+function drillEditorPage(){
+ const ed=view.drillEditor||{}
+ const kpId=ed.kpId||view.kpId||db.kps[0]?.id||''
+ const drillId=ed.drillId||''
+ const docs=live().filter(a=>typeof canReviewOrEdit==='function'?canReviewOrEdit(a):canEdit(a)),existing=drillId?drillById(drillId):null
+ if(!docs.length||drillId&&!docs.some(x=>x.id===existing?.k)){
+  return pageHead('情景演练编辑','当前没有可维护的依据知识，请先返回核对权限与状态。',btn('drillEditorBack','返回','arrow-left','outline slim'))
+ }
+ const dft=ed.autoAiDraft||null
  const t1=dft?[[dft.t1q],parseMustPts(dft.t1p),dft.t1s]:(existing?.turns?.[0]||['',[['','']],''])
  const t1q=dft?dft.t1q:t1[0],t1pText=dft?dft.t1p:((t1[1]||[]).map(([n,k])=>n+'='+k).join('\n')),t1s=dft?dft.t1s:t1[2]
  const t2=existing?.turns?.[1]||['',[['','']],'']
  const t2q=dft?dft.t2q:t2[0],t2pText=dft?dft.t2p:((t2[1]||[]).map(([n,k])=>n+'='+k).join('\n')),t2s=dft?dft.t2s:t2[2]
  const selKb=dft?.kb||existing?.k||docs[0]?.id
- const aiBar=isOwner()?`<div class="ai-drill-bar"><div class="ai-demo-banner" style="margin:0 0 8px">${ic('sparkles',14)}<span>${esc(typeof AI_DEMO_NOTICE!=='undefined'?AI_DEMO_NOTICE:'演示版智能生成草稿，须人工核对后上架')}</span></div><div class="between wrap" style="gap:8px"><small class="muted">选定下方「依据知识」后点击生成，自动填入客户画像、2 轮追问、必说点与示范口语（默认待上架）</small>${btn('aiGenDrillScript','AI 生成演练脚本','sparkles','outline slim',kpId||existing?.kps?.[0]||'')}</div></div>`:''
- openModal(existing?'编辑情景演练 · '+existing.id:'新增情景演练',`<form data-f="saveDrill" id="drillEditorForm"><input type="hidden" name="id" value="${esc(drillId)}"><input type="hidden" name="kp" value="${esc(kpId||existing?.kps?.[0]||db.kps[0]?.id)}">${aiBar}<div class="twocol">${field('演练标题 *',input('title',dft?.title||existing?.title||'','例如：冬季续航打折异议应对'))}${field('场景标签',select('label',['展厅销售','交付现场','服务咨询','试驾安全','商政政策'],dft?.label||existing?.label||'展厅销售'))}</div><div class="twocol">${field('客户画像 *',input('role',dft?.role||existing?.role||'','例如：北方首购 · 关注冬季通勤'))}${field('依据知识',`<select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" value="${d.id}" ${selKb==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}</div>
- <div class="subcard spacing"><h4>回合 1</h4>${field('客户原话 *',area('t1q',t1q,'客户提出的问题或异议',2))}${field('必说点（每行：点名=关键词1,关键词2）*',area('t1p',t1pText,'先问通勤环境=通勤,里程,地库,充电',2))}${field('示范口语 *',area('t1s',t1s,'推荐的规范口语答复',2))}</div>
- <div class="subcard spacing"><h4>回合 2（选填，留空则单回合演练）</h4>${field('客户追问',area('t2q',t2q,'客户的进一步追问',2))}${field('必说点（每行：点名=关键词1,关键词2）',area('t2p',t2pText,'不承诺固定折扣=不能,无法,受影响,工况',2))}${field('示范口语',area('t2s',t2s,'推荐的收口答复',2))}</div>
- ${field('禁说红线词（逗号分隔，人工核对）',input('forbidden',dft?.forbidden?dft.forbidden.join('、'):(existing?.forbidden?existing.forbidden.join('、'):''),'例如：自动驾驶、绝对保证、口头承诺'))}
- <button class="primary full spacing">${existing?'保存演练':'创建并挂入知识点（默认待上架）'}</button></form>`,true)
+ const aiBar=isOwner()?`<div class="ai-drill-bar"><div class="ai-demo-banner" style="margin:0 0 8px">${ic('sparkles',14)}<span>${esc(typeof AI_DEMO_NOTICE!=='undefined'?AI_DEMO_NOTICE:'演示版智能生成草稿，须人工核对后上架')}</span></div><div class="between wrap" style="gap:8px"><small class="muted">选定「依据知识」后一键生成客户画像、2 轮追问、必说点与示范口语（默认待上架）</small>${btn('aiGenDrillScript','AI 生成演练脚本','sparkles','outline slim',kpId)}</div></div>`:''
+ return pageHead(existing?'编辑情景演练 · '+existing.id:'新建情景演练',
+  `关联知识点：${esc(kpId||'未指定')} · 独立整页工作台编辑，保存后默认待上架，需人工核对后发布给一线。`,
+  row(btn('drillEditorBack','返回','arrow-left','outline slim'))
+ )+`<form data-f="saveDrill" id="drillEditorForm" class="drill-editor-form">
+  <input type="hidden" name="id" value="${esc(drillId)}">
+  <input type="hidden" name="kp" value="${esc(kpId)}">
+  <div class="drill-editor-grid">
+   <div class="drill-editor-col">
+    <section class="panel">
+     <h3 style="margin:0 0 8px">基础信息与依据知识</h3>
+     ${field('演练标题 *',input('title',dft?.title||existing?.title||'','例如：冬季续航打折异议应对'))}
+     <div class="twocol">
+      ${field('场景标签',select('label',['展厅销售','交付现场','服务咨询','试驾安全','商政政策'],dft?.label||existing?.label||'展厅销售'))}
+      ${field('客户画像 *',input('role',dft?.role||existing?.role||'','例如：北方首购 · 关注冬季通勤'))}
+     </div>
+     ${field('依据知识',`<input type="search" class="sel-filter-inp" data-k="kbSelectFilter" placeholder="搜索知识编号 / 标题 / 车型…" autocomplete="off" aria-label="筛选依据知识"><select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" data-q="${esc(norm('KB-'+d.id+' '+d.title+' '+(d.cars||[d.m]).join(' ')))}" value="${d.id}" ${selKb==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}
+    </section>
+    <section class="panel">
+     <h3 style="margin:0 0 8px">禁说红线词与 AI 草稿</h3>
+     ${field('禁说红线词（逗号分隔，人工核对）',input('forbidden',dft?.forbidden?dft.forbidden.join('、'):(existing?.forbidden?existing.forbidden.join('、'):''),'例如：自动驾驶、绝对保证、口头承诺'))}
+     ${aiBar}
+     <div class="drill-editor-actions">
+      ${btn('drillEditorBack','取消返回','','outline')}
+      <button type="submit" class="primary">${existing?'保存演练':'创建并挂入知识点（默认待上架）'}</button>
+     </div>
+    </section>
+   </div>
+   <div class="drill-editor-col">
+    <section class="panel">
+     <h3 style="margin:0 0 4px">回合 1 · 首次异议 / 提问</h3>
+     ${field('客户原话 *',area('t1q',t1q,'客户提出的问题或异议',2))}
+     ${field('必说点（每行：点名=关键词1,关键词2）*',area('t1p',t1pText,'先问通勤环境=通勤,里程,地库,充电',3))}
+     ${field('示范口语 *',area('t1s',t1s,'推荐的规范口语答复',3))}
+    </section>
+    <section class="panel">
+     <h3 style="margin:0 0 4px">回合 2 · 深度追问（选填）</h3>
+     <small class="muted">留空则为单回合演练。</small>
+     ${field('客户追问',area('t2q',t2q,'客户的进一步追问',2))}
+     ${field('必说点（每行：点名=关键词1,关键词2）',area('t2p',t2pText,'不承诺固定折扣=不能,无法,受影响,工况',3))}
+     ${field('示范口语',area('t2s',t2s,'推荐的收口答复',3))}
+    </section>
+   </div>
+  </div>
+ </form>`
 }
 function parseMustPts(text){
  return String(text||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const [n,...r]=l.split(/[=＝:：]/);return [n.trim(),(r.join('=')||n).trim()]})
@@ -20370,6 +20793,7 @@ function saveDrill(f){
  const turns=[[f.t1q.trim(),parseMustPts(f.t1p).length?parseMustPts(f.t1p):[['核对前提','核对,确认,前提']],f.t1s.trim()||'请对照依据原文回应。']]
  if(f.t2q.trim())turns.push([f.t2q.trim(),parseMustPts(f.t2p).length?parseMustPts(f.t2p):[['给出下一步','预约,核实,跟进']],f.t2s.trim()||'请按规范跟进处理。'])
  const forbidden=String(f.forbidden||'').split(/[,，、;；]/).map(s=>s.trim()).filter(Boolean)
+ const ret=view.drillEditor?.returnTo
  db.drills||=[]
  if(f.id){
   const d=drillById(f.id)
@@ -20379,11 +20803,17 @@ function saveDrill(f){
    if(forbidden.length)d.forbidden=forbidden
    if(typeof syncDocReviewTaskDone==='function')syncDocReviewTaskDone(d.k,'review_drill',d.id,`已复核情景演练 ${d.id} 并同步至 KB-${d.k} v${d.v}`)
   }
-  save();closeModal();render(true);toast('已更新情景演练');return
+  save();closeModal()
+  if(ret&&view.kpView==='drillEdit')nav(ret.p||'kp',{kpTab:ret.kpTab||'drill',kpView:ret.kpView||'',kpId:ret.kpId||f.kp,drillEditor:null},true)
+  else render(true)
+  toast('已更新情景演练');return
  }
  const id='DR-'+String(db.drills.length+1).padStart(2,'0')
  db.drills.unshift({id,k:+f.kb,v:doc(f.kb).v,kps:f.kp?[f.kp]:[],icon:'messages-square',label:f.label,title:f.title.trim(),role:f.role.trim()||'门店客户',published:false,featured:false,turns,...(forbidden.length?{forbidden}:{})})
- save();closeModal();render(true);toast('已创建情景演练 '+id+'（可前往上架发布）')
+ save();closeModal()
+ if(ret&&view.kpView==='drillEdit')nav(ret.p||'kp',{kpTab:ret.kpTab||'drill',kpView:ret.kpView||'',kpId:ret.kpId||f.kp,drillEditor:null},true)
+ else render(true)
+ toast('已创建情景演练 '+id+'（可前往上架发布）')
 }
 
 /* ---------- 2. 学习项目全流程（全部项目 / 报名审批与分班 / 补训核销 / 培训日历） ---------- */
@@ -20996,9 +21426,26 @@ function projectsPage(){
  `<div class="panel">${row(...(pubOnly?tabs.filter(([k])=>k==='list'||k==='calendar'):tabs).map(([k,label])=>btn('projSub',label,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
 }
 
+function remKpOptionsForPerson(personIdx,defKp=''){
+ const p=people[+personIdx]
+ const posName=p?p[1]:''
+ const matched=posName?(db.kps||[]).filter(k=>Array.isArray(k.positions)&&k.positions.includes(posName)):[]
+ const optionsHtml=matched.length
+  ? matched.map(k=>`<option value="${k.id}" ${k.id===defKp?'selected':''}>${k.id} · ${esc(k.name)}</option>`).join('')
+  : `<option value="">暂无适用知识点</option>`
+ const hintHtml=posName
+  ? (matched.length
+   ? `当前岗位「<b>${esc(posName)}</b>」适用 <b>${matched.length}</b> 个知识点`
+   : `<span style="color:#b45309">当前岗位「<b>${esc(posName)}</b>」暂无适用知识点，请先配置 KP 岗位映射后再指派</span>`)
+  : '请选择学员'
+ return {matched,count:matched.length,posName,optionsHtml,hintHtml}
+}
 function newRemModal(personArg=''){
  const [personIdx='',defKp='']=String(personArg||'').split('|')
- openModal('指派补训任务（人 × 知识点）',`<form data-f="addRem">${field('搜索筛选学员（支持姓名 / 工号 / 门店）',`<input type="search" data-k="remPersonQ" placeholder="输入关键词过滤下方学员下拉…" autocomplete="off">`)}${field('学员 *',`<select name="person" data-rem-person-sel>${people.map((p,i)=>{if(p[1]==='总部运营'||p[1]==='区域培训老师'||!personInScope(i))return '';const eid=typeof empIdFor==='function'?empIdFor(i):'';return `<option value="${i}" ${String(i)==String(personIdx)?'selected':''}>${esc(p[0])} · ${esc(p[1])} (${esc(p[2]||'')})${eid?' · '+esc(eid):''}</option>`}).join('')}</select>`)}${field('关联知识点 *',`<select name="kp">${db.kps.map(k=>`<option value="${k.id}" ${k.id===defKp?'selected':''}>${k.id} · ${esc(k.name)}</option>`).join('')}</select>`)}${field('触发来源',select('src',['错题专项','换版重考','入店辅导补训','实操回炉','随堂小测补训'],defKp?'入店辅导补训':'错题专项'))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}${field('补训说明 *',area('reason','','说明需补学的口径或实操项',2))}<button class="primary full spacing">创建并下发补训</button></form>`)
+ const validPeople=people.map((p,i)=>({p,i})).filter(({p,i})=>p[1]!=='总部运营'&&p[1]!=='区域培训老师'&&personInScope(i))
+ const initIdx=validPeople.some(x=>String(x.i)===String(personIdx))?String(personIdx):String(validPeople[0]?.i??'')
+ const kpInfo=remKpOptionsForPerson(initIdx,defKp)
+ openModal('指派补训任务（人 × 知识点）',`<form data-f="addRem">${field('搜索筛选学员（支持姓名 / 工号 / 门店）',`<input type="search" data-k="remPersonQ" placeholder="输入关键词过滤下方学员下拉…" autocomplete="off">`)}${field('学员 *',`<select name="person" data-rem-person-sel data-k="remPersonChange">${validPeople.map(({p,i})=>{const eid=typeof empIdFor==='function'?empIdFor(i):'';return `<option value="${i}" ${String(i)===initIdx?'selected':''}>${esc(p[0])} · ${esc(p[1])} (${esc(p[2]||'')})${eid?' · '+esc(eid):''}</option>`}).join('')}</select>`)}${field('关联知识点 *',`<select name="kp" data-rem-kp-sel>${kpInfo.optionsHtml}</select><small id="remKpHint" class="muted" style="display:block;margin-top:4px;font-size:12px">${kpInfo.hintHtml}</small>`)}${field('触发来源',select('src',['错题专项','换版重考','入店辅导补训','实操回炉','随堂小测补训'],defKp?'入店辅导补训':'错题专项'))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}${field('补训说明 *',area('reason','','说明需补学的口径或实操项',2))}<button class="primary full spacing" data-rem-submit ${kpInfo.count===0?'disabled':''}>创建并下发补训</button></form>`)
 }
 function addRem(f){
  if(!canCoachManage())return toast('当前角色无权指派补训')
@@ -21237,7 +21684,7 @@ function renderDualRadarSvg(items,opt={}){
   return `${dot}<text x="${lp[0]}" y="${lp[1]}" font-size="11.5" fill="${it.untested?'#8c98ad':it.gap?'#c8323a':'#4f5e75'}" font-weight="${it.gap?'700':'500'}" text-anchor="${anchor}" dominant-baseline="middle">${esc(it.label)}</text>`
  }).join('')
  const showCorpusLegend=opt.corpusLegend||items.some(it=>it.hasCorpusDemo)
- const legendInner=showCorpusLegend?'内圈：实战（AI 语料测评演示槽位 + 演练 + 辅导）':'实战开口分（橙内圈）'
+ const legendInner=showCorpusLegend?'内圈：实战（外部语料分析（示例） + 演练 + 辅导）':'实战开口分（橙内圈）'
  const legendOuter=showCorpusLegend?'外圈：认知（首测/考试/必签）':'学/考掌握度（蓝外圈）'
  return `<div class="radar-box"><svg viewBox="-30 -10 ${W+60} ${H+20}" style="width:100%;max-width:${W+16}px;height:auto">${grid}${axes}${tgt}${outer}${inner}${dots}${centerHint}</svg><div class="radar-legend"><span><i style="background:#2b6fe0"></i>${legendOuter}</span><span><i style="background:#f35d13"></i>${legendInner}</span><span><i style="background:#98a2b3"></i>${esc(opt.baseLabel||'全城标尺')}（虚线）</span></div></div>`
 }
@@ -23147,15 +23594,15 @@ function importExternalCorpusJson(raw){
  let payload=raw
  if(typeof raw==='string'){
   try{payload=JSON.parse(raw)}catch(err){
-   const res={ok:false,imported:0,skipped:0,unmatched:0,details:['JSON 解析失败，请检查括号与逗号格式']}
+   const res={ok:false,imported:0,skipped:0,unmatched:0,details:['数据格式解析失败，请检查括号与逗号格式']}
    view.corpusImportResult=res
-   toast('JSON 解析失败')
+   toast('数据格式解析失败')
    render(true)
    return res
   }
  }
  if(!payload||typeof payload!=='object'){
-  const res={ok:false,imported:0,skipped:0,unmatched:0,details:['导入内容必须为 JSON 对象或数组']}
+  const res={ok:false,imported:0,skipped:0,unmatched:0,details:['导入内容必须为有效的结构化对象或数组']}
   view.corpusImportResult=res
   toast('导入内容格式无效')
   render(true)
@@ -23169,7 +23616,7 @@ function importExternalCorpusJson(raw){
  else if(Array.isArray(payload))storeList=[{shortName:'',orgId:null,advisors:payload}]
  else if(hasSingleData)storeList=[{shortName:payload.store||'',orgId:payload.orgId??null,advisors:[payload]}]
  else{
-  const res={ok:false,imported:0,skipped:0,unmatched:0,details:['无效的导入结构：请提供包含 stores / advisors 数组或有效记录字段的 JSON']}
+  const res={ok:false,imported:0,skipped:0,unmatched:0,details:['无效的导入结构：请提供包含门店或顾问记录数组的外部导出数据']}
   view.corpusImportResult=res
   toast('导入结构无效，请检查字段')
   render(true)
@@ -23198,7 +23645,7 @@ function importExternalCorpusJson(raw){
    const isInactive=adv.edp&&adv.edp.posStatus&&adv.edp.posStatus!=='有效'
    if(isExcluded||isNonFrontline||isInactive){
     skipped++
-    details.push(`跳过：${aName||aMid||'未知'}（${isExcluded?'excluded 排除':isNonFrontline?'非一线岗位':'岗位状态非有效'}）`)
+    details.push(`跳过：${aName||aMid||'未知'}（${isExcluded?'非一线/离职已跳过':isNonFrontline?'非一线岗位':'岗位状态非有效'}）`)
     return
    }
    let pIdx=-1
@@ -23236,7 +23683,7 @@ function importExternalCorpusJson(raw){
     period:String(st.periodV2||adv.period||'近 30 天抽检').trim(),
     corpusWindow:String(adv.corpusWindow||st.periodV2||'近 9 天语料窗（示例）').trim(),
     perfWindow:String(adv.perfWindow||st.period90||'近 90 天业绩窗（示例）').trim(),
-    sourceNote:'外部语料分析（示例）· 同构 JSON 字段映射导入',
+    sourceNote:'外部语料分析（示例）· 批量导入',
     isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:today()
    }
    if(adv.validCount!=null)rec.validCount=Math.max(0,Math.round(Number(adv.validCount)||0))
@@ -23268,7 +23715,7 @@ function fillSampleCorpusJson(){
  view.corpusJsonDraft=JSON.stringify(SAMPLE_EXTERNAL_V8_JSON,null,2)
  view.corpusIngestOpen=true
  render(true)
- toast('已填入脱敏样例 JSON，点击「解析并导入 JSON」即可体验字段映射')
+ toast('已填入脱敏样例数据，点击「解析并导入数据」即可体验批量导入')
 }
 
 function learnCorpusKpCardExtra(personIdx,kpId){
@@ -23328,14 +23775,14 @@ function statsCorpusIngestPanelHtml(){
   <div class="between wrap" style="gap:8px;margin-bottom:10px">
    <div>
     <h3 style="margin:0;font-size:15px">导入语料结果 <span class="corpus-slot-chip">外部语料分析（示例）</span></h3>
-    <small class="muted">支持单条录入或同构外部 JSON 批量导入（优先按门店 orgId / 门店名 + mid / 姓名匹配；无门店岗位仅按 mid / 姓名匹配，自动跳过 excluded 与非一线人员）。</small>
+    <small class="muted">支持单条录入或外部评估数据（批量导入）（优先按门店编号 / 门店名 + 工号 / 姓名匹配；无门店岗位仅按工号 / 姓名匹配，自动跳过非一线与离职人员）。</small>
    </div>
    <button type="button" class="outline slim" data-a="toggleCorpusIngest">收起</button>
   </div>
   <form class="corpus-ingest-form" data-f="saveCorpusSignalIngest">
    <div class="corpus-ingest-grid">
-    <label>员工 *<select name="personIdx">${staffOpts.map(({p,i})=>`<option value="${i}">${esc(p[0])} · ${esc(p[1])}（${esc(personStoreDisplay(i))}）</option>`).join('')}</select></label>
-    <label>知识点 KP *<select name="kp">${db.kps.map(k=>`<option value="${esc(k.id)}">${esc(k.id)} · ${esc(k.name)}</option>`).join('')}</select></label>
+    <label>员工 *<input type="search" class="sel-filter-inp" data-k="corpusOptFilter" placeholder="搜索姓名 / 工号 / 门店…" autocomplete="off" aria-label="筛选员工"><select name="personIdx">${staffOpts.map(({p,i})=>`<option value="${i}" data-q="${esc(norm(p[0]+' '+p[1]+' '+personStoreDisplay(i)+' '+(typeof personMid==='function'?personMid(i):'')))}">${esc(p[0])} · ${esc(p[1])}（${esc(personStoreDisplay(i))}）</option>`).join('')}</select></label>
+    <label>知识点 KP *<input type="search" class="sel-filter-inp" data-k="corpusOptFilter" placeholder="搜索 KP 编号 / 名称…" autocomplete="off" aria-label="筛选知识点"><select name="kp">${db.kps.map(k=>`<option value="${esc(k.id)}" data-q="${esc(norm(k.id+' '+k.name))}">${esc(k.id)} · ${esc(k.name)}</option>`).join('')}</select></label>
     <label>抽检通数 *<input type="number" name="sampleCount" min="1" max="999" value="12" required></label>
     <label>必说点命中率 (0-100) *<input type="number" name="mustHitRate" min="0" max="100" value="60" required></label>
     <label>红线触发次数<input type="number" name="redlineHits" min="0" max="99" value="0"></label>
@@ -23350,13 +23797,13 @@ function statsCorpusIngestPanelHtml(){
   <div class="divider" style="margin:14px 0"></div>
   <form class="corpus-json-form" data-f="runCorpusJsonImport">
    <div class="between wrap" style="gap:8px;margin-bottom:6px">
-    <b style="font-size:13.5px">批量导入同构外部 JSON（含字段映射与排除过滤）</b>
-    <button type="button" class="outline slim" data-a="fillSampleCorpusJson">填入脱敏样例 JSON</button>
+    <b style="font-size:13.5px">外部评估数据（批量导入）</b>
+    <button type="button" class="outline slim" data-a="fillSampleCorpusJson">填入脱敏样例数据</button>
    </div>
-   <textarea name="jsonText" rows="6" class="corpus-json-textarea" placeholder='粘贴同构 JSON，例如 {"stores":[{"shortName":"...","orgId":"...","advisors":[...]}]}'>${esc(view.corpusJsonDraft||'')}</textarea>
+   <textarea name="jsonText" rows="6" class="corpus-json-textarea" placeholder='粘贴外部系统导出数据'>${esc(view.corpusJsonDraft||'')}</textarea>
    <div class="row wrap" style="gap:8px;margin-top:8px">
-    <button type="submit" class="primary slim">解析并导入 JSON</button>
-    <small class="muted">已配置字段映射：${Object.keys(EXTERNAL_CORPUS_FIELD_MAP).slice(0,5).join(' / ')} 等 8 项</small>
+    <button type="submit" class="primary slim">解析并导入数据</button>
+    <small class="muted">已配置指标口径对照：${Object.keys(EXTERNAL_CORPUS_FIELD_MAP).slice(0,5).join(' / ')} 等 8 项</small>
    </div>
   </form>
   ${resHtml}
@@ -23965,11 +24412,13 @@ function storeChoicesList(actor=whoAmI()){
  return all
 }
 function regionOfStore(storeName){
+ const name=String(storeName||'').trim()
+ if(!name||name==='无固定门店'||/虚拟中心|非门店/.test(name))return '未分配大区'
  const all=(Array.isArray(db.stores)&&db.stores.length?db.stores:(typeof DEFAULT_STORES!=='undefined'?DEFAULT_STORES:[]))
- const hit=all.find(s=>s.name===storeName)
+ const hit=all.find(s=>s.name===name)
  if(hit?.region)return hit.region
- const sm=typeof storeMetaOf==='function'?storeMetaOf(storeName):null
- return sm?.region||'华东'
+ const sm=typeof storeMetaOf==='function'?storeMetaOf(name):null
+ return sm?.region||'未分配大区'
 }
 function quarterOfDate(dateStr){
  const m=parseInt(String(dateStr||'').slice(5,7),10)
@@ -24201,27 +24650,27 @@ function statsRoiViewHtml(actor,vm){
  const avgConvPp=convSlots.length?+(convSlots.reduce((s,x)=>s+(Number(x.afterVal)-Number(x.beforeVal)),0)/convSlots.length).toFixed(1):null
 
  const badgeReal=`<span class="roi-badge roi-badge-real">真实计算</span>`
- const badgeDemo=`<span class="roi-badge roi-badge-demo">演示槽位</span>`
+ const badgeDemo=`<span class="roi-badge roi-badge-demo">外部业务参考（示例）</span>`
 
  const honestyBanner=`<div class="roi-honesty-banner">
   <div class="row wrap" style="gap:8px;align-items:center">
    ${badgeReal}<span>左侧培训指标（结业率、考试通过率、必签率、阅读覆盖、演练/辅导记录、KP 诊断）源自系统真实计算。</span>
   </div>
   <div class="row wrap" style="gap:8px;align-items:center">
-   ${badgeDemo}<span>右侧客诉单量、试驾→锁单转化率等外部业务指标为演示槽位（生产态对接 CRM / DMS / 客诉 BI）。相关性对照仅供参考，非唯一因果归因。</span>
+   ${badgeDemo}<span>右侧客诉单量、试驾→锁单转化率等外部业务指标为外部业务参考（示例）（生产态对接 CRM / DMS / 客诉 BI）。相关性对照仅供参考，非唯一因果归因。</span>
   </div>
  </div>`
 
  const kpiHtml=`<div class="kpis roi-kpis">
   <section class="panel"><div class="between"><span class="muted">覆盖门店 / 考核均分</span>${badgeReal}</div><h1>${filteredStores.length} <small class="muted" style="font-size:14px;font-weight:500">店${avgRdy!=null?' · '+avgRdy+'分':''}</small></h1><small>联动当前大区/渠道/门店筛选</small></section>
   <section class="panel"><div class="between"><span class="muted">专题平均结业/通关率</span>${badgeReal}</div><h1 style="color:#0a9382">${avgGrad!=null?avgGrad+'%':'—'}</h1><small>覆盖 ${groups.length} 个关联专题</small></section>
-  <section class="panel"><div class="between"><span class="muted">客诉单量平均变化</span>${badgeDemo}</div><h1 style="color:${avgCompPct!=null&&avgCompPct<0?'#0a9382':'#d97706'}">${avgCompPct!=null?(avgCompPct>0?'+':'')+avgCompPct+'%':'—'}</h1><small>基于 ${complaintSlots.length} 条客诉演示槽位</small></section>
-  <section class="panel"><div class="between"><span class="muted">试驾转化率平均变化</span>${badgeDemo}</div><h1 style="color:${avgConvPp!=null&&avgConvPp>0?'#0a9382':'#d97706'}">${avgConvPp!=null?(avgConvPp>0?'+':'')+avgConvPp+'pp':'—'}</h1><small>基于 ${convSlots.length} 条转化演示槽位</small></section>
+  <section class="panel"><div class="between"><span class="muted">客诉单量平均变化</span>${badgeDemo}</div><h1 style="color:${avgCompPct!=null&&avgCompPct<0?'#0a9382':'#d97706'}">${avgCompPct!=null?(avgCompPct>0?'+':'')+avgCompPct+'%':'—'}</h1><small>基于 ${complaintSlots.length} 条客诉示例指标</small></section>
+  <section class="panel"><div class="between"><span class="muted">试驾转化率平均变化</span>${badgeDemo}</div><h1 style="color:${avgConvPp!=null&&avgConvPp>0?'#0a9382':'#d97706'}">${avgConvPp!=null?(avgConvPp>0?'+':'')+avgConvPp+'pp':'—'}</h1><small>基于 ${convSlots.length} 条转化示例指标</small></section>
  </div>`
 
  const subNav=`<div class="panel roi-subnav"><div class="between wrap" style="gap:8px">
   <div class="row wrap" style="gap:6px">
-   ${[['topic','按专题对照'],['store','按门店对照'],['slots',`外部指标槽位维护 (${slots.length})`]].map(([k,l])=>btn('roiTab',l,'','chip '+(roiTab===k?'selected':''),k)).join('')}
+   ${[['topic','按专题对照'],['store','按门店对照'],['slots',`示例指标维护 (${slots.length})`]].map(([k,l])=>btn('roiTab',l,'','chip '+(roiTab===k?'selected':''),k)).join('')}
   </div>
   <div class="row wrap" style="gap:8px">
    ${btn('exportRoiCsv','导出 ROI 对照 CSV','file-spreadsheet','outline slim','')}
@@ -24263,7 +24712,7 @@ function statsRoiViewHtml(actor,vm){
          ${roiMiniBarSvg(sl)}
          <div class="roi-slot-meta">
           <small class="muted">${esc(sl.period||'训前30天 vs 训后30天')}${sl.controlDelta?' · '+esc(sl.controlDelta):''}</small>
-          <small class="muted">${esc(sl.sourceNote||'演示槽位 · 待对接业务 BI')}</small>
+          <small class="muted">${esc(sl.sourceNote||'外部业务参考（示例） · 待对接业务 BI')}</small>
          </div>
         </div>
        </div>`
@@ -24271,7 +24720,7 @@ function statsRoiViewHtml(actor,vm){
      </div>
     </div>
    </section>
-  `).join('')}</div>`:empty('当前范围暂无 ROI 对照数据','请调整上方大区/渠道/门店筛选，或由总部在「外部指标槽位维护」中添加。')
+  `).join('')}</div>`:empty('当前范围暂无 ROI 对照数据','请调整上方大区/渠道/门店筛选，或由总部在「示例指标维护」中添加。')
  }else if(roiTab==='store'){
   const quadFilter=view.roiQuad||'ALL'
   const matrixRows=filteredStores.map(st=>{
@@ -24327,13 +24776,13 @@ function statsRoiViewHtml(actor,vm){
   const formHtml=canEdit&&editing?roiSlotFormHtml(editItem):''
   const roiSlotQ=norm(view.roiSlotQ||'')
   const filteredSlots=roiSlotQ?slots.filter(sl=>norm((sl.topic||'')+' '+(sl.projId||'')+' '+(sl.store||'')+' '+(sl.region||'')+' '+(sl.metric||'')+' '+(sl.sourceNote||'')).includes(roiSlotQ)):slots
-  content=section('外部业务指标演示槽位维护',
+  content=section('外部业务参考（示例）维护',
    `<div class="between wrap" style="gap:8px;margin-bottom:10px">
-    <small class="muted">${canEdit?'总部可维护客诉单量、试驾转化率等外部指标演示槽位，保存后实时刷新汇总 KPI 与对照视图。':'当前角色为只读视图，仅总部（hq）可新增/修改/删除外部指标槽位。'}</small>
+    <small class="muted">${canEdit?'总部可维护客诉单量、试驾转化率等外部业务示例指标，保存后实时刷新汇总 KPI 与对照视图。':'当前角色为只读视图，仅总部（hq）可新增/修改/删除示例指标。'}</small>
     <div class="row wrap" style="gap:8px">
      <form class="inlineform roi-filter-input${view.roiSlotQ?' has-clear':''}" data-f="roiSlotSearch"><input name="q" value="${esc(view.roiSlotQ||'')}" placeholder="搜专题 / 门店 / 指标关键词">${view.roiSlotQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="roiSlotQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>
      ${view.roiSlotQ?btn('resetRoiSlotFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
-     ${canEdit?btn('roiNewSlot','新增外部指标槽位','plus','primary slim',''):''}
+     ${canEdit?btn('roiNewSlot','新增示例指标','plus','primary slim',''):''}
     </div>
    </div>`+formHtml+
    (filteredSlots.length?`<div class="table-wrap"><table class="cms-table roi-slot-table">
@@ -24358,7 +24807,7 @@ function statsRoiViewHtml(actor,vm){
       ${canEdit?`<td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('roiEditSlot','编辑','pencil-line','outline slim',sl.id)}${btn('roiDelSlot','删除','trash-2','outline slim',sl.id)}</div></td>`:''}
      </tr>`
     }).join('')}</tbody>
-   </table></div>`:empty('暂无外部指标槽位','点击上方按钮新增演示槽位数据。')))
+   </table></div>`:empty('暂无示例指标','点击上方按钮新增外部业务参考（示例）数据。')))
  }
 
  return honestyBanner+kpiHtml+subNav+content
@@ -24370,14 +24819,14 @@ function roiSlotFormHtml(item){
  const isNew=!item
  return `<form class="roi-inline-form" data-f="saveRoiSlot">
   <div class="between wrap" style="margin-bottom:8px">
-   <b>${isNew?'新增外部指标演示槽位':'编辑槽位 · '+esc(item.id)}</b>
+   <b>${isNew?'新增外部业务示例指标':'编辑示例指标 · '+esc(item.id)}</b>
    ${btn('roiCancelEdit','取消','','outline slim','')}
   </div>
   <input type="hidden" name="id" value="${esc(item?.id||'')}">
   <div class="roi-form-grid">
-   <label class="field"><span>关联学习项目（可选）</span><select name="projId"><option value="">不关联特定项目</option>${projs.map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>关联学习项目（可选）</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="projId" placeholder="筛选项目编号/名称…" autocomplete="off"><select name="projId"><option value="">不关联特定项目</option>${projs.map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
    <label class="field"><span>专题名称 *</span><input type="text" name="topic" required value="${esc(item?.topic||'')}" placeholder="如：冬季续航话术专项"></label>
-   <label class="field"><span>门店 *</span><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name+'（'+s.region+'）')}</option>`).join('')}</select></label>
+   <label class="field"><span>门店 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="store" placeholder="筛选门店/大区…" autocomplete="off"><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name+'（'+s.region+'）')}</option>`).join('')}</select></label>
    <label class="field"><span>业务指标名称 *</span><input type="text" name="metric" required value="${esc(item?.metric||'')}" placeholder="如：续航客诉单量"></label>
    <label class="field"><span>单位 *</span><select name="unit">${['单','%','分'].map(u=>`<option value="${u}" ${(item?.unit||'单')===u?'selected':''}>${u}</option>`).join('')}</select></label>
    <label class="field"><span>改善方向 *</span><select name="dir"><option value="down" ${(item?.dir||'down')==='down'?'selected':''}>越低越好（如客诉）</option><option value="up" ${item?.dir==='up'?'selected':''}>越高越好（如转化率）</option></select></label>
@@ -24385,11 +24834,11 @@ function roiSlotFormHtml(item){
    <label class="field"><span>训后数值 *</span><input type="number" step="any" name="afterVal" required value="${item?.afterVal??''}"></label>
    <label class="field"><span>对照组参考（可选）</span><input type="text" name="controlDelta" value="${esc(item?.controlDelta||'')}" placeholder="如：对照组 +1%"></label>
    <label class="field"><span>观察周期</span><input type="text" name="period" value="${esc(item?.period||'训前30天 vs 训后30天')}"></label>
-   <label class="field" style="grid-column:1/-1"><span>数据来源说明</span><input type="text" name="sourceNote" value="${esc(item?.sourceNote||'演示槽位 · 待对接客诉工单/DMS 系统')}"></label>
+   <label class="field" style="grid-column:1/-1"><span>数据来源说明</span><input type="text" name="sourceNote" value="${esc(item?.sourceNote||'外部业务参考（示例） · 待对接客诉工单/DMS 系统')}"></label>
   </div>
   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">
    ${btn('roiCancelEdit','取消','','outline slim','')}
-   <button type="submit" class="primary slim">保存槽位</button>
+   <button type="submit" class="primary slim">保存示例指标</button>
   </div>
  </form>`
 }
@@ -24644,19 +25093,20 @@ function scheduleInlineFormHtml(actor,item,allLec,allRes){
   <div id="planConflictPreview">${scheduleConflictPreviewHtml(prev)}</div>
   <div class="roi-form-grid">
    <label class="field"><span>排期标题 *</span><input type="text" name="title" required value="${esc(item?.title||'')}" placeholder="如：冬季续航专项华东 2 班"></label>
-   <label class="field"><span>绑定学习项目（可选）</span><select name="projId"><option value="">不绑定</option>${(db.projects||[]).map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>绑定学习项目（可选）</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="projId" placeholder="筛选项目编号/名称…" autocomplete="off"><select name="projId"><option value="">不绑定</option>${(db.projects||[]).map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
    <label class="field"><span>开始日期 *</span><input type="date" name="startDate" required value="${esc(defStart)}" data-plan-live="1"></label>
    <label class="field"><span>结束日期 *</span><input type="date" name="endDate" required value="${esc(defEnd)}" data-plan-live="1"></label>
    <label class="field"><span>所属大区 *</span><select name="region" ${actor==='regional'?'disabled':''}>${(typeof REGION_LIST!=='undefined'?REGION_LIST:['华东','华北','华南','华中','西南','西北','东北']).map(r=>`<option value="${esc(r)}" ${defRegion===r?'selected':''}>${esc(r)}</option>`).join('')}</select>${actor==='regional'?`<input type="hidden" name="region" value="${esc(defRegion)}">`:''}</label>
-   <label class="field"><span>承办门店 *</span><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name+'（'+s.region+'）')}</option>`).join('')}</select></label>
-   <label class="field"><span>授课讲师 *</span><select name="lecturerId" data-plan-live="1">${allLec.map(l=>`<option value="${esc(l.id)}" ${defLecId===l.id?'selected':''}>${esc(l.name+' · '+l.level+'（'+l.status+'）')}</option>`).join('')}</select></label>
+   <label class="field"><span>承办门店 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="store" placeholder="筛选门店/大区…" autocomplete="off"><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name+'（'+s.region+'）')}</option>`).join('')}</select></label>
+   <label class="field"><span>授课讲师 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="lecturerId" placeholder="筛选讲师姓名/等级…" autocomplete="off"><select name="lecturerId" data-plan-live="1">${allLec.map(l=>`<option value="${esc(l.id)}" ${defLecId===l.id?'selected':''}>${esc(l.name+' · '+l.level+'（'+l.status+'）')}</option>`).join('')}</select></label>
    <label class="field"><span>排期状态</span><select name="status" data-plan-live="1">${['计划中','进行中','已完成','已取消'].map(st=>`<option value="${st}" ${(item?.status||'计划中')===st?'selected':''}>${st}</option>`).join('')}</select></label>
    <label class="field"><span>预算金额 (元)</span><input type="number" name="budget" min="0" value="${item?.budget??100000}"></label>
    <label class="field"><span>实际费用 (元)</span><input type="number" name="actualCost" min="0" value="${item?.actualCost??0}"></label>
   </div>
   <div class="field" style="margin-top:8px">
    <span>选择教室与试驾车资源（可多选，实时预检撞期）</span>
-   <div class="roi-check-grid">${allRes.map(r=>`<label class="roi-check-item"><input type="checkbox" name="resourceIds" value="${esc(r.id)}" ${defResSet.has(r.id)?'checked':''} data-plan-live="1"><span>${r.kind==='vehicle'?'🚗':'🏫'} ${esc(r.name)} <small class="muted">(${esc(r.status)})</small></span></label>`).join('')}</div>
+   <input type="search" class="sel-filter-inp roi-filter-bar" data-k="roiCheckFilter" placeholder="搜索资源名称 / 编号 / 车牌 / 状态…" autocomplete="off" aria-label="筛选资源">
+   <div class="roi-check-grid">${allRes.map(r=>`<label class="roi-check-item" data-q="${esc(norm(r.name+' '+(r.plateOrCode||'')+' '+r.status+' '+(r.store||'')))}"><input type="checkbox" name="resourceIds" value="${esc(r.id)}" ${defResSet.has(r.id)?'checked':''} data-plan-live="1"><span>${r.kind==='vehicle'?'🚗':'🏫'} ${esc(r.name)} <small class="muted">(${esc(r.status)})</small></span></label>`).join('')}</div>
   </div>
   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">
    ${btn('planCancelEdit','取消','','outline slim','')}
@@ -24759,7 +25209,7 @@ function lecturerInlineFormHtml(actor,item){
    <label class="field"><span>讲师姓名 *</span><input type="text" name="name" required value="${esc(item?.name||'')}" placeholder="请输入姓名"></label>
    <label class="field"><span>认证等级 *</span><select name="level">${['总部金牌认证','大区认证内训师','门店带教导师'].map(lv=>`<option value="${lv}" ${(item?.level||'大区认证内训师')===lv?'selected':''}>${lv}</option>`).join('')}</select></label>
    <label class="field"><span>所属大区 *</span><select name="region" ${actor==='regional'?'disabled':''}>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${defRegion===r?'selected':''}>${esc(r)}</option>`).join('')}</select>${actor==='regional'?`<input type="hidden" name="region" value="${esc(defRegion)}">`:''}</label>
-   <label class="field"><span>归属门店 *</span><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>归属门店 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="store" placeholder="筛选门店…" autocomplete="off"><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
    <label class="field"><span>评分 (1-5)</span><input type="number" name="rating" step="0.1" min="1" max="5" value="${item?.rating??4.8}"></label>
    <label class="field"><span>排期状态</span><select name="status">${['可排期','暂停排期'].map(st=>`<option value="${st}" ${(item?.status||'可排期')===st?'selected':''}>${st}</option>`).join('')}</select></label>
    <label class="field" style="grid-column:1/-1"><span>可授课程（逗号分隔）</span><input type="text" name="courses" value="${esc((item?.courses||[]).join('，'))}" placeholder="如：新一代 SU7 讲车，冬季续航攻防"></label>
@@ -24767,7 +25217,8 @@ function lecturerInlineFormHtml(actor,item){
   </div>
   <div class="field" style="margin-top:8px">
    <span>关联可授知识点（KP，共 ${(db.kps||[]).length} 项，可多选）</span>
-   <div class="roi-check-grid" style="max-height:220px;overflow-y:auto">${(db.kps||[]).map(k=>`<label class="roi-check-item"><input type="checkbox" name="kps" value="${esc(k.id)}" ${kpSet.has(k.id)?'checked':''}><span>${esc(k.id)} · ${esc(k.name)}</span></label>`).join('')}</div>
+   <input type="search" class="sel-filter-inp roi-filter-bar" data-k="roiCheckFilter" placeholder="搜索知识点编号 / 名称…" autocomplete="off" aria-label="筛选知识点">
+   <div class="roi-check-grid" style="max-height:220px;overflow-y:auto">${(db.kps||[]).map(k=>`<label class="roi-check-item" data-q="${esc(norm(k.id+' '+k.name+' '+(k.domain||'')))}"><input type="checkbox" name="kps" value="${esc(k.id)}" ${kpSet.has(k.id)?'checked':''}><span>${esc(k.id)} · ${esc(k.name)}</span></label>`).join('')}</div>
   </div>
   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">
    ${btn('lecCancelEdit','取消','','outline slim','')}
@@ -24845,7 +25296,7 @@ function resourceInlineFormHtml(actor,item){
    <label class="field"><span>编号 / 车牌 *</span><input type="text" name="plateOrCode" required value="${esc(item?.plateOrCode||'')}" placeholder="如：SH-JA-R302 或 沪AD·T209"></label>
    <label class="field"><span>${kind==='vehicle'?'车型 / 配置规格':'容量 / 设施'}</span><input type="text" name="capacity" value="${esc(item?.capacity||'')}" placeholder="${kind==='vehicle'?'如：SU7 Pro · 海湾蓝':'如：30 人 · 双屏投屏'}"></label>
    <label class="field"><span>所属大区 *</span><select name="region" ${actor==='regional'?'disabled':''}>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${defRegion===r?'selected':''}>${esc(r)}</option>`).join('')}</select>${actor==='regional'?`<input type="hidden" name="region" value="${esc(defRegion)}">`:''}</label>
-   <label class="field"><span>归属门店 *</span><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>归属门店 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="store" placeholder="筛选门店…" autocomplete="off"><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
    <label class="field"><span>当前状态</span><select name="status">${['可用','维修保养','停用'].map(st=>`<option value="${st}" ${(item?.status||'可用')===st?'selected':''}>${st}</option>`).join('')}</select></label>
    <label class="field"><span>备注</span><input type="text" name="note" value="${esc(item?.note||'')}" placeholder="可选备注说明"></label>
   </div>
@@ -24858,7 +25309,7 @@ function resourceInlineFormHtml(actor,item){
 
 /* ---------- 4. 写入与导出动作（双重硬校验：guardAction + 函数首行） ---------- */
 function saveRoiSlot(f){
- if(!canEditRoiSlots())return toast('仅总部可维护外部指标槽位')
+ if(!canEditRoiSlots())return toast('仅总部可维护示例指标')
  const id=(f.id||'').trim()
  const topic=(f.topic||'').trim()
  const store=(f.store||'').trim()
@@ -24878,7 +25329,7 @@ function saveRoiSlot(f){
   beforeVal,afterVal,
   controlDelta:(f.controlDelta||'').trim(),
   period:(f.period||'训前30天 vs 训后30天').trim(),
-  sourceNote:(f.sourceNote||'演示槽位 · 待对接客诉工单/DMS 系统').trim(),
+  sourceNote:(f.sourceNote||'外部业务参考（示例） · 待对接客诉工单/DMS 系统').trim(),
   isDemoSlot:true,
   updatedAt:today()
  }
@@ -24886,13 +25337,13 @@ function saveRoiSlot(f){
  if(idx>=0)db.roiSlots[idx]=rec
  else db.roiSlots.unshift(rec)
  view.roiEditId=null
- save();render(true);toast(idx>=0?'已更新外部指标槽位':'已新增外部指标槽位')
+ save();render(true);toast(idx>=0?'已更新示例指标':'已新增示例指标')
  return true
 }
 function deleteRoiSlot(id){
- if(!canEditRoiSlots())return toast('仅总部可删除外部指标槽位')
+ if(!canEditRoiSlots())return toast('仅总部可删除示例指标')
  db.roiSlots=(db.roiSlots||[]).filter(x=>x.id!==id)
- save();render(true);toast('已删除外部指标槽位')
+ save();render(true);toast('已删除示例指标')
  return true
 }
 function exportRoiCsv(){
@@ -24903,7 +25354,7 @@ function exportRoiCsv(){
  const headers=['口径类型','专题','关联项目','门店','大区','业务指标','单位','方向','训前值','训后值','变化','对照组参考','观察周期','来源说明']
  const rows=slots.map(sl=>{
   const d=roiDeltaInfo(sl)
-  return ['演示槽位',sl.topic,sl.projId||'',sl.store,sl.region,sl.metric,sl.unit,sl.dir==='down'?'越低越好':'越高越好',sl.beforeVal,sl.afterVal,d.label,sl.controlDelta||'',sl.period||'',sl.sourceNote||'']
+  return ['外部业务参考（示例）',sl.topic,sl.projId||'',sl.store,sl.region,sl.metric,sl.unit,sl.dir==='down'?'越低越好':'越高越好',sl.beforeVal,sl.afterVal,d.label,sl.controlDelta||'',sl.period||'',sl.sourceNote||'']
  })
  // 同步附加系统真实计算门店行
  ;(vm.storeRows||[]).forEach(st=>{
@@ -25020,13 +25471,25 @@ function saveLecturer(f,formEl){
  save();render(true);toast(oldIdx>=0?'已更新讲师档案':'已新增认证讲师')
  return true
 }
+function affectedScheduleCount(entityType,entityId){
+ const conf=detectScheduleConflicts(db.trainingSchedules||[],db.lecturers||[],db.resources||[])
+ const ids=new Set()
+ ;(conf.list||[]).forEach(item=>{
+  if(item.kind==='status'&&item.entityType===entityType&&item.entityId===entityId&&item.scheduleId){
+   ids.add(item.scheduleId)
+  }
+ })
+ return ids.size
+}
 function toggleLecturerStatus(id){
  const actor=whoAmI()
  const l=(db.lecturers||[]).find(x=>x.id===id)
  if(!l)return false
  if(!canManageScheduleScope(l.region,actor))return toast('无权跨大区切换讲师状态')
  l.status=l.status==='可排期'?'暂停排期':'可排期'
- save();render(true);toast(`已将「${l.name}」设为${l.status}`)
+ const affected=l.status==='暂停排期'?affectedScheduleCount('lecturer',l.id):0
+ const hint=affected>0?`（影响 ${affected} 场在途排期，请前往排期表处理）`:''
+ save();render(true);toast(`已将「${l.name}」设为${l.status}${hint}`)
  return true
 }
 
@@ -25057,7 +25520,9 @@ function saveResource(f){
  if(idx>=0)db.resources[idx]=rec
  else db.resources.unshift(rec)
  view.resEditId=null
- save();render(true);toast(idx>=0?'已更新资源信息':'已新增资源')
+ const affected=rec.status!=='可用'?affectedScheduleCount('resource',rec.id):0
+ const hint=affected>0?`（影响 ${affected} 场在途排期，请前往排期表处理）`:''
+ save();render(true);toast((idx>=0?'已更新资源信息':'已新增资源')+hint)
  return true
 }
 function cycleResourceStatus(id){
@@ -25068,7 +25533,9 @@ function cycleResourceStatus(id){
  const order=['可用','维修保养','停用']
  const next=order[(order.indexOf(r.status)+1)%order.length]
  r.status=next
- save();render(true);toast(`已将「${r.name}」设为${next}`)
+ const affected=next!=='可用'?affectedScheduleCount('resource',r.id):0
+ const hint=affected>0?`（影响 ${affected} 场在途排期，请前往排期表处理）`:''
+ save();render(true);toast(`已将「${r.name}」设为${next}${hint}`)
  return true
 }
 
@@ -30880,7 +31347,7 @@ function reviewActions(a){
  return parts.join('')
 }
 function reviewedSource(id){
- const option=$('.modal select[name=kb]')?.selectedOptions[0],a=doc(id)
+ const option=($('.modal select[name=kb]')||$('#drillEditorForm select[name=kb]')||$('select[name=kb]'))?.selectedOptions[0],a=doc(id)
  return valid(a)&&canReviewOrEdit(a)&&option?.value===String(id)&&option.dataset.version===a.v
 }
 
@@ -31567,6 +32034,26 @@ function handle(act,v){
  case 'vehAddTrim':return openAddTrimModal(v)
  case 'vehDupTrim':{const [mn,tn]=v.split('|');return dupVehTrim(mn,tn)}
  case 'vehDelTrim':{const [mn,tn]=v.split('|');return delVehTrim(mn,tn)}
+ case 'confirmDelVehTrim':{const [mn,tn]=v.split('|');return delVehTrim(mn,tn,true)}
+ case 'vehPriceAuto':{
+  const {target:veh,isDraft}=vehWorkObj(v)
+  if(veh){
+   veh.priceManual=false
+   const autoVal=syncVehiclePriceRange(veh)
+   if(!isDraft)syncVehicleRegistries()
+   const form=document.querySelector('form[data-f="saveVehicleBase"]')
+   if(form){
+    const chk=form.querySelector('input[name="priceManual"]')
+    const rng=form.querySelector('input[name="priceRange"]')
+    if(chk)chk.checked=false
+    if(rng)rng.value=autoVal==='待定价'?'':autoVal
+    const badge=form.querySelector('.veh-price-box .veh-flag-badge')
+    if(badge){badge.className='veh-flag-badge is-auto';badge.textContent='版型自动汇总'}
+   }
+   toast(`已切换回版型自动汇总：${autoVal}`)
+  }
+  return
+ }
  case 'vehExcelPaste':return openExcelPasteModal(v)
  case 'vehAddCustomRow':return openAddCustomSpecRowModal(v)
  case 'vehConfirmFlag':{const [mn,fk]=v.split('|');return confirmVehReviewFlag(mn,fk)}
@@ -31574,9 +32061,42 @@ function handle(act,v){
  case 'vehFixedDrawer':{const [mn,kind,iid]=v.split('|');return openVehFixedDrawer(mn,kind,iid||'')}
  case 'vehFixedAiFetch':return fetchVehFixedAi()
  case 'vehToggleRlItem':view['vehRlExp_'+v]=!view['vehRlExp_'+v];break
- case 'cmpPreset':{const p=CMP_PRESETS.find(x=>x.id===v);if(p){const cols=resolvePresetCols(p);if(cols.length>=2){view.cmpCols=cols;delete view.l;delete view.r}};break}
- case 'cmpAdd':{const cols=comparisonCols();if(cols.length>=4)return toast('最多同屏对比 4 款车型');const next=activeCompareVariantIndices().find(i=>!cols.includes(i));if(next===undefined)return toast('当前无更多可添加的自家版型');view.cmpCols=[...cols,next];break}
- case 'cmpRemove':{const cols=comparisonCols();if(cols.length<=2)return;cols.splice(+v,1);view.cmpCols=cols;break}
+ case 'cmpPreset':{const p=CMP_PRESETS.find(x=>x.id===v);if(p){const cols=resolvePresetCols(p);if(cols.length>=2){view.cmpCols=cols;delete view.l;delete view.r;view.cmpPicker=null}};break}
+ case 'cmpAdd':{const cols=comparisonCols();if(cols.length>=4)return toast('最多同屏对比 4 款车型');view.cmpPicker={open:true,mode:'add',colPos:-1,q:'',camp:'all',pt:'all',series:''};render(true);setTimeout(()=>{const inp=document.getElementById('cmpPickerSearch');if(inp)inp.focus()},0);return}
+ case 'cmpPickerOpen':{
+  const [m,posStr]=String(v||'').split(':')
+  const mode=m==='add'?'add':'replace'
+  const colPos=mode==='add'?-1:(+posStr||0)
+  const cur=view.cmpPicker
+  if(cur?.open&&cur.mode===mode&&cur.colPos===colPos){view.cmpPicker=null;break}
+  if(mode==='add'&&comparisonCols().length>=4)return toast('最多同屏对比 4 款车型')
+  view.cmpPicker={open:true,mode,colPos,q:'',camp:'all',pt:'all',series:''}
+  render(true);setTimeout(()=>{const inp=document.getElementById('cmpPickerSearch');if(inp)inp.focus()},0);return
+ }
+ case 'cmpPickerClose':view.cmpPicker=null;break
+ case 'cmpPickerCamp':if(view.cmpPicker){view.cmpPicker.camp=v||'all';view.cmpPicker.series=''};break
+ case 'cmpPickerPt':if(view.cmpPicker){view.cmpPicker.pt=v||'all';view.cmpPicker.series=''};break
+ case 'cmpPickerSeries':if(view.cmpPicker){view.cmpPicker.series=v||''};break
+ case 'cmpPickerClearQ':if(view.cmpPicker){view.cmpPicker.q='';render(true);setTimeout(()=>{const inp=document.getElementById('cmpPickerSearch');if(inp)inp.focus()},0);return};break
+ case 'cmpPickerSelect':{
+  const pk=view.cmpPicker
+  if(!pk)return
+  const cols=[...comparisonCols()]
+  const parsed=String(v).startsWith('cmp:')?String(v):+v
+  if(pk.mode==='add'){
+   if(cols.length>=4)return toast('最多同屏对比 4 款车型')
+   if(cols.some(x=>String(x)===String(parsed)))return toast('该车型已在对比栏中')
+   cols.push(parsed)
+  }else{
+   const pos=Math.max(0,Math.min(cols.length-1,pk.colPos||0))
+   if(cols.some((x,i)=>i!==pos&&String(x)===String(parsed)))return toast('该车型已在其他列对比中')
+   cols[pos]=parsed
+  }
+  view.cmpCols=cols
+  view.cmpPicker=null
+  break
+ }
+ case 'cmpRemove':{const cols=comparisonCols();if(cols.length<=2)return;cols.splice(+v,1);view.cmpCols=cols;view.cmpPicker=null;break}
  case 'scrollCmpSec':{const el=document.getElementById(v);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});return}
  case 'homeTab':homeTab=id;break
  case 'switchHot':hotPage=1-hotPage;break
@@ -32284,6 +32804,11 @@ function handle(act,v){
   return openDiagModal(kp,{miniCount:2,kbId:a.id,stayOnPage:true,source:'doc_quiz',title:'随堂快测 · '+a.title.slice(0,18)})
  }
  case 'openSignCreate':return openSignCreateModal(v)
+ case 'signCreateBack':return nav('signoff',{signView:''},true)
+ case 'drillEditorBack':{
+  const ret=view.drillEditor?.returnTo
+  return nav(ret?.p||'kp',{kpTab:ret?.kpTab||'drill',kpView:ret?.kpView||'',kpId:ret?.kpId||view.kpId,drillEditor:null},true)
+ }
  case 'signToProject':{const s=db.signoffs.find(x=>x.id==v);return newProjModal({name:'【未签速通训】'+s.title,positions:s.positions,kps:doc(s.kbId)?.kps||['KP-P01'],goalName:'必签与核心口径达标率'})}
  case 'hubSub':view.sub=v;break
  case 'newTopicModal':return newTopicModal()
@@ -33292,12 +33817,35 @@ document.addEventListener('input',e=>{
   const inp=document.querySelector(`[data-k="${k}"]`);if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
+ if(e.target.dataset.k==='cmpPickerQ'){
+  if(e.isComposing)return
+  if(!view.cmpPicker)return
+  const pos=e.target.selectionStart
+  view.cmpPicker.q=e.target.value
+  view.cmpPicker.series=''
+  render(true)
+  const inp=document.getElementById('cmpPickerSearch')
+  if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
  if(e.target.dataset.k==='remPersonQ'){
-  const q=norm(e.target.value),sel=e.target.closest('form')?.querySelector('[data-rem-person-sel]')
+  const form=e.target.closest('form')
+  const q=norm(e.target.value),sel=form?.querySelector('[data-rem-person-sel]')
   if(sel){
    let firstVis=null
    ;[...sel.options].forEach(opt=>{const hit=!q||norm(opt.textContent).includes(q);opt.hidden=!hit;if(hit&&firstVis==null)firstVis=opt})
-   if(sel.selectedOptions[0]?.hidden&&firstVis)sel.value=firstVis.value
+   if(sel.selectedOptions[0]?.hidden&&firstVis){
+    sel.value=firstVis.value
+    if(typeof remKpOptionsForPerson==='function'){
+     const kpSel=form.querySelector('[data-rem-kp-sel]')
+     const hint=form.querySelector('#remKpHint')
+     const btnEl=form.querySelector('[data-rem-submit]')
+     const info=remKpOptionsForPerson(sel.value)
+     if(kpSel)kpSel.innerHTML=info.optionsHtml
+     if(hint)hint.innerHTML=info.hintHtml
+     if(btnEl)btnEl.disabled=info.count===0
+    }
+   }
   }
   return
  }
@@ -33327,9 +33875,37 @@ document.addEventListener('input',e=>{
   if(form&&bar){const r=pushScopeReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店（直营/授权按下方规则生效）`}
   return
  }
+ if(e.target.dataset.k==='kbSelectFilter'||e.target.dataset.k==='roiOptFilter'||e.target.dataset.k==='corpusOptFilter'){
+  if(e.isComposing)return
+  const q=norm(e.target.value)
+  const sel=e.target.dataset.target?e.target.closest('form')?.querySelector(`select[name="${e.target.dataset.target}"]`):e.target.nextElementSibling
+  if(sel&&sel.tagName==='SELECT'){
+   let firstVis=null
+   ;[...sel.options].forEach(opt=>{
+    const hay=norm((opt.dataset.q||'')+' '+opt.textContent)
+    const hit=!q||hay.includes(q)||opt.value===''
+    opt.hidden=!hit
+    if(hit&&firstVis==null)firstVis=opt
+   })
+   if(sel.selectedOptions[0]?.hidden&&firstVis)sel.value=firstVis.value
+  }
+  return
+ }
+ if(e.target.dataset.k==='roiCheckFilter'){
+  if(e.isComposing)return
+  const q=norm(e.target.value)
+  const grid=e.target.parentElement?.querySelector('.roi-check-grid')
+  if(grid){
+   grid.querySelectorAll('.roi-check-item').forEach(lb=>{
+    const hay=norm((lb.dataset.q||'')+' '+lb.textContent)
+    lb.hidden=!!q&&!hay.includes(q)
+   })
+  }
+  return
+ }
  if(e.target.dataset.k==='sgRule'&&typeof signoffReachPreview==='function'){
   const form=e.target.closest('form'),bar=$('#sgReachPreview')
-  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
+  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=typeof fmtSignoffReachText==='function'?fmtSignoffReachText(r):`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
   return
  }
  if(e.target.dataset.k==='rosterRule'){
@@ -33556,9 +34132,22 @@ document.addEventListener('change',e=>{
   if(form&&bar){const r=pushScopeReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店（直营/授权按下方规则生效）`}
   return
  }
+ if(k==='remPersonChange'){
+  const form=el.closest('form')
+  if(form&&typeof remKpOptionsForPerson==='function'){
+   const kpSel=form.querySelector('[data-rem-kp-sel]')
+   const hint=form.querySelector('#remKpHint')
+   const btnEl=form.querySelector('[data-rem-submit]')
+   const info=remKpOptionsForPerson(el.value)
+   if(kpSel)kpSel.innerHTML=info.optionsHtml
+   if(hint)hint.innerHTML=info.hintHtml
+   if(btnEl)btnEl.disabled=info.count===0
+  }
+  return
+ }
  if(k==='sgRule'&&typeof signoffReachPreview==='function'){
   const form=el.closest('form'),bar=$('#sgReachPreview')
-  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
+  if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=typeof fmtSignoffReachText==='function'?fmtSignoffReachText(r):`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
   return
  }
  if(k==='rosterRule'){
@@ -33956,6 +34545,14 @@ document.addEventListener('compositionstart',e=>{
 })
 document.addEventListener('compositionend',e=>{
  const k=e.target?.dataset?.k||''
+ if(k==='cmpPickerQ'&&view.cmpPicker){
+  const pos=e.target.selectionStart
+  view.cmpPicker.q=e.target.value
+  view.cmpPicker.series=''
+  render(true)
+  const inp=document.getElementById('cmpPickerSearch');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
  if(e.target?.id==='lkSearch'&&linkerState){
   window.__imeComposing.lkSearch=false
   const pos=e.target.selectionStart

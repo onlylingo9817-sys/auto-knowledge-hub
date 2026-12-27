@@ -63,11 +63,13 @@ function storeChoicesList(actor=whoAmI()){
  return all
 }
 function regionOfStore(storeName){
+ const name=String(storeName||'').trim()
+ if(!name||name==='无固定门店'||/虚拟中心|非门店/.test(name))return '未分配大区'
  const all=(Array.isArray(db.stores)&&db.stores.length?db.stores:(typeof DEFAULT_STORES!=='undefined'?DEFAULT_STORES:[]))
- const hit=all.find(s=>s.name===storeName)
+ const hit=all.find(s=>s.name===name)
  if(hit?.region)return hit.region
- const sm=typeof storeMetaOf==='function'?storeMetaOf(storeName):null
- return sm?.region||'华东'
+ const sm=typeof storeMetaOf==='function'?storeMetaOf(name):null
+ return sm?.region||'未分配大区'
 }
 function quarterOfDate(dateStr){
  const m=parseInt(String(dateStr||'').slice(5,7),10)
@@ -299,27 +301,27 @@ function statsRoiViewHtml(actor,vm){
  const avgConvPp=convSlots.length?+(convSlots.reduce((s,x)=>s+(Number(x.afterVal)-Number(x.beforeVal)),0)/convSlots.length).toFixed(1):null
 
  const badgeReal=`<span class="roi-badge roi-badge-real">真实计算</span>`
- const badgeDemo=`<span class="roi-badge roi-badge-demo">演示槽位</span>`
+ const badgeDemo=`<span class="roi-badge roi-badge-demo">外部业务参考（示例）</span>`
 
  const honestyBanner=`<div class="roi-honesty-banner">
   <div class="row wrap" style="gap:8px;align-items:center">
    ${badgeReal}<span>左侧培训指标（结业率、考试通过率、必签率、阅读覆盖、演练/辅导记录、KP 诊断）源自系统真实计算。</span>
   </div>
   <div class="row wrap" style="gap:8px;align-items:center">
-   ${badgeDemo}<span>右侧客诉单量、试驾→锁单转化率等外部业务指标为演示槽位（生产态对接 CRM / DMS / 客诉 BI）。相关性对照仅供参考，非唯一因果归因。</span>
+   ${badgeDemo}<span>右侧客诉单量、试驾→锁单转化率等外部业务指标为外部业务参考（示例）（生产态对接 CRM / DMS / 客诉 BI）。相关性对照仅供参考，非唯一因果归因。</span>
   </div>
  </div>`
 
  const kpiHtml=`<div class="kpis roi-kpis">
   <section class="panel"><div class="between"><span class="muted">覆盖门店 / 考核均分</span>${badgeReal}</div><h1>${filteredStores.length} <small class="muted" style="font-size:14px;font-weight:500">店${avgRdy!=null?' · '+avgRdy+'分':''}</small></h1><small>联动当前大区/渠道/门店筛选</small></section>
   <section class="panel"><div class="between"><span class="muted">专题平均结业/通关率</span>${badgeReal}</div><h1 style="color:#0a9382">${avgGrad!=null?avgGrad+'%':'—'}</h1><small>覆盖 ${groups.length} 个关联专题</small></section>
-  <section class="panel"><div class="between"><span class="muted">客诉单量平均变化</span>${badgeDemo}</div><h1 style="color:${avgCompPct!=null&&avgCompPct<0?'#0a9382':'#d97706'}">${avgCompPct!=null?(avgCompPct>0?'+':'')+avgCompPct+'%':'—'}</h1><small>基于 ${complaintSlots.length} 条客诉演示槽位</small></section>
-  <section class="panel"><div class="between"><span class="muted">试驾转化率平均变化</span>${badgeDemo}</div><h1 style="color:${avgConvPp!=null&&avgConvPp>0?'#0a9382':'#d97706'}">${avgConvPp!=null?(avgConvPp>0?'+':'')+avgConvPp+'pp':'—'}</h1><small>基于 ${convSlots.length} 条转化演示槽位</small></section>
+  <section class="panel"><div class="between"><span class="muted">客诉单量平均变化</span>${badgeDemo}</div><h1 style="color:${avgCompPct!=null&&avgCompPct<0?'#0a9382':'#d97706'}">${avgCompPct!=null?(avgCompPct>0?'+':'')+avgCompPct+'%':'—'}</h1><small>基于 ${complaintSlots.length} 条客诉示例指标</small></section>
+  <section class="panel"><div class="between"><span class="muted">试驾转化率平均变化</span>${badgeDemo}</div><h1 style="color:${avgConvPp!=null&&avgConvPp>0?'#0a9382':'#d97706'}">${avgConvPp!=null?(avgConvPp>0?'+':'')+avgConvPp+'pp':'—'}</h1><small>基于 ${convSlots.length} 条转化示例指标</small></section>
  </div>`
 
  const subNav=`<div class="panel roi-subnav"><div class="between wrap" style="gap:8px">
   <div class="row wrap" style="gap:6px">
-   ${[['topic','按专题对照'],['store','按门店对照'],['slots',`外部指标槽位维护 (${slots.length})`]].map(([k,l])=>btn('roiTab',l,'','chip '+(roiTab===k?'selected':''),k)).join('')}
+   ${[['topic','按专题对照'],['store','按门店对照'],['slots',`示例指标维护 (${slots.length})`]].map(([k,l])=>btn('roiTab',l,'','chip '+(roiTab===k?'selected':''),k)).join('')}
   </div>
   <div class="row wrap" style="gap:8px">
    ${btn('exportRoiCsv','导出 ROI 对照 CSV','file-spreadsheet','outline slim','')}
@@ -361,7 +363,7 @@ function statsRoiViewHtml(actor,vm){
          ${roiMiniBarSvg(sl)}
          <div class="roi-slot-meta">
           <small class="muted">${esc(sl.period||'训前30天 vs 训后30天')}${sl.controlDelta?' · '+esc(sl.controlDelta):''}</small>
-          <small class="muted">${esc(sl.sourceNote||'演示槽位 · 待对接业务 BI')}</small>
+          <small class="muted">${esc(sl.sourceNote||'外部业务参考（示例） · 待对接业务 BI')}</small>
          </div>
         </div>
        </div>`
@@ -369,7 +371,7 @@ function statsRoiViewHtml(actor,vm){
      </div>
     </div>
    </section>
-  `).join('')}</div>`:empty('当前范围暂无 ROI 对照数据','请调整上方大区/渠道/门店筛选，或由总部在「外部指标槽位维护」中添加。')
+  `).join('')}</div>`:empty('当前范围暂无 ROI 对照数据','请调整上方大区/渠道/门店筛选，或由总部在「示例指标维护」中添加。')
  }else if(roiTab==='store'){
   const quadFilter=view.roiQuad||'ALL'
   const matrixRows=filteredStores.map(st=>{
@@ -425,13 +427,13 @@ function statsRoiViewHtml(actor,vm){
   const formHtml=canEdit&&editing?roiSlotFormHtml(editItem):''
   const roiSlotQ=norm(view.roiSlotQ||'')
   const filteredSlots=roiSlotQ?slots.filter(sl=>norm((sl.topic||'')+' '+(sl.projId||'')+' '+(sl.store||'')+' '+(sl.region||'')+' '+(sl.metric||'')+' '+(sl.sourceNote||'')).includes(roiSlotQ)):slots
-  content=section('外部业务指标演示槽位维护',
+  content=section('外部业务参考（示例）维护',
    `<div class="between wrap" style="gap:8px;margin-bottom:10px">
-    <small class="muted">${canEdit?'总部可维护客诉单量、试驾转化率等外部指标演示槽位，保存后实时刷新汇总 KPI 与对照视图。':'当前角色为只读视图，仅总部（hq）可新增/修改/删除外部指标槽位。'}</small>
+    <small class="muted">${canEdit?'总部可维护客诉单量、试驾转化率等外部业务示例指标，保存后实时刷新汇总 KPI 与对照视图。':'当前角色为只读视图，仅总部（hq）可新增/修改/删除示例指标。'}</small>
     <div class="row wrap" style="gap:8px">
      <form class="inlineform roi-filter-input${view.roiSlotQ?' has-clear':''}" data-f="roiSlotSearch"><input name="q" value="${esc(view.roiSlotQ||'')}" placeholder="搜专题 / 门店 / 指标关键词">${view.roiSlotQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="roiSlotQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>
      ${view.roiSlotQ?btn('resetRoiSlotFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
-     ${canEdit?btn('roiNewSlot','新增外部指标槽位','plus','primary slim',''):''}
+     ${canEdit?btn('roiNewSlot','新增示例指标','plus','primary slim',''):''}
     </div>
    </div>`+formHtml+
    (filteredSlots.length?`<div class="table-wrap"><table class="cms-table roi-slot-table">
@@ -456,7 +458,7 @@ function statsRoiViewHtml(actor,vm){
       ${canEdit?`<td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('roiEditSlot','编辑','pencil-line','outline slim',sl.id)}${btn('roiDelSlot','删除','trash-2','outline slim',sl.id)}</div></td>`:''}
      </tr>`
     }).join('')}</tbody>
-   </table></div>`:empty('暂无外部指标槽位','点击上方按钮新增演示槽位数据。')))
+   </table></div>`:empty('暂无示例指标','点击上方按钮新增外部业务参考（示例）数据。')))
  }
 
  return honestyBanner+kpiHtml+subNav+content
@@ -468,14 +470,14 @@ function roiSlotFormHtml(item){
  const isNew=!item
  return `<form class="roi-inline-form" data-f="saveRoiSlot">
   <div class="between wrap" style="margin-bottom:8px">
-   <b>${isNew?'新增外部指标演示槽位':'编辑槽位 · '+esc(item.id)}</b>
+   <b>${isNew?'新增外部业务示例指标':'编辑示例指标 · '+esc(item.id)}</b>
    ${btn('roiCancelEdit','取消','','outline slim','')}
   </div>
   <input type="hidden" name="id" value="${esc(item?.id||'')}">
   <div class="roi-form-grid">
-   <label class="field"><span>关联学习项目（可选）</span><select name="projId"><option value="">不关联特定项目</option>${projs.map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>关联学习项目（可选）</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="projId" placeholder="筛选项目编号/名称…" autocomplete="off"><select name="projId"><option value="">不关联特定项目</option>${projs.map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
    <label class="field"><span>专题名称 *</span><input type="text" name="topic" required value="${esc(item?.topic||'')}" placeholder="如：冬季续航话术专项"></label>
-   <label class="field"><span>门店 *</span><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name+'（'+s.region+'）')}</option>`).join('')}</select></label>
+   <label class="field"><span>门店 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="store" placeholder="筛选门店/大区…" autocomplete="off"><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name+'（'+s.region+'）')}</option>`).join('')}</select></label>
    <label class="field"><span>业务指标名称 *</span><input type="text" name="metric" required value="${esc(item?.metric||'')}" placeholder="如：续航客诉单量"></label>
    <label class="field"><span>单位 *</span><select name="unit">${['单','%','分'].map(u=>`<option value="${u}" ${(item?.unit||'单')===u?'selected':''}>${u}</option>`).join('')}</select></label>
    <label class="field"><span>改善方向 *</span><select name="dir"><option value="down" ${(item?.dir||'down')==='down'?'selected':''}>越低越好（如客诉）</option><option value="up" ${item?.dir==='up'?'selected':''}>越高越好（如转化率）</option></select></label>
@@ -483,11 +485,11 @@ function roiSlotFormHtml(item){
    <label class="field"><span>训后数值 *</span><input type="number" step="any" name="afterVal" required value="${item?.afterVal??''}"></label>
    <label class="field"><span>对照组参考（可选）</span><input type="text" name="controlDelta" value="${esc(item?.controlDelta||'')}" placeholder="如：对照组 +1%"></label>
    <label class="field"><span>观察周期</span><input type="text" name="period" value="${esc(item?.period||'训前30天 vs 训后30天')}"></label>
-   <label class="field" style="grid-column:1/-1"><span>数据来源说明</span><input type="text" name="sourceNote" value="${esc(item?.sourceNote||'演示槽位 · 待对接客诉工单/DMS 系统')}"></label>
+   <label class="field" style="grid-column:1/-1"><span>数据来源说明</span><input type="text" name="sourceNote" value="${esc(item?.sourceNote||'外部业务参考（示例） · 待对接客诉工单/DMS 系统')}"></label>
   </div>
   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">
    ${btn('roiCancelEdit','取消','','outline slim','')}
-   <button type="submit" class="primary slim">保存槽位</button>
+   <button type="submit" class="primary slim">保存示例指标</button>
   </div>
  </form>`
 }
@@ -742,19 +744,20 @@ function scheduleInlineFormHtml(actor,item,allLec,allRes){
   <div id="planConflictPreview">${scheduleConflictPreviewHtml(prev)}</div>
   <div class="roi-form-grid">
    <label class="field"><span>排期标题 *</span><input type="text" name="title" required value="${esc(item?.title||'')}" placeholder="如：冬季续航专项华东 2 班"></label>
-   <label class="field"><span>绑定学习项目（可选）</span><select name="projId"><option value="">不绑定</option>${(db.projects||[]).map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>绑定学习项目（可选）</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="projId" placeholder="筛选项目编号/名称…" autocomplete="off"><select name="projId"><option value="">不绑定</option>${(db.projects||[]).map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
    <label class="field"><span>开始日期 *</span><input type="date" name="startDate" required value="${esc(defStart)}" data-plan-live="1"></label>
    <label class="field"><span>结束日期 *</span><input type="date" name="endDate" required value="${esc(defEnd)}" data-plan-live="1"></label>
    <label class="field"><span>所属大区 *</span><select name="region" ${actor==='regional'?'disabled':''}>${(typeof REGION_LIST!=='undefined'?REGION_LIST:['华东','华北','华南','华中','西南','西北','东北']).map(r=>`<option value="${esc(r)}" ${defRegion===r?'selected':''}>${esc(r)}</option>`).join('')}</select>${actor==='regional'?`<input type="hidden" name="region" value="${esc(defRegion)}">`:''}</label>
-   <label class="field"><span>承办门店 *</span><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name+'（'+s.region+'）')}</option>`).join('')}</select></label>
-   <label class="field"><span>授课讲师 *</span><select name="lecturerId" data-plan-live="1">${allLec.map(l=>`<option value="${esc(l.id)}" ${defLecId===l.id?'selected':''}>${esc(l.name+' · '+l.level+'（'+l.status+'）')}</option>`).join('')}</select></label>
+   <label class="field"><span>承办门店 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="store" placeholder="筛选门店/大区…" autocomplete="off"><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name+'（'+s.region+'）')}</option>`).join('')}</select></label>
+   <label class="field"><span>授课讲师 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="lecturerId" placeholder="筛选讲师姓名/等级…" autocomplete="off"><select name="lecturerId" data-plan-live="1">${allLec.map(l=>`<option value="${esc(l.id)}" ${defLecId===l.id?'selected':''}>${esc(l.name+' · '+l.level+'（'+l.status+'）')}</option>`).join('')}</select></label>
    <label class="field"><span>排期状态</span><select name="status" data-plan-live="1">${['计划中','进行中','已完成','已取消'].map(st=>`<option value="${st}" ${(item?.status||'计划中')===st?'selected':''}>${st}</option>`).join('')}</select></label>
    <label class="field"><span>预算金额 (元)</span><input type="number" name="budget" min="0" value="${item?.budget??100000}"></label>
    <label class="field"><span>实际费用 (元)</span><input type="number" name="actualCost" min="0" value="${item?.actualCost??0}"></label>
   </div>
   <div class="field" style="margin-top:8px">
    <span>选择教室与试驾车资源（可多选，实时预检撞期）</span>
-   <div class="roi-check-grid">${allRes.map(r=>`<label class="roi-check-item"><input type="checkbox" name="resourceIds" value="${esc(r.id)}" ${defResSet.has(r.id)?'checked':''} data-plan-live="1"><span>${r.kind==='vehicle'?'🚗':'🏫'} ${esc(r.name)} <small class="muted">(${esc(r.status)})</small></span></label>`).join('')}</div>
+   <input type="search" class="sel-filter-inp roi-filter-bar" data-k="roiCheckFilter" placeholder="搜索资源名称 / 编号 / 车牌 / 状态…" autocomplete="off" aria-label="筛选资源">
+   <div class="roi-check-grid">${allRes.map(r=>`<label class="roi-check-item" data-q="${esc(norm(r.name+' '+(r.plateOrCode||'')+' '+r.status+' '+(r.store||'')))}"><input type="checkbox" name="resourceIds" value="${esc(r.id)}" ${defResSet.has(r.id)?'checked':''} data-plan-live="1"><span>${r.kind==='vehicle'?'🚗':'🏫'} ${esc(r.name)} <small class="muted">(${esc(r.status)})</small></span></label>`).join('')}</div>
   </div>
   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">
    ${btn('planCancelEdit','取消','','outline slim','')}
@@ -857,7 +860,7 @@ function lecturerInlineFormHtml(actor,item){
    <label class="field"><span>讲师姓名 *</span><input type="text" name="name" required value="${esc(item?.name||'')}" placeholder="请输入姓名"></label>
    <label class="field"><span>认证等级 *</span><select name="level">${['总部金牌认证','大区认证内训师','门店带教导师'].map(lv=>`<option value="${lv}" ${(item?.level||'大区认证内训师')===lv?'selected':''}>${lv}</option>`).join('')}</select></label>
    <label class="field"><span>所属大区 *</span><select name="region" ${actor==='regional'?'disabled':''}>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${defRegion===r?'selected':''}>${esc(r)}</option>`).join('')}</select>${actor==='regional'?`<input type="hidden" name="region" value="${esc(defRegion)}">`:''}</label>
-   <label class="field"><span>归属门店 *</span><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>归属门店 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="store" placeholder="筛选门店…" autocomplete="off"><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
    <label class="field"><span>评分 (1-5)</span><input type="number" name="rating" step="0.1" min="1" max="5" value="${item?.rating??4.8}"></label>
    <label class="field"><span>排期状态</span><select name="status">${['可排期','暂停排期'].map(st=>`<option value="${st}" ${(item?.status||'可排期')===st?'selected':''}>${st}</option>`).join('')}</select></label>
    <label class="field" style="grid-column:1/-1"><span>可授课程（逗号分隔）</span><input type="text" name="courses" value="${esc((item?.courses||[]).join('，'))}" placeholder="如：新一代 SU7 讲车，冬季续航攻防"></label>
@@ -865,7 +868,8 @@ function lecturerInlineFormHtml(actor,item){
   </div>
   <div class="field" style="margin-top:8px">
    <span>关联可授知识点（KP，共 ${(db.kps||[]).length} 项，可多选）</span>
-   <div class="roi-check-grid" style="max-height:220px;overflow-y:auto">${(db.kps||[]).map(k=>`<label class="roi-check-item"><input type="checkbox" name="kps" value="${esc(k.id)}" ${kpSet.has(k.id)?'checked':''}><span>${esc(k.id)} · ${esc(k.name)}</span></label>`).join('')}</div>
+   <input type="search" class="sel-filter-inp roi-filter-bar" data-k="roiCheckFilter" placeholder="搜索知识点编号 / 名称…" autocomplete="off" aria-label="筛选知识点">
+   <div class="roi-check-grid" style="max-height:220px;overflow-y:auto">${(db.kps||[]).map(k=>`<label class="roi-check-item" data-q="${esc(norm(k.id+' '+k.name+' '+(k.domain||'')))}"><input type="checkbox" name="kps" value="${esc(k.id)}" ${kpSet.has(k.id)?'checked':''}><span>${esc(k.id)} · ${esc(k.name)}</span></label>`).join('')}</div>
   </div>
   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">
    ${btn('lecCancelEdit','取消','','outline slim','')}
@@ -943,7 +947,7 @@ function resourceInlineFormHtml(actor,item){
    <label class="field"><span>编号 / 车牌 *</span><input type="text" name="plateOrCode" required value="${esc(item?.plateOrCode||'')}" placeholder="如：SH-JA-R302 或 沪AD·T209"></label>
    <label class="field"><span>${kind==='vehicle'?'车型 / 配置规格':'容量 / 设施'}</span><input type="text" name="capacity" value="${esc(item?.capacity||'')}" placeholder="${kind==='vehicle'?'如：SU7 Pro · 海湾蓝':'如：30 人 · 双屏投屏'}"></label>
    <label class="field"><span>所属大区 *</span><select name="region" ${actor==='regional'?'disabled':''}>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${defRegion===r?'selected':''}>${esc(r)}</option>`).join('')}</select>${actor==='regional'?`<input type="hidden" name="region" value="${esc(defRegion)}">`:''}</label>
-   <label class="field"><span>归属门店 *</span><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>归属门店 *</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="store" placeholder="筛选门店…" autocomplete="off"><select name="store">${stores.map(s=>`<option value="${esc(s.name)}" ${item?.store===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
    <label class="field"><span>当前状态</span><select name="status">${['可用','维修保养','停用'].map(st=>`<option value="${st}" ${(item?.status||'可用')===st?'selected':''}>${st}</option>`).join('')}</select></label>
    <label class="field"><span>备注</span><input type="text" name="note" value="${esc(item?.note||'')}" placeholder="可选备注说明"></label>
   </div>
@@ -956,7 +960,7 @@ function resourceInlineFormHtml(actor,item){
 
 /* ---------- 4. 写入与导出动作（双重硬校验：guardAction + 函数首行） ---------- */
 function saveRoiSlot(f){
- if(!canEditRoiSlots())return toast('仅总部可维护外部指标槽位')
+ if(!canEditRoiSlots())return toast('仅总部可维护示例指标')
  const id=(f.id||'').trim()
  const topic=(f.topic||'').trim()
  const store=(f.store||'').trim()
@@ -976,7 +980,7 @@ function saveRoiSlot(f){
   beforeVal,afterVal,
   controlDelta:(f.controlDelta||'').trim(),
   period:(f.period||'训前30天 vs 训后30天').trim(),
-  sourceNote:(f.sourceNote||'演示槽位 · 待对接客诉工单/DMS 系统').trim(),
+  sourceNote:(f.sourceNote||'外部业务参考（示例） · 待对接客诉工单/DMS 系统').trim(),
   isDemoSlot:true,
   updatedAt:today()
  }
@@ -984,13 +988,13 @@ function saveRoiSlot(f){
  if(idx>=0)db.roiSlots[idx]=rec
  else db.roiSlots.unshift(rec)
  view.roiEditId=null
- save();render(true);toast(idx>=0?'已更新外部指标槽位':'已新增外部指标槽位')
+ save();render(true);toast(idx>=0?'已更新示例指标':'已新增示例指标')
  return true
 }
 function deleteRoiSlot(id){
- if(!canEditRoiSlots())return toast('仅总部可删除外部指标槽位')
+ if(!canEditRoiSlots())return toast('仅总部可删除示例指标')
  db.roiSlots=(db.roiSlots||[]).filter(x=>x.id!==id)
- save();render(true);toast('已删除外部指标槽位')
+ save();render(true);toast('已删除示例指标')
  return true
 }
 function exportRoiCsv(){
@@ -1001,7 +1005,7 @@ function exportRoiCsv(){
  const headers=['口径类型','专题','关联项目','门店','大区','业务指标','单位','方向','训前值','训后值','变化','对照组参考','观察周期','来源说明']
  const rows=slots.map(sl=>{
   const d=roiDeltaInfo(sl)
-  return ['演示槽位',sl.topic,sl.projId||'',sl.store,sl.region,sl.metric,sl.unit,sl.dir==='down'?'越低越好':'越高越好',sl.beforeVal,sl.afterVal,d.label,sl.controlDelta||'',sl.period||'',sl.sourceNote||'']
+  return ['外部业务参考（示例）',sl.topic,sl.projId||'',sl.store,sl.region,sl.metric,sl.unit,sl.dir==='down'?'越低越好':'越高越好',sl.beforeVal,sl.afterVal,d.label,sl.controlDelta||'',sl.period||'',sl.sourceNote||'']
  })
  // 同步附加系统真实计算门店行
  ;(vm.storeRows||[]).forEach(st=>{
@@ -1118,13 +1122,25 @@ function saveLecturer(f,formEl){
  save();render(true);toast(oldIdx>=0?'已更新讲师档案':'已新增认证讲师')
  return true
 }
+function affectedScheduleCount(entityType,entityId){
+ const conf=detectScheduleConflicts(db.trainingSchedules||[],db.lecturers||[],db.resources||[])
+ const ids=new Set()
+ ;(conf.list||[]).forEach(item=>{
+  if(item.kind==='status'&&item.entityType===entityType&&item.entityId===entityId&&item.scheduleId){
+   ids.add(item.scheduleId)
+  }
+ })
+ return ids.size
+}
 function toggleLecturerStatus(id){
  const actor=whoAmI()
  const l=(db.lecturers||[]).find(x=>x.id===id)
  if(!l)return false
  if(!canManageScheduleScope(l.region,actor))return toast('无权跨大区切换讲师状态')
  l.status=l.status==='可排期'?'暂停排期':'可排期'
- save();render(true);toast(`已将「${l.name}」设为${l.status}`)
+ const affected=l.status==='暂停排期'?affectedScheduleCount('lecturer',l.id):0
+ const hint=affected>0?`（影响 ${affected} 场在途排期，请前往排期表处理）`:''
+ save();render(true);toast(`已将「${l.name}」设为${l.status}${hint}`)
  return true
 }
 
@@ -1155,7 +1171,9 @@ function saveResource(f){
  if(idx>=0)db.resources[idx]=rec
  else db.resources.unshift(rec)
  view.resEditId=null
- save();render(true);toast(idx>=0?'已更新资源信息':'已新增资源')
+ const affected=rec.status!=='可用'?affectedScheduleCount('resource',rec.id):0
+ const hint=affected>0?`（影响 ${affected} 场在途排期，请前往排期表处理）`:''
+ save();render(true);toast((idx>=0?'已更新资源信息':'已新增资源')+hint)
  return true
 }
 function cycleResourceStatus(id){
@@ -1166,6 +1184,8 @@ function cycleResourceStatus(id){
  const order=['可用','维修保养','停用']
  const next=order[(order.indexOf(r.status)+1)%order.length]
  r.status=next
- save();render(true);toast(`已将「${r.name}」设为${next}`)
+ const affected=next!=='可用'?affectedScheduleCount('resource',r.id):0
+ const hint=affected>0?`（影响 ${affected} 场在途排期，请前往排期表处理）`:''
+ save();render(true);toast(`已将「${r.name}」设为${next}${hint}`)
  return true
 }
