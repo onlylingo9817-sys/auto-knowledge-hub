@@ -1221,8 +1221,15 @@ function deleteVehicle(modelName,opts={}){
    delete c.pairLinks[modelName]
   }
  })
- // 清空其他车型的 replaceOld 引用
+ // 清空其他车型的 replaceOld 引用，并安全清理知识/KP 中关联的 modelName（全车系文档跳过）
  db.vehicles.forEach(v=>{if(v.replaceOld===modelName)v.replaceOld=''})
+ ;(db.docs||[]).forEach(a=>{
+  const isAll=(a.cars||[]).includes('全车系')||(a.cars||[]).includes('通用')||a.m==='通用'||a.m==='全车系'
+  if(isAll)return
+  if(Array.isArray(a.cars))a.cars=a.cars.filter(x=>x!==modelName)
+  if(a.m===modelName)a.m=a.cars?.[0]||'通用'
+ })
+ ;(db.kps||[]).forEach(k=>{if(Array.isArray(k.cars))k.cars=k.cars.filter(x=>x!==modelName)})
  // 安全重置聚焦/上下文/对比栏
  if(focusCar()?.[0]===modelName){db.focus=-1;if(typeof ctx!=='undefined')ctx.m='全部车型'}
  if(typeof ctx!=='undefined'&&ctx.m===modelName)ctx.m='全部车型'
@@ -2710,7 +2717,7 @@ function catalog(){
  const ptChips=[['all',`全部 (${visibleModels.length})`],...ptList.map(pt=>[pt.id,`${pt.label} (${visibleModels.filter(m=>ptIdOf(m)===pt.id).length})`])]
 
  return pageHead('车型库','一线纯查阅车型库：快速查参数、对比版型差异、核对卖点话术与合规红线。',
-  isOwner()?btn('goVehAdmin','去车型后台管理 ↗','arrow-up-right','outline slim',''):''
+  isOwner()?btn('goVehAdmin','去车型后台管理','arrow-up-right','outline slim',''):''
  )+
  `<div class="panel" style="padding:12px 16px;margin-bottom:14px">
   <div class="between wrap" style="gap:10px">
@@ -2718,7 +2725,7 @@ function catalog(){
     <small class="muted" style="font-weight:600">动力：</small>
     ${ptChips.map(([k,lbl])=>btn('setModelPt',lbl,'','chip '+(ptFilter===k?'selected':''),k)).join('')}
    </div>
-   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、版型或参数（如 800V、四驱）" style="width:300px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button>${(ptFilter!=='all'||(view.modelQuery||'').trim())?btn('resetModelFilters','重置筛选','rotate-ccw','link subtle',''):''}</form>
+   <form data-f="modelSearch" class="row veh-search-form" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、版型或参数（如 800V、四驱）" style="padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button>${(ptFilter!=='all'||(view.modelQuery||'').trim())?btn('resetModelFilters','重置筛选','rotate-ccw','link subtle',''):''}</form>
   </div>
  </div>`+
  (activeList.length?`<div class="spacing"><small class="muted" style="font-weight:700;display:block;margin-bottom:8px">在售主力车型（${activeList.length}）</small><div class="twocol">${activeList.map(renderCard).join('')}</div></div>`:'')+
@@ -2847,7 +2854,7 @@ function vehAdminPage(){
     <small class="muted" style="font-weight:600">动力：</small>
     ${ptChips.map(([k,lbl])=>btn('setModelPt',lbl,'','chip '+(ptFilter===k?'selected':''),k)).join('')}
    </div>
-   <form data-f="modelSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、SPU 编码、版型或参数…" style="width:280px;padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button>${(stFilter!=='all'||ptFilter!=='all'||q)?btn('resetVehAdminFilters','重置筛选','rotate-ccw','link subtle',''):''}</form>
+   <form data-f="modelSearch" class="row veh-search-form" style="gap:6px"><input name="q" value="${esc(view.modelQuery||'')}" placeholder="搜索车型、SPU 编码、版型或参数…" style="padding:6px 12px;font-size:12.5px"><button type="submit" class="outline slim">搜索</button>${(stFilter!=='all'||ptFilter!=='all'||q)?btn('resetVehAdminFilters','重置筛选','rotate-ccw','link subtle',''):''}</form>
   </div>
  </div>`+
  (list.length?`<div class="twocol">${list.map(renderAdminCard).join('')}</div>`:empty('当前筛选条件下暂无匹配车型档案'))
@@ -2938,7 +2945,8 @@ function compareSpecOf(col){
    cond:c.publicPromo||'以对方官网最新公告为准',
    drive:c.specs?.charge||'以官网为准',
    battery:c.specs?.charge||'以官网为准',
-   chassis:c.specs?.space||'以官网为准',
+   chassis:'—',
+   bodySize:c.specs?.space||'以官网为准',
    optImpact:c.prosThem?.join('；')||'—',
    adas:c.specs?.adas||'以官网为准',
    cabin:c.specs?.cockpit||'以官网为准',
@@ -3073,7 +3081,8 @@ function compare(){
   {id:'power',title:'二、动力总成、补能与优势参考',rows:[
    {label:'驱动 / 补能',get:s=>s.drive},
    {label:'电池 / 补能架构',get:s=>s.battery},
-   {label:'底盘 / 车身尺寸',get:s=>s.chassis},
+   {label:'底盘调校',get:s=>s.chassis},
+   {label:'车身尺寸',get:s=>s.bodySize||'—'},
    {label:'选装影响 / 竞品优势',get:s=>s.optImpact}
   ]},
   {id:'smart',title:'三、智驾、座舱与对标重点',rows:[
@@ -3142,6 +3151,7 @@ function compare(){
   </div>
  </div>`+
  (isPublicView?`<div class="cmp-public-banner">${ic('shield-check',14)} 已隐藏内部字段，可安全用于客户沟通（已过滤红线提醒、内部弱点/暗降备注等「仅内部」项）</div>`:'')+
+ `<div class="cmp-mob-scroll-hint">${ic('move-horizontal',13)} 左右滑动查看更多车型与参数</div>`+
  `<div class="panel cmp-wrap table-wrap"><div class="cmp-table">`+
   `<div class="cmp-head" style="${colGrid}"><div class="cmp-corner"><b>对比车型 (${cols.length}/4)</b><small class="muted">顶部锁定列头</small></div>${cols.map((ci,pos)=>{
    const sp=specs[pos]
@@ -3285,14 +3295,14 @@ function renderCompetitorAdminTab(){
      <option value="soon" ${frF==='soon'?'selected':''}>临期 (${soonCnt})</option>
     </select>
    </div>
-   <form data-f="compSearch" class="row" style="gap:6px">
-    <input name="q" value="${esc(view.compQuery||'')}" placeholder="搜品牌、竞品名、话术关键词…" style="width:230px;padding:6px 12px;font-size:12.5px">
+   <form data-f="compSearch" class="row veh-search-form" style="gap:6px">
+    <input name="q" value="${esc(view.compQuery||'')}" placeholder="搜品牌、竞品名、话术关键词…" style="padding:6px 12px;font-size:12.5px">
     <button type="submit" class="outline slim">搜索</button>
     ${(targetF!=='all'||stF!=='all'||frF!=='all'||q)?btn('compFilterReset','重置','','light slim',''):''}
    </form>
   </div>
   <div class="row wrap" style="gap:8px;font-size:12px;color:#64748b">
-   <span>独立存储于 <code>db.competitors</code>（不混入商品中台 <code>db.vehicles</code>）</span>
+   <span>独立存放在竞品库（不混入商品中台自家车型档案）</span>
    ${staleCnt?`<span class="cmp-badge-stale">⚠ ${staleCnt} 款超 30 天待更新</span>`:''}
    ${draftCnt?`<span class="tag orange">${draftCnt} 款待审核草稿</span>`:''}
   </div>
@@ -3329,7 +3339,7 @@ function renderVehicleCompTab(m,veh,v0,list){
    ['补能方式',myCharge,coreVal('charge',c.specs?.charge),''],
    ['智能座舱',myCockpit,coreVal('cockpit',c.specs?.cockpit),''],
    ['智驾能力',myAdas,coreVal('adas',c.specs?.adas),''],
-   ['车身尺寸',veh?.bodyType||'—',coreVal('space',c.specs?.space),'']
+   ['车身尺寸',veh?.dimensions||'—',coreVal('space',c.specs?.space),'']
   ].map(([k,us,them,meta])=>({label:k,us,them,vis:'public',calMismatch:false}))
   // 动态追加 L2/L3/stdFields 扩展参数与 extraHighlights（按归一化标签去重、过滤仅内部与双方均空项）
   const normLbl=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
@@ -4918,7 +4928,7 @@ function buildAiUnionExtraction(cand,targetNames,rawText=''){
   {id:'ext-p7-1',label:'免费终身充电权益',value:'首任车主限时权益（以官网为准）',targetGroup:'grp-bev',action:'note',picked:false},
   {id:'ext-p7-2',label:'双腔空悬/后轮转向',value:'按版型选装参考',targetGroup:'grp-perf',action:'note',picked:false}
  ]:[
-  {id:'ext-gen-1',label:'换电网络支持 3 分钟换电',value:'示范额外亮点 · 模板外字段',targetGroup:'grp-bev',action:'note',picked:false},
+  {id:'ext-gen-1',label:'换电网络支持 3 分钟换电',value:'待核实（请以公开资料为准）',targetGroup:'grp-bev',action:'note',picked:false},
   {id:'ext-gen-2',label:'双腔空悬标配',value:'高配底盘亮点（待核实）',targetGroup:'grp-family',action:'note',picked:false}
  ]
  return {unionRows,extraHighlights}

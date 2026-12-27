@@ -120,17 +120,17 @@ const brand=`<div class="brand"><svg viewBox="0 0 36 36" width="33" height="33" 
 
 function badgeFor(p){
  if(p=='tasks')return typeof openTasksForMe==='function'?openTasksForMe().length:0
- // 一线/店长侧才在「我的学习」上展示待学红点；总部与区域管理视角不误算成「工作台」红点
- if(p=='learn')return (isHQ()||isRegional())?0:(pendingCourses().length+((db.remedials||[]).filter(r=>!r.done&&r.person===db.person).length))
+ // 一线/店长侧才在「我的学习」上展示待学红点；与页内「今日必做」及首页卡片统一读取 myLearningTodoSummary()
+ if(p=='learn')return (isHQ()||isRegional())?0:(typeof myLearningTodoSummary==='function'?myLearningTodoSummary(db.person).strongTotal:(pendingCourses().length+((db.remedials||[]).filter(r=>!r.done&&r.person===db.person).length)))
  if(p=='review')return db.review.filter(a=>canDraft(a)&&a.status=='待审核').length+(typeof pendingVehReviews==='function'?pendingVehReviews().length:0)
- if(p=='ticket')return db.tickets.filter(t=>visibleTicket(t)&&t.state!='已解决').length+db.docs.filter(a=>canEdit(a)&&a.trainReviewPending).length
+ if(p=='ticket')return db.tickets.filter(t=>visibleTicket(t)&&t.state!='已解决').length+(typeof pendingReviewDocs==='function'?pendingReviewDocs():db.docs.filter(a=>canEdit(a)&&a.trainReviewPending)).length
  if(p=='topics')return 0
  if(p=='publish')return [...db.classes,...db.drills].filter(x=>canPublishAsset(x)&&x.published===false).length
  if(p=='kp')return maySeePage('publish')?badgeFor('publish'):0
  // 学习项目红点仅统计需当前视角审批的强待办（待审批/取消待审），不混入监控类统计数
  if(p=='projects')return db.enrollments.filter(e=>(e.status==='待审批'||e.status==='取消待审')&&(typeof enrollmentInScope!=='function'||enrollmentInScope(e))).length
  if(p=='mySignoff')return (isHQ()||isRegional())?0:myPendingSignoffs().length
- if(p=='signoff')return myPendingSignoffs().length
+ if(p=='signoff')return (isHQ()||isRegional())?0:myPendingSignoffs().length
  return 0
 }
 function moduleBadge(m){
@@ -157,7 +157,7 @@ function side(){
  const curModId=moduleOfPage(view.p)
  const curMod=TOP_MODULES.find(m=>m.id==curModId)||TOP_MODULES[0]
  const visMods=visibleTopModules()
- let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[view.p]||view.p
+ let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',kpAiGen:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[view.p]||view.p
  const visItems=curMod.items.filter(([p])=>maySeePage(p))
  const mobileSwitch=visMods.length>1?`<div class="side-mod-switch">${visMods.map(m=>btn('switchModule',m.label,m.icon,m.id==curModId?'active':'',m.id)).join('')}</div>`:''
  const renderNavBtn=([p,icon])=>{const n=badgeFor(p);return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,names[p])}
@@ -187,7 +187,7 @@ function header(){
 
 function footnav(){return `<nav class="footnav">${[['home','house','工作台'],['lib','library-big','知识'],['ai','sparkles','AI 搜问'],['learn','book-marked','学习'],['more','menu','更多']].map(([p,i,n])=>btn(p=='more'?'menu':'go',n,i,view.p==p?'current':'',p)).join('')}</nav>`}
 
-const renderers={home,access:accessPage,coach:coachingPage,learn:learning,training,storeCoach:storeCoachPage,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,vehAdmin:vehAdminPage,cmpEdit:cmpEditPage,cmpAiImport:cmpAiImportPage,vehTplMgr:vehTplMgrPage,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,mySignoff:mySignoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,kbConfig:kbConfigPage,trainConfig:trainConfigPage,config:configPage,tasks:taskCenterPage}
+const renderers={home,access:accessPage,coach:coachingPage,learn:learning,training,storeCoach:storeCoachPage,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,vehAdmin:vehAdminPage,cmpEdit:cmpEditPage,cmpAiImport:cmpAiImportPage,vehTplMgr:vehTplMgrPage,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,kpAiGen:kpAiGenPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,mySignoff:mySignoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,kbConfig:kbConfigPage,trainConfig:trainConfigPage,config:configPage,tasks:taskCenterPage}
 
 function render(keep=false){
  if(typeof rt!=='undefined'&&rt){rt.destroy();rt=null}
@@ -389,10 +389,10 @@ function managerCockpitHtml(){
 
 function home(){
  const tools=roleQuickTools()
- const posFilter=isHQ()||isManager()?live():live().filter(a=>docMatchesPos(a,myPosName())&&hasScene(a,'ai'))
+ const posFilter=isHQ()||isManager()?[...live()].sort((a,b)=>b.date.localeCompare(a.date)):live().filter(a=>docMatchesPos(a,myPosName())&&hasScene(a,'ai'))
  const lists=[posFilter,[...live()].sort((a,b)=>b.hits-a.hits),db.recent.map(doc).filter(valid),db.fav.map(doc).filter(valid)]
- return signoffBannerHtml()+managerCockpitHtml()+(typeof homeTasksCardHtml==='function'?homeTasksCardHtml():'')+
- `<section class="hero"><div class="herotext"><h1><span class="largehello">你好，${esc(roles[whoAmI()][0])}，今天想查什么？</span><span class="tinyhello">你好，<br>想查什么？</span></h1>${searchForm('',true)}<div class="hero-ctx-bar"><span class="muted">搜问上下文：</span>${pick('aiM',['全部车型',...models],ctx.m,'限定车型')}${pick('area',AREAS,ctx.area,'限定城市')}${btn('go','多轮 AI 搜问 →','sparkles','link blueText','ai')}</div><div class="hot"><span>热门搜索</span>${heroTopics.map(t=>btn('search',t,'','',t)).join('')}</div></div></section>
+ const heroSec=`<section class="hero"><div class="herotext"><h1><span class="largehello">你好，${esc(roles[whoAmI()][0])}，今天想查什么？</span><span class="tinyhello">你好，<br>想查什么？</span></h1>${searchForm('',true)}<div class="hero-ctx-bar"><span class="muted">搜问上下文：</span>${pick('aiM',['全部车型',...models],ctx.m,'限定车型')}${pick('area',AREAS,ctx.area,'限定城市')}${btn('go','多轮 AI 搜问 →','sparkles','link blueText','ai')}</div><div class="hot"><span>热门搜索</span>${heroTopics.map(t=>btn('search',t,'','',t)).join('')}</div></div></section>`
+ return `<div class="home-top-stack">${heroSec}${signoffBannerHtml()}${managerCockpitHtml()}${typeof homeTasksCardHtml==='function'?homeTasksCardHtml():''}</div>`+`
  <div class="zones">${depts.map((n,i)=>`<button class="zone z${i}" data-a="zone" data-v="${i}"><div><b>${n}专区 ${ic('chevron-right',17)}</b><span>${zones[i]} · ${live().filter(a=>a.d==i).length} 条</span></div>${art(i)}</button>`).join('')}</div>
  <div class="homegrid"><section class="panel feed"><div class="sectionhead"><div class="tabs">${[isHQ()||isManager()?'最新发布':'本岗推荐','热门知识','最近浏览','★ 我的收藏'].map((t,i)=>btn('homeTab',t,'',i===homeTab?'chosen':'',i)).join('')}</div>${btn('all','进入二级目录库'+ic('chevron-right',15),'','link subtle')}</div>${listDocs(lists[homeTab].slice(0,7))}</section>
  <div class="column">${section('本岗快捷工具',`<div class="tools">${tools.map(([p,icon,label],i)=>{const isDoc=p.startsWith('doc:');return `<button data-a="${isDoc?'doc':'go'}" data-v="${isDoc?p.slice(4):p}"><i class="tile ${['blue','teal','orange','purple'][i]}">${ic(icon,22)}</i>${label}</button>`}).join('')}</div>`,'','quick')}
@@ -419,7 +419,7 @@ function guide(){
   ['go',`05　${names.ticket}与课题池（发现 → 立项）`,'在「'+names.ticket+'」将一线搜问盲区一键转课题池，或把待评估课题采纳立项为带业务目标的学习项目。','ticket'],
   ['go',`06　${names.projects}（报名 → 审批 → 分班 → 结业）`,'在「'+names.projects+'」审批顾宁的报名、分配班次并录成绩结业；也可切一线角色自助报名签到。','projects'],
   ['go',`07　5 分钟诊断测 + 岗位就绪度 + 错题本`,'打开「'+names.learn+'」，完成 5 分钟诊断测刷新就绪度，查看错题本中的金牌话术并一键巩固。','learn'],
-  ['go',`08　10 分钟晨会带教 + 入店辅导 + 双轮陪练`,'在「'+names.training+'」开启投屏晨会与演练点评，在「'+names.storeCoach+'」管理千店规模入店辅导档案与随手观察。','training'],
+  ['go',`08　10 分钟晨会带教 + 入店辅导 + 双轮陪练`,'在「门店辅导 → 日常带教与晨会」开启投屏晨会与演练点评，在「门店辅导 → 入店辅导档案」管理千店规模入店辅导档案与随手观察。','storeCoach'],
   ['go',`09　四层角色隔离 + 岗位×地区透视矩阵`,'打开「'+names.access+' → 岗位×地区透视矩阵」，切换岗位与城市，验证总部零越权且可一键切角色实测。','access'],
   ['go',`10　${names.stats} + 培训前后指标折线 + 回炉补训`,'打开「'+names.stats+'」，查看参训门店 vs 对照组前后走势折线图，体验项目结项（复制推广 / 回炉补训）。','stats']
  ].map(([a,t,s,v])=>btn(a,`<div><b>${t}</b><p>${s}</p></div>${ic('chevron-right')}`,'','guideitem',v)).join(''))+

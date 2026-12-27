@@ -63,7 +63,7 @@ function courseQuestions(c){
  if(!c)return []
  if(!c.useLocalQuestions){
   const unified=(db.diagQuestions||[]).filter(q=>q.kb===c.k&&q.reviewStatus!=='pending'&&assetCurrent(q))
-  if(unified.length)return unified.map(q=>[q.q,q.opts,q.ans,q.why,q.id])
+  if(unified.length)return unified.map(q=>[q.q,q.opts,q.ans,q.why,q.id,typeof qTypeOf==='function'?qTypeOf(q):'single'])
  }
  return (c.questions||[]).map(q=>q)
 }
@@ -79,70 +79,248 @@ function calcReadiness(personIdx=db.person){
  return {val,items,takenAt:rec.takenAt}
 }
 
-function learning(){
- ensureLearnerInScope()
- const pending=pendingCourses().length
- const rdy=calcReadiness(db.person)
- const radar=personRadarItems(db.person),concave=radar.filter(x=>x.gap)
- const myMistakes=(db.mistakes?.[db.person]||[]).filter(m=>!m.fixed)
- const myOpenRems=(db.remedials||[]).filter(r=>r.person===db.person&&!r.done)
- const pendSigns=typeof myPendingSignoffs==='function'?myPendingSignoffs():[]
- const scopeOk=p=>typeof projectScopeMatch==='function'?projectScopeMatch(p,db.person):(p.positions||[]).includes(current()[1])
+function myLearningTodoSummary(personIdx=db.person){
+ const idx=+personIdx
+ const isSelf=idx===+db.person
+ const signoffs=isSelf
+  ?(typeof myPendingSignoffs==='function'?myPendingSignoffs():[])
+  :(typeof statsRequiredSignoffs==='function'?statsRequiredSignoffs(idx).filter(s=>!(db.signLogs||[]).some(l=>l.signId===s.id&&+l.person===idx)):[])
+ const remedials=(db.remedials||[]).filter(r=>+r.person===idx&&!r.done)
  const openOk=p=>typeof projectOpen==='function'?projectOpen(p):p.status==='进行中'&&(!p.due||p.due>=today())
- const myProjs=(db.projects||[]).filter(p=>{
+ const activeProjs=(db.projects||[]).filter(p=>{
   if(!openOk(p))return false
-  const en=db.enrollments.find(e=>e.projId===p.id&&e.person===db.person&&e.status!=='已取消')
+  const en=(db.enrollments||[]).find(e=>e.projId===p.id&&+e.person===idx&&e.status!=='已取消')
   return !!(en&&en.status==='已通过'&&!en.grad)
  })
- const openRecs=(db.projects||[]).filter(p=>{
+ const courses=db.classes.filter(c=>{
+  if(!active(c)||c.published===false)return false
+  if(isSelf)return canStudy(c)&&!student(c,idx).passed
+  const r=typeof roleAt==='function'?roleAt(idx):whoAmI()
+  return allows(c.sourceScope||'staff',r)&&members(c).includes(idx)&&!student(c,idx).passed
+ })
+ const strongTotal=signoffs.length+remedials.length+activeProjs.length
+ const allTotal=strongTotal+courses.length
+ return {signoffs,remedials,activeProjs,courses,pendingCourses:courses,strongTotal,allTotal}
+}
+
+function resolveClassScheduleInfo(proj,clsName=''){
+ if(!proj)return null
+ const list=(db.trainingSchedules||[]).filter(s=>s&&s.status!=='已取消'&&s.projId===proj.id)
+ if(!list.length)return null
+ const cn=String(clsName||'').trim()
+ const cleanCn=cn.replace(/[（）()\s]/g,'')
+ const matched=cn?(
+  list.find(s=>s.title&&cleanCn&&String(s.title).replace(/[（）()\s]/g,'').includes(cleanCn))||
+  list.find(s=>s.store&&cn.includes(String(s.store).slice(0,2)))||
+  list.find(s=>s.region&&cn.includes(String(s.region)))||
+  (list.length===1?list[0]:null)
+ ):list[0]
+ if(!matched)return null
+ const lec=(db.lecturers||[]).find(l=>l.id===matched.lecturerId)
+ const resNames=(matched.resourceIds||[]).map(rid=>(db.resources||[]).find(r=>r.id===rid)).filter(Boolean).map(r=>r.name)
+ const start=matched.startDate||'',end=matched.endDate||''
+ return {
+  id:matched.id,
+  title:matched.title||'',
+  dateRange:start+(end&&end!==start?' ~ '+end:''),
+  location:resNames[0]||matched.store||'',
+  store:matched.store||'',
+  lecturer:lec?lec.name:'',
+  status:matched.status||''
+ }
+}
+
+function formatClassScheduleLine(proj,clsName){
+ if(!clsName)return ''
+ const info=resolveClassScheduleInfo(proj,clsName)
+ if(!info)return `<div class="learn-sched-line is-pending"><small class="muted">分班：${esc(clsName)} · 时间地点待教务通知</small></div>`
+ const parts=[
+  info.dateRange?`📅 ${esc(info.dateRange)}`:'',
+  info.location?`📍 ${esc(info.location)}`:'',
+  info.lecturer?`👤 讲师：${esc(info.lecturer)}`:''
+ ].filter(Boolean)
+ return `<div class="learn-sched-line"><small>${parts.join(' · ')}</small></div>`
+}
+
+function learnSearchFormHtml(key,placeholder,val){
+ const v=String(val||'')
+ return `<span class="learn-search-wrap${v?' has-clear':''}"><input type="search" class="learn-search-inp" data-k="${esc(key)}" value="${esc(v)}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${v?`<button type="button" class="inline-clear" data-a="clearLearnSearch" data-v="${esc(key)}" aria-label="清空搜索">×</button>`:''}</span>`
+}
+
+function learning(){
+ ensureLearnerInScope()
+ const todoSum=myLearningTodoSummary(db.person)
+ const pendSigns=todoSum.signoffs
+ const myOpenRems=todoSum.remedials
+ const myProjs=todoSum.activeProjs
+ const pending=todoSum.courses.length
+ const rdy=calcReadiness(db.person)
+ const radar=personRadarItems(db.person),concave=radar.filter(x=>x.gap)
+ const radarAllUntested=radar.length>0&&radar.every(x=>x.untested)
+ const allMyMistakes=(db.mistakes?.[db.person]||[]).filter(m=>!m.fixed)
+ const misQ=norm(view.learnMisQ||'')
+ const myMistakes=misQ?allMyMistakes.filter(m=>{
+  const dq=db.diagQuestions.find(x=>x.id==m.qid)
+  return norm((m.kp||'')+' '+(dq?.q||'')+' '+(m.kb||'')).includes(misQ)
+ }):allMyMistakes
+ const scopeOk=p=>typeof projectScopeMatch==='function'?projectScopeMatch(p,db.person):(p.positions||[]).includes(current()[1])
+ const openOk=p=>typeof projectOpen==='function'?projectOpen(p):p.status==='进行中'&&(!p.due||p.due>=today())
+
+ // 全部参训/报名记录按状态分层（不漏候补 / 待审批 / 取消待审 / 待开班 / 已结业 / 已截止）
+ const myEnrollRecords=(db.enrollments||[])
+  .filter(e=>+e.person===+db.person&&e.status!=='已取消')
+  .map(e=>({en:e,p:(db.projects||[]).find(x=>x.id===e.projId)}))
+  .filter(x=>x.p)
+ const activeEnrollRecs=myEnrollRecords.filter(x=>openOk(x.p)&&x.en.status==='已通过'&&!x.en.grad)
+ const pendingEnrollRecs=myEnrollRecords.filter(x=>['待审批','候补','取消待审'].includes(x.en.status))
+ const doneEnrollRecs=myEnrollRecords.filter(x=>x.en.grad||!openOk(x.p))
+
+ const rawOpenRecs=(db.projects||[]).filter(p=>{
   if(!openOk(p)||!scopeOk(p)||p.signup==='指派制')return false
   return !db.enrollments.some(e=>e.projId===p.id&&e.person===db.person&&e.status!=='已取消')
  })
- const myTodoCount=pendSigns.length+myOpenRems.length+myProjs.length
+ const openQ=norm(view.learnOpenQ||'')
+ const openRecs=openQ?rawOpenRecs.filter(p=>norm(p.name+' '+(p.sub||'')+' '+(p.type||'')+' '+((p.positions||[]).join(' '))).includes(openQ)):rawOpenRecs
+
+ const myTodoCount=todoSum.strongTotal
+ const allMineCourses=mine()
+ const passedCoursesCount=allMineCourses.filter(c=>student(c).passed).length
+ const courseFilter=view.learnCourseFilter||'all'
+ const courseQ=norm(view.learnCourseQ||'')
+ const filteredCourses=allMineCourses.filter(c=>{
+  const st=student(c)
+  if(courseFilter==='pending'&&st.passed)return false
+  if(courseFilter==='passed'&&!st.passed)return false
+  if(courseQ&&!norm(c.title+' '+(c.kp||'')+' '+(c.role||'')+' KB-'+c.k).includes(courseQ))return false
+  return true
+ })
  const archivedCourses=db.classes.filter(c=>canRead(doc(c.k))&&allows(c.sourceScope||'staff')&&members(c).includes(db.person)&&(c.progress[db.person]?.passed||!active(c)&&c.progress[db.person]))
 
- const todayMustHtml=section(`今日必做 ${myTodoCount?tag(myTodoCount+' 项待完成','orange'):tag('今日学习任务已清零 ✓','teal')}`,
+ const learnTab=['all','todo','projects','courses','profile'].includes(view.learnTab)?view.learnTab:'all'
+ const showTab=k=>learnTab==='all'||learnTab===k
+
+ // HQ/管理视角默认选中总部运营账号（无一线待办）时的轻引导
+ const isHqAccount=(isHQ()||isRegional()||isManager())&&(current()[1]==='总部运营'||+db.person===10)
+ let hqBannerHtml=''
+ if(isHqAccount){
+  const candIdx=people.findIndex((x,i)=>i===3&&x[1]!=='总部运营'&&x[1]!=='区域培训老师')
+  const demoIdx=candIdx>=0?candIdx:people.findIndex(x=>x[1]!=='总部运营'&&x[1]!=='区域培训老师')
+  const demoPerson=demoIdx>=0?people[demoIdx]:null
+  hqBannerHtml=demoPerson?`<div class="panel learn-hq-guide"><div class="between wrap" style="gap:10px"><div class="row wrap" style="gap:8px">${ic('info',16,'blueText')}<span>当前为总部视角，默认无一线参训项目与补训；可一键切换一线学员体验完整学练闭环。</span></div>${btn('switchLearnDemo',`切换为${esc(demoPerson[1])}体验（${esc(demoPerson[0])}）`,'arrow-right','primary slim',String(demoIdx))}</div></div>`:''
+ }
+
+ const renderActiveProjCard=p=>{
+  const en=db.enrollments.find(e=>e.projId==p.id&&e.person==db.person&&e.status!=='已取消')
+  const allLearnDocs=(p.learnDocIds||[]).map(doc).filter(Boolean)
+  const learnDocs=allLearnDocs.filter(d=>valid(d)&&effective(d)&&!d.recalled)
+  const removedDocs=allLearnDocs.filter(d=>!learnDocs.includes(d))
+  const pr=typeof projProgress==='function'?projProgress(en):{readDocs:[],extDone:[],drills:[]}
+  const readSet=new Set((pr.readDocs||[]).map(Number))
+  const removedHtml=removedDocs.length?`<div class="warn" style="margin-top:4px;padding:6px 9px;font-size:12px">原资料已下架，待总部更新（${removedDocs.length} 篇）</div>`:''
+  const readCount=learnDocs.filter(d=>readSet.has(d.id)).length
+  const docLinks=learnDocs.length?`<div class="learn-doc-list" style="margin-top:6px"><small class="muted">资料已读 ${readCount}/${learnDocs.length} 篇</small>${learnDocs.map(d=>{
+   if(readSet.has(d.id))return `<div class="learn-doc-row is-read"><span class="learn-doc-title">${tag('已读','teal')}<span>${esc(d.title)}</span></span>${btn('doc','回看','book-open','link blueText slim',d.id)}</div>`
+   return `<div class="learn-doc-row"><span class="learn-doc-title">${tag('待读','orange')}<span>${esc(d.title)}</span></span><div class="row" style="gap:6px;flex:none">${btn('doc','查看','book-open','link blueText slim',d.id)}${btn('markProjDocRead','标记已读','check','outline slim',p.id+'|'+d.id)}</div></div>`
+  }).join('')}</div>`:''
+  const drillIds=(p.nodeConfig?.drillIds||[]).length?p.nodeConfig.drillIds:(p.nodeConfig?.modules||[]).flatMap(m=>m.nodes||[]).filter(n=>n.k==='drill').flatMap(n=>n.drillIds||[])
+  const drillSet=new Set(pr.drills||[])
+  const drillLinks=drillIds.length?`<div class="row wrap" style="gap:6px;margin-top:6px"><small class="muted">演练完成 ${drillIds.filter(id=>drillSet.has(id)).length}/${drillIds.length} 个：</small>${drillIds.map(id=>{const d=(db.drills||[]).find(x=>x.id===id);if(!d)return tag('剧本已下架','gray');return drillSet.has(id)?tag('已完成 '+d.title.slice(0,12),'teal'):btn('startProjDrill',esc(d.title),'messages-square','outline slim',p.id+'|'+d.id)}).join('')}</div>`:''
+  const extCourses=(p.extCourses||[]).length?p.extCourses:(p.nodeConfig?.modules||[]).flatMap(m=>m.nodes||[]).filter(n=>n.k==='learn'&&n.rel==='清河大学课程').map(n=>({id:n.extCourseId||'',url:n.extCourseUrl||''}))
+  const extDone=new Set(pr.extDone||[])
+  const extLinks=extCourses.length?`<div class="row wrap" style="gap:6px;margin-top:6px"><small class="muted">外部课：</small>${extCourses.map(c=>{const done=extDone.has(c.id||'external');return `${c.url?`<a class="link blueText" href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.id||'清河大学课程')}</a>`:tag(c.id||'清河大学课程','blue')}${done?tag('已完成','teal'):btn('markProjExtDone','确认已完成学习','check','outline slim',p.id)}`}).join('')}</div>`:''
+  const practiceNodes=(p.nodeConfig?.modules||[]).flatMap(m=>m.nodes||[]).filter(n=>['practice','check'].includes(n.k)&&n.rel!=='无')
+  const practiceHtml=practiceNodes.length?`<div class="row wrap" style="gap:6px;margin-top:6px"><small class="muted">任务要求：</small>${practiceNodes.map(n=>tag(`${n.name} · ${n.rule||'按要求完成并提交检核'}`,en.grad?'teal':'orange')).join('')}</div>`:''
+  const stageStrip=p.type==='新人训'&&p.stages?.length?`<div class="row wrap" style="gap:6px;margin-top:6px">${p.stages.map(s=>tag(`${s.name}→${s.gate}`,'blue')).join('')}${p.maxSignupAttempts?tag(`已报 ${personAttempts(p.id,db.person)}/${p.maxSignupAttempts} 次`,'gray'):''}</div>`:''
+  const waitClassNote=p.hasOffline&&!en?.cls?(p.classPub?'已通过 · 等待分班':'已通过 · 待总部开放班次'):''
+  const schedHtml=en?.cls?formatClassScheduleLine(p,en.cls):''
+  return `<div class="record learn-proj-record"><div style="min-width:0;flex:1"><div class="row wrap" style="gap:6px">${tag('我的参训任务','blue')}${statusTag(en.grad?'已闭环':en.status)}<b>${esc(p.name)}</b>${p.hasOffline?tag('含线下班次','purple'):''}${dueWarnTag(p.due,en?.grad)}</div><p class="muted">截止 ${esc(p.due)}${waitClassNote?' · '+waitClassNote:''}${en?.cls?' · 分班：'+esc(en.cls):''}${en?.score!=null?' · 成绩 '+en.score+' 分':''}</p>${schedHtml}${stageStrip}${removedHtml}${docLinks}${drillLinks}${extLinks}${practiceHtml}</div><div class="row wrap">${learnerEnrollment(en,p)}</div></div>`
+ }
+
+ const renderPendingEnrollCard=({en,p})=>{
+  const isWait=en.status==='候补'
+  const wPos=isWait&&typeof waitlistPos==='function'?waitlistPos(en):0
+  const stTag=isWait?tag('候补'+(wPos?' #'+wPos:''),'orange'):en.status==='取消待审'?tag('取消待审','orange'):tag('待审批','blue')
+  const meta=[
+   p.due?`截止 ${esc(p.due)}`:'',
+   en.at?`申请日 ${esc(en.at)}`:'',
+   en.cancelReason?`取消原因：${esc(en.cancelReason)}`:'',
+   en.note?`备注：${esc(en.note)}`:''
+  ].filter(Boolean).join(' · ')
+  return `<div class="record learn-proj-record"><div style="min-width:0;flex:1"><div class="row wrap" style="gap:6px">${stTag}${tag(p.sub||p.type||'学习项目','gray')}<b>${esc(p.name)}</b></div><p class="muted">${meta||'等待区域 / 总部老师审批'}</p></div><div class="row wrap">${learnerEnrollment(en,p)}${btn('go','项目详情','arrow-up-right','link blueText slim','projects')}</div></div>`
+ }
+
+ const renderDoneEnrollCard=({en,p})=>{
+  const stTag=en.grad?tag('已结业','teal'):tag(!openOk(p)?'已截止':en.status,'gray')
+  const meta=[
+   en.score!=null?`成绩 ${en.score} 分`:'',
+   en.gradAt?`结业于 ${esc(en.gradAt)}`:(en.signedAt?`签到于 ${esc(en.signedAt)}`:''),
+   p.due?`截止 ${esc(p.due)}`:''
+  ].filter(Boolean).join(' · ')
+  return `<div class="record" style="padding:8px 0"><div style="min-width:0;flex:1"><div class="row wrap" style="gap:6px">${stTag}<b>${esc(p.name)}</b>${en.cls?tag(en.cls,'gray'):''}</div><p class="muted">${meta||'已完成或已归档'}</p></div><div class="row">${en.grad&&en.score!=null?tag('结业通过','teal'):''}</div></div>`
+ }
+
+ const todoSplitHint=pending?`<small class="muted" style="margin-left:4px">强待办 ${myTodoCount} 项 · 必修课 ${pending} 门</small>`:''
+ const todayMustHtml=section(`今日必做 ${myTodoCount?tag(myTodoCount+' 项待完成','orange'):tag('今日学习任务已清零 ✓','teal')} ${todoSplitHint}`,
   myTodoCount?(
    `<div class="column" style="gap:8px">`+
-   pendSigns.map(s=>`<div class="record"><div><div class="row wrap" style="gap:6px">${tag('必签新政','red')}<b>${esc(s.title)}</b>${dueWarnTag(s.due,false)}</div><p class="muted">截止 ${esc(s.due)} · 阅读口径与红线后完成 3 题随堂小测</p></div>${btn('openSignRead','立即签收','badge-check','primary slim',s.id)}</div>`).join('')+
+   (pendSigns.length?`<div class="learn-sync-hint">${ic('refresh-cw',13,'blueText')}<span>与左侧「我的必签」实时同步，任一处签收即核销。</span></div>`:'')+
+   pendSigns.map(s=>{
+    const quizKp=typeof signoffQuizKp==='function'?signoffQuizKp(s):''
+    const qItems=typeof diagnosticItems==='function'?diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0}):[]
+    const qHint=qItems.length?`阅读口径与红线后完成 ${qItems.length} 题随堂小测`:'阅读口径与红线后确认已知悉'
+    return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag('必签新政','red')}<b>${esc(s.title)}</b>${dueWarnTag(s.due,false)}</div><p class="muted">截止 ${esc(s.due)} · ${qHint}</p></div>${btn('openSignRead','立即签收','badge-check','primary slim',s.id)}</div>`
+   }).join('')+
    myOpenRems.map(r=>{
-    const c=mine().find(c=>c.practice&&practiceTasks(c).includes(r.id))
+    const c=typeof practicalClassForRem==='function'?practicalClassForRem(r):null
     const hasDiag=diagnosticItems(r.kp).length>0
     const action=r.src==='实操回炉'?(c?btn('course','进入实操课','clipboard-check','primary slim',c.id):(hasDiag?btn('openDiag','定向复测','gauge','primary slim',r.kp):tag('等待实操课','gray'))):btn('openDiag','定向复测','gauge','primary slim',r.kp)
     return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag('补训核销','orange')}${tag(r.kp,'purple')}<b>${esc(r.src)}</b>${dueWarnTag(r.due,r.done)}</div><p class="muted">${esc(r.reason)} · ${esc(r.due)} 截止</p></div>${action}</div>`
    }).join('')+
-   myProjs.map(p=>{
-    const en=db.enrollments.find(e=>e.projId==p.id&&e.person==db.person&&e.status!=='已取消')
-    const allLearnDocs=(p.learnDocIds||[]).map(doc).filter(Boolean)
-    const learnDocs=allLearnDocs.filter(d=>valid(d)&&effective(d)&&!d.recalled)
-    const removedDocs=allLearnDocs.filter(d=>!learnDocs.includes(d))
-    const pr=typeof projProgress==='function'?projProgress(en):{readDocs:[],extDone:[],drills:[]}
-    const readSet=new Set((pr.readDocs||[]).map(Number))
-    const removedHtml=removedDocs.length?`<div class="warn" style="margin-top:4px;padding:6px 9px;font-size:12px">原资料已下架，待总部更新（${removedDocs.length} 篇）</div>`:''
-    const docLinks=learnDocs.length?`<div class="row wrap" style="gap:6px;margin-top:4px"><small class="muted">资料已读 ${learnDocs.filter(d=>readSet.has(d.id)).length}/${learnDocs.length} 篇：</small>${learnDocs.map(d=>readSet.has(d.id)?tag('已读 '+d.title.slice(0,14),'teal'):btn('doc',esc(d.title),'book-open','link blueText',d.id)).join('')}${learnDocs.filter(d=>!readSet.has(d.id)).map(d=>btn('markProjDocRead','标记已读','check','outline slim',p.id+'|'+d.id)).join('')}</div>`:''
-    const drillIds=(p.nodeConfig?.drillIds||[]).length?p.nodeConfig.drillIds:(p.nodeConfig?.modules||[]).flatMap(m=>m.nodes||[]).filter(n=>n.k==='drill').flatMap(n=>n.drillIds||[])
-    const drillSet=new Set(pr.drills||[])
-    const drillLinks=drillIds.length?`<div class="row wrap" style="gap:6px;margin-top:4px"><small class="muted">演练完成 ${drillIds.filter(id=>drillSet.has(id)).length}/${drillIds.length} 个：</small>${drillIds.map(id=>{const d=(db.drills||[]).find(x=>x.id===id);if(!d)return tag('剧本已下架','gray');return drillSet.has(id)?tag('已完成 '+d.title.slice(0,12),'teal'):btn('startProjDrill',esc(d.title),'messages-square','outline slim',p.id+'|'+d.id)}).join('')}</div>`:''
-    const extCourses=(p.extCourses||[]).length?p.extCourses:(p.nodeConfig?.modules||[]).flatMap(m=>m.nodes||[]).filter(n=>n.k==='learn'&&n.rel==='清河大学课程').map(n=>({id:n.extCourseId||'',url:n.extCourseUrl||''}))
-    const extDone=new Set(pr.extDone||[])
-    const extLinks=extCourses.length?`<div class="row wrap" style="gap:6px;margin-top:4px"><small class="muted">外部课：</small>${extCourses.map(c=>{const done=extDone.has(c.id||'external');return `${c.url?`<a class="link blueText" href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.id||'清河大学课程')}</a>`:tag(c.id||'清河大学课程','blue')}${done?tag('已完成','teal'):btn('markProjExtDone','确认已完成学习','check','outline slim',p.id)}`}).join('')}</div>`:''
-    const practiceNodes=(p.nodeConfig?.modules||[]).flatMap(m=>m.nodes||[]).filter(n=>['practice','check'].includes(n.k)&&n.rel!=='无')
-    const practiceHtml=practiceNodes.length?`<div class="row wrap" style="gap:6px;margin-top:4px"><small class="muted">任务要求：</small>${practiceNodes.map(n=>tag(`${n.name} · ${n.rule||'按要求完成并提交检核'}`,en.grad?'teal':'orange')).join('')}</div>`:''
-    const stageStrip=p.type==='新人训'&&p.stages?.length?`<div class="row wrap" style="gap:6px;margin-top:4px">${p.stages.map(s=>tag(`${s.name}→${s.gate}`,'blue')).join('')}${p.maxSignupAttempts?tag(`已报 ${personAttempts(p.id,db.person)}/${p.maxSignupAttempts} 次`,'gray'):''}</div>`:''
-    return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag('我的参训任务','blue')}${statusTag(en.grad?'已闭环':en.status)}<b>${esc(p.name)}</b>${p.hasOffline?tag('含线下班次','purple'):''}${dueWarnTag(p.due,en?.grad)}</div><p class="muted">截止 ${esc(p.due)}${en?.cls?' · 分班：'+esc(en.cls):''}${en?.score!=null?' · 成绩 '+en.score+' 分':''}</p>${stageStrip}${removedHtml}${docLinks}${drillLinks}${extLinks}${practiceHtml}</div><div class="row">${learnerEnrollment(en,p)}</div></div>`
-   }).join('')+
+   myProjs.map(renderActiveProjCard).join('')+
    `</div>`
   ):`<div class="between wrap" style="gap:10px;padding:4px 0"><div class="row" style="gap:8px">${ic('check-circle-2',20,'blueText')}<span>今日学习任务已清零 ✓，可随时体验情景演练或查漏补缺。</span></div><div class="row" style="gap:6px">${go('coach','情景演练','messages-square','light slim')}${btn('openDiag','查漏补缺测','gauge','outline slim')}</div></div>`,
   canCoachManage()?go('storeCoach','门店入店辅导 →','building-2','link blueText'):'',
   'learn-today-card'
  )
- const openRecsHtml=openRecs.length?section('开放报名推荐',`<div class="column" style="gap:8px">${openRecs.map(p=>`<div class="record"><div><div class="row wrap" style="gap:6px">${tag('可报名','teal')}${tag(p.sub||p.type||'未分类','orange')}<b>${esc(p.name)}</b>${dueWarnTag(p.due,false)}</div><p class="muted">截止 ${esc(p.due)} · 覆盖 ${esc((p.positions||[]).join('、'))} · ${esc(p.goal?.name||'')}</p></div><div class="row">${learnerEnrollment(db.enrollments.find(e=>e.projId===p.id&&e.person===db.person&&e.status!=='已取消'),p)}</div></div>`).join('')}</div>`,`<small class="muted">仅展示当前开放且匹配你岗位 / 区域的报名制项目</small>`):''
 
- return pageHead('我的学习',`${current()[0]}（${current()[1]}）· ${rdy.val!=null?'岗位就绪度 '+rdy.val+' 分':'待完成新人首测'} · 聚焦今日必做、个人能力档案与场景必修课。`,row(learnerControl(),btn('openDiag','新人首测 / 查漏补缺','gauge','outline'),go('coach','情景演练','messages-square','primary')))+
- todayMustHtml+
- openRecsHtml+
- (typeof learnRecentReadsHtml==='function'?learnRecentReadsHtml():'')+
- section('我的能力档案 · 5 维双圈雷达与错题本',
+ // 「我的项目」全状态视图（进行中 / 待审批·候补·取消待审 / 已结业·已截止）
+ const projFilter=['all','active','pending','done'].includes(view.learnProjFilter)?view.learnProjFilter:'all'
+ const gradCount=doneEnrollRecs.filter(x=>x.en.grad).length
+ const myProjStatusSummary=`<div class="learn-summary-strip"><span>进行中 <b>${activeEnrollRecs.length}</b></span><span>待审 / 候补 <b>${pendingEnrollRecs.length}</b></span><span>已结业 <b>${gradCount}</b></span><span>已截止/归档 <b>${doneEnrollRecs.length-gradCount}</b></span><span>必修课已通 <b>${passedCoursesCount}/${allMineCourses.length}</b></span></div>`
+ const myProjFilterBar=`<div class="row wrap" style="gap:6px;margin-bottom:10px">${[['all',`全部 (${myEnrollRecords.length})`],['active',`进行中 (${activeEnrollRecs.length})`],['pending',`审批/候补 (${pendingEnrollRecs.length})`],['done',`已结业/截止 (${doneEnrollRecs.length})`]].map(([k,lbl])=>btn('learnProjFilter',lbl,'','chip '+(projFilter===k?'selected':''),k)).join('')}</div>`
+ const myProjBodyHtml=myEnrollRecords.length?(
+  `<div class="column" style="gap:8px">`+
+  ((projFilter==='all'||projFilter==='active')&&activeEnrollRecs.length?`<div class="learn-proj-group">${learnTab==='projects'?activeEnrollRecs.map(x=>renderActiveProjCard(x.p)).join(''):`<small class="muted" style="display:block;margin-bottom:4px">进行中 / 待完成：${activeEnrollRecs.length} 项（已同步在上方「今日必做」展示，点击可快速推进资料、演练与签到）</small>`}</div>`:'')+
+  ((projFilter==='all'||projFilter==='pending')&&pendingEnrollRecs.length?`<div class="learn-proj-group"><div class="muted" style="font-size:12px;font-weight:600;margin-bottom:4px">审批 / 候补 / 取消待审（${pendingEnrollRecs.length}）</div>${pendingEnrollRecs.map(renderPendingEnrollCard).join('')}</div>`:'')+
+  ((projFilter==='all'||projFilter==='done')&&doneEnrollRecs.length?(
+   projFilter==='done'||learnTab==='projects'
+    ?`<div class="learn-proj-group"><div class="muted" style="font-size:12px;font-weight:600;margin-bottom:4px">已结业 / 已截止（${doneEnrollRecs.length}）</div>${doneEnrollRecs.map(renderDoneEnrollCard).join('')}</div>`
+    :`<details class="panel coach-fold" style="margin:0"><summary>已结业 / 已截止项目（${doneEnrollRecs.length} 项 · 结业 ${gradCount} 项）</summary><div class="coach-fold-body">${doneEnrollRecs.map(renderDoneEnrollCard).join('')}</div></details>`
+  ):'')+
+  `</div>`
+ ):'<p class="muted">暂无参训报名记录，可从下方「开放报名推荐」一键报名。</p>'
+ const myAllProjsHtml=section(`我的项目 · 全状态进度`,myProjStatusSummary+myProjFilterBar+myProjBodyHtml,`<small class="muted">含进行中 / 待开班 / 待审批 / 候补 #N / 取消待审 / 已结业</small>`,'learn-myprojs-card')
+
+ const openRecsHtml=(rawOpenRecs.length)?section(`开放报名推荐 (${openRecs.length}${rawOpenRecs.length!==openRecs.length?'/'+rawOpenRecs.length:''})`,
+  (rawOpenRecs.length>=3?`<div class="between wrap" style="gap:8px;margin-bottom:8px">${learnSearchFormHtml('learnOpenQ','搜项目名称/分类/岗位',view.learnOpenQ)}</div>`:'')+
+  (openRecs.length?`<div class="column" style="gap:8px">${openRecs.map(p=>{
+   const leftSeat=p.quota>0?Math.max(0,p.quota-formalSeatCount(p.id)):null
+   const seatTag=p.quota>0?(leftSeat>0?tag(`剩余 ${leftSeat}/${p.quota} 席`,'teal'):tag('席位已满 · 可候补','orange')):tag('不限席位','gray')
+   const modeTag=p.hasOffline?tag('含线下班次','purple'):tag('纯线上 / 先报名后分班','blue')
+   return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag('可报名','teal')}${tag(p.sub||p.type||'未分类','orange')}${seatTag}${modeTag}<b>${esc(p.name)}</b>${dueWarnTag(p.due,false)}</div><p class="muted">截止 ${esc(p.due)} · 覆盖 ${esc((p.positions||[]).join('、'))} · ${esc(p.goal?.name||'')}</p></div><div class="row">${learnerEnrollment(db.enrollments.find(e=>e.projId===p.id&&e.person===db.person&&e.status!=='已取消'),p)}</div></div>`
+  }).join('')}</div>`:'<p class="muted">未找到匹配的开放报名项目，请调整搜索关键词。</p>'),
+  `<small class="muted">仅展示当前开放且匹配你岗位 / 区域的报名制项目</small>`):''
+
+ const segNavHtml=`<div class="learn-seg-bar" role="tablist" aria-label="我的学习视图切换">${[
+  ['all','全部概览',''],
+  ['todo','今日待办',myTodoCount?String(myTodoCount):''],
+  ['projects','我的项目',myEnrollRecords.length?String(myEnrollRecords.length):''],
+  ['courses','必修与错题',(pending+allMyMistakes.length)?String(pending+allMyMistakes.length):''],
+  ['profile','能力档案',rdy.val!=null?rdy.val+'分':'未测']
+ ].map(([k,lbl,cnt])=>`<button type="button" role="tab" aria-selected="${learnTab===k?'true':'false'}" class="learn-seg-btn${learnTab===k?' is-active':''}" data-a="learnTab" data-v="${k}">${lbl}${cnt?`<span class="learn-seg-cnt">${esc(cnt)}</span>`:''}</button>`).join('')}</div>`
+
+ const profileHtml=section('我的能力档案 · 5 维双圈雷达与错题本',
+  (radarAllUntested?`<div class="summary learn-untested-banner" style="margin-bottom:10px"><div class="between wrap" style="gap:8px"><span>尚未完成能力测评，以下各维度如实标注为「未测评」，不展示默认假分。</span>${btn('openDiag','立即新人首测 / 查漏补缺','gauge','primary slim')}</div></div>`:'')+
   `<div class="radar-grid">${renderDualRadarSvg(radar,{w:280,h:240,r:82})}${dimScoreTableHtml(radar)}</div>`+
   (concave.length?`<div class="warn" style="margin-top:10px">凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论已过关但实战开口得分偏低，建议立即开展情景演练。${go('coach','去情景演练 →','','link blueText')}</div>`:'')+
   `<div class="twocol spacing" style="margin-bottom:0">`+
@@ -150,38 +328,94 @@ function learning(){
    const st=x.pass?tag('已过关','teal'):x.val>=65?tag('接近达标','orange'):tag('待提升','red')
    return `<div class="record" style="padding:8px 0"><div><div class="row">${st}<b>${esc(x.kp.id+' · '+x.kp.name)}</b></div><div class="progress"><i style="width:${x.val}%;background:${x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'}"></i></div><small class="muted">当前 ${x.val} 分 / 达标线 ${x.kp.passScore} 分</small></div>${btn('openKp','学知识','arrow-up-right','outline slim',x.kid)}</div>`
   }).join(''):empty('尚未完成新人首测','5 分钟抽题生成个人薄弱项清单',btn('openDiag','开始新人首测','gauge','primary'))}</div>`+
-  `<div class="subcard"><div class="between wrap" style="margin-bottom:8px"><b>📕 我的错题本与金牌话术 (${myMistakes.length})</b>${myMistakes.length?btn('openMistakes','一键逐题巩固','circle-play','link blueText'):''}</div>${myMistakes.length?myMistakes.map(m=>{
+  `<div class="subcard"><div class="between wrap" style="margin-bottom:8px"><b>📕 我的错题本与金牌话术 (${allMyMistakes.length})</b>${allMyMistakes.length?btn('openMistakes','一键逐题巩固','circle-play','link blueText',''):''}</div>${allMyMistakes.length>=3?`<div style="margin-bottom:8px">${learnSearchFormHtml('learnMisQ','搜题干或 KP 编号',view.learnMisQ)}</div>`:''}${myMistakes.length?myMistakes.map(m=>{
    const dq=db.diagQuestions.find(x=>x.id==m.qid),a=doc(m.kb)
-   if(!dq||!questionFor(dq,m.kp)||dq.kb!==m.kb)return `<div class="record" style="padding:8px 0"><div><div class="row">${tag(m.kp||'知识点','purple')}${tag('依据待复核','orange')}<b>${esc(dq?.q||'原关联题库或依据已变更')}</b></div><small class="muted">原引用 KB-${esc(m.kb)} 已更新，请重新复测</small></div>${btn('openDiag','定向复测','refresh-cw','outline slim',m.kp||'')}</div>`
-   return `<div class="record" style="padding:8px 0"><div><div class="row">${tag(m.kp,'purple')}${tag('未巩固','red')}<b>${esc(dq?.q||'知识点错题')}</b></div>${a?.say?`<p class="tipinline">💬 金牌话术：${esc(a.say)}</p>`:''}</div><div class="row">${btn('openMistakes','重练','check','light slim')}${a?btn('doc','原文','book-open','link blueText',a.id):''}</div></div>`
-  }).join(''):'<p class="muted" style="padding:12px 0">错题本已清空 🎉 随堂小测、认证考核或复测中答错的题目会自动沉淀于此。</p>'}</div>`+
+   const mKey=m.qid+'|'+m.kp
+   if(!dq||!questionFor(dq,m.kp)||dq.kb!==m.kb)return `<div class="record" style="padding:8px 0"><div><div class="row wrap">${tag(m.kp||'知识点','purple')}${tag('依据待复核','orange')}<b>${esc(dq?.q||'原关联题库或依据已变更')}</b></div><small class="muted">原引用 KB-${esc(m.kb)} 已更新，请查看最新知识或定向复测</small></div><div class="row wrap">${btn('openMistakes','查看','check','light slim',mKey)}${btn('openDiag','定向复测','refresh-cw','outline slim',m.kp||'')}</div></div>`
+   return `<div class="record" style="padding:8px 0"><div><div class="row wrap">${tag(m.kp,'purple')}${tag('未巩固','red')}<b>${esc(dq?.q||'知识点错题')}</b></div>${a?.say?`<p class="tipinline">💬 金牌话术：${esc(a.say)}</p>`:''}</div><div class="row wrap">${btn('openMistakes','重练','check','light slim',mKey)}${a?btn('doc','原文','book-open','link blueText',a.id):''}</div></div>`
+  }).join(''):(allMyMistakes.length?'<p class="muted" style="padding:8px 0">未找到匹配的错题。</p>':'<p class="muted" style="padding:12px 0">错题本已清空 🎉 随堂小测、认证考核或复测中答错的题目会自动沉淀于此。</p>')}</div>`+
   `</div>`
- )+
- section(`📚 推荐场景必修课 ${pending?tag(pending+' 门待学','blue'):tag('已全部通过','teal')}`,mine().map(c=>{const p=student(c),qs=courseQuestions(c);return `<div class="record"><div>${row(learningStatus(p),'<b>'+esc(c.title)+'</b>',c.kp?tag(c.kp,'purple'):'')}<p>${c.role} · ${qs.length} 道题${c.practice?' + 模拟交付实操':''} · KB-${c.k} v${c.v} · ${c.due} 截止 ${dueWarnTag(c.due,p.passed)}</p></div>${btn('course',p.passed?'复习':p.exam?'去实操':p.attempts.length?'错题重练':'开始学习','book-open','light',c.id)}</div>`}).join('')||empty('暂无必修课'))+
- `<details class="panel coach-fold"><summary>🎓 历史学习档案（${archivedCourses.length} 门 · 换版旧成绩永久留档）</summary><div class="coach-fold-body">${archivedCourses.map(c=>`<div class="record"><div><b>${esc(c.title)} · v${c.v}</b><p>${student(c).attempts.length} 次作答 · ${student(c).passed||'未通过'}</p></div>${active(c)?tag('当前有效','teal'):tag('历史版本留档')}</div>`).join('')||'<p class="muted">完成的课程与历史版本成绩会永久保存在这里，知识换版不会清空。</p>'}</div></details>`
+ )
+
+ const mistakesOnlyHtml=learnTab==='courses'?section(`📕 我的错题本与金牌话术 (${allMyMistakes.length})`,
+  (allMyMistakes.length>=3?`<div style="margin-bottom:8px">${learnSearchFormHtml('learnMisQ','搜题干或 KP 编号',view.learnMisQ)}</div>`:'')+
+  (myMistakes.length?myMistakes.map(m=>{
+   const dq=db.diagQuestions.find(x=>x.id==m.qid),a=doc(m.kb)
+   const mKey=m.qid+'|'+m.kp
+   if(!dq||!questionFor(dq,m.kp)||dq.kb!==m.kb)return `<div class="record" style="padding:8px 0"><div><div class="row wrap">${tag(m.kp||'知识点','purple')}${tag('依据待复核','orange')}<b>${esc(dq?.q||'原关联题库或依据已变更')}</b></div><small class="muted">原引用 KB-${esc(m.kb)} 已更新，请查看最新知识或定向复测</small></div><div class="row wrap">${btn('openMistakes','查看','check','light slim',mKey)}${btn('openDiag','定向复测','refresh-cw','outline slim',m.kp||'')}</div></div>`
+   return `<div class="record" style="padding:8px 0"><div><div class="row wrap">${tag(m.kp,'purple')}${tag('未巩固','red')}<b>${esc(dq?.q||'知识点错题')}</b></div>${a?.say?`<p class="tipinline">💬 金牌话术：${esc(a.say)}</p>`:''}</div><div class="row wrap">${btn('openMistakes','重练','check','light slim',mKey)}${a?btn('doc','原文','book-open','link blueText',a.id):''}</div></div>`
+  }).join(''):(allMyMistakes.length?'<p class="muted">未找到匹配的错题。</p>':'<p class="muted">错题本已清空 🎉</p>')),
+  allMyMistakes.length?btn('openMistakes','一键逐题巩固','circle-play','link blueText',''):''
+ ):''
+
+ const coursesFilterBar=allMineCourses.length>=2?`<div class="between wrap" style="gap:8px;margin-bottom:8px"><div class="row wrap" style="gap:6px">${[['all',`全部 (${allMineCourses.length})`],['pending',`待学 (${pending})`],['passed',`已通过 (${passedCoursesCount})`]].map(([k,lbl])=>btn('learnCourseFilter',lbl,'','chip '+(courseFilter===k?'selected':''),k)).join('')}</div>${allMineCourses.length>=3?learnSearchFormHtml('learnCourseQ','搜课程标题/KP',view.learnCourseQ):''}</div>`:''
+ const coursesHtml=section(`📚 推荐场景必修课 ${pending?tag(pending+' 门待学','blue'):tag('已全部通过','teal')}`,
+  coursesFilterBar+(filteredCourses.map(c=>{const p=student(c),qs=courseQuestions(c);return `<div class="record"><div>${row(learningStatus(p),'<b>'+esc(c.title)+'</b>',c.kp?tag(c.kp,'purple'):'')}<p>${c.role} · ${qs.length} 道题${c.practice?' + 模拟交付实操':''} · KB-${c.k} v${c.v} · ${c.due} 截止 ${dueWarnTag(c.due,p.passed)}</p></div>${btn('course',p.passed?'复习':p.exam?'去实操':p.attempts.length?'错题重练':'开始学习','book-open','light',c.id)}</div>`}).join('')||empty(allMineCourses.length?'无匹配课程':'暂无必修课'))
+ )
+ const archivedHtml=`<details class="panel coach-fold"><summary>🎓 历史学习档案（${archivedCourses.length} 门 · 换版旧成绩永久留档）</summary><div class="coach-fold-body">${archivedCourses.map(c=>`<div class="record"><div><b>${esc(c.title)} · v${c.v}</b><p>${student(c).attempts.length} 次作答 · ${student(c).passed||'未通过'}</p></div>${active(c)?tag('当前有效','teal'):tag('历史版本留档')}</div>`).join('')||'<p class="muted">完成的课程与历史版本成绩会永久保存在这里，知识换版不会清空。</p>'}</div></details>`
+
+ return pageHead('我的学习',`${current()[0]}（${current()[1]}）· ${rdy.val!=null?'岗位就绪度 '+rdy.val+' 分':'待完成新人首测'} · 强待办 ${myTodoCount} 项${pending?' · 必修课 '+pending+' 门':''}。`,row(learnerControl(),btn('openDiag','新人首测 / 查漏补缺','gauge','outline'),go('coach','情景演练','messages-square','primary')),'learn-page-head')+
+ hqBannerHtml+
+ segNavHtml+
+ (showTab('todo')?todayMustHtml:'')+
+ (showTab('projects')?myAllProjsHtml+openRecsHtml:'')+
+ ((learnTab==='all'||learnTab==='profile')&&(typeof learnRecentReadsHtml==='function')?learnRecentReadsHtml():'')+
+ ((learnTab==='all'||learnTab==='profile')?profileHtml:'')+
+ (learnTab==='courses'?mistakesOnlyHtml:'')+
+ (showTab('courses')?coursesHtml+archivedHtml:'')
 }
 
 function coursePage(){
  const c=classOf(view.id)
  if(!canStudy(c))return empty('当前学员或知识版本已变化','请返回学习中心查看最新任务。',go('learn','我的学习','','primary'))
- const a=doc(c.k),p=student(c),qs=courseQuestions(c),last=p.attempts.at(-1),score=last?.filter((x,j)=>qs[j]&&x==qs[j][2]).length||0
+ const a=doc(c.k),p=student(c),qs=courseQuestions(c),last=p.attempts.at(-1)
+ const isCrsRight=(qTuple,val)=>{
+  const tp=qTuple[5]||(Array.isArray(qTuple[2])?'multi':'single')
+  return typeof isQAnswerCorrect==='function'?isQAnswerCorrect({qType:tp,ans:qTuple[2],opts:qTuple[1]},val):(val==qTuple[2])
+ }
+ const score=last?.filter((x,j)=>qs[j]&&isCrsRight(qs[j],x)).length||0
  const fromUnified=!c.useLocalQuestions&&(db.diagQuestions||[]).some(q=>q.kb===c.k&&q.reviewStatus!=='pending'&&assetCurrent(q))
  const brief=section('01　阅读依据',`<h2>${esc(a.title)}</h2>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线</b><p>${esc(a.redline)}</p></div>`:''}<div class="summary">${esc(a.answer)}</div>${steps(a)}${richRead(a,'course',roleAt(db.person))}${c.material?`<div class="privateHandout">${row(ic('shield-check'),'<b>限定讲义</b>',tag('仅本期指派学员','purple'))}<p class="pre">${esc(c.material)}</p><small>${current().slice(0,3).join(' · ')}　·　仅供培训，不得外传</small></div>`:''}${row(btn('doc','查看完整原文','book-open','outline',a.id),!p.read?btn('readCourse','已读，开始答题','check','primary',c.id):tag('已读','teal'))}`)
- const test=section('02　场景判断'+(fromUnified?' '+tag('统一题库同步','teal'):''),!p.read?'<p class="muted">请先读完知识依据，确认已读后解锁题目。</p>':`<form data-f="quiz">${qs.map(([title,opts,right,why],j)=>`<div class="question"><h4>${j+1}. ${esc(title)}</h4>${opts.map((o,k)=>`<label class="choice ${last&&last[j]==k?(k==right?'correct':'incorrect'):''}"><input type="radio" name="q${j}" value="${k}" ${p.exam||last?.[j]==right?'disabled':''} ${last?.[j]==k?'checked':''}>${esc(o)}</label>`).join('')}${last?`<p class="explain">${last[j]==right?'回答正确':'上次选择有误'} · ${esc(why)}</p>`:''}</div>`).join('')}${!p.exam?`<button class="primary">${last?'重新提交错题':'提交答案'}</button>`:tag('已全部答对','teal')}</form>`)
+ const test=section('02　场景判断'+(fromUnified?' '+tag('统一题库同步','teal'):''),!p.read?'<p class="muted">请先读完知识依据，确认已读后解锁题目。</p>':`<form data-f="quiz">${qs.map(([title,opts,right,why,_id,qTp],j)=>{
+  const tp=qTp||(Array.isArray(right)?'multi':'single')
+  const isMulti=tp==='multi'
+  const lastVal=last?.[j]
+  const rowOk=last&&isCrsRight(qs[j],lastVal)
+  const pickedSet=new Set(Array.isArray(lastVal)?lastVal.map(Number):(lastVal!=null?[+lastVal]:[]))
+  const rightSet=new Set(Array.isArray(right)?right.map(Number):[+right])
+  const tpBadge=typeof qTypeLabel==='function'&&tp!=='single'?tag(qTypeLabel({qType:tp,ans:right}),qTypeTagColor({qType:tp,ans:right}))+' ':''
+  return `<div class="question"><h4>${j+1}. ${tpBadge}${esc(title)}</h4>${opts.map((o,k)=>{
+   const chk=pickedSet.has(k)
+   const cls=last&&chk?(rightSet.has(k)?'correct':'incorrect'):''
+   return `<label class="choice ${cls}"><input type="${isMulti?'checkbox':'radio'}" name="q${j}" value="${k}" ${p.exam||rowOk?'disabled':''} ${chk?'checked':''}>${esc(o)}</label>`
+  }).join('')}${last?`<p class="explain">${rowOk?'回答正确':'上次选择有误'} · ${esc(why)}</p>`:''}</div>`
+ }).join('')}${!p.exam?`<button class="primary">${last?'重新提交错题':'提交答案'}</button>`:tag('已全部答对','teal')}</form>`)
  return pageHead(esc(c.title),`${current().slice(0,3).join(' · ')}　/　KB-${c.k} v${c.v}　/　${c.due} 截止`,learningStatus(p))+
  `<div class="split"><div class="column">${brief}${test}${c.practice?section('03　交付实操',`<p>在独立训练单内完成验车、处理附件异常并勾选清单。不会影响真实业务单。</p>${p.exam&&(!p.passed||practiceTasks(c).length)?btn('practice','打开训练清单','clipboard-check','primary spacing',c.id):tag(p.passed?'实操已通过':'答题全对后解锁',p.passed?'teal':'gray')}`):''}</div><div class="column">${section('本次要求',`<p>${qs.length} 道场景题全部正确${c.practice?'，并独立完成一次模拟交付':''}。答错可查原文并重试，保留首次作答。</p><div class="divider"></div>${last?'<h3>最近成绩　'+score+' / '+qs.length+'</h3><p>已提交 '+p.attempts.length+' 次</p>':''}${p.passed?'<div class="speech">已于 '+p.passed+' 通过</div>':''}${row(go('learn','学习记录','award','light'),btn('fb','反馈内容','message-square-plus','outline',c.k))}`)}</div></div>`
 }
 
-function quiz(f){
+function quiz(f,fd){
  if(!canStudy(classOf(view.id))||!student(classOf(view.id)).read)return toast("课程或学员已变化")
  const c=classOf(view.id),p=student(c),qs=courseQuestions(c),last=p.attempts.at(-1)||[]
- const result=qs.map((q,i)=>last[i]===q[2]?last[i]:f['q'+i]==null?-1:+f['q'+i])
+ const isCrsRight=(q,val)=>{
+  const tp=q[5]||(Array.isArray(q[2])?'multi':'single')
+  return typeof isQAnswerCorrect==='function'?isQAnswerCorrect({qType:tp,ans:q[2],opts:q[1]},val):(val==q[2])
+ }
+ const result=qs.map((q,i)=>{
+  if(last[i]!=null&&isCrsRight(q,last[i]))return last[i]
+  const isMulti=(q[5]==='multi'||Array.isArray(q[2]))
+  if(isMulti){
+   const arr=fd?fd.getAll('q'+i).map(Number).filter(Number.isInteger).sort((a,b)=>a-b):(f['q'+i]!=null?[+f['q'+i]]:[])
+   return arr.length?arr:-1
+  }
+  return f['q'+i]==null?-1:+f['q'+i]
+ })
  if(result.includes(-1))return toast('还有题目没有作答')
  return commitWorkflow(()=>{
-  p.attempts.push(result);p.exam=result.every((v,i)=>v==qs[i][2])
+  p.attempts.push(result);p.exam=result.every((v,i)=>isCrsRight(qs[i],v))
   if(p.exam&&!c.practice)p.passed=today()
   const kps=linkedKps(c)
-  const score=Math.round(100*result.filter((v,i)=>v==qs[i][2]).length/Math.max(1,qs.length))
+  const score=Math.round(100*result.filter((v,i)=>isCrsRight(qs[i],v)).length/Math.max(1,qs.length))
   const ready=db.readiness[db.person]??={scores:{}}
   ready.takenAt=today()
   kps.forEach(kp=>{
@@ -489,7 +723,7 @@ function storeCoachPage(){
   tabBody=section('30 天入店辅导台账',
    `<p class="muted" style="margin:-4px 0 12px;font-size:13px">点「进入档案」按阶段一步步推进；重辅导进这里跟 30 天，日常巡店抽查请切到「巡店随手记」。</p>`+
    `<div class="row wrap" style="gap:6px;margin-bottom:12px">${stageTabs.map(([k,l])=>btn('caseStage',l,'','chip '+(stageFilter===k?'selected':''),k)).join('')}</div>`+
-   `<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:8px">${btn('toggleCaseMine','只看我负责的','','chip '+(mineOnly?'selected':''))}${pick('caseRegion',regions,regionFilter,'大区')}${pick('caseProvince',provs,provFilter,'省份')}${pick('caseCity',cities,cityFilter,'城市')}<select aria-label="渠道筛选" data-k="caseChannel"><option value="全部" ${chFilter==='全部'?'selected':''}>全部渠道</option><option value="direct" ${chFilter==='direct'?'selected':''}>直营门店</option><option value="authorized" ${chFilter==='authorized'?'selected':''}>授权经销</option></select><select aria-label="门店类型" data-k="caseStoreType"><option value="全部" ${stTypeFilter==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${stTypeFilter===k?'selected':''}>${esc(v.label)}</option>`).join('')}</select>${pick('caseOwner',owners,ownerFilter,'负责老师')}${pick('caseAlert',['全部','临期或逾期','已达标','未达标'],alertFilter,'达标/预警')}<form class="inlineform${view.caseQ?' has-clear':''}" data-f="caseSearch">${input('q',view.caseQ||'','搜门店、编号、老师或改进项')}${view.caseQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="caseQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>${(mineOnly||regionFilter!=='全部'||provFilter!=='全部'||cityFilter!=='全部'||chFilter!=='全部'||stTypeFilter!=='全部'||ownerFilter!=='全部'||alertFilter!=='全部'||!!q)?btn('resetCaseFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row" style="gap:4px">${btn('caseView','表格','','chip '+(viewMode==='table'?'selected':''),'table')}${btn('caseView','卡片','','chip '+(viewMode==='card'?'selected':''),'card')}</div></div>`+
+   `<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:8px">${btn('toggleCaseMine','只看我负责的','','chip '+(mineOnly?'selected':''))}${pick('caseRegion',regions.map(v=>v==='全部'?'全部大区':v),regionFilter==='全部'?'全部大区':regionFilter,'大区')}${pick('caseProvince',provs.map(v=>v==='全部'?'全部省份':v),provFilter==='全部'?'全部省份':provFilter,'省份')}${pick('caseCity',cities.map(v=>v==='全部'?'全部城市':v),cityFilter==='全部'?'全部城市':cityFilter,'城市')}<select aria-label="渠道筛选" data-k="caseChannel"><option value="全部" ${chFilter==='全部'?'selected':''}>全部渠道</option><option value="direct" ${chFilter==='direct'?'selected':''}>直营门店</option><option value="authorized" ${chFilter==='authorized'?'selected':''}>授权经销</option></select><select aria-label="门店类型" data-k="caseStoreType"><option value="全部" ${stTypeFilter==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${stTypeFilter===k?'selected':''}>${esc(v.label)}</option>`).join('')}</select>${pick('caseOwner',owners.map(v=>v==='全部'?'全部老师':v),ownerFilter==='全部'?'全部老师':ownerFilter,'负责老师')}${pick('caseAlert',['全部状态','临期或逾期','已达标','未达标'],alertFilter==='全部'?'全部状态':alertFilter,'达标/预警')}<form class="inlineform${view.caseQ?' has-clear':''}" data-f="caseSearch">${input('q',view.caseQ||'','搜门店、编号、老师或改进项')}${view.caseQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="caseQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>${(mineOnly||regionFilter!=='全部'||provFilter!=='全部'||cityFilter!=='全部'||chFilter!=='全部'||stTypeFilter!=='全部'||ownerFilter!=='全部'||alertFilter!=='全部'||!!q)?btn('resetCaseFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row" style="gap:4px">${btn('caseView','表格','','chip '+(viewMode==='table'?'selected':''),'table')}${btn('caseView','卡片','','chip '+(viewMode==='card'?'selected':''),'card')}</div></div>`+
    caseContent
   )
  }else{
@@ -981,10 +1215,20 @@ function learnLinks(a){
 }
 
 function learningWidget(){
- const c=pendingCourses()[0]
+ const sum=myLearningTodoSummary(db.person)
+ const c=sum.courses[0]
  const rdy=calcReadiness(db.person)
- const openRems=(db.remedials||[]).filter(r=>r.person===db.person&&!r.done)
- return section('学习与练测 '+tag(openRems.length?openRems.length+' 项待补训':rdy.val!=null?'就绪度 '+rdy.val+' 分':pendingCourses().length+' 门待学',openRems.length?'orange':rdy.val>=80?'teal':'orange'),c?btn('course',`<div><b>${esc(c.title)}</b><small>${courseQuestions(c).length} 道场景题 · ${c.due} 截止</small></div>${ic('circle-arrow-right',22)}`,'','todayCourse',c.id):openRems.length?btn('openDiag',`<div><b>定向复测 · ${esc(openRems[0].kp)}</b><small>${esc(openRems[0].reason.slice(0,26))}</small></div>${ic('circle-arrow-right',22)}`,'','todayCourse',openRems[0].kp):`<p>当前必修与补训已清空，可随时进入情景演练或查漏补缺。</p>`,go('learn','进入学习中心','','link subtle'),'widget')
+ const s=sum.signoffs[0]
+ const rem=sum.remedials[0]
+ const badgeText=sum.strongTotal
+  ?`强待办 ${sum.strongTotal} 项${sum.courses.length?' · 必修 '+sum.courses.length+' 门':''}`
+  :(sum.courses.length?`必修课 ${sum.courses.length} 门`:(rdy.val!=null?'就绪度 '+rdy.val+' 分':'已清零 ✓'))
+ const badgeColor=sum.strongTotal?'orange':(sum.courses.length?'blue':(rdy.val>=80?'teal':'orange'))
+ const bodyHtml=s?btn('openSignRead',`<div><b>必签新政 · ${esc(s.title)}</b><small>${esc(s.due)} 截止 · 与左侧「我的必签」实时同步</small></div>${ic('circle-arrow-right',22)}`,'','todayCourse',s.id)
+  :rem?btn('openDiag',`<div><b>定向复测 · ${esc(rem.kp)}</b><small>${esc((rem.reason||'').slice(0,26))}</small></div>${ic('circle-arrow-right',22)}`,'','todayCourse',rem.kp)
+  :c?btn('course',`<div><b>${esc(c.title)}</b><small>${courseQuestions(c).length} 道场景题 · ${c.due} 截止</small></div>${ic('circle-arrow-right',22)}`,'','todayCourse',c.id)
+  :`<p>当前强待办与必修已清空，可随时进入情景演练或查漏补缺。</p>`
+ return section('学习与练测 '+tag(badgeText,badgeColor),bodyHtml,go('learn','进入学习中心','','link subtle'),'widget')
 }
 
 /* ========== 升级版：10 分钟门店晨会带教（先藏答案 + 匿名举手投票 + 60 秒对练 + 不记分） ========== */

@@ -47,6 +47,7 @@ function mgRowMenuItems(a){
  if(a.archived)items.push({act:'restoreArchived',label:'恢复为草稿',icon:'rotate-ccw'})
  else{
   if(isExpiring(a)||isExpired(a))items.push({act:'renew30',label:'续期 30 天',icon:'calendar-clock'})
+  if(valid(a))items.push({act:'archive',label:'归档',icon:'archive'})
   if(valid(a))items.push({act:'recall',label:'紧急熔断',icon:'triangle-alert',danger:true})
  }
  return items
@@ -84,9 +85,9 @@ function desk(){
   (audit||docMatchesReadFilter(a,readFilter))
  )
   const pg=paginate(list,'mgPg',10)
- const pageIds=pg.slice.map(a=>a.id)
+ const pageIds=pg.slice.filter(mgIsLiveRow).map(a=>a.id)
  const allChecked=pageIds.length>0&&pageIds.every(id=>bulkSelected.has(id))
- const selCnt=[...bulkSelected].filter(id=>allItems.some(x=>x.id==id)).length
+ const selCnt=[...bulkSelected].filter(id=>allItems.some(x=>x.id==id&&mgIsLiveRow(x))).length
 
  const bulkBar=!audit&&selCnt?`<div class="bulkbar"><div class="row"><b>已勾选 ${selCnt} 条知识</b>${btn('bulkMoveModal','批量改目录','folder-open','outline slim')}${btn('bulkRenew','批量续期 30 天','calendar-clock','outline slim')}${btn('bulkArchive','批量归档','archive','danger slim')}</div>${btn('bulkClear','清空选择','','link subtle')}</div>`:''
 
@@ -107,7 +108,7 @@ function desk(){
   const actionHtml=`${rowMenuItems.length?btn('mgRowMenu',ic('ellipsis',16),'','mini mg-more-btn'+(openMenu?' is-open':''),a.id,'更多操作'):''}${btn(pending?'audit':'edit',mainLabel,'','outline slim mg-main-act',a.id)}`
   const parentName=flatFolders().find(f=>f.id==a.folder)?.parentName||''
   const carsFull=(a.cars||[a.m]).join(' / ')
-  return `<tr class="${bulkSelected.has(a.id)?'selrow':''}">${audit?'':`<td><input type="checkbox" data-k="bulkOne" value="${a.id}" ${bulkSelected.has(a.id)?'checked':''}></td>`}<td class="c-title"><div class="t-title"><button type="button" class="link-title" data-a="${liveDoc&&valid(a)?'doc':'edit'}" data-v="${a.id}">${words?highlightText(a.title||'未命名知识',words):esc(a.title||'未命名知识')}</button></div><div class="t-meta"><small class="muted">KB-${a.id}</small>${tag(tpl.badge,tpl.color)}${impTag}${a.redline?tag('红线','red'):''}</div>${a.note?`<div class="t-note muted" title="${esc(a.note)}">${esc(a.note)}</div>`:''}${hit?`<div class="hit-snippet"><span class="hit-field">${esc(hit.field)}</span><span>${hit.html}</span></div>`:''}${a.recalled?'<div class="err" style="font-size:11px;margin-top:3px">熔断：'+esc(a.recallReason)+'</div>':''}${!liveDoc&&a.reason?'<div class="err" style="font-size:11px;margin-top:3px">退回：'+esc(a.reason)+'</div>':''}</td><td class="c-folder"><div class="c-folder-name">${esc(folderShort(a.folder))}</div><small class="muted c-folder-parent">${esc(parentName)}</small></td><td class="c-cars"><div class="c-cars-main" title="${esc(carsFull)}">${esc((a.cars||[a.m]).slice(0,2).join(' / '))}</div><small class="muted c-pos" title="${esc((a.positions||[]).join('、'))}">${esc(posShort(a).replace(/·/g,' · '))}</small></td><td class="c-ver"><div class="c-ver-main">v${esc(a.v)}</div><small class="muted c-exp">${expHtml}</small></td><td>${typeof docCoverageCellHtml==='function'?docCoverageCellHtml(a):''}</td><td class="c-status"><div class="row c-status-row">${statusTag(a.status)}${release(a)?tag('已对客','teal'):isRestricted(a)?tag(scopeNames[a.scope],'purple'):''}</div></td><td class="c-actions"><div class="mg-acts">${actionHtml}</div></td></tr>`
+  return `<tr class="${bulkSelected.has(a.id)?'selrow':''}">${audit?'':`<td>${liveDoc?`<input type="checkbox" data-k="bulkOne" value="${a.id}" ${bulkSelected.has(a.id)?'checked':''}>`:''}</td>`}<td class="c-title"><div class="t-title"><button type="button" class="link-title" data-a="${liveDoc&&valid(a)?'doc':'edit'}" data-v="${a.id}">${words?highlightText(a.title||'未命名知识',words):esc(a.title||'未命名知识')}</button></div><div class="t-meta"><small class="muted">KB-${a.id}</small>${tag(tpl.badge,tpl.color)}${impTag}${a.redline?tag('红线','red'):''}</div>${a.note?`<div class="t-note muted" title="${esc(a.note)}">${esc(a.note)}</div>`:''}${hit?`<div class="hit-snippet"><span class="hit-field">${esc(hit.field)}</span><span>${hit.html}</span></div>`:''}${a.recalled?'<div class="err" style="font-size:11px;margin-top:3px">熔断：'+esc(a.recallReason)+'</div>':''}${!liveDoc&&a.reason?'<div class="err" style="font-size:11px;margin-top:3px">退回：'+esc(a.reason)+'</div>':''}</td><td class="c-folder"><div class="c-folder-name">${esc(folderShort(a.folder))}</div><small class="muted c-folder-parent">${esc(parentName)}</small></td><td class="c-cars"><div class="c-cars-main" title="${esc(carsFull)}">${esc((a.cars||[a.m]).slice(0,2).join(' / '))}</div><small class="muted c-pos" title="${esc((a.positions||[]).join('、'))}">${esc(posShort(a).replace(/·/g,' · '))}</small></td><td class="c-ver"><div class="c-ver-main">v${esc(a.v)}</div><small class="muted c-exp">${expHtml}</small></td><td>${typeof docCoverageCellHtml==='function'?docCoverageCellHtml(a):''}</td><td class="c-status"><div class="row c-status-row">${statusTag(a.status)}${release(a)?tag('已对客','teal'):isRestricted(a)?tag(scopeNames[a.scope],'purple'):''}</div></td><td class="c-actions"><div class="mg-acts">${actionHtml}</div></td></tr>`
  }).join('')}</tbody></table></div>${mgMenuHtml}`:empty('该目录与筛选条件下暂无内容','可切换左侧目录或清空右侧筛选条件。')
 
  const cardView=pg.slice.length?pg.slice.map(a=>{let pending=a.status=='待审核',liveDoc=mgIsLiveRow(a)
@@ -132,7 +133,7 @@ function desk(){
   btn('newDirectCanvas','新建知识','plus','primary')
  )
  return pageHead(names[view.p],audit?'核对适用范围、来源依据与版本差异，退回修改或发布。':'管理草稿、待审稿与已发布知识。',audit?go('manage','全部内容','files','outline'):createActions)+
- (audit?((typeof renderVehReviewPanel==='function'?renderVehReviewPanel():'')+rightMain):`<div class="liblayout">${treePane}${rightMain}</div>`)
+ (audit?((typeof renderVehReviewPanel==='function'?renderVehReviewPanel():'')+rightMain):`<div class="liblayout ${view.mobTreeOpen?'mob-tree-open':''}"><button type="button" class="outline slim mob-tree-toggle" data-a="toggleMobTree">${ic('list-tree',14)} ${view.mobTreeOpen?'收起目录筛选':'目录筛选'}${folder?'（已选：'+esc(folderName(folder))+'）':''}</button>${treePane}${rightMain}</div>`)
 }
 
 function bulkMoveModal(){
@@ -152,9 +153,12 @@ function bulkRenew(){
  bulkSelected.clear();save();render(true);toast(n?'已批量续期 '+n+' 条知识（+30 天）':'请先勾选可编辑的已发布知识')
 }
 function bulkArchive(){
- let n=0
- bulkSelected.forEach(id=>{const a=doc(id);if(a&&canEdit(a)&&!byId(id)){a.archived=true;a.released=null;n++}})
- bulkSelected.clear();save();render(true);toast(n?'已批量归档 '+n+' 条知识':'没有可归档的选中项')
+ const targets=[...bulkSelected].map(id=>doc(id)).filter(a=>a&&canEdit(a)&&!byId(a.id)&&!a.archived)
+ if(!targets.length)return toast('没有可归档的选中项')
+ if(!confirm(`确认批量归档所选的 ${targets.length} 条已发布知识？归档后将从一线检索中移除。`))return
+ targets.forEach(a=>{a.archived=true;a.released=null;if(typeof securityEvent==='function')securityEvent('批量归档并停用',a)})
+ if(typeof emitChangeEvent==='function')emitChangeEvent({action:'doc.bulk_archive',objectType:'doc',objectId:targets.map(a=>a.id).join(','),level:'major',summary:`批量归档 ${targets.length} 条知识`,payload:{ids:targets.map(a=>a.id)}})
+ bulkSelected.clear();save();render(true);toast(`已批量归档 ${targets.length} 条知识`)
 }
 
 /* ========== 单页新建知识弹窗（手工录入可编辑 / 导入文件或飞书仅预览） ========== */
@@ -2105,7 +2109,7 @@ function versions(id){
 }
 function feedback(id='',q='',kind='内容纠错'){
  const a=doc(id)
- openModal('提交反馈 / 搜问盲区 / 合规举报',`<form data-f="feedback">${a?'<div class="summary">关联 《'+esc(a.title)+'》 v'+a.v+'</div>':''}<input type="hidden" name="id" value="${esc(id)}">${field('反馈类型',select('kind',['内容缺失','搜问盲区','内容纠错','合规风险举报','服务跟进','交付异常'],a?kind:kind=='内容纠错'?'搜问盲区':kind))}${field('问题描述 *',area('msg',q,'写明客户问法、遇到场景或合规风险点，避免填写真实客户手机号。',5))}<p class="muted">将直达「待维护与课题池」，总部可一键补录 QA、修订原文或转课题池立项。</p><div class="row spacing"><button class="primary">${ic('send')}提交工单</button>${btn('close','取消','','outline')}</div></form>`)
+ openModal('提交反馈 / 搜问盲区 / 合规举报',`<form data-f="feedback">${a?'<div class="summary">关联 《'+esc(a.title)+'》 v'+a.v+'</div>':''}<input type="hidden" name="id" value="${esc(id)}">${field('反馈类型',select('kind',['内容缺失','搜问盲区','内容纠错','合规风险举报','服务跟进','交付异常'],a?kind:kind=='内容纠错'?'搜问盲区':kind))}${field('问题描述 *',area('msg',q,'写明客户问法、遇到场景或合规风险点，避免填写真实客户手机号。',5))}<p class="muted">将直达「反馈与工单」，总部可一键补录 QA、修订原文或转课题池立项。</p><div class="row spacing"><button class="primary">${ic('send')}提交工单</button>${btn('close','取消','','outline')}</div></form>`)
 }
 function submitTicket(kind,msg,id){
  if(!msg.trim())return toast('请填写问题描述')
@@ -2115,7 +2119,8 @@ function submitTicket(kind,msg,id){
  const assignee=dirOwner||targetDoc?.owner||'总部运营'
  const assigneeRole=targetDoc&&scopeOf(targetDoc)==='tech'?'tech':targetDoc&&scopeOf(targetDoc)==='support'?'support':'hq'
  const dueAt=typeof addDays==='function'?addDays(today(),dueDays):''
- const t={id:db.tickets.length+1,kind,msg:msg.trim(),actor:whoAmI(),pos:myPosName(),region:ctx.area||'全国',hits:1,date:today(),dueAt,assignee,assigneeRole,by:roles[whoAmI()][0],state:'待受理',doc:+id,v:targetDoc?.v}
+ const nextId=Math.max(0,...db.tickets.map(x=>+x.id||0))+1
+ const t={id:nextId,kind,msg:msg.trim(),actor:whoAmI(),pos:myPosName(),region:ctx.area||'全国',hits:1,date:today(),dueAt,assignee,assigneeRole,by:roles[whoAmI()][0],state:'待受理',doc:+id,v:targetDoc?.v}
  db.tickets.unshift(t)
  if(typeof emitChangeEvent==='function'){
   emitChangeEvent({action:'ticket.created',objectType:'ticket',objectId:t.id,level:'major',summary:`[${kind}] ${t.msg.slice(0,40)}`,payload:{title:`工单 #${t.id} · ${kind}`,folder:targetDoc?.folder||'',dueDays,kind,docId:+id||0,assignee,assigneeRole}})

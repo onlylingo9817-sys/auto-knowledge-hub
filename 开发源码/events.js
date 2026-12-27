@@ -131,7 +131,150 @@ function handle(act,v){
  case 'kpTreeFilter':view.kpTreeFilter=v;break
  case 'kpResetFilter':view.kpQ='';view.kpDocType='all';view.kpQStatus='all';view.kpPg=1;break
  case 'kpClearSearch':view.kpQ='';view.kpPg=1;break
- case 'aiGenKpQs':return aiGenKpQs(v)
+ case 'aiGenKpQs':return openKpAiGen({kpId:v||view.kpId})
+ case 'openKpAiGen':return openKpAiGen({kpId:v||view.kpId})
+ case 'pfOpenAiWorkbench':{
+  if(!isOwner())return toast('当前角色无权进入智能出题工作台')
+  const [mi,ni]=String(v||'').split(':').map(Number)
+  const lDocs=pfBoundLearnDocs(pfDraft)
+  const fallback=db.docs.filter(a=>effective(a)&&canRead(a)&&(a.kps||[]).some(k=>(pfDraft?.kps||[]).includes(k))).slice(0,4)
+  const srcDocs=lDocs.length?lDocs:fallback
+  return openKpAiGen({kpId:pfDraft?.kps?.[0]||db.kps[0]?.id,kpIds:pfDraft?.kps||[],docIds:srcDocs.map(d=>d.id),returnTo:'projectForm',projectNodeKey:`${mi}:${ni}`,autoGenerate:false})
+ }
+ case 'kpAiGenRun':return kpAiGenRun(false)
+ case 'kpAiGenRegenAll':return kpAiGenRun(true)
+ case 'kpAiGenRegenOne':return kpAiGenRegenOne(v)
+ case 'kpAiGenDropOne':{
+  const st=ensureKpAiGenState()
+  st.drafts=st.drafts.filter(d=>d._uid!==v)
+  toast('已丢弃该道草稿')
+  break
+ }
+ case 'kpAiGenToggleOne':{
+  const st=ensureKpAiGenState()
+  const d=st.drafts.find(x=>x._uid===v)
+  if(d)d.checked=d.checked===false
+  break
+ }
+ case 'kpAiGenSetAns':{
+  const [uid,oiStr]=String(v||'').split(':')
+  const oi=+oiStr
+  const st=ensureKpAiGenState()
+  const d=st.drafts.find(x=>x._uid===uid)
+  if(d){
+   if(qTypeOf(d)==='multi'){
+    const arr=new Set(qAnsArray(d))
+    if(arr.has(oi)){if(arr.size>1)arr.delete(oi)}else arr.add(oi)
+    d.ans=[...arr].sort((a,b)=>a-b)
+   }else{
+    d.ans=oi
+   }
+  }
+  break
+ }
+ case 'kpAiGenToggleDoc':{
+  const st=ensureKpAiGenState(),did=+v
+  st.docIds=st.docIds.includes(did)?st.docIds.filter(x=>x!==did):[...st.docIds,did]
+  break
+ }
+ case 'kpAiGenToggleType':{
+  const st=ensureKpAiGenState()
+  if(st.types.includes(v)){if(st.types.length>1)st.types=st.types.filter(x=>x!==v)}
+  else st.types=[...st.types,v]
+  break
+ }
+ case 'kpAiGenCommitPending':return kpAiGenCommit(false)
+ case 'kpAiGenConfirmCommit':return kpAiGenCommit(true)
+ case 'kpAiGenBack':{
+  const st=typeof kpAiGenState!=='undefined'?kpAiGenState:null
+  if(st?.returnTo==='projectForm'&&pfDraft)return nav('projectForm')
+  return nav('kp',{kpId:st?.kpId||view.kpId,kpTab:'q'})
+ }
+ case 'kpParseOpen':{
+  view.kpParseOpen=true
+  ensureKpParseState(v||view.kpId)
+  break
+ }
+ case 'kpParseClose':view.kpParseOpen=false;break
+ case 'kpParseSampleFree':{
+  const st=ensureKpParseState(view.kpId)
+  st.raw=AI_PARSE_SAMPLE_FREE
+  st.items=parseFlexibleQuestionsText(st.raw,kpAssets(st.kpId).docs,st.kpId)
+  toast('已填入自由文本示例并完成智能解析')
+  break
+ }
+ case 'kpParseSampleTable':{
+  const st=ensureKpParseState(view.kpId)
+  st.raw=AI_PARSE_SAMPLE_TABLE
+  st.items=parseFlexibleQuestionsText(st.raw,kpAssets(st.kpId).docs,st.kpId)
+  toast('已填入表格粘贴示例并完成智能解析')
+  break
+ }
+ case 'kpParseRun':{
+  const st=ensureKpParseState(view.kpId)
+  const ta=document.querySelector('[data-kp-parse-raw]')
+  if(ta)st.raw=ta.value
+  if(!String(st.raw||'').trim())return toast('请先粘贴题目文本或表格内容')
+  st.items=parseFlexibleQuestionsText(st.raw,kpAssets(st.kpId).docs,st.kpId)
+  toast(st.items.length?`已解析 ${st.items.length} 道题目草稿，请核对异常行后导入`:'未识别出有效题目，请检查格式')
+  break
+ }
+ case 'kpParseToggle':{
+  const st=ensureKpParseState()
+  const it=st.items.find(x=>x._uid===v)
+  if(it&&!it.hasError)it.checked=!it.checked
+  break
+ }
+ case 'kpParseCommit':return kpParseCommit()
+ case 'kpDiffOpen':{
+  const did=+v
+  if(view.p==='ticket')view.tkDiffDocId=+view.tkDiffDocId===did?0:did
+  else view.kpDiffOpenId=+view.kpDiffOpenId===did?0:did
+  break
+ }
+ case 'kpDiffClose':{
+  if(v==='ticket'||view.p==='ticket')view.tkDiffDocId=0
+  else view.kpDiffOpenId=0
+  break
+ }
+ case 'kpDiffAdopt':return adoptDiffRevision(v)
+ case 'kpDiffOpenWorkbench':{
+  const dObj=doc(+v)
+  if(!dObj)return toast('未找到知识文档')
+  return openKpAiGen({kpId:(dObj.kps&&dObj.kps[0])||view.kpId,docIds:[dObj.id],returnTo:'kp',autoGenerate:true})
+ }
+ case 'newDrillAiModal':{
+  const kpId=v||view.kpId||db.kps[0]?.id||''
+  const docs=kpAssets(kpId).docs
+  const dft=typeof generateDrillDraftFromDocs==='function'?generateDrillDraftFromDocs(docs,kpId):null
+  return newDrillModal(kpId,'',dft)
+ }
+ case 'aiGenDrillScript':{
+  if(!isOwner())return toast('无权生成演练脚本')
+  const form=$('#drillEditorForm')
+  const kbId=+(form?.querySelector('select[name="kb"]')?.value||0)
+  const kpId=form?.querySelector('input[name="kp"]')?.value||v||view.kpId||''
+  const srcDoc=kbId?doc(kbId):kpAssets(kpId).docs[0]
+  if(!srcDoc)return toast('请先选择一篇依据知识')
+  const dft=typeof generateDrillDraftFromDocs==='function'?generateDrillDraftFromDocs([srcDoc],kpId):null
+  if(!dft)return toast('无法生成演练脚本')
+  if(form){
+   const setVal=(sel,val)=>{const el=form.querySelector(sel);if(el)el.value=val}
+   setVal('input[name="title"]',dft.title)
+   setVal('select[name="label"]',dft.label)
+   setVal('input[name="role"]',dft.role)
+   setVal('textarea[name="t1q"]',dft.t1q)
+   setVal('textarea[name="t1p"]',dft.t1p)
+   setVal('textarea[name="t1s"]',dft.t1s)
+   setVal('textarea[name="t2q"]',dft.t2q)
+   setVal('textarea[name="t2p"]',dft.t2p)
+   setVal('textarea[name="t2s"]',dft.t2s)
+   setVal('input[name="forbidden"]',dft.forbidden.join('、'))
+   toast('已基于 KB-'+srcDoc.id+' 生成演练脚本草稿，请人工核对后保存（默认待上架）')
+   return
+  }
+  return newDrillModal(kpId,'',dft)
+ }
  case 'filterGran':view.gran=v;view.mgPg=1;break
  case 'filterScene':view.sceneFilter=v;view.libPg=1;break
  case 'togglePublic':view.onlyPublic=!view.onlyPublic;break
@@ -228,6 +371,8 @@ function handle(act,v){
  case 'resetResFilters':view.resKind='ALL';if(typeof isRegional==='function'&&!isRegional())view.resRegion='全部';view.resStatus='全部';view.resQ='';break
  case 'resetRoiSlotFilters':view.roiSlotQ='';break
  case 'resetSigFilters':view.sigStatus='全部';view.sigUrgent='全部';view.sigQ='';view.sigPg=1;break
+ case 'closeSignoff':return closeSignoff(v)
+ case 'toggleMobTree':view.mobTreeOpen=!view.mobTreeOpen;break
  case 'toggleTkOverOnly':view.tkOverOnly=!view.tkOverOnly;view.tkPg=1;break
  case 'resetTkFilters':view.tab='全部';view.tkSev='全部';view.tkOverOnly=false;view.tkQ='';view.tkPg=1;break
  case 'resetStatKpFilters':view.statKpFilter='active';view.statKpDomain='全部';view.statKpQ='';view.stKpPg=1;break
@@ -339,7 +484,7 @@ function handle(act,v){
  case 'vehFixedAiFetch':return fetchVehFixedAi()
  case 'vehToggleRlItem':view['vehRlExp_'+v]=!view['vehRlExp_'+v];break
  case 'cmpPreset':{const p=CMP_PRESETS.find(x=>x.id===v);if(p){const cols=resolvePresetCols(p);if(cols.length>=2){view.cmpCols=cols;delete view.l;delete view.r}};break}
- case 'cmpAdd':{const cols=comparisonCols();if(cols.length>=4)return toast('最多同屏对比 4 款车型');const next=variants.findIndex((_,i)=>!cols.includes(i));view.cmpCols=[...cols,next>=0?next:0];break}
+ case 'cmpAdd':{const cols=comparisonCols();if(cols.length>=4)return toast('最多同屏对比 4 款车型');const next=activeCompareVariantIndices().find(i=>!cols.includes(i));if(next===undefined)return toast('当前无更多可添加的自家版型');view.cmpCols=[...cols,next];break}
  case 'cmpRemove':{const cols=comparisonCols();if(cols.length<=2)return;cols.splice(+v,1);view.cmpCols=cols;break}
  case 'scrollCmpSec':{const el=document.getElementById(v);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});return}
  case 'homeTab':homeTab=id;break
@@ -876,7 +1021,7 @@ function handle(act,v){
  case 'restore':{
   const [k,j]=v.split('-'),a=doc(k),old=a.past[j-1];if(!canEdit(a)||!canRead(old)||(!isHQ()&&!mixedEditorAllowed(old)))return toast('没有该版本的查看范围');return edit(k,{...old,past:a.past,v:nextVer(a),note:'基于 v'+old.v+' 恢复修订'})}
  case 'archive':return archive(id)
- case 'confirmArchive':doc(id).archived=true;doc(id).released=null;securityEvent('归档并停用',doc(id));notify('已归档 · '+doc(id).title,null,'manage');closeModal();toast('已归档，已从检索中移除');break
+ case 'confirmArchive':{const a=doc(id);if(!a||!canEdit(a))return toast('文档不存在或无权归档');a.archived=true;a.released=null;securityEvent('归档并停用',a);notify('已归档 · '+a.title,null,'manage');closeModal();toast('已归档，已从检索中移除');break}
  case 'audit':return audit(id)
  case 'regenAiSummary':{
   const a=getDraft(),old=a.id?doc(a.id):null
@@ -1184,19 +1329,19 @@ function handle(act,v){
   if(!raw)return toast('请先输入或填入要导入的题目')
   const learnDocs=pfBoundLearnDocs(pfDraft),kbId=+(n.importKb||learnDocs[0]?.id||live()[0]?.id||101),srcDoc=doc(kbId)||live()[0]
   const kp=pfDraft.kps?.[0]||srcDoc?.kps?.[0]||'KP-P01'
-  const lines=raw.split('\n').map(l=>l.trim()).filter(Boolean)
-  const parsed=[]
-  for(const l of lines){
-   const parts=l.split('|').map(x=>x.trim())
-   if(parts.length<5)return toast('每行至少包含：题干 | A | B | C | 答案(A/B/C)')
-   const ans='ABC'.indexOf((parts[4]||'A').toUpperCase())
-   if(ans<0||!parts[0]||!parts[1]||!parts[2]||!parts[3])return toast('请检查题干、三个选项及答案 A/B/C 格式')
-   parsed.push({q:parts[0],opts:[parts[1],parts[2],parts[3]],ans,why:parts[5]||'依据导入课程内容与 KB-'+srcDoc.id})
+  const parsed=typeof parseFlexibleQuestionsText==='function'?parseFlexibleQuestionsText(raw,[srcDoc,...learnDocs].filter(Boolean),kp):[]
+  const validRows=parsed.filter(it=>!it.hasError&&!it.isDup)
+  if(!validRows.length){
+   const errMsg=parsed.find(it=>it.hasError)?.errors?.join('；')||'请检查题目格式或存在重复题'
+   return toast('未能导入有效题目：'+errMsg)
   }
-  const newIds=commitPaperQuestionsToBank(n,parsed.map(it=>({...it,kp,kb:srcDoc.id,v:srcDoc.v})))
+  const qRule=typeof questionGenRuleOf==='function'?questionGenRuleOf():{requireConfirm:true}
+  const revStatus=qRule.requireConfirm!==false?'pending':'confirmed'
+  const newIds=commitPaperQuestionsToBank(n,validRows.map(it=>({...it,kp:it.kp||kp,kb:it.kb||srcDoc.id,v:doc(it.kb||srcDoc.id)?.v||srcDoc.v,genSource:'import',reviewStatus:revStatus})),false)
   pfDraft._dirty=true
   n.importText='';n.paperMode='select'
-  toast(`已导入 ${newIds.length} 道题并同步沉淀至 ${kp} 题库`)
+  const skipCnt=parsed.length-validRows.length
+  toast(`已智能导入 ${newIds.length} 道题至 ${kp} 题库${revStatus==='pending'?'（待确认）':''}${skipCnt?`，跳过异常/重复 ${skipCnt} 道`:''}`)
   break
  }
  case 'pfPaperDoGen':{
@@ -1212,10 +1357,11 @@ function handle(act,v){
  case 'pfPaperCommitGen':{
   const [mi,ni]=v.split(':').map(Number),n=pfDraft?.modules[mi]?.nodes[ni]
   if(!n||!(n.genDrafts||[]).length)return toast('请先生成题目草稿')
-  const newIds=commitPaperQuestionsToBank(n,n.genDrafts,true)
+  const qRule=typeof questionGenRuleOf==='function'?questionGenRuleOf():{requireConfirm:true}
+  const newIds=commitPaperQuestionsToBank(n,n.genDrafts,false)
   pfDraft._dirty=true
   n.genDrafts=[];n.paperMode='select'
-  toast(`已将生成的 ${newIds.length} 道题确认入库并入卷，开考即可抽取`)
+  toast(qRule.requireConfirm!==false?`已将生成的 ${newIds.length} 道题提交至「待确认」队列并入卷，请人工确认后开考`:`已将生成的 ${newIds.length} 道题确认入库并入卷，开考即可抽取`)
   break
  }
  case 'cancelProjectForm':{
@@ -1373,8 +1519,79 @@ function handle(act,v){
  case 'reassignClass':return enrollmentForm(v,'reassign')
  case 'gradeEnroll':return enrollmentForm(v,'grade')
  case 'openDiag':return openDiagModal(v)
- case 'openMistakes':return openMistakesModal()
+ case 'openMistakes':return openMistakesModal(v||'')
  case 'fixMistake':return openDiagModal(v)
+ case 'pickMistakeOpt':{
+  const parts=String(v||'').split('|')
+  const i=+(parts.pop())
+  const key=parts.join('|')
+  const [qid]=key.split('|')
+  const q=db.diagQuestions.find(x=>String(x.id)===String(qid))
+  const st=ensureMistakeState('__KEEP__')
+  if(q&&typeof qTypeOf==='function'&&qTypeOf(q)==='multi'){
+   const cur=new Set(Array.isArray(st.answers[key])?st.answers[key]:(st.answers[key]!=null?[+st.answers[key]]:[]))
+   if(cur.has(i))cur.delete(i);else cur.add(i)
+   st.answers[key]=[...cur].sort((a,b)=>a-b)
+  }else{
+   st.answers[key]=i
+  }
+  delete st.submitted[key]
+  return openMistakesModal('__KEEP__')
+ }
+ case 'revealMistakeOne':{
+  const key=String(v||'')
+  const st=ensureMistakeState('__KEEP__')
+  st.revealed[key]=true
+  return openMistakesModal('__KEEP__')
+ }
+ case 'toggleMistakeRevealAll':{
+  const st=ensureMistakeState('__KEEP__')
+  st.revealAll=!st.revealAll
+  return openMistakesModal('__KEEP__')
+ }
+ case 'submitMistakeRetry':{
+  const key=String(v||'')
+  const [qid,kp]=key.split('|')
+  const st=ensureMistakeState('__KEEP__')
+  const pick=st.answers[key]
+  const hasPick=Array.isArray(pick)?pick.length>0:(pick!=null)
+  if(!hasPick)return toast('请先选择答案选项后再提交')
+  const m=(db.mistakes?.[db.person]||[]).find(x=>!x.fixed&&String(x.qid)===String(qid)&&String(x.kp||'')===String(kp||''))
+  const q=db.diagQuestions.find(x=>String(x.id)===String(qid))
+  if(!m||!q)return toast('该错题已处理或不存在')
+  const ok=typeof isQAnswerCorrect==='function'?isQAnswerCorrect(q,pick):(pick===q.ans)
+  st.submitted[key]={attempted:true,ok,picked:pick}
+  if(ok){
+   m.fixed=true;m.fixedAt=today();m.evidence='mistake-retry'
+   save();render(true)
+   toast('回答正确，该错题已核销 ✓')
+  }else{
+   toast('回答有误，未核销；请查看解析后再巩固')
+  }
+  return openMistakesModal('__KEEP__')
+ }
+ case 'ackStaleMistake':{
+  const [qid,kp]=String(v||'').split('|')
+  const m=(db.mistakes?.[db.person]||[]).find(x=>!x.fixed&&String(x.qid)===String(qid)&&String(x.kp||'')===String(kp||''))
+  if(!m)return toast('该条记录已处理')
+  m.fixed=true;m.fixedAt=today();m.fixedReason='已阅最新依据'
+  save();render(true);toast('已标记为已知悉')
+  return openMistakesModal('__KEEP__')
+ }
+ case 'learnTab':view.learnTab=v||'all';break
+ case 'learnProjFilter':view.learnProjFilter=v||'all';break
+ case 'learnCourseFilter':view.learnCourseFilter=v||'all';break
+ case 'clearLearnSearch':view[v]='';break
+ case 'toggleLearnReadsAll':view.learnReadsAll=!view.learnReadsAll;break
+ case 'switchLearnDemo':{
+  const raw=String(v??'').trim()
+  const target=/^\d+$/.test(raw)?+raw:-1
+  const allowed=!!(people[target]&&(isHQ()||(isManager()&&people[target][2]===managerStore())||(isRegional()&&typeof learnerInRegion==='function'&&learnerInRegion(target))))
+  if(!allowed)return toast('仅可切换权限范围内的学员视角')
+  db.person=target;view.learnerFilter='';save()
+  toast(`已切换至 ${people[target][0]}（${people[target][1]}）视角`)
+  break
+ }
  case 'remedialForKp':{const k=db.kps.find(x=>x.id==v);return newProjModal({name:'【回炉补训】'+k.name,kps:[k.id],positions:k.positions,goalName:k.name+' 达标率'})}
 
  case 'readAll':db.notices.filter(noticeVisible).forEach(n=>n.read=true);save();break
@@ -1806,7 +2023,7 @@ document.addEventListener('submit',e=>{
   db.evalDims=nextDims
   save();render(true);return toast('能力评价维度配置已保存')
  }
- if(f=='saveCfg'){if(!isHQ()||!Number.isInteger(+x.diagCount)||+x.diagCount<1||+x.passScore<1||+x.passScore>100)return toast('请填写正整数题量及 1 至 100 分的达标线');db.cfg.passScore=+x.passScore||80;db.cfg.expWarn=+x.expWarn||14;db.cfg.diagCount=+x.diagCount||5;if(x.limit)db.cfg.limit=+x.limit||10;if(x.feishuDigest)db.cfg.feishuDigest=x.feishuDigest;save();render(true);return toast('配置已保存')}
+ if(f=='saveCfg'){if(!isHQ()||!Number.isInteger(+x.diagCount)||+x.diagCount<1||+x.passScore<1||+x.passScore>100||!Number.isInteger(+x.expWarn)||+x.expWarn<1||(x.limit!==undefined&&x.limit!==''&&(!Number.isInteger(+x.limit)||+x.limit<1)))return toast('请填写正整数题量、预警天数、上限及 1 至 100 分的达标线');db.cfg.passScore=+x.passScore||80;db.cfg.expWarn=+x.expWarn||14;db.cfg.diagCount=+x.diagCount||5;if(x.limit)db.cfg.limit=+x.limit||10;if(x.feishuDigest)db.cfg.feishuDigest=x.feishuDigest;save();render(true);return toast('配置已保存')}
  if(f=='createSignoff')return createSignoff(x,e.target)
  if(f=='addTopic')return addTopic(x)
  if(f=='addKp')return addKp(x)
@@ -1820,7 +2037,7 @@ document.addEventListener('submit',e=>{
  if(f=='addDiagQ')return addDiagQ(x)
  if(f=='addProject')return addProject(x,e.target)
  if(f=='closeProject')return closeProject(x)
- if(f=='submitDiag')return submitDiag(x)
+ if(f=='submitDiag')return submitDiag(x,new FormData(e.target))
  if(f=='submitProjExam')return submitProjectExam(x)
  if(f=='addCoachLog')return saveCoachLog(x)
  if(f=='saveNewCoachCase')return saveNewCoachCase(x)
@@ -1884,7 +2101,7 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
  if(f=='coachReply')return coachReply(x)
  if(f=='block')return saveBlock(x)
  if(f=='makeCourse')return makeCourse(x)
- if(f=='quiz')return quiz(x)
+ if(f=='quiz')return quiz(x,new FormData(e.target))
  if(f=='search'){closeModal();search(x.q);return}
  if(f=='searchFollow'){const q=(x.q||'').trim();if(!q)return toast('请输入追问问题');if(view.ans)conversation=[view.ans];return ask(q,true)}
  if(f=='ask')ask(x.q,true)
@@ -1897,11 +2114,38 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
  }
 })
 document.addEventListener('input',e=>{
- if(e.target.dataset.k==='learnerFilter'){
-  if(e.isComposing||window.__imeComposing?.learnerFilter)return
+ if(e.target.dataset.aiDocQ==='1'&&typeof ensureKpAiGenState==='function'){
+  if(e.isComposing)return
   const pos=e.target.selectionStart
-  view.learnerFilter=e.target.value;render(true)
-  const inp=document.querySelector('[data-k="learnerFilter"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  const st=ensureKpAiGenState()
+  st.docQ=e.target.value;render(true)
+  const inp=document.querySelector('[data-ai-doc-q="1"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
+ if(e.target.dataset.aiEdit&&typeof ensureKpAiGenState==='function'){
+  const [uid,field,oi]=e.target.dataset.aiEdit.split(':')
+  const d=ensureKpAiGenState().drafts.find(x=>x._uid===uid)
+  if(d){
+   if(field==='opt'&&oi!=null)d.opts[+oi]=e.target.value
+   else if(field==='q'||field==='why')d[field]=e.target.value
+  }
+  return
+ }
+ if(e.target.dataset.kpParseRaw==='1'&&typeof ensureKpParseState==='function'){
+  ensureKpParseState().raw=e.target.value;return
+ }
+ if(e.target.dataset.parseEdit&&typeof ensureKpParseState==='function'){
+  const [uid,field]=e.target.dataset.parseEdit.split(':')
+  const it=ensureKpParseState().items.find(x=>x._uid===uid)
+  if(it&&field==='q'){it.q=e.target.value}
+  return
+ }
+ if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ'].includes(e.target.dataset.k)){
+  const k=e.target.dataset.k
+  if(e.isComposing||window.__imeComposing?.[k])return
+  const pos=e.target.selectionStart
+  view[k]=e.target.value;render(true)
+  const inp=document.querySelector(`[data-k="${k}"]`);if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
  if(e.target.dataset.k==='remPersonQ'){
@@ -2116,6 +2360,18 @@ function refreshCascadeTrigger(cid){
 }
 document.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,v=el.value
+ if(el.dataset.aiParam&&typeof ensureKpAiGenState==='function'){
+  const st=ensureKpAiGenState()
+  if(el.dataset.aiParam==='difficulty')st.difficulty=v
+  else if(el.dataset.aiParam==='count')st.count=Math.max(1,Math.min(20,+v||4))
+  return
+ }
+ if(el.dataset.parseEdit&&typeof ensureKpParseState==='function'){
+  const [uid,field]=el.dataset.parseEdit.split(':')
+  const it=ensureKpParseState().items.find(x=>x._uid===uid)
+  if(it&&field==='kb'){it.kb=+v;it.v=doc(+v)?.v||it.v}
+  return
+ }
  if(el.dataset.planLive==='1'&&typeof updateLiveSchedulePreview==='function'){updateLiveSchedulePreview();return}
  if(k==='planRegion'){view.planRegion=v;render(true);return}
  if(k==='planStatus'){view.planStatus=v;render(true);return}
@@ -2182,7 +2438,7 @@ document.addEventListener('change',e=>{
  if(k==='calOverOnly'){view.calOverOnly=el.checked;view.calPg=1;return render(true)}
  if(k==='sigUrgent'){view.sigUrgent=v;view.sigPg=1;return render(true)}
  if(k==='chStore'||k==='chStatus'){view[k]=v;view.chPg=1;return render(true)}
- if(k==='caseRegion'||k==='caseProvince'||k==='caseChannel'||k==='caseStoreType'){view[k]=v;view.casePg=1;return render(true)}
+ if(k==='caseRegion'||k==='caseProvince'||k==='caseChannel'||k==='caseStoreType'){view[k]=/^全部(大区|省份)$/.test(v)?'全部':v;view.casePg=1;return render(true)}
  if(k==='statProvince'){view.statProvince=v;view.statStore='';view.stStorePg=1;view.stPplPg=1;return render(true)}
  // D3：切换大区时同步清空省份 / 门店残留筛选，避免跨区残留形成假死 0 行空表
  if(k==='statRegion'){view.statRegion=v;view.statProvince='';view.statStore='';view.stStorePg=1;view.stPplPg=1;return render(true)}
@@ -2364,7 +2620,7 @@ document.addEventListener('change',e=>{
  if(k==='commodityPick'){view._wizSpu=v;if(typeof updateCommodityPreviewDom==='function')updateCommodityPreviewDom(v);return}
  if(k==='commoditySearch'){view._wizSearch=v;if(typeof filterCommoditySelectDom==='function')filterCommoditySelectDom(v);return}
  if(k==='coachLogStore'){const dl=$('#coachTargetList'),chips=$('#coachStaffChips'),cur=$('.modal input[name="target"]')?.value||'';if(dl)dl.innerHTML=storeStaffOptionsHtml(v);if(chips)chips.innerHTML=storeStaffChipsHtml(v,cur);return}
- if(['caseCity','caseOwner','caseAlert'].includes(k)){view[k]=v;view.casePg=1;return render(true)}
+ if(['caseCity','caseOwner','caseAlert'].includes(k)){view[k]=/^全部(城市|老师|状态)$/.test(v)?'全部':v;view.casePg=1;return render(true)}
  if(k=='coachCat'){const isCap=v==='能力与话术',kpW=$('#coachKpWrap'),tagW=$('#coachTagWrap'),tagSel=$('#coachTagSel');if(kpW)kpW.hidden=!isCap;if(tagW)tagW.hidden=isCap;if(tagSel&&!isCap){const list=COACH_OPS_TAGS[v]||COACH_OPS_TAGS['运营与合规'];tagSel.innerHTML=list.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}return}
  if(k=='coachKp'){const subSel=$('#coachSubSel');if(subSel)subSel.innerHTML=kpSubOptionsHtml(v);return}
  if(k==='coachCaseStorePick'){
@@ -2551,7 +2807,7 @@ window.__imeComposing=window.__imeComposing||{}
 document.addEventListener('compositionstart',e=>{
  const k=e.target?.dataset?.k||''
  if(['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(k))window.__treeImeComposing=true
- if(['learnerFilter','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k))window.__imeComposing[k]=true
+ if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k))window.__imeComposing[k]=true
  if(e.target?.id==='lkSearch')window.__imeComposing.lkSearch=true
 })
 document.addEventListener('compositionend',e=>{
@@ -2563,7 +2819,7 @@ document.addEventListener('compositionend',e=>{
   const inp=$('#lkSearch');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
- if(['learnerFilter','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k)){
+ if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k)){
   window.__imeComposing[k]=false
   const pos=e.target.selectionStart,val=e.target.value
   view[k]=val

@@ -864,8 +864,8 @@ function lecturerInlineFormHtml(actor,item){
    <label class="field" style="grid-column:1/-1"><span>简介</span><input type="text" name="bio" value="${esc(item?.bio||'')}"></label>
   </div>
   <div class="field" style="margin-top:8px">
-   <span>关联可授知识点（KP，可多选）</span>
-   <div class="roi-check-grid">${(db.kps||[]).slice(0,18).map(k=>`<label class="roi-check-item"><input type="checkbox" name="kps" value="${esc(k.id)}" ${kpSet.has(k.id)?'checked':''}><span>${esc(k.name)}</span></label>`).join('')}</div>
+   <span>关联可授知识点（KP，共 ${(db.kps||[]).length} 项，可多选）</span>
+   <div class="roi-check-grid" style="max-height:220px;overflow-y:auto">${(db.kps||[]).map(k=>`<label class="roi-check-item"><input type="checkbox" name="kps" value="${esc(k.id)}" ${kpSet.has(k.id)?'checked':''}><span>${esc(k.id)} · ${esc(k.name)}</span></label>`).join('')}</div>
   </div>
   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">
    ${btn('lecCancelEdit','取消','','outline slim','')}

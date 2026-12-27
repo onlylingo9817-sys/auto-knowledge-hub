@@ -1,7 +1,8 @@
 /* ========== 定向必签通知闭环 + 统一待维护工作台与课题池 ========== */
 
 function signSource(a){return valid(a)&&!isRestricted(a)}
-function signCurrent(s){return !!s&&signSource(doc(s.kbId))&&verCompatible(doc(s.kbId),s.v)}
+function signCurrent(s){return !!s&&!s.closed&&signSource(doc(s.kbId))&&verCompatible(doc(s.kbId),s.v)}
+function pendingReviewDocs(){return db.docs.filter(a=>a.trainReviewPending&&(canEdit(a)||(valid(a)&&a.reviewAssigneeRole===whoAmI())))}
 // 定向必签兼容两种目标：① 既有按岗位 positions；② 阅读催办闭环写入的精准人员 personIds（不破坏旧数据结构）
 function signoffTargetsPerson(s,i,pos){
  const ids=Array.isArray(s?.personIds)?s.personIds.map(Number):null
@@ -31,7 +32,7 @@ function signProgress(s){
  const targets=people.map((p,i)=>({i,name:p[0],pos:p[1]})).filter(p=>signoffTargetsPerson(s,p.i,p.pos)&&(!kb||personAllows(kb,p.i))&&(typeof personInScope!=='function'||personInScope(p.i)))
  const signedIds=new Set(db.signLogs.filter(l=>l.signId==s.id).map(l=>+l.person))
  const done=targets.filter(t=>signedIds.has(t.i))
- return {targets,done,rate:targets.length?Math.round(100*done.length/targets.length):100}
+ return {targets,done,rate:targets.length?Math.round(100*done.length/targets.length):null}
 }
 
 function signoffQuizKp(s){
@@ -94,7 +95,7 @@ function confirmSign(id){
   closeModal();render(true);toast('签收成功，已同步签收看板')
   if(typeof diagnosticItems==='function'){
    const quizKp=signoffQuizKp(s)
-   if(diagnosticItems(quizKp,{miniCount:3}).length)openSignQuizPrompt(s,quizKp)
+   if(diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0}).length)openSignQuizPrompt(s,quizKp)
   }
  })
 }
@@ -142,7 +143,7 @@ function openSignCreateModal(kbId=''){
  const defPos=(a.positions||[])
  const initReach=people.filter((p)=>p[1]!=='总部运营'&&p[1]!=='区域培训老师'&&defPos.includes(p[1]))
  const initStores=new Set(initReach.map(p=>p[2]).filter(Boolean)).size
- openModal('发起定向通知 / 任务下发',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}${field('标题 *',input('title','【必签】'+a.title))}${field('条件规则圈选（可选；默认全国直营/授权全业态）',`<div class="sg-rule-grid"><select name="sgRegion" data-k="sgRule" aria-label="大区"><option value="全部">全部大区</option>${REGION_LIST.map(r=>`<option value="${esc(r)}">${esc(r)}大区</option>`).join('')}</select><select name="sgProvince" data-k="sgRule" aria-label="省份">${allProvs.map(pr=>`<option value="${esc(pr)}">${pr==='全部'?'全部省份':esc(pr)}</option>`).join('')}</select><select name="sgChannel" data-k="sgRule" aria-label="渠道"><option value="全部">全部渠道</option><option value="direct">仅直营门店</option><option value="authorized">仅授权经销</option></select><select name="sgStoreType" data-k="sgRule" aria-label="门店类型"><option value="全部">全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('')}</select><input type="search" name="sgStoreQ" data-k="sgRule" placeholder="按门店名/城市关键词圈选…"></div><div id="sgReachPreview" class="scope-reach" style="margin-top:6px">实时预计命中：<b>${initReach.length}</b> 人 · <b>${initStores}</b> 家门店</div>`)}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" data-k="sgRule" ${defPos.includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',3))}<button class="primary full spacing">立即定向下发</button></form>`,true)
+ openModal('发起定向通知 / 任务下发',`<form data-f="createSignoff" data-source="${a.id}" data-version="${esc(a.v)}" class="sg-create-form"><div class="sg-create-scroll">${field('关联有效知识',`<select name="kbId" data-k="signSource">${list.map(d=>`<option value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} (v${d.v})</option>`).join('')}</select>`)}${field('下发模式',`<select name="kind"><option value="notice">通知确认（接收人确认“已知悉”）</option><option value="task">任务到人（接收人提交交付物 + 发起人核验）</option></select>`)}${field('标题 *',input('title','【必签】'+a.title))}${field('条件规则圈选（可选；默认全国直营/授权全业态）',`<div class="sg-rule-grid"><select name="sgRegion" data-k="sgRule" aria-label="大区"><option value="全部">全部大区</option>${REGION_LIST.map(r=>`<option value="${esc(r)}">${esc(r)}大区</option>`).join('')}</select><select name="sgProvince" data-k="sgRule" aria-label="省份">${allProvs.map(pr=>`<option value="${esc(pr)}">${pr==='全部'?'全部省份':esc(pr)}</option>`).join('')}</select><select name="sgChannel" data-k="sgRule" aria-label="渠道"><option value="全部">全部渠道</option><option value="direct">仅直营门店</option><option value="authorized">仅授权经销</option></select><select name="sgStoreType" data-k="sgRule" aria-label="门店类型"><option value="全部">全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('')}</select><input type="search" name="sgStoreQ" data-k="sgRule" class="sg-rule-q" placeholder="按门店名/城市关键词圈选…"></div><div id="sgReachPreview" class="scope-reach" style="margin-top:6px">实时预计命中：<b>${initReach.length}</b> 人 · <b>${initStores}</b> 家门店</div>`)}${field('目标岗位（多选）',`<div class="checkgrid">${ALL_POS_NAMES.map(p=>`<label class="chkchip"><input type="checkbox" name="sp_${esc(p)}" data-k="sgRule" ${defPos.includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>`)}${field('截止日期 *',input('due',new Date(Date.parse(today())+5*864e5).toISOString().slice(0,10),'','date'))}${field('核心口径摘要 / 交付物要求 *',area('summary',a.answer,'提炼一线必须记住的要点、红线或需提交的交付物说明',3))}</div><div class="sg-create-foot"><button type="submit" class="primary full">立即定向下发</button></div></form>`,true)
 }
 
 function createSignoff(f,formEl){
@@ -154,7 +155,8 @@ function createSignoff(f,formEl){
  const narrowed=(reg!=='全部'||prov!=='全部'||ch!=='全部'||stType!=='全部'||!!storeQ)
  const reach=narrowed?signoffReachPreview(formEl):null
  if(narrowed&&!reach.count)return toast('当前筛选条件命中 0 人，请放宽大区/门店/渠道或岗位条件')
- const id='SG-'+String(db.signoffs.length+1).padStart(2,'0')
+ const maxId=Math.max(0,...db.signoffs.map(x=>parseInt(String(x.id||'').replace(/^SG-/,''),10)||0))
+ const id='SG-'+String(maxId+1).padStart(2,'0')
  const kind=f.kind==='task'?'task':'notice'
  const areas=reg!=='全部'?[reg]:['全国']
  const rec={id,kind,kbId:a.id,v:a.v,title:f.title.trim(),positions,areas,due:f.due,summary:f.summary.trim(),createdAt:today(),submissions:{}}
@@ -173,12 +175,14 @@ function createSignoff(f,formEl){
 
 function submitTaskSignoff(f){
  const s=db.signoffs.find(x=>x.id===f.signId)
- if(!s||!f.deliverable?.trim())return toast('请填写执行说明与交付物内容')
+ if(!s||!signCurrent(s)||!signTarget(s)||isHQ()||(isManager()&&db.person!==roles.manager[2]))return toast('任务已关闭、版本已变更或当前仅预览身份，无法提交')
+ if(!f.deliverable?.trim())return toast('请填写执行说明与交付物内容')
  s.submissions||={}
  s.submissions[db.person]={text:f.deliverable.trim(),file:(f.fileName||'').trim(),at:today(),status:'pending',name:current()[0],pos:current()[1]}
  save();closeModal();render(true);toast('任务交付物已提交，等待发起人核验')
 }
 function verifyTaskSignoff(signId,personIdx,ok,reason){
+ if(!isOwner())return toast('仅总部运营或内容负责人可核验任务交付物')
  const s=db.signoffs.find(x=>x.id===signId),sub=s?.submissions?.[personIdx]
  if(!s||!sub)return
  if(ok){
@@ -195,6 +199,15 @@ function verifyTaskSignoff(signId,personIdx,ok,reason){
   toast('已打回重交')
  }
  save();render(true)
+}
+function closeSignoff(id){
+ if(!isHQ())return toast('仅总部运营可撤回或关闭必签任务')
+ const s=db.signoffs.find(x=>x.id===id)
+ if(!s)return toast('未找到该必签任务')
+ if(s.closed)return toast('该任务已关闭')
+ if(!confirm(`确认撤回并关闭「${s.title}」？关闭后一线将停止签收，历史回执保留。`))return
+ s.closed=true;s.closedAt=today()
+ save();render(true);toast('已撤回并关闭必签任务 '+s.id)
 }
 function remindSignoffByManager(signId,storeName=''){
  if(!(isHQ()||isManager()||isRegional()))return toast('无权限')
@@ -225,7 +238,8 @@ function remindSignoffByManager(signId,storeName=''){
  return {created,skipped,stores:byStore.size}
 }
 function remindSignoff(id){
- const s=db.signoffs.find(x=>x.id===id);if(!s)return
+ if(!(isHQ()||isManager()||isRegional()))return toast('无权发起催办提醒')
+ const s=db.signoffs.find(x=>x.id===id);if(!s||s.closed)return toast('该任务已关闭或不存在')
  const pg=signProgress(s)
  const pending=pg.targets.filter(t=>!pg.done.some(d=>d.i===t.i))
  pending.forEach(t=>db.notices.unshift({text:`⏰ 飞书催办提醒：${s.title} 将于 ${s.due} 截止，请尽快完成`,recipient:t.i,signId:s.id,id:s.kbId,page:'mySignoff'}))
@@ -243,7 +257,8 @@ function mySignoffPage(){
  section('待签收新政与执行任务 '+tag(pend.length+' 项待办',pend.length?'orange':'teal'),
   pend.length?pend.map(s=>{
    const a=doc(s.kbId)
-   return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag(s.kind==='task'?'执行任务':'已知悉必签',s.kind==='task'?'purple':'blue')}<b>${esc(s.title)}</b></div><p class="muted">关联知识 KB-${s.kbId} v${esc(s.v)} · 截止 ${esc(s.due)}</p><p style="margin:4px 0 0;font-size:13px">${esc((s.summary||a?.answer||'').slice(0,110))}</p></div><div class="row wrap" style="gap:6px">${a?btn('doc','查看原文','book-open','outline slim',a.id):''}${btn('openSignRead',s.kind==='task'?'提交交付物':'立即阅读并签收','check','primary slim',s.id)}</div></div>`
+   const actTxt=isPreviewRole?'预览内容':(s.kind==='task'?'提交交付物':'立即阅读并签收')
+   return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag(s.kind==='task'?'执行任务':'已知悉必签',s.kind==='task'?'purple':'blue')}<b>${esc(s.title)}</b></div><p class="muted">关联知识 KB-${s.kbId} v${esc(s.v)} · 截止 ${esc(s.due)}</p><p style="margin:4px 0 0;font-size:13px">${esc((s.summary||a?.answer||'').slice(0,110))}</p></div><div class="row wrap" style="gap:6px">${a?btn('doc','查看原文','book-open','outline slim',a.id):''}${btn('openSignRead',actTxt,isPreviewRole?'eye':'check','primary slim',s.id)}</div></div>`
   }).join(''):empty('当前没有待签收的新政或任务','所有必签新政已确认完成，可随时在下方回看历史已签记录或进行随堂小测。')
  )+
  section(`历史已签记录（${myLogs.length}）`,
@@ -267,14 +282,14 @@ function signoffPage(){
  const all=db.signoffs.map(s=>{
   const pg=signProgress(s),a=doc(s.kbId),isTask=s.kind==='task'
   const daysLeft=Math.ceil((Date.parse(s.due)-Date.parse(today()))/864e5)
-  const urgent=pg.rate<100?(daysLeft<0?'已逾期':daysLeft<=1?'临期':'正常'):'已达标'
+  const urgent=s.closed?'已关闭':(pg.rate===null?'无命中':(pg.rate<100?(daysLeft<0?'已逾期':daysLeft<=1?'临期':'正常'):'已达标'))
   return {s,pg,a,isTask,daysLeft,urgent}
  }).filter(x=>isHQ()||x.pg.targets.length>0)
  const filtered=all.filter(x=>{
   if(sigStatus==='通知确认'&&x.isTask)return false
   if(sigStatus==='任务到人'&&!x.isTask)return false
-  if(sigStatus==='未达标'&&x.pg.rate>=100)return false
-  if(sigStatus==='已达标'&&x.pg.rate<100)return false
+  if(sigStatus==='未达标'&&(x.s.closed||x.pg.rate===null||x.pg.rate>=100))return false
+  if(sigStatus==='已达标'&&(x.s.closed||x.pg.rate===null||x.pg.rate<100))return false
   if(sigUrgent==='临期或逾期'&&!['已逾期','临期'].includes(x.urgent))return false
   if(sigUrgent==='已逾期'&&x.urgent!=='已逾期')return false
   if(sigQ&&!norm((x.s.title||'')+' '+(x.s.id||'')+' KB-'+(x.s.kbId||'')+' '+(x.s.kbId||'')).includes(sigQ))return false
@@ -285,11 +300,12 @@ function signoffPage(){
  const filterBarHtml=`<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:6px">${['全部','未达标','已达标','通知确认','任务到人'].map(k=>btn('sigStatus',k,'','chip '+(sigStatus===k?'selected':''),k)).join('')}<select data-k="sigUrgent" aria-label="紧急度筛选"><option value="全部" ${sigUrgent==='全部'?'selected':''}>全部紧急度</option><option value="临期或逾期" ${sigUrgent==='临期或逾期'?'selected':''}>临期 / 已逾期</option><option value="已逾期" ${sigUrgent==='已逾期'?'selected':''}>仅已逾期</option></select>${sigDirty?btn('resetSigFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row wrap" style="gap:8px"><form class="inlineform${view.sigQ?' has-clear':''}" data-f="sigSearch">${input('q',view.sigQ||'','搜标题 / 关联 KB 编号')}${view.sigQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="sigQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form><small class="muted">共 ${filtered.length} 项</small></div></div>`
  const rowsHtml=sgPg.slice.map(({s,pg,a,isTask,daysLeft,urgent})=>{
   const logs=db.signLogs.filter(l=>l.signId==s.id&&personInScope(+l.person))
-  const urgentTag=pg.rate<100?(daysLeft<0?tag('已逾期','red'):daysLeft<=1?tag('距截止 ≤1 天','orange'):''):tag('全员已达标','teal')
+  const rateLabel=pg.rate===null?'无命中':(pg.rate+'% 完成')
+  const urgentTag=s.closed?tag('已关闭/已撤回','gray'):(pg.rate===null?tag('当前范围 0 人','gray'):(pg.rate<100?(daysLeft<0?tag('已逾期','red'):daysLeft<=1?tag('距截止 ≤1 天','orange'):''):tag('全员已达标','teal')))
   const subs=Object.entries(s.submissions||{}).filter(([pIdx])=>personInScope(+pIdx))
   const subList=isTask&&subs.length?`<div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${subs.map(([pIdx,sub])=>`<div class="subcard" style="padding:8px 10px;margin:0"><div class="between wrap"><b>${esc(sub.name)} (${esc(sub.pos)}) · ${esc(sub.at)}</b><div class="row" style="gap:6px">${sub.status==='verified'?tag('核验通过','teal'):sub.status==='rejected'?tag('已打回','red'):tag('待核验','orange')}${isOwner()&&sub.status==='pending'?row(btn('verifyTaskOk','通过','check','primary slim',s.id+':'+pIdx),btn('verifyTaskNo','打回','undo-2','outline slim',s.id+':'+pIdx)):''}</div></div><p style="margin:4px 0 0;font-size:12.5px">${esc(sub.text)}${sub.file?` <span class="tag gray">📎 ${esc(sub.file)}</span>`:''}</p></div>`).join('')}</div>`:''
   // 按省分 / 门店聚合未签名单，方便大规模下快速定位滞后门店
-  const pendingTargets=pg.targets.filter(t=>!pg.done.some(d=>d.i===t.i))
+  const pendingTargets=s.closed?[]:pg.targets.filter(t=>!pg.done.some(d=>d.i===t.i))
   const byStore=new Map()
   pendingTargets.forEach(t=>{
    const p=people[t.i]||[]
@@ -300,9 +316,10 @@ function signoffPage(){
   const storeRank=[...byStore.values()].sort((a,b)=>b.cnt-a.cnt)
   const canMgrRemind=isHQ()||isManager()||isRegional()
   const drillHtml=pendingTargets.length?`<details class="sig-drill"><summary>按省分 / 门店查看未签排行（${pendingTargets.length} 人 · ${storeRank.length} 家门店）</summary><div class="sig-rank-list">${storeRank.slice(0,20).map(st=>`<div class="between wrap sig-rank-row"><span><b>${esc(st.store)}</b> <small class="muted">${esc(st.province)} · 未签 ${st.cnt} 人（${esc(st.names.slice(0,4).join('、'))}${st.names.length>4?'…':''}）</small></span>${canMgrRemind?btn('remindSignoffByManager','按店长催办','building-2','light slim',s.id+'|'+st.store):''}</div>`).join('')}</div></details>`:''
-  return `<div class="record"><div><div class="row">${tag(isTask?'任务到人':'已知悉通知',isTask?'purple':'blue')}${tag(pg.rate+'% 完成',pg.rate>=80?'teal':'orange')}${urgentTag}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))}${s.ruleMeta?` · 范围：${esc([s.ruleMeta.region!=='全部'?s.ruleMeta.region:'',s.ruleMeta.province!=='全部'?s.ruleMeta.province:'',s.ruleMeta.channel!=='全部'?channelShort(s.ruleMeta.channel):'',s.ruleMeta.storeType!=='全部'?storeTypeShort(s.ruleMeta.storeType):''].filter(Boolean).join(' / ')||'全国')}`:''} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已完成</p><div class="progress"><i style="width:${pg.rate}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无完成记录'}</p>${drillHtml}${subList}</div><div class="row">${signCurrent(s)?btn('openSignRead','预览/处理','eye','outline',s.id):tag('旧版已停签')}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${isOwner()&&pg.done.length<pg.targets.length?row(btn('remindSignoff','飞书催办','bell','light slim',s.id),btn('signToProject','未签转速通训','briefcase-business','light slim',s.id)):''}</div></div>`
+  return `<div class="record sig-record"><div><div class="row wrap">${tag(isTask?'任务到人':'已知悉通知',isTask?'purple':'blue')}${tag(rateLabel,pg.rate===null?'gray':(pg.rate>=80?'teal':'orange'))}${urgentTag}<b>${esc(s.title)}</b></div><p class="muted">覆盖岗位：${esc(s.positions.join('、'))}${s.ruleMeta?` · 范围：${esc([s.ruleMeta.region!=='全部'?s.ruleMeta.region:'',s.ruleMeta.province!=='全部'?s.ruleMeta.province:'',s.ruleMeta.channel!=='全部'?channelShort(s.ruleMeta.channel):'',s.ruleMeta.storeType!=='全部'?storeTypeShort(s.ruleMeta.storeType):''].filter(Boolean).join(' / ')||'全国')}`:''} · 截止 ${esc(s.due)} · ${pg.done.length} / ${pg.targets.length} 人已完成${s.closed&&s.closedAt?' · 已于 '+esc(s.closedAt)+' 关闭':''}</p><div class="progress"><i style="width:${pg.rate??0}%"></i></div><p class="muted">最新回执：${logs.length?logs.slice(0,4).map(l=>`${l.name}(${l.pos}) ${l.at}`).join(' · '):'暂无完成记录'}</p>${drillHtml}${subList}</div><div class="row wrap sig-record-acts" style="align-self:flex-start">${s.closed?tag('已停签','gray'):(signCurrent(s)?btn('openSignRead','预览/处理','eye','outline',s.id):tag('旧版已停签'))}${a?btn('doc','查看原文','book-open','link blueText',a.id):''}${!s.closed&&isOwner()&&pg.done.length<pg.targets.length?row(btn('remindSignoff','飞书催办','bell','light slim',s.id),btn('signToProject','未签转速通训','briefcase-business','light slim',s.id)):''}${!s.closed&&isHQ()?btn('closeSignoff','撤回/关闭','ban','outline slim',s.id):''}</div></div>`
  }).join('')
  return pageHead('必签管理','下发重要政策“已知悉”必签或“任务到人”交付物核验，监控全店签收率与临期催办。',row(btn('go','我的必签（消费视角）','eye','outline slim','mySignoff'),isHQ()?btn('openSignCreate','发起定向必签 / 任务','plus','primary'):''))+
+ regionScopeBarHtml()+
  section('全部定向必签与全店签收率监控',filterBarHtml+(rowsHtml||empty('暂无匹配必签任务'))+sgPg.barHtml)
 }
 
@@ -402,7 +419,7 @@ function tickets(){
  const sub=view.sub||'blind'
  const pendingTickets=db.tickets.filter(t=>visibleTicket(t)&&t.state!='已解决')
  const expDocs=db.docs.filter(a=>canEdit(a)&&(isExpired(a)||isExpiring(a)||isStale(a)||a.down>=3))
- const reviewDocs=db.docs.filter(a=>a.trainReviewPending&&(canEdit(a)||(valid(a)&&a.reviewAssigneeRole===whoAmI())))
+ const reviewDocs=pendingReviewDocs()
  const tabs=[
   ['blind','盲区与反馈工单',pendingTickets.length],
   ['health','到期与待复核',expDocs.length],
@@ -421,8 +438,8 @@ function tickets(){
  }else if(sub=='health'){
   const likedSet=new Set(db.likes||[])
   const validated=db.docs.filter(a=>canRead(a)&&effective(a)&&!(a.down>0)&&((a.hits||0)>=1500||likedSet.has(a.id))).sort((a,b)=>(b.hits||0)-(a.hits||0)).slice(0,5)
-  body=section('到期、待复核与低评分内容',expDocs.length?expDocs.map(a=>`<div class="record"><div><div class="row">${isExpired(a)?tag('已过期 · '+a.end,'red'):isExpiring(a)?tag('即将到期 · '+a.end,'orange'):isStale(a)?tag('待复核 · '+a.nextReviewAt,'orange'):tag('正常生效','teal')}${tag(tplOf(a).badge,tplOf(a).color)}${a.down>=3?tag('👎 点踩 '+a.down,'red'):''}<b>${esc(a.title)}</b></div><p class="muted">KB-${a.id} · v${esc(a.v)} · ${esc(folderName(a.folder))} · 每 ${a.reviewCycle||90} 天复核 · 👍 ${Math.max(likedSet.has(a.id)?1:0,Math.round((a.hits||0)/80))} / 👎 ${a.down||0}</p></div><div class="row">${isStale(a)?btn('confirmFresh','确认有效','check','primary slim',a.id):btn('renew30','续期 30 天','calendar-clock','light slim',a.id)}${btn('edit','修订','pencil-line','outline slim',a.id)}${!a.recalled?btn('recall','熔断下架','triangle-alert','danger slim',a.id):''}</div></div>`).join(''):empty('暂无到期或待复核内容'))+
-  section('一线好评佐证 · 内容有效证据',validated.length?validated.map(a=>`<div class="record"><div><div class="row">${tag('✓ 一线验证有效','teal')}${tag(tplOf(a).badge,tplOf(a).color)}<b>${esc(a.title)}</b></div><p class="muted">KB-${a.id} · v${esc(a.v)} · 阅读 ${a.hits||0} 次 · 👍 ${Math.max(likedSet.has(a.id)?1:0,Math.round((a.hits||0)/80))} / 👎 0</p></div>${btn('doc','查看原文','book-open','outline slim',a.id)}</div>`).join(''):'<p class="muted">暂无记录</p>')
+  body=section('到期、待复核与低评分内容',expDocs.length?expDocs.map(a=>`<div class="record"><div><div class="row">${isExpired(a)?tag('已过期 · '+a.end,'red'):isExpiring(a)?tag('即将到期 · '+a.end,'orange'):isStale(a)?tag('待复核 · '+a.nextReviewAt,'orange'):tag('正常生效','teal')}${tag(tplOf(a).badge,tplOf(a).color)}${a.down>=3?tag('👎 点踩 '+a.down,'red'):''}<b>${esc(a.title)}</b></div><p class="muted">KB-${a.id} · v${esc(a.v)} · ${esc(folderName(a.folder))} · 每 ${a.reviewCycle||90} 天复核${likedSet.has(a.id)?' · 👍 已赞':''} · 👎 ${a.down||0}</p></div><div class="row">${isStale(a)?btn('confirmFresh','确认有效','check','primary slim',a.id):btn('renew30','续期 30 天','calendar-clock','light slim',a.id)}${btn('edit','修订','pencil-line','outline slim',a.id)}${!a.recalled?btn('recall','熔断下架','triangle-alert','danger slim',a.id):''}</div></div>`).join(''):empty('暂无到期或待复核内容'))+
+  section('一线好评佐证 · 内容有效证据',validated.length?validated.map(a=>`<div class="record"><div><div class="row">${tag('✓ 一线验证有效','teal')}${tag(tplOf(a).badge,tplOf(a).color)}<b>${esc(a.title)}</b></div><p class="muted">KB-${a.id} · v${esc(a.v)} · 阅读 ${a.hits||0} 次${likedSet.has(a.id)?' · 👍 已赞':''} · 👎 0</p></div>${btn('doc','查看原文','book-open','outline slim',a.id)}</div>`).join(''):'<p class="muted">暂无记录</p>')
  }else{
   body=section('知识换版待复核（按责任人分派与闭环）',reviewDocs.length?reviewDocs.map(a=>{
    const affKp=(a.kps||[]).join('、')||'未绑定'
@@ -431,7 +448,9 @@ function tickets(){
    const own=typeof reviewOwnerOf==='function'?reviewOwnerOf(a,null):{assignee:'总部运营',assigneeRole:'hq'}
    const linkedTasks=(db.tasks||[]).filter(tk=>tk.objectType==='doc'&&String(tk.objectId)===String(a.id)&&['review_course','review_question','review_drill'].includes(tk.type))
    const openTkCnt=linkedTasks.filter(tk=>typeof isTaskOpen==='function'&&isTaskOpen(tk)).length
-   return `<div class="record"><div><div class="row wrap">${tag('换版待复核','orange')}${tag('复核负责人：'+own.assignee,'purple')}${openTkCnt?tag(`任务待办 ${openTkCnt} 条`,'blue'):''}<b>${esc(a.title)} · v${esc(a.v)}</b></div><p class="muted">关联知识点：${esc(affKp)} · 待复核：课程 ${ra.courses.length} / 题目 ${ra.questions.length} / 演练 ${ra.drills.length}（总关联课程 ${affCls.length} 门）</p></div><div class="row wrap">${isHQ()||canEdit(a)?btn('assignReviewModal','分派复核人','user-round','outline slim',a.id):''}${reviewActions(a)}</div></div>`
+   const diffOpen=+view.tkDiffDocId===+a.id
+   const diffHtml=(diffOpen&&typeof aiDiffPanelHtml==='function')?aiDiffPanelHtml(a,'ticket'):''
+   return `<div class="record" style="flex-direction:column;align-items:stretch"><div class="between wrap" style="gap:10px"><div><div class="row wrap">${tag('换版待复核','orange')}${tag('复核负责人：'+own.assignee,'purple')}${openTkCnt?tag(`任务待办 ${openTkCnt} 条`,'blue'):''}<b>${esc(a.title)} · v${esc(a.v)}</b></div><p class="muted">关联知识点：${esc(affKp)} · 待复核：课程 ${ra.courses.length} / 题目 ${ra.questions.length} / 演练 ${ra.drills.length}（总关联课程 ${affCls.length} 门）</p></div><div class="row wrap">${isOwner()?btn('kpDiffOpen',diffOpen?'收起差量查题':'AI 差量查题','sparkles','light slim',String(a.id)):''}${isHQ()||canEdit(a)?btn('assignReviewModal','分派复核人','user-round','outline slim',a.id):''}${reviewActions(a)}</div></div>${diffHtml}</div>`
   }).join(''):empty('暂无待复核的换版知识'))
  }
  return pageHead('反馈与工单','按严重度自动排序处理一线搜问盲区、内容纠错、临期与换版复核。',row(btn('feishuDigest','飞书待办摘要','send','outline'),go('topics','培训课题池','lightbulb','outline'),btn('fb','提交反馈','plus','outline'),isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','primary'):''))+
@@ -443,15 +462,18 @@ function newTopicModal(){
  openModal('提报新培训课题',`<form data-f="addTopic">${field('课题名称 *',input('title','','例如：YU7 露营模式与后备箱空间实测讲解'))}${field('关联知识点 (KP)',`<select name="kp">${db.kps.map(k=>`<option value="${k.id}">${k.id} · ${esc(k.name)}</option>`).join('')}</select>`)}${field('优先级',select('priority',['高','中','低'],'高'))}${field('预期业务指标 *',input('metric','','例如：展厅一次答对率提升至 92%'))}${field('痛点与数据依据 *',area('note','','例如：录音质检或盲区统计反映的问题',3))}<button class="primary full spacing">加入课题池</button></form>`)
 }
 function addTopic(f){
+ if(!isOwner())return toast('仅总部运营或内容负责人可新增培训课题')
  if(!f.title.trim())return toast('请填写课题名称')
- db.topicsPool.unshift({id:'TP-'+String(db.topicsPool.length+1).padStart(2,'0'),title:f.title.trim(),src:'总部/门店提报',kp:f.kp,positions:['零售顾问'],metric:f.metric.trim()||'考核一次通过率 ≥ 90%',priority:f.priority,flow:'待评估',projectId:'',note:f.note.trim(),date:today()})
+ const maxId=Math.max(0,...db.topicsPool.map(x=>parseInt(String(x.id||'').replace(/^TP-/,''),10)||0))
+ db.topicsPool.unshift({id:'TP-'+String(maxId+1).padStart(2,'0'),title:f.title.trim(),src:'总部/门店提报',kp:f.kp,positions:['零售顾问'],metric:f.metric.trim()||'考核一次通过率 ≥ 90%',priority:f.priority,flow:'待评估',projectId:'',note:f.note.trim(),date:today()})
  save();closeModal();render(true);toast('已加入课题池')
 }
 function ticketToTopic(id){
  if(!isHQ())return toast('仅总部运营可转课题')
  const t=db.tickets.find(x=>x.id==id)
  if(!t)return
- const tpId='TP-'+String(db.topicsPool.length+1).padStart(2,'0')
+ const maxId=Math.max(0,...db.topicsPool.map(x=>parseInt(String(x.id||'').replace(/^TP-/,''),10)||0))
+ const tpId='TP-'+String(maxId+1).padStart(2,'0')
  db.topicsPool.unshift({id:tpId,title:t.msg.slice(0,36),src:'一线'+t.kind+' #'+t.id,kp:doc(t.doc)?.kps?.[0]||'',positions:[t.pos||'零售顾问'],metric:'一线命中率与掌握度 ≥ 90%',priority:t.kind=='合规风险举报'?'高':'中',flow:'待评估',projectId:'',note:t.msg,date:today()})
  t.state='处理中';t.response='已转入课题池 '+tpId+' 评估立项'
  if(typeof syncTicketTaskStatus==='function')syncTicketTaskStatus(id,'in_progress')

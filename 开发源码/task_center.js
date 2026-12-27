@@ -52,13 +52,14 @@ function isFrontlineL4(){
 
 function taskJumpBtn(t,asPrimary=false){
  const cls=asPrimary?'primary slim':'outline slim'
- if(t.objectType==='vehicle'&&t.objectId)return btn(isOwner()?'openVehAdminModel':'openModel','去维护车型','car-front',cls,t.objectId)
+ if(t.objectType==='vehicle'&&t.objectId)return btn(isOwner()?'openVehAdminModel':'openModel',isOwner()?'去维护车型':'查看车型档案','car-front',cls,t.objectId)
  if(t.objectType==='vehicle_template')return btn('taskJump','去配置模板','settings-2',cls,'kbConfig|vehTpl')
  if(t.objectType==='kb_config'||t.objectType==='search_config')return btn('taskJump','去检索与配置','settings-2',cls,'kbConfig|'+(t.sub||'searchCfg'))
  if(t.objectType==='train_config')return btn('taskJump','去培训规则配置','settings-2',cls,'trainConfig|'+(t.sub||'rules'))
  if(t.objectType==='ticket'&&t.objectId)return btn('taskJump','去处理工单','inbox',cls,'ticket|'+t.objectId)
  if(t.objectType==='dir'&&t.objectId)return btn('taskJump','去核验目录','list-tree',cls,'catalogCfg|'+t.objectId)
- if(t.objectType==='signoff'||t.type==='signoff_chase')return btn('go','去我的必签','badge-check',cls,'mySignoff')
+ if(t.type==='signoff_chase'){const canAdmin=typeof maySeePage==='function'&&maySeePage('signoff');return btn('go',canAdmin?'去催收必签':'去我的必签','badge-check',cls,canAdmin?'signoff':'mySignoff')}
+ if(t.objectType==='signoff')return btn('go','去我的必签','badge-check',cls,'mySignoff')
  if(t.objectType==='doc'&&t.objectId){
   if(['review_course','review_question','review_drill','training_sync'].includes(t.type))return btn('taskJump','去复核更新','refresh-cw',cls,'ticketSync|'+t.objectId)
   if(t.type==='doc_review')return btn('go','去审批发布','circle-check-big',cls,'review')
@@ -158,9 +159,9 @@ function taskCenterPage(){
  )
  const pg=paginate(list,'taskPg',10)
  const openCnt=all.filter(isTaskOpen).length
- const overdueMine=mineList.filter(t=>t.status==='overdue').length
+ const overdueCur=cur[2].filter(t=>t.status==='overdue').length
  const overdueCnt=all.filter(t=>t.status==='overdue').length
- const doneCnt=all.filter(t=>t.status==='done').length
+ const doneCnt=all.filter(t=>t.status==='done'||t.status==='dismissed').length
 
  return pageHead('任务中心','所有需本人落实的业务派生待办与人工任务统一收口于此；业务派生待办在源页面完成后自动核销。',
   row(!isFrontlineL4()?btn('taskNewModal','新建常规任务','plus','primary'):'',isHQ()?btn('taskJump','配置任务规则','settings-2','outline','config|taskRules'):''))+
@@ -174,7 +175,7 @@ function taskCenterPage(){
   <div class="between wrap task-toolbar" style="gap:10px;margin-bottom:12px">
    <div class="tabs task-tabs">${tabs.map(([k,label,arr])=>btn('taskTab',`${label} (${arr.length})`,'',tab===k?'chosen':'',k)).join('')}</div>
    <div class="row wrap task-filters" style="gap:8px">
-    ${tab!=='done'?btn('toggleTaskOverdue',`仅看已超期${overdueMine?' ('+overdueMine+')':''}`,'','chip '+(overdueOnly?'selected':'')):''}
+    ${tab!=='done'?btn('toggleTaskOverdue',`仅看已超期${overdueCur?' ('+overdueCur+')':''}`,'','chip '+(overdueOnly?'selected':'')):''}
     <select aria-label="类型筛选" data-k="taskType">
      <option value="全部" ${typeF==='全部'?'selected':''}>全部类型</option>
      ${typesInTab.map(tp=>`<option value="${esc(tp)}" ${typeF===tp?'selected':''}>${esc((TASK_TYPE_META[tp]||TASK_TYPE_META.general).label)}</option>`).join('')}
@@ -185,7 +186,7 @@ function taskCenterPage(){
      <option value="medium" ${prioF==='medium'?'selected':''}>中优</option>
      <option value="low" ${prioF==='low'?'selected':''}>常规</option>
     </select>
-    <form class="inlineform${q?' has-clear':''}" data-f="taskSearch" style="min-width:230px;max-width:300px;flex:0 1 260px">
+    <form class="inlineform task-search-form${q?' has-clear':''}" data-f="taskSearch">
      <input type="search" name="q" class="task-search-input" data-k="taskQ" value="${esc(q)}" placeholder="搜索任务标题、责任人或编号…" style="width:100%;min-width:0">
      ${q?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="taskQ" aria-label="清空">×</button>`:''}
      <button type="submit" aria-label="搜索">${ic('search')}</button>
@@ -200,6 +201,7 @@ function taskCenterPage(){
 function homeTasksCardHtml(){
  ensureTaskStore()
  if(typeof syncTrainingTasks==='function')syncTrainingTasks()
+ if(typeof refreshOverdueTasks==='function')refreshOverdueTasks()
  const l4=isFrontlineL4()
  const mine=openTasksForMe().filter(t=>!l4||t.type==='general'||t.type==='train_remedial'||t.objectType==='remedial'||t.type==='signoff_chase'||t.type==='resign'||t.assigneeRole===whoAmI())
  const overdue=mine.filter(t=>t.status==='overdue').length

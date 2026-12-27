@@ -2367,20 +2367,26 @@ async function run() {
     }));
     assert(m13.viewP !== 'projectForm' && m13.draftIsNull && m13.notCreated, `M13 取消复活校验失败（${JSON.stringify(m13)}）`);
 
-    // E. H09 AI 确认全部入卷直接 confirmed + P3-C 兼容（规则 requireConfirm 默认仍 pending）
+    // E. H09 AI 入卷严格遵循 qRule.requireConfirm 人工门禁（先 pending，显式确认本卷待审题后 confirmed）
     const h09 = await page.evaluate(() => {
       dirty = false; pfDraft = null;
       openProjectForm({ kps: ['KP-P01'] });
       const ex = pfDraft.modules[0].nodes.find(n => n.k === 'exam');
+      const nodeKey = '0:' + pfDraft.modules[0].nodes.indexOf(ex);
       ex.paperMode = 'generate';
-      handle('pfPaperDoGen', '0:' + pfDraft.modules[0].nodes.indexOf(ex));
+      handle('pfPaperDoGen', nodeKey);
       const draftLen = ex.genDrafts.length;
-      handle('pfPaperCommitGen', '0:' + pfDraft.modules[0].nodes.indexOf(ex));
-      const committedIds = ex.paperQIds.filter(id => db.diagQuestions.find(q => q.id === id && q.genSource === 'auto' && q.reviewStatus === 'confirmed' && q.confirmedBy));
+      const beforeIds = new Set(ex.paperQIds || []);
+      handle('pfPaperCommitGen', nodeKey);
+      const newIds = (ex.paperQIds || []).filter(id => !beforeIds.has(id));
+      const requireConfirm = questionGenRuleOf().requireConfirm !== false;
+      const pendingBeforeConfirm = newIds.filter(id => db.diagQuestions.find(q => q.id === id && q.genSource === 'auto' && q.reviewStatus === 'pending')).length;
+      if (requireConfirm) handle('confirmPaperPendingQs', nodeKey);
+      const committedIds = newIds.filter(id => db.diagQuestions.find(q => q.id === id && q.genSource === 'auto' && q.reviewStatus === 'confirmed' && q.confirmedBy));
       dirty = false; pfDraft = null;
-      return { draftLen, committedConfirmedCount: committedIds.length };
+      return { draftLen, newCount: newIds.length, requireConfirm, pendingBeforeConfirm, committedConfirmedCount: committedIds.length };
     });
-    assert(h09.draftLen >= 1 && h09.committedConfirmedCount >= h09.draftLen, `H09 AI 确认入卷 confirmed 校验失败（${JSON.stringify(h09)}）`);
+    assert(h09.draftLen >= 1 && h09.newCount >= h09.draftLen && (!h09.requireConfirm || h09.pendingBeforeConfirm >= h09.draftLen) && h09.committedConfirmedCount >= h09.draftLen, `H09 AI 入卷 requireConfirm 门禁与显式确认校验失败（${JSON.stringify(h09)}）`);
 
     // F. H04 / H06 / H07 / H08 混合项目完整「学→考→补训→结业」链路
     await page.evaluate(() => {
@@ -7388,6 +7394,529 @@ async function run() {
     await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
     await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); }).catch(() => {});
     fail('VEH-DEL-FILTER', 'Item 26 安全删除自家车型 + 全站搜索/筛选完善', e.message);
+  }
+
+  // LEARN-OPT: Item 29 全面优化「我的学习（learn）」两批打包落地
+  try {
+    const loErrBase = errors.length;
+    const snap = await page.evaluate(() => ({
+      person: db.person,
+      projects: structuredClone(db.projects),
+      enrollments: structuredClone(db.enrollments),
+      readiness: structuredClone(db.readiness),
+      fieldScores: structuredClone(db.fieldScores),
+      mistakes: structuredClone(db.mistakes),
+      remedials: structuredClone(db.remedials),
+      viewLogs: structuredClone(db.viewLogs || [])
+    }));
+
+    // 1. 统一三处待办口径 + 必签同步提示 + 实操回炉跳转一致
+    const todoCheck = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0; view.learnTab = 'all'; save();
+      const sum = myLearningTodoSummary(0);
+      const badge = badgeFor('learn');
+      nav('learn');
+      const learnText = document.querySelector('main')?.innerText || '';
+      const todayCardText = document.querySelector('.learn-today-card')?.innerText || '';
+      const hasSyncHint = sum.signoffs.length === 0 || todayCardText.includes('与左侧「我的必签」实时同步');
+      const widgetHtml = learningWidget();
+      const widgetMatches = sum.strongTotal === 0 || widgetHtml.includes(`强待办 ${sum.strongTotal} 项`);
+      const badgeMatches = badge === sum.strongTotal;
+      const pageMatches = sum.strongTotal === 0 ? todayCardText.includes('今日学习任务已清零') : todayCardText.includes(`${sum.strongTotal} 项待完成`);
+      const remSame = (db.remedials || []).filter(r => r.src === '实操回炉').every(r => typeof practicalClassForRem(r) !== 'undefined');
+      return { strong: sum.strongTotal, courses: sum.courses.length, badge, badgeMatches, pageMatches, widgetMatches, hasSyncHint, remSame, hasSegBar: !!document.querySelector('.learn-seg-bar') };
+    });
+    assert(todoCheck.badgeMatches && todoCheck.pageMatches && todoCheck.widgetMatches && todoCheck.hasSyncHint && todoCheck.remSame && todoCheck.hasSegBar, `三处待办口径/同步提示/分段导航校验失败: ${JSON.stringify(todoCheck)}`);
+
+    // 2. 全状态「我的项目」可见（待审批/候补 #N/取消待审/待开班/已结业）+ 班次排期透出且 classes 仍为纯字符串数组 + 资料同行对应
+    const projCheck = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0; view.learnTab = 'all'; view.learnProjFilter = 'all';
+      const baseP = db.projects.find(p => p.id === 'PRJ-01') || db.projects[0];
+      const classesAllStr = db.projects.every(p => !Array.isArray(p.classes) || p.classes.every(c => typeof c === 'string'));
+      const mkProj = (id, name, extra={}) => ({
+        id, name, type: '专项训', sub: '销售技能', status: '进行中', signup: '报名制',
+        start: '2026-01-01', due: '2027-06-30', positions: ['零售顾问'], areas: ['全国'],
+        kps: ['KP-P01'], quota: 10, classes: ['华东 1 班（上海静安）'], hasOffline: true, classPub: true,
+        learnDocIds: [101, 102], log: [], goal: { name: '转化率', base: 20, target: 30, current: 24 },
+        ...extra
+      });
+      const tmpIds = ['PRJ-LO-WAIT', 'PRJ-LO-APPR', 'PRJ-LO-CANC', 'PRJ-LO-GRAD', 'PRJ-LO-ACT'];
+      db.projects = db.projects.filter(p => !tmpIds.includes(p.id));
+      db.enrollments = db.enrollments.filter(e => !e.id.startsWith('EN-LO-'));
+      db.projects.push(
+        mkProj('PRJ-LO-ACT', 'LO 进行中多资料项目', { hasOffline: true, classPub: true }),
+        mkProj('PRJ-LO-WAIT', 'LO 候补项目', { quota: 1 }),
+        mkProj('PRJ-LO-APPR', 'LO 待审批项目'),
+        mkProj('PRJ-LO-CANC', 'LO 取消待审项目'),
+        mkProj('PRJ-LO-GRAD', 'LO 已结业项目', { status: '进行中' })
+      );
+      db.enrollments.push(
+        { id: 'EN-LO-ACT', projId: 'PRJ-LO-ACT', person: 0, name: people[0][0], pos: people[0][1], status: '已通过', cls: '华东 1 班（上海静安）', at: '2026-12-01', progress: { readDocs: [], drills: [], extDone: [] } },
+        { id: 'EN-LO-WAIT', projId: 'PRJ-LO-WAIT', person: 0, name: people[0][0], pos: people[0][1], status: '候补', waitAt: '2026-12-02', at: '2026-12-02' },
+        { id: 'EN-LO-APPR', projId: 'PRJ-LO-APPR', person: 0, name: people[0][0], pos: people[0][1], status: '待审批', at: '2026-12-03' },
+        { id: 'EN-LO-CANC', projId: 'PRJ-LO-CANC', person: 0, name: people[0][0], pos: people[0][1], status: '取消待审', cancelReason: '值班冲突', at: '2026-12-04' },
+        { id: 'EN-LO-GRAD', projId: 'PRJ-LO-GRAD', person: 0, name: people[0][0], pos: people[0][1], status: '已通过', grad: true, score: 92, gradAt: '2026-12-10', at: '2026-11-20' }
+      );
+      const schedInfo = resolveClassScheduleInfo(baseP, '华东 1 班（上海静安）');
+      nav('learn');
+      const txt = document.querySelector('main')?.innerText || '';
+      const rawTxt = document.querySelector('main')?.textContent || '';
+      const docRows = document.querySelectorAll('.learn-doc-row');
+      const unreadRowHasBoth = [...docRows].some(r => r.innerText.includes('查看') && r.innerText.includes('标记已读'));
+      const activeWaitVisible = ['LO 进行中多资料项目', 'LO 候补项目', '候补 #1', 'LO 待审批项目', 'LO 取消待审项目'].every(s => txt.includes(s));
+      const gradInFold = rawTxt.includes('LO 已结业项目');
+      handle('learnTab', 'projects');
+      const projTabTxt = document.querySelector('main')?.innerText || '';
+      const gradVisibleInProjTab = projTabTxt.includes('LO 已结业项目');
+      handle('learnTab', 'all');
+      const allVisible = activeWaitVisible && gradInFold && gradVisibleInProjTab;
+      // cleanup
+      db.projects = db.projects.filter(p => !tmpIds.includes(p.id));
+      db.enrollments = db.enrollments.filter(e => !e.id.startsWith('EN-LO-'));
+      return { classesAllStr, schedOk: !!(schedInfo && schedInfo.dateRange && schedInfo.lecturer), docRowCount: docRows.length, unreadRowHasBoth, activeWaitVisible, gradInFold, gradVisibleInProjTab, allVisible };
+    });
+    assert(projCheck.classesAllStr && projCheck.schedOk && projCheck.docRowCount >= 2 && projCheck.unreadRowHasBoth && projCheck.allVisible, `全状态项目/排期透出/资料同行对应失败: ${JSON.stringify(projCheck)}`);
+
+    // 3. 雷达图零假分（无测评人员显示「未测评」，无 80/74 假分，无 NaN）
+    const radarCheck = await page.evaluate(() => {
+      const targetIdx = 9;
+      const oldRdy = db.readiness[targetIdx], oldFld = db.fieldScores[targetIdx];
+      delete db.readiness[targetIdx];
+      delete db.fieldScores[targetIdx];
+      const items = personRadarItems(targetIdx);
+      const assessAvg = statsPersonAssessAvg(targetIdx);
+      const drillSt = statsPersonDrillState(targetIdx);
+      switchActor('hq'); db.person = targetIdx; view.learnTab = 'all';
+      nav('learn');
+      const txt = document.querySelector('main')?.innerText || '';
+      const svgHtml = document.querySelector('.radar-box svg')?.outerHTML || '';
+      const allNull = items.every(x => x.val === null && x.innerVal === null && x.untested === true);
+      const noNaN = !svgHtml.includes('NaN') && !txt.includes('NaN');
+      if (oldRdy !== undefined) db.readiness[targetIdx] = oldRdy;
+      if (oldFld !== undefined) db.fieldScores[targetIdx] = oldFld;
+      return { allNull, assessAvg, drillScore: drillSt.score, hasUntestedText: txt.includes('未测评'), noNaN };
+    });
+    assert(radarCheck.allNull && radarCheck.assessAvg === null && radarCheck.drillScore === null && radarCheck.hasUntestedText && radarCheck.noNaN, `雷达图未测评零假分校验失败: ${JSON.stringify(radarCheck)}`);
+
+    // 4. 错题本单题自测（默认遮答案 + 错答不核销 + 答对核销）
+    const mistakeCheck = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0;
+      const q = db.diagQuestions.find(x => x.reviewStatus !== 'pending' && assetCurrent(x) && personAllows(doc(x.kb), 0) && linkedKps(x).some(kp => questionFor(x, kp, 0)));
+      if (!q) return { skipped: true };
+      const kp = linkedKps(q).find(k => questionFor(q, k, 0));
+      const key = `${q.id}|${kp}`;
+      db.mistakes[0] = [{ qid: q.id, kp, kb: q.kb, v: q.v, wrong: (q.ans + 1) % q.opts.length, at: today(), fixed: false }];
+      openMistakesModal(key);
+      const mTxt0 = document.querySelector('.modal')?.innerText || '';
+      const hiddenByDefault = !mTxt0.includes('正确做法：') && mTxt0.includes('已默认隐藏答案与解析');
+      // 仅展开参考答案（未提交作答）不得出现「答错未核销」错误提示
+      handle('revealMistakeOne', key);
+      const mTxtReveal = document.querySelector('.modal')?.innerText || '';
+      const revealClean = mTxtReveal.includes('正确做法：') && mTxtReveal.includes('已展开参考答案') && !mTxtReveal.includes('答错未核销') && !mTxtReveal.includes('回答有误') && !db.mistakes[0][0].fixed;
+      // 错答不能核销
+      const wrongIdx = (q.ans + 1) % q.opts.length;
+      handle('pickMistakeOpt', `${key}|${wrongIdx}`);
+      handle('submitMistakeRetry', key);
+      const stillUnfixed = !db.mistakes[0][0].fixed;
+      const mTxtWrong = document.querySelector('.modal')?.innerText || '';
+      const showsWrongWarn = mTxtWrong.includes('答错未核销') && mTxtWrong.includes('正确做法：');
+      // 答对成功核销
+      handle('pickMistakeOpt', `${key}|${q.ans}`);
+      handle('submitMistakeRetry', key);
+      const fixedNow = !!db.mistakes[0][0].fixed;
+      closeModal();
+      return { hiddenByDefault, revealClean, stillUnfixed, showsWrongWarn, fixedNow };
+    });
+    assert(mistakeCheck.skipped || (mistakeCheck.hiddenByDefault && mistakeCheck.revealClean && mistakeCheck.stillUnfixed && mistakeCheck.showsWrongWarn && mistakeCheck.fixedNow), `错题本单题自测校验失败: ${JSON.stringify(mistakeCheck)}`);
+
+    // 5. HQ 默认引导条 + 一键切一线学员 + manager/regional/sales 越权拦截
+    const hqCheck = await page.evaluate(() => {
+      switchActor('hq'); db.person = 10; view.learnTab = 'all';
+      nav('learn');
+      const txt0 = document.querySelector('main')?.innerText || '';
+      const hasGuide = txt0.includes('默认无一线参训项目与补训') && !!document.querySelector('[data-a="switchLearnDemo"]');
+      handle('switchLearnDemo', '3');
+      const hqSwitched = db.person;
+      // manager（上海静安）不得切换到北京顾宁(3)
+      switchActor('manager'); db.person = 0;
+      const mgrGuardOut = guardAction('switchLearnDemo', 3, null, '3');
+      handle('switchLearnDemo', '3');
+      const mgrAfterOut = db.person;
+      // regional（华东）不得切换到北京顾宁(3)
+      switchActor('regional'); db.person = 0;
+      const regGuardOut = guardAction('switchLearnDemo', 3, null, '3');
+      handle('switchLearnDemo', '3');
+      const regAfterOut = db.person;
+      // sales 一线恒拦截
+      switchActor('sales'); db.person = 0;
+      const salesGuard = guardAction('switchLearnDemo', 1, null, '1');
+      handle('switchLearnDemo', '1');
+      const salesAfter = db.person;
+      return { hasGuide, switchedPerson: hqSwitched, mgrGuardOut, mgrAfterOut, regGuardOut, regAfterOut, salesGuard, salesAfter };
+    });
+    assert(hqCheck.hasGuide && hqCheck.switchedPerson === 3 && !hqCheck.mgrGuardOut && hqCheck.mgrAfterOut === 0 && !hqCheck.regGuardOut && hqCheck.regAfterOut === 0 && !hqCheck.salesGuard && hqCheck.salesAfter === 0, `HQ 引导或 switchLearnDemo 越权拦截失败: ${JSON.stringify(hqCheck)}`);
+
+    // 6. 分段导航切换 + 阅读记录超过 5 条可展开全部 + 角色隔离不破
+    const navReadsCheck = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0; view.learnReadsAll = false;
+      const docs = db.docs.filter(d => valid(d) && canRead(d)).slice(0, 7);
+      db.viewLogs = docs.map((d, i) => ({ docId: d.id, person: 0, docVersion: d.v, source: '知识中心', at: `2026-12-${String(10 + i).padStart(2, '0')} 10:00`, views: 1 }));
+      nav('learn');
+      const cntCollapsed = document.querySelectorAll('.learn-recent-item').length;
+      const hasExpandBtn = !!document.querySelector('[data-a="toggleLearnReadsAll"]');
+      handle('toggleLearnReadsAll');
+      const cntExpanded = document.querySelectorAll('.learn-recent-item').length;
+      handle('learnTab', 'projects');
+      const projTabOk = !!document.querySelector('.learn-myprojs-card') && !document.querySelector('.learn-today-card');
+      handle('learnTab', 'courses');
+      const courseTabOk = (document.querySelector('main')?.innerText || '').includes('推荐场景必修课');
+      handle('learnTab', 'profile');
+      const profileTabOk = !!document.querySelector('.radar-box');
+      handle('learnTab', 'all');
+      const blockedCross = learnRecentReadsHtml(3) === '';
+      return { cntCollapsed, hasExpandBtn, cntExpanded, projTabOk, courseTabOk, profileTabOk, blockedCross };
+    });
+    assert(navReadsCheck.cntCollapsed === 5 && navReadsCheck.hasExpandBtn && navReadsCheck.cntExpanded >= 6 && navReadsCheck.projTabOk && navReadsCheck.courseTabOk && navReadsCheck.profileTabOk && navReadsCheck.blockedCross, `分段导航或阅读记录展开校验失败: ${JSON.stringify(navReadsCheck)}`);
+
+    // 7. 三视口零溢出 + checkbox/radio <= 24px
+    const loVps = [
+      { w: 1440, h: 900, split: false, label: '1440x900' },
+      { w: 1280, h: 800, split: true, label: '1280x800+split' },
+      { w: 390, h: 844, split: false, label: '390x844' }
+    ];
+    for (const vp of loVps) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      for (const tab of ['all', 'projects', 'profile']) {
+        const res = await page.evaluate(({ tab, split }) => {
+          splitPhone = split;
+          document.body.classList.toggle('split-open', split);
+          switchActor('sales'); db.person = 0; view.learnTab = tab;
+          nav('learn');
+          const ov = document.documentElement.scrollWidth - window.innerWidth;
+          const badChecks = [...document.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && (r.width > 24 || r.height > 24);
+          }).length;
+          return { ov, badChecks };
+        }, { tab, split: vp.split });
+        assert(res.ov <= 1 && res.badChecks === 0, `LEARN-OPT ${vp.label} tab=${tab} 溢出/控件异常: ${JSON.stringify(res)}`);
+      }
+    }
+
+    // restore state
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(s => {
+      db.person = s.person; db.projects = s.projects; db.enrollments = s.enrollments;
+      db.readiness = s.readiness; db.fieldScores = s.fieldScores; db.mistakes = s.mistakes;
+      db.remedials = s.remedials; db.viewLogs = s.viewLogs;
+      view.learnTab = 'all'; view.learnReadsAll = false; view.learnProjFilter = 'all';
+      splitPhone = false; document.body.classList.remove('split-open');
+      closeModal(); save(); switchActor('hq'); nav('home');
+    }, snap);
+    assert(errors.length === loErrBase, `LEARN-OPT 期间出现控制台/页面报错：${errors.slice(loErrBase).join(' | ')}`);
+    pass('LEARN-OPT', 'Item 29 我的学习全面优化（全状态项目/排期透出/统一口径/雷达零假分/错题单题自测/资料同行/分段导航/HQ引导/三视口零溢出）');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { view.learnTab = 'all'; splitPhone = false; document.body.classList.remove('split-open'); closeModal(); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('LEARN-OPT', 'Item 29 我的学习全面优化', e.message);
+  }
+
+  // DEMO-POLISH: Item 30 全站 Demo 一致性、真机阻断项与业务闭环查缺补漏
+  try {
+    const dpErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { closeModal(); switchActor('sales'); nav('home'); });
+
+    // 1. AI 搜问虚构词「量子隐形涂层」不得误返回 KB-104，且提供上报盲区按钮
+    const qRes = await page.evaluate(() => {
+      ask('量子隐形涂层');
+      const last = conversation.at(-1);
+      const html = document.querySelector('main')?.innerHTML || '';
+      return { id: last?.id, reason: last?.reason || '', hasGapBtn: /上报搜问盲区|提报搜问盲区/.test(html), hasKb104: /KB-104|下订、锁单与购车权益/.test(html) };
+    });
+    assert(!qRes.id && !qRes.hasKb104, '量子隐形涂层不应命中 KB-104，实际: ' + JSON.stringify(qRes));
+    assert(qRes.hasGapBtn, '量子隐形涂层应展示提报搜问盲区按钮');
+
+    // 1b. 「火星飞车价格」需提供「提报搜问盲区」按钮
+    const mRes = await page.evaluate(() => {
+      ask('火星飞车价格');
+      const html = document.querySelector('main')?.innerHTML || '';
+      return { hasGapBtn: /提报搜问盲区|上报搜问盲区/.test(html) };
+    });
+    assert(mRes.hasGapBtn, '火星飞车价格应展示提报搜问盲区按钮');
+
+    // 2. 车型对比点「可对客视角」原地切换且不弹 #preview FAQ 弹窗
+    await page.evaluate(() => nav('compare'));
+    await page.click('button[data-a="cmpViewMode"][data-v="public"]');
+    const cmpOut = await page.evaluate(() => ({
+      mode: view.cmpViewMode,
+      banner: !!document.querySelector('.cmp-public-banner'),
+      previewLen: (document.querySelector('#preview')?.innerHTML || '').trim().length
+    }));
+    assert(cmpOut.mode === 'public' && cmpOut.banner && cmpOut.previewLen === 0, '可对客视角应原地切换且不弹 #preview: ' + JSON.stringify(cmpOut));
+
+    // 3. 「我的学习」SG-01/SG-02 文案与实际签收弹窗题目数一致
+    await page.evaluate(() => { nav('learn'); });
+    const learnQuizCheck = await page.evaluate(() => {
+      const pend = myPendingSignoffs();
+      const bodyTxt = document.querySelector('main')?.innerText || '';
+      const mismatches = pend.filter(s => {
+        const kp = signoffQuizKp(s);
+        const cnt = diagnosticItems(kp, { miniCount: 3, kbId: s?.kbId || 0 }).length;
+        return cnt === 0 && /完成\s*\d+\s*题随堂小测/.test(bodyTxt);
+      });
+      return { pendCount: pend.length, mismatches: mismatches.length };
+    });
+    assert(learnQuizCheck.mismatches === 0, '我的学习必签文案承诺小测但实际无题: ' + JSON.stringify(learnQuizCheck));
+
+    // 4. HQ 权限/配置/恢复/KP 全量/PushScope/CSV 安全守卫
+    await page.evaluate(() => switchActor('hq'));
+    const hqChecks = await page.evaluate(() => {
+      // 讲师表单全量 32 个 KP
+      nav('projects', { prjSub: 'resources' });
+      const lecHtml = lecturerInlineFormHtml('hq', null);
+      const kpInputs = (lecHtml.match(/name="kps"/g) || []).length;
+      // openPushScopeModal 初始真实命中人数
+      const c = db.classes.find(x => canPublishAsset(x));
+      const oldPs = c?.pushScope;
+      let initMatchOk = false;
+      if (c) {
+        c.pushScope = { mode: 'custom', regions: ['华东'], provinces: [], channel: '全部', storeType: '全部', stores: [], people: [], paste: '' };
+        openPushScopeModal('c', c.id);
+        const barTxt = document.querySelector('#psReachBar')?.textContent || '';
+        const expected = pushScopeReachCount(c.pushScope).count;
+        initMatchOk = !!barTxt && barTxt.includes(String(expected));
+        closeModal();
+        c.pushScope = oldPs;
+      }
+      // csvCell 公式注入防护
+      const csvSafe = csvCell('=SUM(A1:A2)');
+      // signProgress 0 目标返回 null
+      const zeroPg = signProgress({ id: 'SG-ZERO', kbId: 101, v: '1.0', positions: [], personIds: [] });
+      // kp 与 trainHome 待补口径一致
+      const gapTrain = db.kps.filter(k => k.status !== 'planned' && kpAssets(k.id).missing.length > 0).length;
+      nav('kp');
+      const kpTxt = document.querySelector('main')?.innerText || '';
+      const gapKpMatch = kpTxt.includes(`仅看待补 (${gapTrain})`);
+      // restoreV7Backup 返回 boolean
+      const hasFn = typeof restoreV7Backup === 'function';
+      const retFalse = restoreV7Backup() === false;
+      // storeCoach 无裸「全部」下拉
+      nav('storeCoach');
+      const bareAll = [...document.querySelectorAll('main select')].filter(sel => {
+        const opt = sel.options[sel.selectedIndex];
+        return opt && opt.text.trim() === '全部';
+      }).length;
+      // 发起定向必签弹窗底部按钮可见
+      nav('signoff');
+      openSignCreateModal();
+      const sb = document.querySelector('.sg-create-foot button[type="submit"]');
+      const sbRect = sb ? sb.getBoundingClientRect() : null;
+      const footerVisible = !!sbRect && sbRect.bottom <= window.innerHeight + 2 && sbRect.top >= 0;
+      closeModal();
+      return { kpInputs, totalKps: db.kps.length, initMatchOk, csvSafe, zeroRate: zeroPg.rate, gapKpMatch, hasFn, retFalse, bareAll, footerVisible };
+    });
+    assert(hqChecks.kpInputs === hqChecks.totalKps, `讲师表单应全量渲染 ${hqChecks.totalKps} 个 KP，实际 ${hqChecks.kpInputs}`);
+    assert(hqChecks.initMatchOk, 'openPushScopeModal 初始命中人数应与规则真实命中一致');
+    assert(hqChecks.csvSafe.startsWith("'=") || hqChecks.csvSafe.startsWith("\"'="), 'csvCell 应防公式注入: ' + hqChecks.csvSafe);
+    assert(hqChecks.zeroRate === null, '0 目标必签 rate 应为 null，实际: ' + hqChecks.zeroRate);
+    assert(hqChecks.gapKpMatch, 'kp 仅看待补口径应与 trainHome 一致');
+    assert(hqChecks.hasFn && hqChecks.retFalse, '无备份时 restoreV7Backup 应返回 false');
+    assert(hqChecks.bareAll === 0, '门店辅导筛选栏不应存在裸「全部」下拉: ' + hqChecks.bareAll);
+    assert(hqChecks.footerVisible, '发起定向必签弹窗底部提交按钮应在 1440×900 视口内完整可见');
+
+    // 5. 三视口零溢出校验（home / lib / compare）
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      for (const pg of ['home', 'lib', 'compare']) {
+        await page.evaluate(p => { nav(p); }, pg);
+        const ov = await page.evaluate(() => ({
+          docW: document.documentElement.scrollWidth,
+          winW: window.innerWidth,
+          collapsed: [...document.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && (r.width > 24 || r.height > 24 || r.width < 8 || r.height < 8);
+          }).length
+        }));
+        assert(ov.docW <= ov.winW + 1, `${pg} @ ${vp.width}px 横向溢出: ${ov.docW} > ${ov.winW}`);
+        assert(ov.collapsed === 0, `${pg} @ ${vp.width}px checkbox/radio 异常尺寸: ${ov.collapsed}`);
+      }
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); });
+    assert(errors.length === dpErrBase, `DEMO-POLISH 期间出现报错: ${errors.slice(dpErrBase).join(' | ')}`);
+    pass('DEMO-POLISH', 'Item 30 全站一致性/AI盲区/可对客原地切换/签收弹窗/权限守卫/CSV防注入/三视口零溢出');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('DEMO-POLISH', 'Item 30 全站一致性与真机阻断项修复', e.message);
+  }
+
+  // AI-TRAIN: Item 31 培训 AI 提效四大核心能力全链路回归
+  try {
+    const aiErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('kp', { kpId: 'KP-P01', kpTab: 'q' }); });
+
+    // 1. 智能出题工作台 (kpAiGen) 独立子页 + 4题型 + 原文高亮溯源 + 无假送分项 + 编辑/换一题/丢弃 + requireConfirm 门禁
+    const wbRes = await page.evaluate(() => {
+      handle('openKpAiGen', 'KP-P01');
+      const modalCount = document.querySelectorAll('.modal').length;
+      const onPage = view.p === 'kpAiGen';
+      const navActive = document.querySelector('.navgroup button.active')?.textContent || '';
+      const hasDemoBanner = (document.querySelector('main')?.innerText || '').includes('演示版智能生成');
+      const st = ensureKpAiGenState();
+      st.types = ['single', 'bool', 'multi', 'scenario'];
+      st.count = 4;
+      handle('kpAiGenRun', '');
+      const draftCount = st.drafts.length;
+      const qTypes = [...new Set(st.drafts.map(d => d.qType))];
+      const hasExcerpt = st.drafts.every(d => d.excerpt && d.excerpt.length >= 6);
+      const hasFakeDistractor = st.drafts.some(d => (d.opts || []).some(o => o.includes('凭个人经验直接口头承诺即可')));
+      // 行内编辑第1题
+      const d0 = st.drafts[0];
+      d0.q = '【已核改】' + d0.q;
+      const d1Before = st.drafts[1]._uid;
+      const d1QBefore = st.drafts[1].q;
+      // 单题「换一题」（不改其他题）
+      handle('kpAiGenRegenOne', st.drafts[2]._uid);
+      const d1AfterSame = st.drafts[1]._uid === d1Before && st.drafts[1].q === d1QBefore;
+      // 丢弃第4题
+      const dropUid = st.drafts[3]._uid;
+      handle('kpAiGenDropOne', dropUid);
+      const afterDropLen = st.drafts.length;
+      // 提交草稿到待确认队列（严格遵循 requireConfirm）
+      const qBefore = db.diagQuestions.length;
+      handle('kpAiGenCommitPending', '');
+      const added = db.diagQuestions.slice(qBefore);
+      const allPending = added.length === 3 && added.every(q => q.reviewStatus === 'pending' && q.genSource === 'auto');
+      return { modalCount, onPage, navActive, hasDemoBanner, draftCount, qTypes, hasExcerpt, hasFakeDistractor, d1AfterSame, afterDropLen, allPending, addedLen: added.length };
+    });
+    assert(wbRes.onPage && wbRes.modalCount === 0, 'kpAiGen 应为无弹窗独立子页');
+    assert(wbRes.navActive.includes('知识点与备料'), 'kpAiGen 侧栏应保持高亮知识点与备料: ' + wbRes.navActive);
+    assert(wbRes.hasDemoBanner, 'kpAiGen 应展示诚实演示边界提示条');
+    assert(wbRes.draftCount === 4 && ['single', 'bool', 'multi', 'scenario'].every(t => wbRes.qTypes.includes(t)), '应生成全部 4 种题型: ' + JSON.stringify(wbRes.qTypes));
+    assert(wbRes.hasExcerpt && !wbRes.hasFakeDistractor, '草稿须含原文高亮溯源且不得包含假送分干扰项');
+    assert(wbRes.d1AfterSame && wbRes.afterDropLen === 3, '局部换一题不得改动其他题且支持丢弃单题');
+    assert(wbRes.allPending, '提交草稿应严格进入待确认队列: ' + JSON.stringify(wbRes));
+
+    // 2. 多题型判分兼容（multi / bool / scenario / 旧 single）+ R17 错答不核销
+    const gradeRes = await page.evaluate(() => {
+      const mQ = { id: 'DQ-AI-MULTI', kp: 'KP-P01', kps: ['KP-P01'], kb: 101, v: doc(101).v, q: '【多选专测】以下哪些正确？', opts: ['正确A', '错误B', '正确C', '错误D'], ans: [0, 2], qType: 'multi', why: 'multi test', reviewStatus: 'confirmed' };
+      const bQ = { id: 'DQ-AI-BOOL', kp: 'KP-P01', kps: ['KP-P01'], kb: 101, v: doc(101).v, q: '【判断专测】辅助驾驶可说自动驾驶？', opts: ['正确', '错误'], ans: 1, qType: 'bool', why: 'bool test', reviewStatus: 'confirmed' };
+      const oldSingle = { id: 'DQ-AI-OLD', kp: 'KP-P01', kps: ['KP-P01'], kb: 101, v: doc(101).v, q: '【旧题专测】选哪项？', opts: ['正确项', '错1', '错2'], ans: 0, why: 'old single' };
+      db.diagQuestions.push(mQ, bQ, oldSingle);
+      const okMultiPartial = isQAnswerCorrect(mQ, [0]);
+      const okMultiExact = isQAnswerCorrect(mQ, [2, 0]);
+      const okBool = isQAnswerCorrect(bQ, 1) && !isQAnswerCorrect(bQ, 0);
+      const okOld = qTypeOf(oldSingle) === 'single' && isQAnswerCorrect(oldSingle, 0) && !isQAnswerCorrect(oldSingle, 1);
+      // 错题本 R17 兼容：多选错答不核销，全对核销
+      db.person = 0;
+      db.mistakes[0] = (db.mistakes[0] || []).filter(m => m.qid !== mQ.id);
+      db.mistakes[0].unshift({ qid: mQ.id, kp: 'KP-P01', kb: 101, v: doc(101).v, wrong: [0], at: today(), fixed: false });
+      openMistakesModal(mQ.id + '|KP-P01');
+      handle('pickMistakeOpt', mQ.id + '|KP-P01|0');
+      handle('submitMistakeRetry', mQ.id + '|KP-P01');
+      const stillUnfixed = !db.mistakes[0].find(m => m.qid === mQ.id).fixed;
+      handle('pickMistakeOpt', mQ.id + '|KP-P01|2');
+      handle('submitMistakeRetry', mQ.id + '|KP-P01');
+      const nowFixed = !!db.mistakes[0].find(m => m.qid === mQ.id).fixed;
+      closeModal();
+      // 诊断测渲染 checkbox
+      openDiagModal('KP-P01');
+      const chkCnt = document.querySelectorAll('.modal input[type="checkbox"][name="dq_' + mQ.id + '"]').length;
+      closeModal();
+      return { okMultiPartial, okMultiExact, okBool, okOld, stillUnfixed, nowFixed, chkCnt };
+    });
+    assert(!gradeRes.okMultiPartial && gradeRes.okMultiExact && gradeRes.okBool && gradeRes.okOld, '多题型判分逻辑异常: ' + JSON.stringify(gradeRes));
+    assert(gradeRes.stillUnfixed && gradeRes.nowFixed && gradeRes.chkCnt === 4, '错题本 R17 / 诊断测 checkbox 渲染异常: ' + JSON.stringify(gradeRes));
+
+    // 3. 自由文本 / 表格粘贴 / 竖线 三格式智能解析 + 异常行红标 + 去重
+    const parseRes = await page.evaluate(() => {
+      const pipe = parseFlexibleQuestionsText('竖线题干 | 选项A | 选项B | 选项C | A | 解析文字', [doc(101)], 'KP-P01');
+      const free = parseFlexibleQuestionsText(AI_PARSE_SAMPLE_FREE, [doc(101)], 'KP-P01');
+      const tab = parseFlexibleQuestionsText(AI_PARSE_SAMPLE_TABLE, [doc(101)], 'KP-P01');
+      const errRow = free.find(x => x.hasError);
+      const multiRow = free.find(x => x.qType === 'multi');
+      const boolRow = free.find(x => x.qType === 'bool');
+      const dupPipe = parseFlexibleQuestionsText('【旧题专测】选哪项？ | 正确项 | 错1 | 错2 | A | 重复检测', [doc(101)], 'KP-P01');
+      return {
+        pipeOk: pipe.length === 1 && !pipe[0].hasError && pipe[0].ans === 0,
+        freeLen: free.length,
+        hasMulti: !!multiRow && Array.isArray(multiRow.ans) && multiRow.ans.length === 3,
+        hasBool: !!boolRow && boolRow.ans === 1,
+        errBlocked: !!errRow && errRow.checked === false,
+        tabOk: tab.length === 2 && !tab[0].hasError,
+        dupBlocked: dupPipe.length === 1 && dupPipe[0].isDup && dupPipe[0].checked === false
+      };
+    });
+    assert(parseRes.pipeOk && parseRes.freeLen === 4 && parseRes.hasMulti && parseRes.hasBool && parseRes.errBlocked && parseRes.tabOk && parseRes.dupBlocked, '智能解析校验失败: ' + JSON.stringify(parseRes));
+
+    // 4. 知识换版 AI 差量查题 + 一键采纳修订更新 q.v
+    const diffRes = await page.evaluate(() => {
+      const d = doc(101);
+      d.trainReviewPending = true;
+      const oldQ = { id: 'DQ-AI-DIFF', kp: 'KP-P01', kps: ['KP-P01'], kb: 101, v: '0.9', q: '旧版续航口径测试题？', opts: ['按 800km 说', '按官方最新口径'], ans: 1, why: '旧版解析', reviewStatus: 'confirmed' };
+      db.diagQuestions.push(oldQ);
+      const res = analyzeVersionDiffQuestions(d);
+      const hit = res.affected.find(x => x.qid === oldQ.id);
+      handle('kpDiffAdopt', oldQ.id);
+      const after = db.diagQuestions.find(x => x.id === oldQ.id);
+      return { affectedCnt: res.affected.length, sugCnt: res.suggestions.length, hadHit: !!hit, syncedV: after?.v === d.v, hasReviewed: !!after?.reviewedBy };
+    });
+    assert(diffRes.hadHit && diffRes.affectedCnt >= 1 && diffRes.syncedV && diffRes.hasReviewed, '换版差量查题与采纳修订失败: ' + JSON.stringify(diffRes));
+
+    // 5. 情景演练一键生成脚本 + 默认待上架
+    const drillRes = await page.evaluate(() => {
+      const dft = generateDrillDraftFromDocs([doc(101)], 'KP-P01');
+      const ok = dft && dft.t1q && dft.t2q && dft.t1p && dft.t1s && Array.isArray(dft.forbidden) && dft.forbidden.length >= 1;
+      saveDrill({ kp: 'KP-P01', kb: 101, title: dft.title, label: dft.label, role: dft.role, t1q: dft.t1q, t1p: dft.t1p, t1s: dft.t1s, t2q: dft.t2q, t2p: dft.t2p, t2s: dft.t2s, forbidden: dft.forbidden.join('、') });
+      const created = db.drills[0];
+      return { ok, isDraft: created && created.published === false && created.turns.length === 2 };
+    });
+    assert(drillRes.ok && drillRes.isDraft, '演练脚本一键生成或默认待上架校验失败: ' + JSON.stringify(drillRes));
+
+    // 6. 权限隔离与三视口几何校验
+    const secRes = await page.evaluate(() => {
+      const out = {};
+      for (const r of ['sales', 'manager', 'regional']) {
+        switchActor(r);
+        out[r] = !maySeePage('kpAiGen') && !guardAction('openKpAiGen', '', null, 'KP-P01') && !guardAction('kpAiGenCommitPending', '', null, '');
+      }
+      switchActor('hq');
+      return out;
+    });
+    assert(secRes.sales && secRes.manager && secRes.regional, '非运营角色应被拦截 kpAiGen 与相关动作: ' + JSON.stringify(secRes));
+
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      await page.evaluate(() => {
+        handle('openKpAiGen', 'KP-P01');
+        const st = ensureKpAiGenState();
+        st.types = ['single', 'bool', 'multi', 'scenario'];
+        handle('kpAiGenRun', '');
+      });
+      const geo = await page.evaluate(() => ({
+        docW: document.documentElement.scrollWidth,
+        winW: window.innerWidth,
+        badChk: [...document.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.width > 24 || r.height > 24 || r.width < 8 || r.height < 8);
+        }).length
+      }));
+      assert(geo.docW <= geo.winW + 1, `kpAiGen @ ${vp.width}px 横向溢出: ${geo.docW} > ${geo.winW}`);
+      assert(geo.badChk === 0, `kpAiGen @ ${vp.width}px checkbox/radio 异常尺寸: ${geo.badChk}`);
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); });
+    assert(errors.length === aiErrBase, `AI-TRAIN 期间出现报错: ${errors.slice(aiErrBase).join(' | ')}`);
+    pass('AI-TRAIN', 'Item 31 智能出题工作台/多题型判分/自由文本解析/换版差量查题/演练脚本生成/权限与三视口零溢出');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('AI-TRAIN', 'Item 31 培训 AI 提效四大核心能力回归', e.message);
   }
 
   // I18: 零控制台报错

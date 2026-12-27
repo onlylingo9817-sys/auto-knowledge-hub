@@ -2432,18 +2432,19 @@ function hasV7Backup(){
  try{return !!localStorage.getItem(primaryKey+'.bak.v7')}catch{return false}
 }
 function restoreV7Backup(){
- if(!isHQ())return toast('仅总部运营可恢复备份')
+ if(!isHQ()){toast('仅总部运营可恢复备份');return false}
  let raw=''
  try{raw=localStorage.getItem(primaryKey+'.bak.v7')||''}catch{}
- if(!raw)return toast('未检测到 v7 迁移前备份')
- if(!confirm('确认恢复至 v7 迁移前数据？当前 v8 之后的新增变更将被覆盖。'))return
+ if(!raw){toast('未检测到 v7 迁移前备份');return false}
+ if(!confirm('确认恢复至 v7 迁移前数据？当前 v8 之后的新增变更将被覆盖。'))return false
  try{
   const old=JSON.parse(raw)
   db=migrateWorkspace(old)
   save()
   nav('home',{},true)
   toast('已从 v7 备份恢复并重新校验工作区')
- }catch{toast('备份数据解析失败，未覆盖当前工作区')}
+  return true
+ }catch{toast('备份数据解析失败，未覆盖当前工作区');return false}
 }
 
 const primaryKey='mi.auto.fusion.202612.v7',copyKey=primaryKey+'.from-v2',workspaceChoice=primaryKey+'.selected'
@@ -2550,7 +2551,7 @@ const names={
  manage:'知识库管理',review:'审核发布',vehAdmin:'车型与竞品',cmpEdit:'编辑竞品对标',cmpAiImport:'AI 导入竞品',vehTplMgr:'分类模板管理',catalogCfg:'目录与标签',ticket:'反馈与工单',stats:'学情与效果',plan:'方案说明',
  detail:'知识详情',edit:'编辑知识',compare:'车型对比',check:'模拟交付实操',trouble:'服务排查',
  zone:'业务专区',recent:'最近浏览',inbox:'消息中心',guide:'演示指南',search:'搜索结果',
- kp:'知识点与备料',projects:'学习项目',projectForm:'新建学习项目',signoff:'必签管理',mySignoff:'我的必签',
+ kp:'知识点与备料',kpAiGen:'智能出题工作台',projects:'学习项目',projectForm:'新建学习项目',signoff:'必签管理',mySignoff:'我的必签',
  trainHome:'培训总览',topics:'课题池',publish:'上架发布',kbConfig:'检索与配置',trainConfig:'培训配置',config:'全局设置',tasks:'任务中心'
 }
 
@@ -2571,7 +2572,7 @@ const TOP_MODULES=[
 
 function moduleOfPage(p){
  if(p==='config')return 'gov'
- const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[p]||p
+ const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',kpAiGen:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[p]||p
  for(const m of TOP_MODULES){if(m.items.some(([k])=>k==mapped))return m.id}
  return 'workhub'
 }

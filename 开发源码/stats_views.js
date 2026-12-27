@@ -44,11 +44,15 @@ function statsRequiredSignoffs(idx){
 }
 function statsPersonAssessAvg(idx){
  if(typeof personRadarItems!=='function')return null
- const items=personRadarItems(idx)
+ const items=personRadarItems(idx).filter(x=>x&&(x.val!=null||x.innerVal!=null))
  if(!items.length)return null
  const wSum=items.reduce((s,x)=>s+(+x.weight||0),0)||1
- const val=items.reduce((s,x)=>s+(+x.weight||0)*(((+x.val||0)+(+x.innerVal||0))/2),0)/wSum
- return Math.round(val)
+ const val=items.reduce((s,x)=>{
+  const parts=[x.val,x.innerVal].filter(v=>v!=null).map(Number)
+  const avg=parts.length?parts.reduce((a,b)=>a+b,0)/parts.length:0
+  return s+(+x.weight||0)*avg
+ },0)/wSum
+ return Number.isFinite(val)?Math.round(val):null
 }
 function statsPersonDrillState(idx){
  const passScore=db.cfg?.passScore??80
@@ -59,7 +63,7 @@ function statsPersonDrillState(idx){
   const pass=recs.some(r=>(+(r.score??0))>=passScore&&!(r.redlineHits?.length))
   return {pass,score,source:'coaching'}
  }
- const radar=typeof personRadarItems==='function'?personRadarItems(idx):[]
+ const radar=(typeof personRadarItems==='function'?personRadarItems(idx):[]).filter(x=>x&&x.innerVal!=null)
  if(!radar.length)return {pass:false,score:null,source:'none'}
  const wSum=radar.reduce((s,x)=>s+(+x.weight||0),0)||1
  const score=Math.round(radar.reduce((s,x)=>s+(+x.weight||0)*(+x.innerVal||0),0)/wSum)
@@ -109,7 +113,7 @@ function statsPeopleRows(opt={}){
   const needTrain=openRem>0
   const behind=needTrain||lowRead||(rdy!=null&&rdy<passScore)||signDone<signReq
   return {idx,empId:typeof empIdFor==='function'?empIdFor(idx):'',name:p[0],pos:p[1],store,storeType:stMeta.storeType||'experience',channel:stMeta.channel||'direct',city,province,region,hire:p[4]||0,
-   rdy,signDone,signReq,signRate:signReq?Math.round(100*signDone/signReq):100,
+   rdy,signDone,signReq,signRate:signReq?Math.round(100*signDone/signReq):null,
    enrTotal,grad,gradRate:enrTotal?Math.round(100*grad/enrTotal):null,
    assessAvg,drillScore:drill.score,drillPass:!!drill.pass,drillSource:drill.source,
    readDocs,views,lastAt,openRem,openMis,needTrain,lowRead,behind}
@@ -139,7 +143,7 @@ function statsStoreRows(opt={}){
   s.headcount++
   s.signDone+=r.signDone;s.signReq+=r.signReq;s.grad+=r.grad;s.enrTotal+=r.enrTotal
   if(r.assessAvg!=null){s.assessSum+=r.assessAvg;s.assessN++}
-  s.drillTotal++;if(r.drillPass)s.drillPass++
+  if(r.drillSource!=='none'){s.drillTotal++;if(r.drillPass)s.drillPass++}
   s.readDocsSum+=r.readDocs;s.views+=r.views
   if(r.needTrain)s.needTrain++
   if(r.behind)s.behindCount++
@@ -147,7 +151,7 @@ function statsStoreRows(opt={}){
  return [...map.values()].map(s=>{
   const coach=statsStoreCoachState(s.store)
   return {...s,
-   signRate:s.signReq?Math.round(100*s.signDone/s.signReq):100,
+   signRate:s.signReq?Math.round(100*s.signDone/s.signReq):null,
    gradRate:s.enrTotal?Math.round(100*s.grad/s.enrTotal):null,
    assessAvg:s.assessN?Math.round(s.assessSum/s.assessN):null,
    drillRate:s.drillTotal?Math.round(100*s.drillPass/s.drillTotal):null,
@@ -169,7 +173,7 @@ function statsProvinceRows(opt={}){
   p.storeNames.push(s.store)
  })
  return [...map.values()].map(p=>({...p,
-  signRate:p.signReq?Math.round(100*p.signDone/p.signReq):100,
+  signRate:p.signReq?Math.round(100*p.signDone/p.signReq):null,
   gradRate:p.enrTotal?Math.round(100*p.grad/p.enrTotal):null,
   assessAvg:p.assessN?Math.round(p.assessSum/p.assessN):null,
   drillRate:p.drillTotal?Math.round(100*p.drillPass/p.drillTotal):null,
@@ -320,7 +324,7 @@ function statsViewModel(opt={}){
  if(fBehind||fQuick==='behind')storeRows=storeRows.filter(s=>s.behind||s.needTrain>0)
  if(fQuick==='zero')storeRows=storeRows.filter(s=>s.views===0)
  storeRows=statsSortRows(storeRows,'store','headcount',-1)
- if(fQuick==='top20')storeRows=[...storeRows].sort((a,b)=>(a.signRate-b.signRate)||((a.assessAvg??999)-(b.assessAvg??999))).slice(0,20)
+ if(fQuick==='top20')storeRows=[...storeRows].sort((a,b)=>((a.signRate??999)-(b.signRate??999))||((a.assessAvg??999)-(b.assessAvg??999))).slice(0,20)
  const provinceRows=statsSortRows(fRegion==='全部大区'?allProvinces:allProvinces.filter(p=>p.region===fRegion),'province','headcount',-1)
  const regionPeople=fRegion==='全部大区'?allPeople:allPeople.filter(r=>r.region===fRegion)
  const pPos=view.statPos||'全部岗位'
@@ -377,7 +381,8 @@ function statsBreadcrumbHtml(sub,vm){
 
 /* ---------- 3. CSV 导出（UTF-8 BOM） ---------- */
 function csvCell(v){
- const s=v==null?'':String(v)
+ let s=v==null?'':String(v)
+ if(/^[=+\-@\t\r]/.test(s))s="'"+s
  return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s
 }
 function downloadTextFile(filename,text,mime='text/csv;charset=utf-8'){
@@ -907,8 +912,9 @@ function learnRecentReadsHtml(idx=db.person){
   ||(isRegional()&&p&&p[3]!=='全国'&&(typeof learnerInRegion==='function'?learnerInRegion(target):personInScope(target)))
   ||(!['hq','manager','regional'].includes(who)&&target===+db.person)
  if(!allowed)return ''
- const rows=personReadHistoryRows(target).slice(0,5)
  const totalRows=personReadHistoryRows(target)
+ const showAll=!!view.learnReadsAll
+ const rows=showAll?totalRows:totalRows.slice(0,5)
  const items=rows.map(r=>{
   const a=doc(r.docId)
   const usable=a&&canRead(a)&&valid(a)
@@ -916,7 +922,8 @@ function learnRecentReadsHtml(idx=db.person){
   const title=usable?`<button type="button" class="learn-recent-item" data-a="readDocSrc" data-v="${r.docId}|学习项目"><span class="learn-recent-title">${esc(a.title)}</span><span class="learn-recent-meta">${tag(r.source||'知识中心',docSourceColor(r.source||'知识中心'))}<small class="muted">${esc(r.lastAt||'')} · 累计 ${r.views} 次</small></span></button>`:`<div class="learn-recent-item is-disabled"><span class="learn-recent-title">${esc(a?.title||kbCodeOf(r.docId))}</span><small class="muted">该知识当前不可阅读</small></div>`
   return title
  }).join('')
- const body=rows.length?`<div class="learn-recent-list">${items}</div>`:'<p class="muted">暂无阅读记录，进入「知识中心」打开任意文章后会在这里留下你的最近阅读。</p>'
+ const toggleBtn=totalRows.length>5?`<div class="row" style="margin-top:8px;justify-content:center">${btn('toggleLearnReadsAll',showAll?'收起':`展开全部（共 ${totalRows.length} 条）`,showAll?'chevron-up':'chevron-down','outline slim')}</div>`:''
+ const body=rows.length?`<div class="learn-recent-list">${items}</div>${toggleBtn}`:'<p class="muted">暂无阅读记录，进入「知识中心」打开任意文章后会在这里留下你的最近阅读。</p>'
  const self=target===+db.person
  return section('我最近阅读的知识',body,`<small class="muted">${self?'仅展示本人阅读留痕':'仅展示该学员阅读留痕'} · 共 ${totalRows.length} 篇</small>`,'learn-recent-card')
 }

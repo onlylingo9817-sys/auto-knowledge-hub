@@ -97,7 +97,7 @@ function submitCoach(f){
  const baseScore=totalPts?Math.round(100*hitPts/totalPts):80
  const penalty=(r.redlineHits?.length||0)*15
  const score=Math.max(0,baseScore-penalty)
- db.coaching||=[];const entry={...r,score,id:db.coaching.length+1,date:today()};db.coaching.unshift(entry)
+ db.coaching||=[];const nextCoachId=Math.max(0,...db.coaching.map(x=>+x.id||0))+1;const entry={...r,score,id:nextCoachId,date:today()};db.coaching.unshift(entry)
  db.fieldScores||={};db.fieldScores[r.person]||={}
  const dims=typeof evalDimsOf==='function'?evalDimsOf():(db.evalDims||[])
  const targetDims=dims.filter(d=>(s.kps||[]).some(k=>(d.kps||[]).includes(k)))
@@ -133,7 +133,11 @@ function recordCoach(id,teacher){
  const r=coaching().find(x=>x.id==id),s=drillById(r?.drillId)||allDrills()[r?.i]
  if(!r||!s)return toast('演练记录不存在')
  if(teacher&&(!canCoachManage()||(typeof personInScope==='function'&&!personInScope(r.person))))return toast('仅可查看当前管理范围内学员的演练')
- if(!availableCase(s)||s.v!==r.v)return openModal('历史演练',tag('依据已变化，仅保留历史成绩')+'<p>'+esc(r.date)+' · v'+esc(r.v)+'</p>')
+ if(!availableCase(s)||s.v!==r.v){
+  const histRed=r.redlineHits?.length?`<div class="dangerbox" style="margin:8px 0"><b>⚠️ 历史合规红线命中</b><p>${r.redlineHits.map(h=>`第 ${h.turn} 轮命中「${esc(h.hit)}」（${esc(h.label)}）`).join('；')}</p></div>`:''
+  const histReply=r.reply?`<div class="speech" style="margin-top:8px"><b>店长点评</b><p>${esc(r.reply)}</p></div>`:''
+  return openModal('历史演练',tag('依据已变化，仅保留历史成绩','orange')+`<p style="margin-top:8px"><b>日期：</b>${esc(r.date)} · <b>原版本：</b>v${esc(r.v)}${r.score!=null?` · <b>历史得分：</b><span class="blueText">${esc(r.score)} 分</span>`:''}</p>${histRed}${histReply}`)
+ }
  const notes=s.turns.map(([q,points,example],i)=>{
   const text=r.answers[i]||''
   return `<div class="divider"></div><h4>第 ${i+1} 轮 · ${esc(q)}</h4><p class="pre spacing">${esc(text)}</p>${row(...points.map(([t,keys])=>{const ok=matchDrillKeys(text,keys);return tag((ok?'已提及 · ':'待补充 · ')+t,ok?'teal':'orange')}))}<div class="summary"><b>示范口语</b><p>${esc(example)}</p></div>`

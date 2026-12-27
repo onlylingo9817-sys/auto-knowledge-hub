@@ -689,7 +689,7 @@ function recordMistakesRemedialsAndClose(person,kp,items,attempt,src,reasonHead)
  }
  closeRemedials(attempt)
 }
-function submitDiag(f){
+function submitDiag(f,fd){
  const d=diagnostic
  if(!d||d.actor!==whoAmI()||(!d.isProxy&&d.person!==db.person)||!people[d.person])return toast('请重新开始测验')
  const person=d.person
@@ -698,12 +698,15 @@ function submitDiag(f){
  for(const {q,kp} of d.items){
   const live=db.diagQuestions.find(x=>x.id===q.id)
   if(!live||!questionFor(live,kp,person)||JSON.stringify(q)!==JSON.stringify(live))return toast('题目或依据已变更，请重新开始测验')
-  const answer=f['dq_'+q.id]
-  if(!q.opts.some((_,i)=>String(i)===answer))return toast('请完成全部题目后再提交')
-  const ok=+answer===q.ans
+  const isMulti=typeof qTypeOf==='function'&&qTypeOf(q)==='multi'
+  const rawAns=isMulti?(fd?fd.getAll('dq_'+q.id):(Array.isArray(f['dq_'+q.id])?f['dq_'+q.id]:(f['dq_'+q.id]!=null&&f['dq_'+q.id]!==''?[f['dq_'+q.id]]:[]))):f['dq_'+q.id]
+  const answered=typeof qIsAnswered==='function'?qIsAnswered(q,rawAns):q.opts.some((_,i)=>String(i)===String(rawAns))
+  if(!answered)return toast('请完成全部题目后再提交')
+  const ok=typeof isQAnswerCorrect==='function'?isQAnswerCorrect(q,rawAns):(+rawAns===q.ans)
+  const storedAns=isMulti?[...new Set((Array.isArray(rawAns)?rawAns:String(rawAns).split(',')).map(x=>+x).filter(Number.isInteger))].sort((a,b)=>a-b):+rawAns
   if(!results.has(kp))results.set(kp,[])
-  results.get(kp).push({id:q.id,questionVersion:q.version||1,kb:q.kb,v:q.v,answer:+answer,ok})
-  flatResults.push({q,kp,answer:+answer,ok})
+  results.get(kp).push({id:q.id,questionVersion:q.version||1,kb:q.kb,v:q.v,answer:storedAns,ok})
+  flatResults.push({q,kp,answer:storedAns,ok})
  }
  let right=0
  const remSrc=d.source==='signoff_quiz'?'随堂小测补训':d.source==='coach_proxy'?'入店辅导补训':'错题专项'
@@ -740,7 +743,8 @@ function submitDiag(f){
     </div>
     ${flatResults.map((r,i)=>{
      const refDoc=doc(r.q.kb)
-     return `<div class="subcard" style="margin-top:8px;border-color:${r.ok?'#b9ebdf':'#f5c2c2'};background:${r.ok?'#f4fdfb':'#fff8f8'}"><div class="between wrap" style="gap:6px"><b>${i+1}. ${esc(r.q.q)}</b>${tag(r.ok?'答对 ✓':'答错 ✕',r.ok?'teal':'red')}</div><p style="margin:6px 0 2px;font-size:12.5px">你的选择：${esc(r.q.opts[r.answer])} ${r.ok?'':`<br><b>正确做法：${esc(r.q.opts[r.q.ans])}</b>`}</p><p class="muted" style="margin:2px 0 0;font-size:12px">解析：${esc(r.q.why)}</p>${refDoc?.redline?`<div class="redline-box" style="margin:6px 0 0;padding:6px 10px;font-size:12px"><b>红线：</b>${esc(refDoc.redline)}</div>`:''}</div>`
+     const fmtAns=(q,a)=>Array.isArray(a)?a.map(x=>q.opts[x]).filter(Boolean).join('；'):(q.opts[a]||'')
+     return `<div class="subcard" style="margin-top:8px;border-color:${r.ok?'#b9ebdf':'#f5c2c2'};background:${r.ok?'#f4fdfb':'#fff8f8'}"><div class="between wrap" style="gap:6px"><b>${i+1}. ${typeof qTypeLabel==='function'?tag(qTypeLabel(r.q),qTypeTagColor(r.q))+' ':''}${esc(r.q.q)}</b>${tag(r.ok?'答对 ✓':'答错 ✕',r.ok?'teal':'red')}</div><p style="margin:6px 0 2px;font-size:12.5px">你的选择：${esc(fmtAns(r.q,r.answer))} ${r.ok?'':`<br><b>正确做法：${esc(fmtAns(r.q,r.q.ans))}</b>`}</p><p class="muted" style="margin:2px 0 0;font-size:12px">解析：${esc(r.q.why)}</p>${refDoc?.redline?`<div class="redline-box" style="margin:6px 0 0;padding:6px 10px;font-size:12px"><b>红线：</b>${esc(refDoc.redline)}</div>`:''}</div>`
     }).join('')}
     <div class="row wrap spacing" style="justify-content:flex-end;margin-bottom:0">${wrongCnt?go('learn','去错题本巩固','book-open','outline'):''}${btn('close','留在当前页','check','primary')}</div>
    `,true)

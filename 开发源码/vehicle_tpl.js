@@ -178,7 +178,7 @@ function vehTplConfigPanel(){
      <div class="row wrap" style="gap:6px">
       ${btn('vehTplEditModal','编辑模板','pencil-line','outline slim',t.id)}
       ${btn('vehTplCopy','复制','copy','outline slim',t.id)}
-      ${btn('vehTplPublish','发布新版本','upload','primary slim',t.id)}
+      ${btn('vehTplPublish','发布新版本','upload','outline slim',t.id)}
       ${used.length?btn('vehTplUpgradeTasks',`生成补齐任务 (${used.length})`,'clipboard-check','outline slim',t.id):''}
      </div>
     </div>
@@ -474,7 +474,7 @@ function knowTplConfigPanel(){
      <div class="row wrap" style="gap:6px">
       ${btn('knowTplEditModal','编辑模板','pencil-line','outline slim',t.id)}
       ${btn('knowTplCopy','复制','copy','outline slim',t.id)}
-      ${btn('knowTplPublish','发布新版本','upload','primary slim',t.id)}
+      ${btn('knowTplPublish','发布新版本','upload','outline slim',t.id)}
      </div>
     </div>
     ${t.desc?`<p class="muted" style="margin:6px 0 8px">${esc(t.desc)}</p>`:''}

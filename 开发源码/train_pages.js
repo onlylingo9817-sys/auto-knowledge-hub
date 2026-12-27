@@ -7,6 +7,7 @@ function selectCfgDir(id){
  view.dirTab='dirs';view.cfgDirId=id;render(true)
 }
 function saveDirRule(f){
+ if(!isHQ())return toast('仅总部运营可修改目录规则')
  const rules=ensureDirRules()
  const isChild=flatFolders().some(x=>x.id===f.dirId)
  const curRule=dirRuleOf(f.dirId)
@@ -1050,6 +1051,24 @@ function pushScopeReachPreview(formEl){
  })
  return {count:matched.length,stores:new Set(matched.map(x=>x.p[2]).filter(Boolean)).size}
 }
+function pushScopeReachCount(sc){
+ const staff=people.map((p,i)=>({p,i})).filter(({p})=>p[1]!=='总部运营'&&p[1]!=='区域培训老师')
+ const mode=sc?.mode||'all'
+ if(mode!=='custom')return {count:staff.length,stores:new Set(staff.map(x=>x.p[2]).filter(Boolean)).size}
+ const regs=sc.regions||[],provs=sc.provinces||[],ch=sc.channel||'全部',stType=sc.storeType||'全部',stores=sc.stores||[],ppl=sc.people||[]
+ const pasteTokens=String(sc.paste||'').split(/[\n,，;\s]+/).map(s=>s.trim()).filter(Boolean)
+ const matched=staff.filter(({p,i})=>{
+  const sm=typeof storeMetaOf==='function'?storeMetaOf(p[2]):{region:cityToRegion(p[3]),province:personProvince(i),channel:'direct',storeType:'experience',code:''}
+  const eid=typeof empIdFor==='function'?empIdFor(i):''
+  if(pasteTokens.some(tk=>tk===eid||tk===p[0]||tk===sm.code||tk===p[2]))return true
+  if(ppl.includes(i)||stores.includes(p[2]))return true
+  if(regs.length&&regs.includes(sm.region))return true
+  if(provs.length&&provs.includes(sm.province))return true
+  if((ch!=='全部'||stType!=='全部')&&(ch==='全部'||sm.channel===ch)&&(stType==='全部'||sm.storeType===stType))return true
+  return false
+ })
+ return {count:matched.length,stores:new Set(matched.map(x=>x.p[2]).filter(Boolean)).size}
+}
 function openPushScopeModal(kind,id){
  const item=kind==='c'?classOf(+id):drillById(id)
  if(!item||!canPublishAsset(item))return toast('无权调整该内容的推送范围')
@@ -1057,7 +1076,8 @@ function openPushScopeModal(kind,id){
  const stores=storeCatalog()
  const staff=people.map((p,i)=>({p,i})).filter(({p})=>p[1]!=='总部运营'&&p[1]!=='区域培训老师')
  const allProvs=[...new Set(staff.map(({i})=>personProvince(i)).filter(Boolean))]
- const initCnt=staff.length,initStores=new Set(staff.map(x=>x.p[2]).filter(Boolean)).size
+ const initReach=pushScopeReachCount(sc)
+ const initCnt=initReach.count,initStores=initReach.stores
  openModal('配置推送可见范围 · '+item.title,`<form data-f="savePushScope" class="ps-form"><input type="hidden" name="kind" value="${esc(kind)}"><input type="hidden" name="id" value="${esc(id)}"><div class="row spacing" style="margin-top:0"><label class="chkchip"><input type="radio" name="mode" data-k="psRule" value="all" ${sc.mode!=='custom'?'checked':''}>全员（按岗位默认）</label><label class="chkchip"><input type="radio" name="mode" data-k="psRule" value="custom" ${sc.mode==='custom'?'checked':''}>条件规则圈人 + 微调</label></div><div id="psReachBar" class="scope-reach" style="margin-bottom:10px">实时预计命中：<b>${initCnt}</b> 人 · <b>${initStores}</b> 家门店（直营/授权按下方规则生效）</div><div class="ps-custom-body">${field('1. 按大区 / 省分',`<div class="row wrap">${REGION_LIST.map(r=>`<label class="chkchip"><input type="checkbox" data-k="psRule" name="reg_${esc(r)}" ${(sc.regions||[]).includes(r)?'checked':''}>${esc(r)}</label>`).join('')}</div><div class="row wrap" style="margin-top:6px">${allProvs.map(pr=>`<label class="chkchip"><input type="checkbox" data-k="psRule" name="prov_${esc(pr)}" ${(sc.provinces||[]).includes(pr)?'checked':''}>${esc(pr)}</label>`).join('')}</div>`)}${field('2. 按渠道 / 门店类型',`<div class="twocol"><select name="psChannel" data-k="psRule"><option value="全部" ${(sc.channel||'全部')==='全部'?'selected':''}>全部渠道（直营 + 授权）</option><option value="direct" ${sc.channel==='direct'?'selected':''}>仅直营门店</option><option value="authorized" ${sc.channel==='authorized'?'selected':''}>仅授权经销</option></select><select name="psStoreType" data-k="psRule"><option value="全部" ${(sc.storeType||'全部')==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${sc.storeType===k?'selected':''}>${esc(v.label)}</option>`).join('')}</select></div>`)}${field('3. 批量粘贴工号 / 门店编码（支持逗号/换行分隔，自动并集命中）',`<textarea name="psPaste" data-k="psRule" rows="2" placeholder="例如：MI-10001, SH-JA-001, HZ-BJ-002">${esc(sc.paste||'')}</textarea>`)}${field('4. 搜索微调门店 / 人员（仅展示匹配项，告别全量平铺）',`<input type="search" data-k="psFilter" placeholder="输入店名、姓名、工号或城市过滤…" style="margin-bottom:6px"><div class="ps-mini-list"><div class="muted" style="font-size:11.5px;margin-bottom:4px">门店（${stores.length} 家）</div><div class="row wrap ps-pick-grid" data-ps-grid="store">${stores.map(s=>`<label class="chkchip" data-ps-lbl="${esc(norm(s.store+' '+s.city+' '+s.province+' '+s.region))}"><input type="checkbox" data-k="psRule" name="st_${esc(s.store)}" ${(sc.stores||[]).includes(s.store)?'checked':''}>${esc(s.store)}</label>`).join('')}</div><div class="muted" style="font-size:11.5px;margin:8px 0 4px">人员（${staff.length} 人）</div><div class="row wrap ps-pick-grid" data-ps-grid="person">${staff.map(({p,i})=>{const eid=typeof empIdFor==='function'?empIdFor(i):'';return `<label class="chkchip" data-ps-lbl="${esc(norm(p[0]+' '+eid+' '+p[1]+' '+p[2]))}"><input type="checkbox" data-k="psRule" name="per_${i}" ${(sc.people||[]).includes(i)?'checked':''}>${esc(p[0])}·${esc(p[1])}</label>`}).join('')}</div></div>`)}</div><button class="primary full spacing">保存推送可见范围</button></form>`,true)
 }
 function savePushScope(f,formEl){
@@ -1186,7 +1206,7 @@ function commitPaperQuestionsToBank(node,items,forceConfirm=false){
   const id='DQ-'+(++maxNum)
   const itemKps=Array.isArray(item.kps)&&item.kps.length?item.kps:(rule.kpStrategy==='primary_only'?[kp]:defaultKps)
   const reviewStatus=forceConfirm?'confirmed':(item.reviewStatus||(item.genSource==='auto'&&rule.requireConfirm!==false?'pending':'confirmed'))
-  const rec={id,kp:item.kp||itemKps[0]||kp,kps:itemKps,kb:item.kb,v:item.v,q:item.q,opts:item.opts,ans:item.ans,why:item.why,genSource:item.genSource||'manual',reviewStatus}
+  const rec={id,kp:item.kp||itemKps[0]||kp,kps:itemKps,kb:item.kb,v:item.v,q:item.q,opts:item.opts,ans:item.ans,qType:item.qType||(Array.isArray(item.ans)?'multi':'single'),why:item.why,excerpt:item.excerpt||'',genSource:item.genSource||'manual',reviewStatus}
   if(reviewStatus==='confirmed'){rec.confirmedAt=today();rec.confirmedBy=roles[whoAmI()][0]}
   db.diagQuestions.push(rec)
   newIds.push(id)
@@ -1718,16 +1738,17 @@ function projectFormPage(){
       <div>${field('关联依据知识 *',`<select data-pf-node="${mi}:${ni}:importKb">${kbOpts}</select>`)}</div>
       <div class="row" style="align-items:flex-end;justify-content:flex-end;padding-bottom:2px">${btn('pfPaperSampleImport','填入 2 道示例题','sparkles','outline slim',`${mi}:${ni}`)}</div>
      </div>
-     <textarea rows="4" data-pf-node="${mi}:${ni}:importText" placeholder="每行一题，竖线分隔：题干 | 选项A | 选项B | 选项C | 正确答案(A/B/C) | 解析说明">${esc(n.importText||'')}</textarea>
-     <div class="between wrap" style="margin-top:8px"><small class="muted">导入确认后将同步写入关联知识点的全局题库（可在后续项目复用）</small>${btn('pfPaperDoImport','解析导入并入卷','file-up','primary slim',`${mi}:${ni}`)}</div>`
+     <textarea rows="4" data-pf-node="${mi}:${ni}:importText" placeholder="支持三种格式自动解析：竖线（题干 | A | B | C | 答案 | 解析）、自由文本（1. 题干 / A. 选项 / 答案：AB / 解析：...）、Tab/CSV 表格粘贴">${esc(n.importText||'')}</textarea>
+     <div class="between wrap" style="margin-top:8px"><small class="muted">导入确认后按题库规则同步写入关联知识点的全局题库（默认待确认，自动去重）</small>${btn('pfPaperDoImport','智能解析导入并入卷','file-up','primary slim',`${mi}:${ni}`)}</div>`
     }else{
      const drafts=n.genDrafts||[]
+     const qRule=typeof questionGenRuleOf==='function'?questionGenRuleOf():{requireConfirm:true}
      modeBody=`<div class="between wrap" style="gap:8px;margin-bottom:8px">
       <small class="muted">来源知识：${kbDocs.length?kbDocs.map(d=>'KB-'+d.id).join('、'):'请先在上方「学习」或 KP 选择来源知识'}</small>
-      ${btn('pfPaperDoGen','根据学习内容生成题目草稿','sparkles','primary slim',`${mi}:${ni}`)}
+      <div class="row wrap" style="gap:6px">${isOwner()?btn('pfOpenAiWorkbench','打开智能出题工作台','sparkles','outline slim',`${mi}:${ni}`):''}${btn('pfPaperDoGen','快速生成草稿','sparkles','primary slim',`${mi}:${ni}`)}</div>
      </div>
-     ${drafts.length?`<div style="display:flex;flex-direction:column;gap:6px">${drafts.map((g,gi)=>`<div class="pf-q-chip"><div><b>待入卷 ${gi+1}. ${esc(g.q)}</b><div class="muted" style="font-size:11.5px;margin-top:2px">选项：${g.opts.map((o,oi)=>('ABC'[oi])+'.'+esc(o)).join('　')} · 答案 <b>${'ABC'[g.ans]}</b> · 依据 KB-${g.kb}</div></div></div>`).join('')}</div>
-     <div class="row" style="justify-content:flex-end;margin-top:8px">${btn('pfPaperCommitGen','确认全部入卷并存入 KP 题库','check','primary slim',`${mi}:${ni}`)}</div>`:'<p class="muted" style="font-size:12px">点击上方按钮，自动读取「学习」节点绑定的知识结论与合规红线生成考题草稿。</p>'}`
+     ${drafts.length?`<div style="display:flex;flex-direction:column;gap:6px">${drafts.map((g,gi)=>`<div class="pf-q-chip"><div><b>待入卷 ${gi+1}. ${typeof qTypeLabel==='function'?tag(qTypeLabel(g),qTypeTagColor(g))+' ':''}${esc(g.q)}</b><div class="muted" style="font-size:11.5px;margin-top:2px">选项：${g.opts.map((o,oi)=>('ABCD'[oi])+'.'+esc(o)).join('　')} · 答案 <b>${typeof qAnsLabel==='function'?qAnsLabel(g):'ABC'[g.ans]}</b> · 依据 KB-${g.kb}</div></div></div>`).join('')}</div>
+     <div class="row" style="justify-content:flex-end;margin-top:8px">${btn('pfPaperCommitGen',qRule.requireConfirm!==false?'提交入卷（进入待确认队列）':'确认全部入卷并存入 KP 题库','check','primary slim',`${mi}:${ni}`)}</div>`:'<p class="muted" style="font-size:12px">点击「打开智能出题工作台」可逐题编辑/换一题/查看原文溯源，或点「快速生成草稿」。</p>'}`
     }
     extra=`<div class="twocol spacing">${field('及格分数线',`<input type="number" data-pf-node="${mi}:${ni}:passScore" value="${n.passScore||80}">`)}${field('允许补考次数',`<input type="number" data-pf-node="${mi}:${ni}:retake" value="${n.retake||2}">`)}</div>
     <div class="pf-subpanel">
@@ -2065,14 +2086,14 @@ function configPage(){
   <div class="panel cfg-shortcut-card">
    <div class="between wrap" style="gap:8px">
     <div class="row" style="gap:8px">${ic('shield-check',18,'blueText')}<b>检索与配置</b>${tag('归属：知识管理','blue')}</div>
-    ${btn('go','前往配置 →','arrow-right','outline slim','kbConfig')}
+    ${btn('go','前往配置','arrow-right','outline slim','kbConfig')}
    </div>
    <p class="muted" style="margin:6px 0 0;font-size:12.5px">维护知识正文模板、单句搜问实测与 12 条语料评测集、车型中台映射与能源字典。</p>
   </div>
   <div class="panel cfg-shortcut-card">
    <div class="between wrap" style="gap:8px">
     <div class="row" style="gap:8px">${ic('award',18,'blueText')}<b>培训配置</b>${tag('归属：培训管理','teal')}</div>
-    ${btn('go','前往配置 →','arrow-right','outline slim','trainConfig')}
+    ${btn('go','前往配置','arrow-right','outline slim','trainConfig')}
    </div>
    <p class="muted" style="margin:6px 0 0;font-size:12.5px">维护考核阈值与指标库、能力评价维度、学习项目模板、智能出题规则与培训字典。</p>
   </div>
