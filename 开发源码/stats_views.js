@@ -141,7 +141,8 @@ function statsStoreRows(opt={}){
  personRows.forEach(r=>{
   const key=r.store||'未分配门店'
   let s=map.get(key)
-  if(!s){const sm=typeof storeMetaOf==='function'?storeMetaOf(key):{storeType:'experience',channel:'direct'};s={store:key,storeType:sm.storeType||r.storeType||'experience',channel:sm.channel||r.channel||'direct',city:r.city,province:r.province,region:r.region,headcount:0,signDone:0,signReq:0,grad:0,enrTotal:0,assessSum:0,assessN:0,drillPass:0,drillTotal:0,readDocsSum:0,views:0,needTrain:0,behindCount:0};map.set(key,s)}
+  if(!s){const sm=typeof storeMetaOf==='function'?storeMetaOf(key):{storeType:'experience',channel:'direct'};s={store:key,isVirtualCenter:!!r.isNoStore,storeType:sm.storeType||r.storeType||'experience',channel:sm.channel||r.channel||'direct',city:r.city,province:r.province,region:r.region,headcount:0,signDone:0,signReq:0,grad:0,enrTotal:0,assessSum:0,assessN:0,drillPass:0,drillTotal:0,readDocsSum:0,views:0,needTrain:0,behindCount:0};map.set(key,s)}
+  if(r.isNoStore)s.isVirtualCenter=true
   s.headcount++
   s.signDone+=r.signDone;s.signReq+=r.signReq;s.grad+=r.grad;s.enrTotal+=r.enrTotal
   if(r.assessAvg!=null){s.assessSum+=r.assessAvg;s.assessN++}
@@ -167,8 +168,11 @@ function statsProvinceRows(opt={}){
  const map=new Map()
  storeRows.forEach(s=>{
   let p=map.get(s.province)
-  if(!p){p={province:s.province,region:s.region,stores:0,headcount:0,signDone:0,signReq:0,grad:0,enrTotal:0,assessSum:0,assessN:0,drillPass:0,drillTotal:0,readDocsSum:0,views:0,needTrain:0,behindCount:0,storeNames:[]};map.set(s.province,p)}
-  p.stores++;p.headcount+=s.headcount;p.signDone+=s.signDone;p.signReq+=s.signReq;p.grad+=s.grad;p.enrTotal+=s.enrTotal
+  if(!p){p={province:s.province,region:s.region,stores:0,physicalStores:0,virtualStores:0,headcount:0,signDone:0,signReq:0,grad:0,enrTotal:0,assessSum:0,assessN:0,drillPass:0,drillTotal:0,readDocsSum:0,views:0,needTrain:0,behindCount:0,storeNames:[]};map.set(s.province,p)}
+  p.stores++
+  if(s.isVirtualCenter)p.virtualStores++
+  else p.physicalStores++
+  p.headcount+=s.headcount;p.signDone+=s.signDone;p.signReq+=s.signReq;p.grad+=s.grad;p.enrTotal+=s.enrTotal
   p.assessSum+=s.assessSum;p.assessN+=s.assessN
   p.drillPass+=s.drillPass;p.drillTotal+=s.drillTotal
   p.readDocsSum+=s.readDocsSum;p.views+=s.views;p.needTrain+=s.needTrain;p.behindCount+=s.behindCount
@@ -311,7 +315,7 @@ function statsViewModel(opt={}){
  const stores=[...new Set(regionStores.map(s=>s.store))]
  let province=view.statProvince||''
  if(province==='全部'||province==='全部省份'||!provinces.includes(province))province=''
- const storeOptions=stores.filter(st=>!province||regionStores.some(s=>s.store===st&&s.province===province))
+ const storeOptions=stores.filter(st=>!regionStores.some(s=>s.store===st&&s.isVirtualCenter)&&(!province||regionStores.some(s=>s.store===st&&s.province===province)))
  let store=view.statStore||''
  if(store==='全部'||store==='全部门店'||(store&&store!=='__NO_STORE__'&&!storeOptions.includes(store)))store=''
  const fStoreQ=norm(view.statStoreQ||'')

@@ -198,6 +198,9 @@ function learning(){
 
  const learnTab=['all','todo','projects','courses','profile'].includes(view.learnTab)?view.learnTab:'all'
  const showTab=k=>learnTab==='all'||learnTab===k
+ if(view.learnSub==='ability'){
+  return typeof statsPersonPageHtml==='function'?statsPersonPageHtml(whoAmI(),null,{selfMode:true,targetIdx:+db.person}):empty('能力明细模块加载中')
+ }
 
  // HQ/管理视角默认选中总部运营账号（无一线待办）时的轻引导
  const isHqAccount=(isHQ()||isRegional()||isManager())&&(current()[1]==='总部运营'||+db.person===10)
@@ -319,7 +322,12 @@ function learning(){
   ['profile','能力档案',rdy.val!=null?rdy.val+'分':'未测']
  ].map(([k,lbl,cnt])=>`<button type="button" role="tab" aria-selected="${learnTab===k?'true':'false'}" class="learn-seg-btn${learnTab===k?' is-active':''}" data-a="learnTab" data-v="${k}">${lbl}${cnt?`<span class="learn-seg-cnt">${esc(cnt)}</span>`:''}</button>`).join('')}</div>`
 
+ const selfComp=typeof personComplianceOf==='function'?personComplianceOf(db.person):null
+ const selfPScore=typeof personPracticeScoreOf==='function'?personPracticeScoreOf(db.person):null
+ const selfGrowth=typeof selfGrowthMetaOf==='function'?selfGrowthMetaOf(selfPScore,rdy.val):{label:'暂无实战结果',tone:'gray'}
+ const selfSummaryStrip=`<div class="learn-self-summary between wrap" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:6px;align-items:center">${selfComp&&typeof complianceBadgeHtml==='function'?complianceBadgeHtml(selfComp):''}${tag(selfGrowth.label,selfGrowth.tone)}<small class="muted">${selfPScore!=null?`我的实战分 ${selfPScore} 分 · `:''}仅看本人成长与匿名基准对比</small></div>${btn('openSelfAbility','查看我的完整能力明细','arrow-up-right','primary slim','')}</div>`
  const profileHtml=section('我的能力档案 · 5 维双圈雷达与错题本',
+  selfSummaryStrip+
   (radarAllUntested?`<div class="summary learn-untested-banner" style="margin-bottom:10px"><div class="between wrap" style="gap:8px"><span>尚未完成能力测评，以下各维度如实标注为「未测评」，不展示默认假分。</span>${btn('openDiag','立即新人首测 / 查漏补缺','gauge','primary slim')}</div></div>`:'')+
   `<div class="radar-grid">${renderDualRadarSvg(radar,{w:280,h:240,r:82,corpusLegend:true})}${dimScoreTableHtml(radar)}</div>`+
   (concave.length?`<div class="warn" style="margin-top:10px">凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论已过关但实战开口得分偏低，建议立即开展情景演练。${go('coach','去情景演练 →','','link blueText')}</div>`:'')+
@@ -328,12 +336,13 @@ function learning(){
    const cx=typeof learnCorpusKpCardExtra==='function'?learnCorpusKpCardExtra(db.person,x.kid):null
    const evKey=db.person+'|'+x.kid
    const barColor=x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'
+   const dispBadge=cx?.sig?.disputeStatus==='accepted'?tag('已采纳','teal'):cx?.sig?.disputeStatus==='rejected'?tag('已驳回','orange'):cx?.sig?.disputeStatus==='pending'?tag('复核中','purple'):''
    return `<div class="record corpus-kp-row" style="padding:10px 0;flex-direction:column;align-items:stretch;gap:6px">
     <div class="between wrap" style="gap:8px;align-items:flex-start">
      <div style="min-width:0;flex:1">
-      <div class="row wrap" style="gap:6px">${cx?quadBadgeHtml(cx.diag,true):(x.pass?tag('已过关','teal'):x.val>=65?tag('接近达标','orange'):tag('待提升','red'))}<b>${esc(x.kp.id+' · '+x.kp.name)}</b></div>
+      <div class="row wrap" style="gap:6px">${cx?quadBadgeHtml(cx.diag,true):(x.pass?tag('已过关','teal'):x.val>=65?tag('接近达标','orange'):tag('待提升','red'))}<b>${esc(x.kp.id+' · '+x.kp.name)}</b>${dispBadge}</div>
       <div class="progress" style="margin-top:6px"><i style="width:${x.val}%;background:${barColor}"></i></div>
-      <small class="muted">认知 ${x.val} 分 / 达标线 ${x.kp.passScore} 分${cx?.diag?.beh!=null?` · 实战 ${cx.diag.beh}%（${cx.diag.isDemoSlot?'演示槽位':'演练'}）`:''}</small>
+      <small class="muted">认知 ${x.val} 分 / 达标线 ${x.kp.passScore} 分${cx?.diag?.beh!=null?` · 实战 ${cx.diag.beh}%（${cx.diag.isDemoSlot?'示例':'演练'}）`:''}</small>
      </div>
      <div class="row wrap" style="gap:6px;flex:none">
       ${cx?`<button type="button" class="link" data-a="toggleCorpusEv" data-v="${esc(evKey)}">${cx.evOpen?'收起依据':'看依据'}</button>`:''}
@@ -629,10 +638,34 @@ function caseDueState(c){
  const d=Math.ceil((Date.parse(c.dueDate)-Date.parse(today()))/864e5)
  return d<0?'overdue':d<=7?'soon':'ok'
 }
+function storeComplianceSummary(storeName){
+ const s=(storeName||'').trim()
+ let red=0,yellow=0,hasVirtual=false
+ if(!s)return {red,yellow,hasVirtual}
+ people.forEach((p,idx)=>{
+  if(p[2]!==s||p[1]==='总部运营'||p[1]==='区域培训老师')return
+  if(typeof isNoStorePerson==='function'&&isNoStorePerson(idx))hasVirtual=true
+  if(typeof personComplianceOf==='function'){
+   const c=personComplianceOf(idx)
+   if(c?.level==='red')red++
+   else if(c?.level==='yellow')yellow++
+  }
+ })
+ return {red,yellow,hasVirtual}
+}
+function storeComplianceHintHtml(storeName){
+ const sum=storeComplianceSummary(storeName)
+ const parts=[]
+ if(sum.hasVirtual)parts.push(tag('线上直管中心（非实体店）','purple'))
+ if(sum.red||sum.yellow)parts.push(tag(`合规：红 ${sum.red} / 黄 ${sum.yellow}`,sum.red?'red':'orange'))
+ else parts.push('<small class="muted">合规正常</small>')
+ return `<div class="row wrap" style="gap:4px;margin-top:3px">${parts.join('')}</div>`
+}
 function storeStaffFor(storeName){
  const s=(storeName||'').trim()
  const all=people.filter(p=>p[1]!=='总部运营'&&p[1]!=='区域培训老师')
- const hit=s?all.filter(p=>p[2]===s):[]
+ const targetIsVirtual=typeof isNoStorePerson==='function'&&s&&people.some((p,i)=>p[2]===s&&isNoStorePerson(i))
+ const hit=s?all.filter(p=>p[2]===s&&(targetIsVirtual||!(typeof isNoStorePerson==='function'&&isNoStorePerson(p)))):[]
  return hit.length?hit:all
 }
 function storeStaffOptionsHtml(storeName){
@@ -727,13 +760,13 @@ function storeCoachPage(){
    const stColor=c.stage==='已结项'?'teal':c.stage==='30天陪跑'?'blue':c.stage==='现场辅导'?'orange':'gray'
    const ds=caseDueState(c),met=(m.current||0)>=(m.target||1)
    const dueBadge=ds==='overdue'?tag('已逾期','red'):ds==='soon'?tag('临期≤7天','orange'):''
-   return `<tr><td><b>${esc(c.store)}</b><div class="muted" style="font-size:12px">${esc(c.city||'')} · ${esc(c.id)}</div></td><td>${tag(c.stage,stColor)}</td><td><span style="font-size:13px">${esc(c.owner)}</span></td><td><div style="font-size:12.5px">${esc(c.startDate)} ~ ${esc(c.dueDate)}</div>${dueBadge?`<div style="margin-top:3px">${dueBadge}</div>`:''}</td><td><div style="font-size:12px" class="muted">${esc(m.name||'核心指标')}</div><div><b>${m.base}${m.unit} → <span style="color:${met?'#0cad8f':'#f35d13'}">${m.current}${m.unit}</span></b> <small class="muted">/ ${m.target}${m.unit}</small> ${met?tag('已达标','teal'):''}</div></td><td><b>${doneP}/${pdcas.length}</b></td><td><b>${rems.length?doneR+'/'+rems.length:'未派发'}</b></td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${btn('openCoachCase','进入档案','arrow-right','primary slim',c.id)}</div></td></tr>`
+   return `<tr><td><b>${esc(c.store)}</b><div class="muted" style="font-size:12px">${esc(c.city||'')} · ${esc(c.id)}</div>${storeComplianceHintHtml(c.store)}</td><td>${tag(c.stage,stColor)}</td><td><span style="font-size:13px">${esc(c.owner)}</span></td><td><div style="font-size:12.5px">${esc(c.startDate)} ~ ${esc(c.dueDate)}</div>${dueBadge?`<div style="margin-top:3px">${dueBadge}</div>`:''}</td><td><div style="font-size:12px" class="muted">${esc(m.name||'核心指标')}</div><div><b>${m.base}${m.unit} → <span style="color:${met?'#0cad8f':'#f35d13'}">${m.current}${m.unit}</span></b> <small class="muted">/ ${m.target}${m.unit}</small> ${met?tag('已达标','teal'):''}</div></td><td><b>${doneP}/${pdcas.length}</b></td><td><b>${rems.length?doneR+'/'+rems.length:'未派发'}</b></td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${btn('openCoachCase','进入档案','arrow-right','primary slim',c.id)}</div></td></tr>`
   }).join('')}</tbody></table></div>${pgCases.barHtml}`:`<div class="catalog">${pgCases.slice.map(c=>{
    const m=c.metric||{},pdcas=c.pdcas||[],doneP=pdcas.filter(x=>x.done).length,rems=caseDispatchedRems(c),doneR=rems.filter(r=>r.done).length
    const badN=coachChecksForStore(c.store).filter(ch=>checkItemState(c.checks?.[ch.k])==='bad').length
    const stColor=c.stage==='已结项'?'teal':c.stage==='30天陪跑'?'blue':c.stage==='现场辅导'?'orange':'gray'
    const ds=caseDueState(c)
-   return `<section class="panel"><div class="between wrap" style="gap:6px"><div class="row" style="gap:6px">${tag(c.stage,stColor)}${tag(c.city||'','gray')}${ds==='overdue'?tag('已逾期','red'):ds==='soon'?tag('临期','orange'):''}</div><small class="muted">${esc(c.startDate)} ~ ${esc(c.dueDate)}</small></div><h3 style="margin:8px 0 4px">${esc(c.store)}</h3><p class="muted" style="font-size:12.5px;margin-bottom:10px">负责：${esc(c.owner)} · 摸底异常 ${badN} 项</p><div class="subcard" style="padding:10px 12px;margin-bottom:10px"><div class="between"><small class="muted">${esc(m.name||'核心指标')}</small><b>${m.base}${m.unit} → <span style="color:${m.current>=m.target?'#0cad8f':'#f35d13'}">${m.current}${m.unit}</span></b></div><small class="muted">目标 ${m.target}${m.unit} · 本区均值 ${m.regionAvg}${m.unit}</small></div><div class="between muted" style="font-size:12.5px;margin-bottom:10px"><span>整改达成：<b>${doneP}/${pdcas.length}</b></span><span>补训完成：<b>${rems.length?doneR+'/'+rems.length:'未派发'}</b></span></div><div class="row" style="gap:6px">${btn('openCoachCase','进入辅导档案','arrow-right','primary slim',c.id)}${btn('coachSummaryModal','复盘摘要','file-text','outline slim',c.id)}</div></section>`
+   return `<section class="panel"><div class="between wrap" style="gap:6px"><div class="row" style="gap:6px">${tag(c.stage,stColor)}${tag(c.city||'','gray')}${ds==='overdue'?tag('已逾期','red'):ds==='soon'?tag('临期','orange'):''}</div><small class="muted">${esc(c.startDate)} ~ ${esc(c.dueDate)}</small></div><h3 style="margin:8px 0 4px">${esc(c.store)}</h3><p class="muted" style="font-size:12.5px;margin-bottom:6px">负责：${esc(c.owner)} · 摸底异常 ${badN} 项</p><div style="margin-bottom:10px">${storeComplianceHintHtml(c.store)}</div><div class="subcard" style="padding:10px 12px;margin-bottom:10px"><div class="between"><small class="muted">${esc(m.name||'核心指标')}</small><b>${m.base}${m.unit} → <span style="color:${m.current>=m.target?'#0cad8f':'#f35d13'}">${m.current}${m.unit}</span></b></div><small class="muted">目标 ${m.target}${m.unit} · 本区均值 ${m.regionAvg}${m.unit}</small></div><div class="between muted" style="font-size:12.5px;margin-bottom:10px"><span>整改达成：<b>${doneP}/${pdcas.length}</b></span><span>补训完成：<b>${rems.length?doneR+'/'+rems.length:'未派发'}</b></span></div><div class="row" style="gap:6px">${btn('openCoachCase','进入辅导档案','arrow-right','primary slim',c.id)}${btn('coachSummaryModal','复盘摘要','file-text','outline slim',c.id)}</div></section>`
   }).join('')}</div>${pgCases.barHtml}`):empty('当前筛选条件下暂无门店辅导档案',canCoachManage()?btn('newCoachCaseModal','新建门店辅导','plus','primary'):'')
 
   tabBody=section('30 天入店辅导台账',

@@ -1392,6 +1392,9 @@ function handle(act,v){
   if(!people[targetIdx])return toast('人员不存在')
   if(typeof canViewPersonProfile==='function'&&!canViewPersonProfile(targetIdx))return toast('当前角色无权查看该人员能力档案')
   closeModal()
+  if(['sales','testdrive','dcc','delivery','service','parts'].includes(whoAmI())&&targetIdx===+db.person){
+   return nav('learn',{learnSub:'ability',statPersonIdx:targetIdx})
+  }
   if(view.p==='stats'&&view.statSub&&view.statSub!=='person')view.statReturnSub=view.statSub
   else if(!view.statReturnSub)view.statReturnSub='people'
   if(+view.statPersonIdx!==targetIdx)view.personPkIdx=''
@@ -1400,7 +1403,14 @@ function handle(act,v){
   view.statSub='person'
   break
  }
+ case 'openSelfAbility':{
+  return nav('learn',{learnSub:'ability',statPersonIdx:+db.person})
+ }
+ case 'backFromSelfAbility':{
+  return nav('learn',{learnTab:'profile'})
+ }
  case 'backFromPersonPage':{
+  if(view.p==='learn'&&view.learnSub==='ability')return nav('learn',{learnTab:'profile'})
   view.statSub=view.statReturnSub||'people'
   break
  }

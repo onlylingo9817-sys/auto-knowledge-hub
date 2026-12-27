@@ -1086,29 +1086,63 @@ function personTalentScatterSvg(activeIdx,poolIndices){
  return `<div class="person-scatter-wrap"><svg viewBox="0 0 ${W} ${H}" class="person-scatter-svg">${quadBg}${quadLabels}${grid}${dots}</svg>${missingNote}</div>`
 }
 
-function statsPersonPageHtml(actor,vm){
- const rawIdx=view.statPersonIdx!=null&&view.statPersonIdx!==''?+view.statPersonIdx:0
+function selfGrowthMetaOf(pScore,mScore){
+ if(pScore==null&&mScore==null)return {label:'暂无实战结果',tone:'gray'}
+ if(pScore!=null&&pScore>=80&&(mScore==null||mScore>=75))return {label:'优势稳固',tone:'teal'}
+ if((pScore!=null&&pScore>=70)||(mScore!=null&&mScore>=70))return {label:'接近达标',tone:'blue'}
+ return {label:'重点提升',tone:'orange'}
+}
+
+function selfComplianceGuideOf(comp){
+ if(!comp)return '当前样本暂不足，继续保持规范沟通即可。'
+ if(comp.level==='red')return '建议先回看红线要点卡片，再完成一次情景演练，一起把表达打磨稳妥。'
+ if(comp.level==='yellow')return '下次接待前可以快速过一遍关键口径，留意完整说明核心信息。'
+ if(comp.level==='green')return '近期合规表现稳健，继续保持清晰准确的沟通习惯。'
+ if(comp.level==='reviewing')return '你的复核申请正在处理中，复核前不计入提醒。'
+ if(comp.level==='insufficient')return '当前有效样本暂不足，暂不做预警提醒。'
+ return '暂无实战结果，完成演练或语料同步后会自动更新。'
+}
+
+function selfPracticeBtnForDim(idx,dimKey){
+ const dims=typeof evalDimsOf==='function'?evalDimsOf():(db.evalDims||[])
+ const d=dims.find(x=>x.dk===dimKey)
+ const kpIds=Array.isArray(d?.kps)?d.kps:[]
+ const mis=(db.mistakes?.[idx]||[]).find(m=>!m.fixed&&kpIds.includes(m.kp))
+ if(mis)return btn('openMistakes','去练这一项','circle-play','outline slim',mis.qid+'|'+mis.kp)
+ const hasDrill=(db.drills||[]).some(dr=>dr.kp&&kpIds.includes(dr.kp))
+ if(hasDrill)return go('coach','去练这一项','messages-square','outline slim')
+ if(kpIds.length)return btn('openKp','去练这一项','arrow-up-right','outline slim',kpIds[0])
+ return go('coach','去练这一项','messages-square','outline slim')
+}
+
+function statsPersonPageHtml(actor,vm,opts={}){
+ const rawIdx=opts.targetIdx!=null?+opts.targetIdx:(view.statPersonIdx!=null&&view.statPersonIdx!==''?+view.statPersonIdx:0)
  const idx=people[rawIdx]?rawIdx:0
+ const isFrontlineRole=['sales','testdrive','dcc','delivery','service','parts'].includes(actor)
+ const selfMode=!!opts.selfMode||(isFrontlineRole&&+idx===+db.person)
  if(!canViewPersonProfile(idx)){
-  return `<div class="panel" style="padding:20px">${btn('backFromPersonPage','← 返回学情明细','arrow-left','outline slim','')}<div class="warn" style="margin-top:12px">当前角色无权查看该人员能力档案。</div></div>`
+  return `<div class="panel" style="padding:20px">${btn(selfMode?'backFromSelfAbility':'backFromPersonPage',selfMode?'返回我的学习':'返回学情明细','arrow-left','outline slim','')}<div class="warn" style="margin-top:12px">当前角色无权查看该人员能力档案。</div></div>`
  }
  const p=people[idx]
  const noStore=isNoStorePerson(idx)
  const storeDisp=personStoreDisplay(idx)
  const tenure=personTenureInfo(idx)
  const talent=personTalentTypeOf(idx)
+ const growthMeta=selfGrowthMetaOf(personPracticeScoreOf(idx),calcReadiness(idx).val)
  const comp=personComplianceOf(idx)
  const pScore=personPracticeScoreOf(idx)
  const rdy=calcReadiness(idx)
  const mScore=rdy.val
  const rich=db.corpusRichProfiles?.[idx]||null
- // 左侧快切栏 + 双榜排序
- const scopeIndices=personSidebarScopeIndices(idx)
+ // 左侧快切栏 + 双榜排序（仅管理端显示）
+ const scopeIndices=selfMode?[]:personSidebarScopeIndices(idx)
  const listSort=view.personListSort==='mastery'?'mastery':'practice'
  const mRankMap=new Map(),pRankMap=new Map()
- scopeIndices.map(i=>({i,v:calcReadiness(i).val})).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v).forEach((x,k)=>mRankMap.set(x.i,k+1))
- scopeIndices.map(i=>({i,v:personPracticeScoreOf(i)})).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v).forEach((x,k)=>pRankMap.set(x.i,k+1))
- const sortedList=[...scopeIndices].sort((a,b)=>{
+ if(!selfMode){
+  scopeIndices.map(i=>({i,v:calcReadiness(i).val})).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v).forEach((x,k)=>mRankMap.set(x.i,k+1))
+  scopeIndices.map(i=>({i,v:personPracticeScoreOf(i)})).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v).forEach((x,k)=>pRankMap.set(x.i,k+1))
+ }
+ const sortedList=selfMode?[]:[...scopeIndices].sort((a,b)=>{
   const va=listSort==='practice'?personPracticeScoreOf(a):calcReadiness(a).val
   const vb=listSort==='practice'?personPracticeScoreOf(b):calcReadiness(b).val
   if(va==null&&vb==null)return 0
@@ -1116,9 +1150,9 @@ function statsPersonPageHtml(actor,vm){
   if(vb==null)return -1
   return (vb-va)||String(people[a]?.[0]||'').localeCompare(String(people[b]?.[0]||''),'zh-Hans-CN')
  })
- // PK 对象校验
- const pkCands=personPkCandidates(idx)
- let pkIdx=view.personPkIdx!=null&&view.personPkIdx!==''?+view.personPkIdx:null
+ // PK 对象校验（selfMode 禁用）
+ const pkCands=selfMode?[]:personPkCandidates(idx)
+ let pkIdx=(!selfMode&&view.personPkIdx!=null&&view.personPkIdx!=='')?+view.personPkIdx:null
  if(pkIdx!=null&&(+pkIdx===+idx||!pkCands.includes(pkIdx)))pkIdx=null
  const pkPerson=pkIdx!=null?people[pkIdx]:null
  // 雷达图与基准
@@ -1126,8 +1160,8 @@ function statsPersonPageHtml(actor,vm){
  const baseInfo=personBaselineInfo(idx,pBaseMode)
  const rawRadar=personRadarItems(idx)
  const radar=rawRadar.map(it=>({...it,target:baseInfo.map[it.dk]??it.target}))
- // 方舟等无数据员工确保雷达不渲染假分
- const effectiveRadar=(idx===9&&pScore==null&&mScore==null)?radar.map(it=>({...it,val:null,innerVal:null,gap:false,untested:true})):radar
+ // 通用零样本防假分保护（任意无数据员工雷达均不灌假分）
+ const effectiveRadar=(pScore==null&&mScore==null)?radar.map(it=>({...it,val:null,innerVal:null,gap:false,untested:true})):radar
  const pkRadar=pkIdx!=null?personRadarItems(pkIdx):null
  const concave=effectiveRadar.filter(x=>x.gap)
  const scoredDims=effectiveRadar.filter(x=>x.innerVal!=null).sort((a,b)=>b.innerVal-a.innerVal)
@@ -1142,15 +1176,19 @@ function statsPersonPageHtml(actor,vm){
  const mis=(db.mistakes?.[idx]||[]).filter(m=>!m.fixed)
  const ens=(db.enrollments||[]).filter(e=>e.person==idx&&e.status!=='已取消')
  const rems=(db.remedials||[]).filter(r=>r.person==idx)
- const manualWeak=(db.personWeakNotes?.[idx]||[])
- const storeLogs=(db.storeCoaching||[]).filter(s=>s.target&&s.target.includes(p[0]))
+ const manualWeak=selfMode?[]:(db.personWeakNotes?.[idx]||[])
+ const storeLogs=selfMode?[]:(db.storeCoaching||[]).filter(s=>s.target&&s.target.includes(p[0]))
  const personRow=(vm?.allPeople||[]).find(r=>+r.idx===+idx)
+ const signReqCount=personRow?.signReq!=null?personRow.signReq:(typeof statsRequiredSignoffs==='function'?statsRequiredSignoffs(idx).length:0)
+ const signDoneCount=personRow?.signDone!=null?personRow.signDone:(typeof statsRequiredSignoffs==='function'?statsRequiredSignoffs(idx).filter(s=>(db.signLogs||[]).some(l=>l.signId===s.id&&+l.person===idx)).length:0)
  // 强项 / 短板一句话汇总
  const summaryLine=pScore==null
-  ?'暂无实战结果与行为抽检样本，待后续测评或语料同步后生成强弱项摘要。'
-  :`强项：${strongestDim?`${strongestDim.label}（${strongestDim.innerVal}）`:'待评估'} · 短板：${weakestDim?`${weakestDim.label}（${weakestDim.innerVal}）`:'无明显短板'}`
+  ?(selfMode?'我目前暂无实战结果与对话抽检样本，完成演练或同步后会在这里生成专属成长小结。':'暂无实战结果与行为抽检样本，待后续测评或语料同步后生成强弱项摘要。')
+  :(selfMode
+    ?`我的优势项：${strongestDim?`${strongestDim.label}（${strongestDim.innerVal}）`:'持续积累中'} · 建议优先巩固：${weakestDim?`${weakestDim.label}（${weakestDim.innerVal}）`:'保持现有节奏即可'}`
+    :`强项：${strongestDim?`${strongestDim.label}（${strongestDim.innerVal}）`:'待评估'} · 短板：${weakestDim?`${weakestDim.label}（${weakestDim.innerVal}）`:'无明显短板'}`)
 
- // 左侧人员快切栏 HTML
+ // 左侧人员快切栏 HTML（仅管理端）
  const sidebarCards=sortedList.map(i=>{
   const pp=people[i]
   const tt=personTalentTypeOf(i)
@@ -1166,53 +1204,51 @@ function statsPersonPageHtml(actor,vm){
   </button>`
  }).join('')
 
- const sidebarHtml=`<div class="pp-sidebar panel" role="complementary" aria-label="人员快切">
+ const sidebarHtml=selfMode?'':`<div class="pp-sidebar panel" role="complementary" aria-label="人员快切">
   <div class="between" style="margin-bottom:8px"><b style="font-size:13.5px">人员快切（${sortedList.length}）</b></div>
   <div class="pp-sort-tabs">${btn('personListSort','按实战能力排','','chip slim '+(listSort==='practice'?'selected':''),'practice')}${btn('personListSort','按掌握度排','','chip slim '+(listSort==='mastery'?'selected':''),'mastery')}</div>
   <div class="pp-side-list">${sidebarCards}</div>
  </div>`
 
- // 区块 1：档案头 + PK 下拉 + 操作按钮
- const pkSelect=`<label class="pp-pk-label"><span class="muted">找同事 PK</span><select data-k="personPkIdx" aria-label="选择同事对比"><option value="">不对比</option>${pkCands.map(ci=>`<option value="${ci}" ${pkIdx===ci?'selected':''}>${esc(people[ci][0])} · ${esc(people[ci][1])}</option>`).join('')}</select></label>`
+ // 区块 1：档案头（selfMode 不含 PK 下拉与管理操作按钮）
+ const pkSelect=selfMode?'':`<label class="pp-pk-label"><span class="muted">找同事 PK</span><select data-k="personPkIdx" aria-label="选择同事对比"><option value="">不对比</option>${pkCands.map(ci=>`<option value="${ci}" ${pkIdx===ci?'selected':''}>${esc(people[ci][0])} · ${esc(people[ci][1])}</option>`).join('')}</select></label>`
+ const heroActions=selfMode
+  ?`<div class="pp-hero-actions"><span class="muted" style="font-size:12px">仅展示本人成长数据与匿名基准对比，不含同事排名或内部评价</span><div class="row wrap" style="gap:8px">${btn('openDiag','查漏补缺测','gauge','outline slim','')}${go('coach','去情景演练','messages-square','primary slim')}</div></div>`
+  :`<div class="pp-hero-actions">${pkSelect}<div class="row wrap" style="gap:8px;align-items:center">${canCoachManage()?btn('coachForPerson','入店辅导','notebook-pen','outline slim',idx):''}${canCoachManage()?btn('newRemForPerson','指派补训','plus','primary slim',idx):''}${canCoachManage()?btn('asPerson','切换学员视角','arrow-right','outline slim',idx):''}</div></div>`
  const headerHtml=`<section class="panel pp-hero">
   <div class="pp-hero-stack">
    <div class="pp-hero-top">
     <div class="row wrap" style="gap:8px;align-items:center">
      <h2 style="margin:0;font-size:21px">${esc(p[0])}</h2>
      ${tag(p[1],'blue')}
-     ${tag(talent.label,talent.tone)}
+     ${selfMode?tag(growthMeta.label,growthMeta.tone):tag(talent.label,talent.tone)}
      ${complianceBadgeHtml(comp)}
      ${tag(tenure.tier,tenure.tone)}
     </div>
-    <div class="muted" style="font-size:12.5px;margin-top:6px">${esc(storeDisp)} · ${esc(p[3]||'全国')}${tenure.joinedDate?` · 入职 ${esc(tenure.joinedDate)}（${tenure.days} 天）`:tenure.days!=null?` · 入职 ${tenure.days} 天`:''}</div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">${esc(storeDisp)}${noStore?' · 线上直管':' · '+esc(p[3]||'全国')}${tenure.joinedDate?` · 入职 ${esc(tenure.joinedDate)}（${tenure.days} 天）`:tenure.days!=null?` · 入职 ${tenure.days} 天`:''}</div>
     <div class="pp-summary-line">${esc(summaryLine)}</div>
    </div>
-   <div class="pp-hero-actions">
-    ${pkSelect}
-    <div class="row wrap" style="gap:8px;align-items:center">
-     ${canCoachManage()?btn('coachForPerson','入店辅导','notebook-pen','outline slim',idx):''}
-     ${canCoachManage()?btn('newRemForPerson','指派补训','plus','primary slim',idx):''}
-     ${canCoachManage()?btn('asPerson','切换学员视角','arrow-right','outline slim',idx):''}
-    </div>
-   </div>
+   ${heroActions}
   </div>
  </section>`
 
  // 区块 2：3 张核心 KPI 总览卡
+ const bizRef=rich?.bizRef||null
  const kpi1=`<section class="panel pp-kpi">
-  <div class="muted">实战能力总分</div>
+  <div class="muted">${selfMode?'我的实战表现':'实战能力总分'}</div>
   <h1 style="color:${pScore==null?'#667085':pScore>=75?'#0a9382':'#f35d13'}">${pScore!=null?pScore+' <small style="font-size:13px;font-weight:500">分</small>':'—'}</h1>
-  <small>${pScore!=null?`范围排名 实#${pRankMap.get(idx)||'—'} · 强项 ${esc(strongestDim?.label||'—')} / 短板 ${esc(weakestDim?.label||'—')}`:'暂无实战结果'}</small>
+  <small>${pScore!=null?(selfMode?`强项 ${esc(strongestDim?.label||'—')} · 待巩固 ${esc(weakestDim?.label||'—')}`:`范围排名 实#${pRankMap.get(idx)||'—'} · 强项 ${esc(strongestDim?.label||'—')} / 短板 ${esc(weakestDim?.label||'—')}`):'暂无实战结果'}</small>
  </section>`
  const kpi2=`<section class="panel pp-kpi">
-  <div class="muted">掌握度与学习进度</div>
+  <div class="muted">${selfMode?'我的掌握度与学习进度':'掌握度与学习进度'}</div>
   <h1 style="color:${mScore==null?'#667085':mScore>=75?'#2b6fe0':'#d97706'}">${mScore!=null?mScore+' <small style="font-size:13px;font-weight:500">分</small>':'—'}</h1>
-  <small>${mScore!=null?`范围排名 掌#${mRankMap.get(idx)||'—'} · `:''}必签 ${personRow?.signReq?`${personRow.signDone}/${personRow.signReq}`:'—'} · 项目 ${ens.length} · 错题 ${mis.length}</small>
+  <small>${!selfMode&&mScore!=null?`范围排名 掌#${mRankMap.get(idx)||'—'} · `:''}必签 ${signReqCount?`${signDoneCount}/${signReqCount}`:'—'} · 参训 ${ens.length} · 错题 ${mis.length}</small>
  </section>`
- const bizRef=rich?.bizRef||null
- const kpi3=bizRef&&bizRef.length
-  ?`<section class="panel pp-kpi"><div class="between"><span class="muted">业务结果参考</span><span class="corpus-slot-chip">外部业务参考（示例）</span></div><div class="pp-biz-grid">${bizRef.map(b=>`<div class="pp-biz-item"><span class="muted">${esc(b.label)}</span><b>${esc(b.val)}</b><small class="muted">${esc(b.sub||'')}</small></div>`).join('')}</div></section>`
-  :`<section class="panel pp-kpi"><div class="between"><span class="muted">业务结果参考</span><span class="corpus-slot-chip">外部业务参考（示例）</span></div><h1 style="color:#667085;font-size:20px;margin:10px 0 6px">暂无外部业务结果</h1><small>当前员工尚未同步外部业务业绩参考数据</small></section>`
+ const kpi3=selfMode
+  ?`<section class="panel pp-kpi"><div class="between wrap" style="gap:4px"><span class="muted">我的独立合规状态</span><span class="corpus-slot-chip">独立于能力分</span></div><div style="margin:10px 0 6px">${complianceBadgeHtml(comp)}</div><small style="display:block;line-height:1.45">${esc(selfComplianceGuideOf(comp))}</small>${noStore&&bizRef&&bizRef.length?`<div class="pp-biz-grid" style="margin-top:8px">${bizRef.slice(0,2).map(b=>`<div class="pp-biz-item"><span class="muted">${esc(b.label)}</span><b>${esc(b.val)}</b><small class="muted">${esc(b.sub||'个人参考')}</small></div>`).join('')}</div>`:''}</section>`
+  :(bizRef&&bizRef.length
+   ?`<section class="panel pp-kpi"><div class="between"><span class="muted">业务结果参考</span><span class="corpus-slot-chip">外部业务参考（示例）</span></div><div class="pp-biz-grid">${bizRef.map(b=>`<div class="pp-biz-item"><span class="muted">${esc(b.label)}</span><b>${esc(b.val)}</b><small class="muted">${esc(b.sub||'')}</small></div>`).join('')}</div></section>`
+   :`<section class="panel pp-kpi"><div class="between"><span class="muted">业务结果参考</span><span class="corpus-slot-chip">外部业务参考（示例）</span></div><h1 style="color:#667085;font-size:20px;margin:10px 0 6px">暂无外部业务结果</h1><small>当前员工尚未同步外部业务业绩参考数据</small></section>`)
  const kpisHtml=`<div class="pp-kpi-grid">${kpi1}${kpi2}${kpi3}</div>`
 
  // 区块 3：5 维双圈雷达 + 较基准彩色差值表
@@ -1220,14 +1256,14 @@ function statsPersonPageHtml(actor,vm){
  const radarBaseToggle=`<div class="row wrap" style="gap:6px">${btn('personRadarBase','全城标尺','','chip '+(pBaseMode==='national'?'selected':''),idx+'|national')}${btn('personRadarBase',storeBaseBtnLabel,'','chip '+(pBaseMode==='store'?'selected':''),idx+'|store')}</div>`
  const radarHtml=`<section class="panel">
   <div class="between wrap" style="gap:8px;margin-bottom:8px">
-   <div><h3 style="margin:0;font-size:15px">5 维双圈能力雷达与基准对比</h3><div class="muted" style="font-size:11.5px;margin-top:3px">${baseInfo.note?esc(baseInfo.note):''}${baseInfo.note&&winTxt?' · ':''}${winTxt?esc(winTxt):''}${!baseInfo.note&&!winTxt?'主轨能力分与副轨合规灯号解耦':''}</div></div>
+   <div><h3 style="margin:0;font-size:15px">${selfMode?'我的 5 维双圈雷达与匿名基准对比':'5 维双圈能力雷达与基准对比'}</h3><div class="muted" style="font-size:11.5px;margin-top:3px">${baseInfo.note?esc(baseInfo.note):''}${baseInfo.note&&winTxt?' · ':''}${winTxt?esc(winTxt):''}${!baseInfo.note&&!winTxt?'主轨能力分与副轨合规灯号解耦':''}</div></div>
    ${radarBaseToggle}
   </div>
   <div class="pp-radar-grid">
-   ${renderDualRadarWithPkSvg(effectiveRadar,{w:320,h:270,r:90,baseLabel:baseInfo.label,pkItems:pkRadar,pkName:pkPerson?pkPerson[0]:''})}
-   ${personDimDeltaTableHtml(effectiveRadar,baseInfo.shortLabel,pkRadar,pkPerson?pkPerson[0]:'')}
+   ${renderDualRadarWithPkSvg(effectiveRadar,{w:320,h:270,r:90,baseLabel:baseInfo.label,pkItems:selfMode?null:pkRadar,pkName:(!selfMode&&pkPerson)?pkPerson[0]:''})}
+   ${personDimDeltaTableHtml(effectiveRadar,baseInfo.shortLabel,selfMode?null:pkRadar,(!selfMode&&pkPerson)?pkPerson[0]:'')}
   </div>
-  ${concave.length?`<div class="warn" style="margin-top:10px">凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论学考已达标但现场实战偏低（差 ≥15 分），建议安排情景演练或入店带教。</div>`:''}
+  ${concave.length?`<div class="warn" style="margin-top:10px">${selfMode?`提醒：你在 <b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论掌握不错，但实战表现还有提升空间（差 ≥15 分），可以试着做一次情景演练巩固。`:`凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论学考已达标但现场实战偏低（差 ≥15 分），建议安排情景演练或入店带教。`}</div>`:''}
  </section>`
 
  // 区块 4：五大维度得分明细 → 2 列子项进度条卡片
@@ -1241,22 +1277,24 @@ function statsPersonPageHtml(actor,vm){
   const subs=rich?.dims?.[d.dk]||[]
   const dimScore=d.innerVal!=null?d.innerVal:d.val
   const delta=(dimScore!=null&&d.target!=null)?+(dimScore-d.target).toFixed(1):null
-  const badge=dimScore==null?tag('暂未测评','gray'):dimScore>=82?tag('优势强项','teal'):dimScore>=d.target?tag('达到基准','blue'):tag('偏弱待带教','orange')
+  const badge=dimScore==null?tag('暂未测评','gray'):dimScore>=82?tag(selfMode?'优势稳固':'优势强项','teal'):dimScore>=d.target?tag(selfMode?'接近达标':'达到基准','blue'):tag(selfMode?'重点提升':'偏弱待带教','orange')
   const subHtml=subs.length
    ?`<div class="pp-subdim-grid">${subs.map(su=>{
     const sc=Number(su.score)
     const pct=Number.isFinite(sc)?Math.max(0,Math.min(100,sc*10)):0
     const isLow=Number.isFinite(sc)&&sc<6.5
     const barColor=isLow?'#d94342':sc>=8?'#0cad8f':'#2b6fe0'
+    const practiceBtn=(selfMode&&isLow)?`<div style="margin-top:6px;display:flex;justify-content:flex-end">${selfPracticeBtnForDim(idx,d.dk)}</div>`:''
     return `<div class="pp-subdim-card${isLow?' is-low':''}">
      <div class="between" style="gap:6px"><b>${esc(su.name)}</b><span class="muted" style="font-size:11px;white-space:nowrap">${esc(su.weight||'')}</span></div>
      <div class="row" style="gap:8px;align-items:center;margin:6px 0"><div class="progress" style="flex:1;margin:0"><i style="width:${pct}%;background:${barColor}"></i></div><b style="color:${barColor};font-size:13px;min-width:42px;text-align:right">${Number.isFinite(sc)?sc.toFixed(1):'—'}/10</b></div>
      <div class="pp-four-lines">
       <div>① ${esc(su.ratio||'—')}</div>
       <div>② ${esc(su.deltaText||'—')}</div>
-      <div>③ ${esc(su.advice||'—')}</div>
+      <div>③ ${esc(selfMode?String(su.advice||'—').replace(/^建议带教/,'建议我可以'):(su.advice||'—'))}</div>
       <div class="muted">④ ${esc(su.note||'—')}</div>
      </div>
+     ${practiceBtn}
     </div>`
    }).join('')}</div>`
    :`<p class="muted" style="margin:8px 0 0;font-size:12.5px">${dimScore!=null?'该维度暂未拆分子项明细，当前按综合得分展示。':'暂无实战结果'}</p>`
@@ -1276,30 +1314,39 @@ function statsPersonPageHtml(actor,vm){
   <div class="pp-dims-list">${dimDetailCards}</div>
  </section>`
 
- // 区块 5：高分标杆 vs 低分待改双对照原声切片 + 标签
+ // 区块 5：高分标杆 vs 低分待改双对照原声切片 + 标签（selfMode 附本人「标记误判」申诉入口）
  const casesHtml=sigs.length
-  ?`<section class="panel"><div class="between wrap" style="gap:6px;margin-bottom:8px"><h3 style="margin:0;font-size:15px">高分标杆 vs 低分待改原声对照（示例）</h3><small class="muted">${esc(winTxt||'外部语料分析（示例）')}</small></div>${sigs.map(sg=>{const kpObj=db.kps.find(k=>k.id===sg.kp);const sc=complianceLightOf(sg);return `<div class="corpus-modal-sig"><div class="row wrap" style="gap:6px;margin-bottom:4px">${tag(sg.kp,'purple')}<b>${esc(kpObj?.name||'')}</b>${complianceBadgeHtml(sc)}<small class="muted">抽检 ${sg.sampleCount||0} 通 · 命中 ${sg.mustHitRate}%</small></div>${sg.excerpt?`<p class="corpus-excerpt-inline">脱敏摘录：${esc(sg.excerpt)}</p>`:''}${corpusCasesCompareHtml(sg)}${corpusTagsStripHtml(sg)}</div>`}).join('')}</section>`
-  :`<section class="panel"><h3 style="margin:0 0 6px;font-size:15px">高分标杆 vs 低分待改原声对照</h3><p class="muted" style="margin:0">暂无实战结果与对话切片案例。</p></section>`
+  ?`<section class="panel"><div class="between wrap" style="gap:6px;margin-bottom:8px"><h3 style="margin:0;font-size:15px">${selfMode?'我的高分瞬间 vs 待改进瞬间（示例）':'高分标杆 vs 低分待改原声对照（示例）'}</h3><small class="muted">${esc(winTxt||'外部语料分析（示例）')}</small></div>${sigs.map(sg=>{
+   const kpObj=db.kps.find(k=>k.id===sg.kp)
+   const sc=complianceLightOf(sg)
+   const evKey=idx+'|'+sg.kp
+   const dispOpen=selfMode&&view.corpusDisputeKey===evKey
+   const dispBtn=selfMode&&sg.disputeStatus!=='pending'?`<button type="button" class="link muted" data-a="toggleCorpusDispute" data-v="${esc(evKey)}">标记误判</button>`:''
+   const dispForm=dispOpen?`<form class="corpus-dispute-form" style="margin-top:8px" data-f="submitCorpusDispute"><input type="hidden" name="personIdx" value="${idx}"><input type="hidden" name="kp" value="${esc(sg.kp)}"><label class="muted" style="font-size:12px;font-weight:600">标记语料误判 / 申请复核（复核前暂不计入提醒）</label><textarea name="note" rows="2" placeholder="请说明为何认为本条语料判定有误，如：实际已说明代际与轮毂条件、录音被截断…"></textarea><div class="row wrap" style="gap:8px;margin-top:6px"><button type="submit" class="primary slim">提交复核申请</button><button type="button" class="outline slim" data-a="toggleCorpusDispute" data-v="">取消</button></div></form>`:''
+   return `<div class="corpus-modal-sig"><div class="between wrap" style="gap:6px;margin-bottom:4px"><div class="row wrap" style="gap:6px">${tag(sg.kp,'purple')}<b>${esc(kpObj?.name||'')}</b>${complianceBadgeHtml(sc)}<small class="muted">抽检 ${sg.sampleCount||0} 通 · 命中 ${sg.mustHitRate}%</small></div>${dispBtn}</div>${sg.excerpt?`<p class="corpus-excerpt-inline">脱敏摘录：${esc(sg.excerpt)}</p>`:''}${corpusCasesCompareHtml(sg)}${corpusTagsStripHtml(sg)}${dispForm}</div>`
+  }).join('')}</section>`
+  :`<section class="panel"><h3 style="margin:0 0 6px;font-size:15px">${selfMode?'我的高分瞬间 vs 待改进瞬间':'高分标杆 vs 低分待改原声对照'}</h3><p class="muted" style="margin:0">暂无实战结果与对话切片案例。</p></section>`
 
- // 区块 6：四型人才分布散点定位
- const scatterHtml=`<section class="panel">
+ // 区块 6：四型人才分布散点定位（selfMode 严格隐藏）
+ const scatterHtml=selfMode?'':`<section class="panel">
   <div class="between wrap" style="gap:6px;margin-bottom:8px"><h3 style="margin:0;font-size:15px">四型人才分布散点定位</h3><small class="muted">点击任意同事圆点可秒切右侧档案</small></div>
   ${personTalentScatterSvg(idx,scopeIndices)}
  </section>`
 
- // 区块 7：闭环与留痕区
+ // 区块 7：闭环与留痕区（selfMode 隐藏内部巡店评语与管理端四象限标签）
  const disputeHtml=allPersonSigs.length
   ?allPersonSigs.map(sg=>{
    const st=sg.disputeStatus==='pending'?tag('复核中','purple'):sg.disputeStatus==='accepted'?tag('已采纳','teal'):sg.disputeStatus==='rejected'?tag('已驳回','orange'):tag('正常生效','gray')
    const d=kpSignalDiagnosis(idx,sg.kp)
-   return `<div class="between wrap" style="gap:8px;padding:6px 0;border-bottom:1px solid #f0f2f5"><div class="row wrap" style="gap:6px">${tag(sg.kp,'purple')}${st}${quadBadgeHtml(d,true)}<span class="muted" style="font-size:12px">${esc(sg.disputeNote||d.actionLabel||'按四象限推荐动作执行')}</span></div><small class="muted">${esc(sg.updatedAt||'')}</small></div>`
+   return `<div class="between wrap" style="gap:8px;padding:6px 0;border-bottom:1px solid #f0f2f5"><div class="row wrap" style="gap:6px">${tag(sg.kp,'purple')}${st}${selfMode?'':quadBadgeHtml(d,true)}<span class="muted" style="font-size:12px">${esc(sg.disputeNote||(selfMode?(sg.disputeStatus==='accepted'?'已采纳误判并剔除该条语料':sg.disputeStatus==='rejected'?'已维持原判':sg.disputeStatus==='pending'?'等待总部复核':'正常生效'):(d.actionLabel||'按四象限推荐动作执行')))}</span></div><small class="muted">${esc(sg.updatedAt||'')}</small></div>`
   }).join('')
-  :'<p class="muted" style="margin:6px 0 0">暂无申诉复核或语料派单记录</p>'
+  :'<p class="muted" style="margin:6px 0 0">暂无申诉复核记录</p>'
+ const coachBlockHtml=selfMode?'':`<div class="subcard" style="margin-bottom:10px"><div class="between wrap"><h4>入店辅导标注短板与巡店记录 (${manualWeak.length+storeLogs.length})</h4>${canCoachManage()?btn('editPersonWeakModal','+ 标注/编辑短板','pencil-line','outline slim','|'+idx):''}</div>${manualWeak.length?manualWeak.map(w=>`<div class="row wrap" style="gap:6px;margin-top:6px;font-size:12.5px">${tag('入店辅导标注','orange')}${w.kp?tag(w.kp,'purple'):''}<b>${esc(w.subPoint||w.note||'现场薄弱项')}</b>${w.note&&w.subPoint?`<span class="muted">· ${esc(w.note)}</span>`:''}<small class="muted">（${esc(w.by||'培训老师')} · ${esc(w.at||'')}）</small></div>`).join(''):''}${storeLogs.length?storeLogs.map(s=>`<div class="row wrap" style="gap:6px;margin-top:6px;font-size:12.5px">${tag('巡店观察','blue')}${s.kp?tag(s.kp,'purple'):''}<span>${esc(s.customSub||s.subPoint||s.obs.slice(0,36))}</span><small class="muted">（${esc(s.date)}）</small></div>`).join(''):''}${!manualWeak.length&&!storeLogs.length?'<p class="muted" style="margin-top:6px">暂无入店辅导标注或巡店观察记录</p>':''}</div>`
  const closedLoopHtml=`<section class="panel">
-  <h3 style="margin:0 0 10px;font-size:15px">闭环与留痕</h3>
-  <div class="subcard" style="margin-bottom:10px"><h4>申诉复核与精准派单记录</h4>${disputeHtml}</div>
-  <div class="subcard" style="margin-bottom:10px"><h4>各知识点就绪度（均值：${mScore!=null?mScore+' 分':'待摸底'}）</h4>${rdy.items.length?rdy.items.map(x=>`<div style="margin-top:8px"><div class="between"><span>${tag(x.kid,'purple')} ${esc(x.kp.name)}</span><b>${x.val} / ${x.kp.passScore} 分</b></div><div class="progress"><i style="width:${x.val}%;background:${x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'}"></i></div></div>`).join(''):'<p class="muted" style="margin-top:6px">尚未完成线上摸底测（暂无实战结果时保持未测评）</p>'}</div>
-  <div class="subcard" style="margin-bottom:10px"><div class="between wrap"><h4>入店辅导标注短板与巡店记录 (${manualWeak.length+storeLogs.length})</h4>${canCoachManage()?btn('editPersonWeakModal','+ 标注/编辑短板','pencil-line','outline slim','|'+idx):''}</div>${manualWeak.length?manualWeak.map(w=>`<div class="row wrap" style="gap:6px;margin-top:6px;font-size:12.5px">${tag('入店辅导标注','orange')}${w.kp?tag(w.kp,'purple'):''}<b>${esc(w.subPoint||w.note||'现场薄弱项')}</b>${w.note&&w.subPoint?`<span class="muted">· ${esc(w.note)}</span>`:''}<small class="muted">（${esc(w.by||'培训老师')} · ${esc(w.at||'')}）</small></div>`).join(''):''}${storeLogs.length?storeLogs.map(s=>`<div class="row wrap" style="gap:6px;margin-top:6px;font-size:12.5px">${tag('巡店观察','blue')}${s.kp?tag(s.kp,'purple'):''}<span>${esc(s.customSub||s.subPoint||s.obs.slice(0,36))}</span><small class="muted">（${esc(s.date)}）</small></div>`).join(''):''}${!manualWeak.length&&!storeLogs.length?'<p class="muted" style="margin-top:6px">暂无入店辅导标注或巡店观察记录</p>':''}</div>
+  <h3 style="margin:0 0 10px;font-size:15px">${selfMode?'我的复核回执与学习记录':'闭环与留痕'}</h3>
+  <div class="subcard" style="margin-bottom:10px"><h4>${selfMode?'我的申诉复核回执':'申诉复核与精准派单记录'}</h4>${disputeHtml}</div>
+  <div class="subcard" style="margin-bottom:10px"><h4>各知识点掌握度（均值：${mScore!=null?mScore+' 分':'待摸底'}）</h4>${rdy.items.length?rdy.items.map(x=>`<div style="margin-top:8px"><div class="between"><span>${tag(x.kid,'purple')} ${esc(x.kp.name)}</span><b>${x.val} / ${x.kp.passScore} 分</b></div><div class="progress"><i style="width:${x.val}%;background:${x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'}"></i></div></div>`).join(''):'<p class="muted" style="margin-top:6px">尚未完成线上摸底测（暂无实战结果时保持未测评）</p>'}</div>
+  ${coachBlockHtml}
   <div class="twocol" style="margin-bottom:10px">
    <div class="subcard"><h4>未巩固错题 (${mis.length})</h4>${mis.length?mis.map(m=>{const q=db.diagQuestions.find(x=>x.id==m.qid);return `<p style="font-size:12.5px;margin-top:6px">${tag(m.kp,'red')} ${esc(q?.q||m.qid)}</p>`}).join(''):'<p class="muted" style="margin-top:6px">暂无未巩固错题</p>'}</div>
    <div class="subcard"><h4>参训项目与补训 (${ens.length+rems.length})</h4>${ens.map(e=>{const pr=db.projects.find(x=>x.id==e.projId);return `<p style="font-size:12.5px;margin-top:6px">${tag(e.grad?'已结业':e.status,'blue')} ${esc(pr?.name||e.projId)}${e.score!=null?' · '+e.score+'分':''}</p>`}).join('')}${rems.map(r=>`<p style="font-size:12.5px;margin-top:6px">${tag(r.done?'已核销':'补训中',r.done?'teal':'orange')} ${esc(r.kp)} · ${esc(r.src)}</p>`).join('')||(!ens.length?'<p class="muted" style="margin-top:6px">暂无记录</p>':'')}</div>
@@ -1307,8 +1354,8 @@ function statsPersonPageHtml(actor,vm){
   ${typeof personReadHistoryHtml==='function'?personReadHistoryHtml(idx):''}
  </section>`
 
- return `<div class="pp-topbar panel"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px;align-items:center">${btn('backFromPersonPage','返回学情明细','arrow-left','outline slim','')}<span class="muted" style="font-size:12.5px">人员能力档案 · ${esc(p[0])}（${esc(p[1])}）</span></div><span class="corpus-slot-chip">外部语料分析（示例）</span></div></div>
- <div class="pp-layout">
+ return `<div class="pp-topbar panel"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px;align-items:center">${btn(selfMode?'backFromSelfAbility':'backFromPersonPage',selfMode?'返回我的学习':'返回学情明细','arrow-left','outline slim','')}<span class="muted" style="font-size:12.5px">${selfMode?'我的能力明细':'人员能力档案'} · ${esc(p[0])}（${esc(p[1])}）</span></div><span class="corpus-slot-chip">外部语料分析（示例）</span></div></div>
+ <div class="pp-layout${selfMode?' is-self':''}">
   ${sidebarHtml}
   <div class="pp-main">
    ${headerHtml}

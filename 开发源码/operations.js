@@ -3330,7 +3330,7 @@ function renderVehicleCompTab(m,veh,v0,list){
   const fr=competitorFreshness(c)
   const srcHref=safeHttpUrl(c.sourceUrl)
   const sf=c.stdFields||{}
-  const coreVal=(k,fallback)=>{const v=String(sf[k]?.value??'').trim();return (v&&v!=='待核实')?v:(fallback||'—')}
+  const coreVal=(k,fallback)=>{const raw=String(sf[k]?.value??'').trim();if(raw&&raw!=='待核实')return fmtValWithUnit(raw,sf[k]?.unit||'')||raw;return fallback||'—'}
   const specRows=[
    ['动力类型',myPt,compPowerLabel(c.powerType),''],
    ['参考价',myPrice,coreVal('priceRange',c.priceRange||'以官网为准'),''],
@@ -3380,7 +3380,7 @@ function renderVehicleCompTab(m,veh,v0,list){
    pushExtRow(obj.label||k,obj.value,obj.caliber||'',obj.visibility||'public',obj.unit||'')
   })
   ;(c.extraHighlights||[]).forEach(ex=>{
-   if(ex?.label)pushExtRow(ex.label,ex.value,'',ex.visibility||'public','')
+   if(ex?.label)pushExtRow(ex.label,ex.value,'',ex.visibility||'public',ex.unit||'')
   })
   return `<section class="panel cmp-card">
    <div class="between wrap" style="gap:8px;margin-bottom:8px">

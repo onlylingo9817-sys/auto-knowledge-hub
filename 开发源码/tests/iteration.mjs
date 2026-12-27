@@ -8587,6 +8587,217 @@ async function run() {
     fail('PERSON-PAGE', 'Item 35 人员能力档案独立整页双栏工作台', e.message);
   }
 
+  // CONSISTENCY-SELF: Item 36 员工端 selfMode 独立能力明细页 + 全站一致性收口
+  try {
+    const csErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 1. 22 个补齐图标均已注册且渲染为非空 SVG
+    const fixedIcons = ['ban','bar-chart-3','calendar-check','check-circle-2','check-square','clock','eye-off','flag','heart-handshake','library','move-horizontal','play','rocket','scale','share-2','shield-alert','sliders-horizontal','table','upload-cloud','user-plus','users-round','zap'];
+    const iconCheck = await page.evaluate((list) => {
+      const missing = [];
+      const emptySvg = [];
+      for (const n of list) {
+        if (!icons[n]) { missing.push(n); continue; }
+        const wrap = document.createElement('div');
+        wrap.innerHTML = ic(n, 16);
+        const svg = wrap.querySelector('svg');
+        if (!svg || svg.children.length === 0) emptySvg.push(n);
+      }
+      return { missing, emptySvg };
+    }, fixedIcons);
+    assert(iconCheck.missing.length === 0 && iconCheck.emptySvg.length === 0, `22 个修复图标存在缺失或空白 SVG: ${JSON.stringify(iconCheck)}`);
+
+    // 2. 陈晓（sales idx=0）从「我的学习」进入 selfMode 本人能力明细独立页
+    const cxSelf = await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 0;
+      nav('learn', { learnTab: 'profile' });
+      const learnTxt = document.body.innerText;
+      const hasSelfEntry = !!document.querySelector('[data-a="openSelfAbility"]');
+      const hasNoDemoSlotWord = !document.querySelector('.corpus-kp-row')?.innerText?.includes('演示槽位');
+      const hasLearnSummary = !!document.querySelector('.learn-self-summary');
+      return { hasSelfEntry, hasNoDemoSlotWord, hasLearnSummary, learnTxtHasTitle: learnTxt.includes('我的能力档案') };
+    });
+    assert(cxSelf.hasSelfEntry && cxSelf.hasNoDemoSlotWord && cxSelf.hasLearnSummary && cxSelf.learnTxtHasTitle, `我的学习顶部摘要条或文案异常: ${JSON.stringify(cxSelf)}`);
+
+    await page.locator('[data-a="openSelfAbility"]').click();
+    await page.waitForTimeout(100);
+    const self0 = await page.evaluate(() => {
+      const mainTxt = document.querySelector('main')?.innerText || '';
+      const hasSidebar = !!document.querySelector('.pp-sidebar');
+      const hasPkSelect = !!document.querySelector('[data-k="personPkIdx"]');
+      const hasScatter = !!document.querySelector('.person-scatter-svg');
+      const hasStatTabBar = !!document.querySelector('.stat-tab-bar');
+      const hasMgmtHeader = mainTxt.includes('导入语料结果') || mainTxt.includes('课题池');
+      const hasMgmtTier = mainTxt.includes('双低重点帮扶') || mainTxt.includes('高认知·转化待突破');
+      const hasColleagueRank = /实#\d+|掌#\d+/.test(mainTxt);
+      const hasBackBtn = !!document.querySelector('[data-a="backFromSelfAbility"]');
+      const kpiCount = document.querySelectorAll('.pp-kpi').length;
+      const hasDeltaCol = mainTxt.includes('较基准');
+      const hasSubDims = document.querySelectorAll('.pp-subdim-card').length > 0;
+      const hasPracticeBtn = [...document.querySelectorAll('.pp-subdim-card button, .pp-subdim-card a')].some(b => b.textContent.includes('去练这一项'));
+      const hasCompare = mainTxt.includes('我的高分瞬间 vs 待改进瞬间');
+      const hasDisputeBtn = !!document.querySelector('[data-a="toggleCorpusDispute"]');
+      return { hasSidebar, hasPkSelect, hasScatter, hasStatTabBar, hasMgmtHeader, hasMgmtTier, hasColleagueRank, hasBackBtn, kpiCount, hasDeltaCol, hasSubDims, hasPracticeBtn, hasCompare, hasDisputeBtn };
+    });
+    assert(
+      !self0.hasSidebar && !self0.hasPkSelect && !self0.hasScatter && !self0.hasStatTabBar &&
+      !self0.hasMgmtHeader && !self0.hasMgmtTier && !self0.hasColleagueRank &&
+      self0.hasBackBtn && self0.kpiCount === 3 && self0.hasDeltaCol && self0.hasSubDims &&
+      self0.hasPracticeBtn && self0.hasCompare && self0.hasDisputeBtn,
+      `陈晓 selfMode 独立页契约异常: ${JSON.stringify(self0)}`
+    );
+
+    // 返回我的学习
+    await page.locator('[data-a="backFromSelfAbility"]').click();
+    await page.waitForTimeout(80);
+    const backLearn = await page.evaluate(() => ({ p: view.p, tab: view.learnTab, sub: view.learnSub }));
+    assert(backLearn.p === 'learn' && backLearn.tab === 'profile' && !backLearn.sub, `返回我的学习失败: ${JSON.stringify(backLearn)}`);
+
+    // 一线尝试看他人硬拦截
+    const rbacSelf = await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 0;
+      const otherBlocked = canViewPersonProfile(3) === false;
+      const beforeP = view.p;
+      const statsBlocked = !maySeePage('stats');
+      return { otherBlocked, statsBlocked, beforeP };
+    });
+    assert(rbacSelf.otherBlocked && rbacSelf.statsBlocked, `一线越权拦截失败: ${JSON.stringify(rbacSelf)}`);
+
+    // 3. 无门店客服林清（idx=5）selfMode
+    await page.evaluate(() => {
+      switchActor('service');
+      db.person = 5;
+      nav('learn', { learnSub: 'ability' });
+    });
+    await page.waitForTimeout(80);
+    const self5 = await page.evaluate(() => {
+      const txt = document.querySelector('main')?.innerText || '';
+      return {
+        hasNoStore: txt.includes('无门店 · 客服'),
+        hasOnlineRef: txt.includes('在线会话') && txt.includes('一次解决率'),
+        noSidebar: !document.querySelector('.pp-sidebar'),
+        noRank: !/实#\d+|掌#\d+/.test(txt)
+      };
+    });
+    assert(self5.hasNoStore && self5.hasOnlineRef && self5.noSidebar && self5.noRank, `林清 selfMode 异常: ${JSON.stringify(self5)}`);
+
+    // 4. 方舟（idx=9）零假分 selfMode
+    await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 9;
+      nav('learn', { learnSub: 'ability' });
+    });
+    await page.waitForTimeout(80);
+    const self9 = await page.evaluate(() => {
+      const txt = document.querySelector('main')?.innerText || '';
+      return {
+        hasNoPractice: txt.includes('暂无实战结果'),
+        noFakeScore: !db.readiness?.[9]?.scores && !db.corpusSignals.some(s => +s.personIdx === 9),
+        noSidebar: !document.querySelector('.pp-sidebar')
+      };
+    });
+    assert(self9.hasNoPractice && self9.noFakeScore && self9.noSidebar, `方舟 selfMode 零假分异常: ${JSON.stringify(self9)}`);
+
+    // 5. P0-3 无门店虚拟中心兼容（stats:province / stats:store / storeOptions / stats:people）
+    await page.evaluate(() => { switchActor('hq'); nav('stats', { statSub: 'store' }); });
+    await page.waitForTimeout(80);
+    const nsStats = await page.evaluate(() => {
+      const vm = statsViewModel({ actor: 'hq', range: 'all' });
+      const bj = vm.allProvinces.find(p => p.province === '北京市');
+      const bjPhysCount = vm.allStores.filter(s => s.province === '北京市' && !s.isVirtualCenter).length;
+      const vc = vm.allStores.find(s => s.isVirtualCenter);
+      const dupOpt = vm.storeOptions.includes('全国线上客服中心');
+      const storeTxt = document.querySelector('main')?.innerText || '';
+      nav('stats', { statSub: 'people' });
+      const pplTxt = document.querySelector('main')?.innerText || '';
+      return {
+        bjPhysicalStores: bj?.physicalStores,
+        bjVirtualStores: bj?.virtualStores,
+        bjPhysCount,
+        vcFlag: !!vc,
+        dupOpt,
+        hasVcBadge: storeTxt.includes('线上直管中心（非实体店）'),
+        noBadPplLine: !pplTxt.includes('北京市 · 无固定门店')
+      };
+    });
+    assert(
+      nsStats.bjPhysicalStores === nsStats.bjPhysCount && nsStats.bjVirtualStores === 1 && nsStats.vcFlag && !nsStats.dupOpt &&
+      nsStats.hasVcBadge && nsStats.noBadPplLine,
+      `无门店虚拟中心兼容异常: ${JSON.stringify(nsStats)}`
+    );
+
+    // 6. P1-1 竞品详情 Tab fmtValWithUnit 与 extraHighlights.unit
+    const compUnitCheck = await page.evaluate(() => {
+      const orig = structuredClone(db.competitors);
+      const c = db.competitors?.[0];
+      if (!c) return { skip: true };
+      const m = c.targetModel || (db.vehicles?.[0]?.model) || '新一代 SU7';
+      const veh = (db.vehicles || []).find(v => v.model === m) || db.vehicles?.[0] || null;
+      const v0 = typeof models !== 'undefined' ? models.find(x => x[0] === m) : null;
+      c.stdFields = c.stdFields || {};
+      c.stdFields.cltc = { value: '830', unit: 'km', label: '续航参考' };
+      c.extraHighlights = [{ label: '测试扩展续航', value: '910', unit: 'km', visibility: 'public' }];
+      const html = renderVehicleCompTab(m, veh, v0, [c]);
+      db.competitors = orig;
+      return { has830Km: html.includes('830 km'), has910Km: html.includes('910 km'), noDup: !html.includes('km km') };
+    });
+    assert(compUnitCheck.skip || (compUnitCheck.has830Km && compUnitCheck.has910Km && compUnitCheck.noDup), `竞品详情 Tab 单位拼接异常: ${JSON.stringify(compUnitCheck)}`);
+
+    // 7. P1-2 projectsPage「报名审批与候补」计数含候补
+    const waitCheck = await page.evaluate(() => {
+      const scopedEns = db.enrollments.filter(enrollmentInScope);
+      const expected = scopedEns.filter(e => e.status == '待审批' || e.status == '取消待审' || e.status == '候补').length;
+      nav('projects', { sub: 'list' });
+      const txt = document.body.innerText;
+      return { expected, ok: txt.includes(`报名审批与候补 (${expected})`) };
+    });
+    assert(waitCheck.ok, `报名审批与候补 Tab 计数未包含候补: ${JSON.stringify(waitCheck)}`);
+
+    // 8. P1-3 通用零样本防假分（非 idx=9）
+    const genZeroCheck = await page.evaluate(() => {
+      const origLen = people.length;
+      const origReadiness = db.readiness;
+      people.push(['零样本测试员', '销售顾问', '上海静安体验店', '华东', 10, '上海市']);
+      const testIdx = origLen;
+      if (db.readiness) delete db.readiness[testIdx];
+      const html = statsPersonPageHtml('hq', null, { targetIdx: testIdx });
+      people.pop();
+      db.readiness = origReadiness;
+      return { hasNoPractice: html.includes('暂无实战结果') && !html.includes('radial') };
+    });
+    assert(genZeroCheck.hasNoPractice, `通用零样本防假分失败: ${JSON.stringify(genZeroCheck)}`);
+
+    // 9. P1-4 storeCoach 合规红/黄灯人数提示与 stats:people 口径一致
+    const scCompCheck = await page.evaluate(() => {
+      nav('storeCoach', { scMain: 'coach', scTab: 'cases' });
+      const txt = document.querySelector('main')?.innerText || '';
+      const hasHint = txt.includes('合规：红') || txt.includes('合规正常');
+      return { hasHint };
+    });
+    assert(scCompCheck.hasHint, `storeCoach 缺少合规灯号汇总提示: ${JSON.stringify(scCompCheck)}`);
+
+    // 10. 1440px / 1280px / 390px 零横向溢出
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      await page.evaluate(() => { switchActor('sales'); db.person = 0; nav('learn', { learnSub: 'ability' }); });
+      await page.waitForTimeout(80);
+      const ov = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+      assert(ov.sw <= ov.cw + 1, `selfMode ${vp.width}px 存在横向溢出: ${JSON.stringify(ov)}`);
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { switchActor('hq'); nav('home'); });
+    assert(errors.length === csErrBase, `CONSISTENCY-SELF 期间出现报错: ${errors.slice(csErrBase).join(' | ')}`);
+    pass('CONSISTENCY-SELF', 'Item 36 员工端 selfMode 独立能力明细页 + 22 个空白图标修复 + 无门店兼容/竞品单位/候补计数/通用零样本防假分/门店辅导合规汇总');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('CONSISTENCY-SELF', 'Item 36 员工端 selfMode 独立能力明细页与全站一致性收口', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');
