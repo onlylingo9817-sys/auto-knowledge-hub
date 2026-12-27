@@ -321,12 +321,28 @@ function learning(){
 
  const profileHtml=section('我的能力档案 · 5 维双圈雷达与错题本',
   (radarAllUntested?`<div class="summary learn-untested-banner" style="margin-bottom:10px"><div class="between wrap" style="gap:8px"><span>尚未完成能力测评，以下各维度如实标注为「未测评」，不展示默认假分。</span>${btn('openDiag','立即新人首测 / 查漏补缺','gauge','primary slim')}</div></div>`:'')+
-  `<div class="radar-grid">${renderDualRadarSvg(radar,{w:280,h:240,r:82})}${dimScoreTableHtml(radar)}</div>`+
+  `<div class="radar-grid">${renderDualRadarSvg(radar,{w:280,h:240,r:82,corpusLegend:true})}${dimScoreTableHtml(radar)}</div>`+
   (concave.length?`<div class="warn" style="margin-top:10px">凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论已过关但实战开口得分偏低，建议立即开展情景演练。${go('coach','去情景演练 →','','link blueText')}</div>`:'')+
   `<div class="twocol spacing" style="margin-bottom:0">`+
   `<div class="subcard"><div class="between wrap" style="margin-bottom:8px"><b>🎯 知识点掌握度</b>${btn('openDiag','查漏补缺测','refresh-cw','link blueText')}</div>${rdy.items.length?rdy.items.map(x=>{
-   const st=x.pass?tag('已过关','teal'):x.val>=65?tag('接近达标','orange'):tag('待提升','red')
-   return `<div class="record" style="padding:8px 0"><div><div class="row">${st}<b>${esc(x.kp.id+' · '+x.kp.name)}</b></div><div class="progress"><i style="width:${x.val}%;background:${x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'}"></i></div><small class="muted">当前 ${x.val} 分 / 达标线 ${x.kp.passScore} 分</small></div>${btn('openKp','学知识','arrow-up-right','outline slim',x.kid)}</div>`
+   const cx=typeof learnCorpusKpCardExtra==='function'?learnCorpusKpCardExtra(db.person,x.kid):null
+   const evKey=db.person+'|'+x.kid
+   const barColor=x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'
+   return `<div class="record corpus-kp-row" style="padding:10px 0;flex-direction:column;align-items:stretch;gap:6px">
+    <div class="between wrap" style="gap:8px;align-items:flex-start">
+     <div style="min-width:0;flex:1">
+      <div class="row wrap" style="gap:6px">${cx?quadBadgeHtml(cx.diag,true):(x.pass?tag('已过关','teal'):x.val>=65?tag('接近达标','orange'):tag('待提升','red'))}<b>${esc(x.kp.id+' · '+x.kp.name)}</b></div>
+      <div class="progress" style="margin-top:6px"><i style="width:${x.val}%;background:${barColor}"></i></div>
+      <small class="muted">认知 ${x.val} 分 / 达标线 ${x.kp.passScore} 分${cx?.diag?.beh!=null?` · 实战 ${cx.diag.beh}%（${cx.diag.isDemoSlot?'演示槽位':'演练'}）`:''}</small>
+     </div>
+     <div class="row wrap" style="gap:6px;flex:none">
+      ${cx?`<button type="button" class="link" data-a="toggleCorpusEv" data-v="${esc(evKey)}">${cx.evOpen?'收起依据':'看依据'}</button>`:''}
+      ${cx?.sig&&cx.sig.disputeStatus!=='pending'?`<button type="button" class="link muted" data-a="toggleCorpusDispute" data-v="${esc(evKey)}">标记误判</button>`:''}
+      ${cx?cx.actionBtn:btn('openKp','学知识','arrow-up-right','outline slim',x.kid)}
+     </div>
+    </div>
+    ${cx?cx.evHtml+cx.dispHtml:''}
+   </div>`
   }).join(''):empty('尚未完成新人首测','5 分钟抽题生成个人薄弱项清单',btn('openDiag','开始新人首测','gauge','primary'))}</div>`+
   `<div class="subcard"><div class="between wrap" style="margin-bottom:8px"><b>📕 我的错题本与金牌话术 (${allMyMistakes.length})</b>${allMyMistakes.length?btn('openMistakes','一键逐题巩固','circle-play','link blueText',''):''}</div>${allMyMistakes.length>=3?`<div style="margin-bottom:8px">${learnSearchFormHtml('learnMisQ','搜题干或 KP 编号',view.learnMisQ)}</div>`:''}${myMistakes.length?myMistakes.map(m=>{
    const dq=db.diagQuestions.find(x=>x.id==m.qid),a=doc(m.kb)

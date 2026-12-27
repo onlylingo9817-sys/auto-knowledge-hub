@@ -377,7 +377,7 @@ function handle(act,v){
  case 'resetTkFilters':view.tab='全部';view.tkSev='全部';view.tkOverOnly=false;view.tkQ='';view.tkPg=1;break
  case 'resetStatKpFilters':view.statKpFilter='active';view.statKpDomain='全部';view.statKpQ='';view.stKpPg=1;break
  case 'resetStatStoreFilters':if(typeof isRegional==='function'&&!isRegional())view.statRegion='全部大区';view.statProvince='';view.statChannel='全部';view.statStoreType='全部';view.statStoreQ='';view.statBehindOnly=false;view.statQuick='';view.stStorePg=1;break
- case 'resetStatPplFilters':view.statProvince='';view.statStore='';view.statChannel='全部';view.statStoreType='全部';view.statPos='全部岗位';view.statPplQ='';view.statPplCare=false;view.statQuick='';view.stPplPg=1;break
+ case 'resetStatPplFilters':view.statProvince='';view.statStore='';view.statChannel='全部';view.statStoreType='全部';view.statPos='全部岗位';view.statPplQ='';view.statPplCare=false;view.statQuick='';view.statCorpusQuad='all';view.statCorpusDetailIdx='';view.stPplPg=1;break
  case 'resetMgFilters':view.folder='';view.tplFilter='全部类型';view.gran='全部粒度';view.m='全部车型';view.pos='全部岗位';view.mgReadFilter='全部';view.words='';view.tab=view.p==='review'?'待审核':'全部';view.mgPg=1;break
  case 'resetLibFilters':view.gran='全部粒度';view.sceneFilter='';view.onlyPublic=false;view.onlyRedline=false;view.includeArchived=false;view.folder='';view.m='全部车型';view.pos='全部岗位';view.type='全部类型';view.q='';view.libPg=1;break
  case 'resetCaseFilters':view.caseMine=false;view.caseRegion='全部';view.caseProvince='全部';view.caseCity='全部';view.caseChannel='全部';view.caseStoreType='全部';view.caseOwner='全部';view.caseAlert='全部';view.caseQ='';view.casePg=1;break
@@ -1373,6 +1373,16 @@ function handle(act,v){
  case 'revokeGrad':return revokeProjectGrad(v)
  case 'submitProjectForm':return submitProjectForm()
  case 'statSub':view.statSub=v;break
+ case 'statCorpusQuad':view.statCorpusQuad=v||'all';view.stPplPg=1;break
+ case 'toggleStatCorpusDetail':view.statCorpusDetailIdx=view.statCorpusDetailIdx===String(v)?'':String(v||'');break
+ case 'toggleCorpusEv':view.corpusEvKey=view.corpusEvKey===String(v)?'':String(v||'');break
+ case 'toggleCorpusDispute':view.corpusDisputeKey=view.corpusDisputeKey===String(v)?'':String(v||'');break
+ case 'toggleCorpusIngest':view.corpusIngestOpen=!view.corpusIngestOpen;break
+ case 'resolveCorpusDispute':return resolveCorpusDispute(v)
+ case 'corpusDispatchDrill':{const [pi,kp]=String(v||'').split('|');return corpusDispatchDrill(+pi,kp)}
+ case 'corpusDispatchRemedial':{const [pi,kp]=String(v||'').split('|');return corpusDispatchRemedial(+pi,kp)}
+ case 'corpusEscalateHq':{const [pi,kp]=String(v||'').split('|');return corpusEscalateHq(+pi,kp)}
+ case 'corpusPromoteShowcase':{const [pi,kp]=String(v||'').split('|');return corpusPromoteShowcase(+pi,kp)}
  case 'roiTab':view.roiTab=v;break
  case 'roiQuad':view.roiQuad=v;break
  case 'roiNewSlot':view.roiEditId='__NEW__';break
@@ -2002,6 +2012,8 @@ document.addEventListener('submit',e=>{
  if(f=='pplSearch'){view.pplQ=x.q;view.pplPg=1;render(true);return}
  if(f=='statStoreSearch'){view.statStoreQ=x.q;view.stStorePg=1;render(true);return}
  if(f=='saveRoiSlot')return saveRoiSlot(x)
+ if(f=='saveCorpusSignalIngest')return saveCorpusSignalIngest(x)
+ if(f=='submitCorpusDispute')return submitCorpusDispute(x)
  if(f=='saveBudgetPlan')return saveBudgetPlan(x)
  if(f=='saveSchedule')return saveSchedule(x,e.target)
  if(f=='saveLecturer')return saveLecturer(x,e.target)

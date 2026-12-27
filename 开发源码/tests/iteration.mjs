@@ -7919,6 +7919,198 @@ async function run() {
     fail('AI-TRAIN', 'Item 31 培训 AI 提效四大核心能力回归', e.message);
   }
 
+  // CORPUS-QUAD: Item 32 三层信号归因（AI 语料测评接入槽位 + 四象限短板诊断 + 精准派单闭环）
+  try {
+    const cqErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 1. 种子覆盖 4 个象限，且方舟(9) 无任何语料记录保持未测评（零假分）
+    const seedCheck = await page.evaluate(() => {
+      const snap = structuredClone(db.corpusSignals);
+      const qSet = new Set(snap.map(s => kpSignalDiagnosis(s.personIdx, s.kp).quad));
+      const allFour = ['gap_practice', 'gap_basic', 'non_ability', 'benchmark'].every(q => qSet.has(q));
+      const hasFangzhou = snap.some(s => +s.personIdx === 9);
+      const oldRdy = db.readiness[9], oldFld = db.fieldScores[9];
+      delete db.readiness[9]; delete db.fieldScores[9];
+      const fzRadar = personRadarItems(9);
+      const fzUntested = fzRadar.every(x => x.val === null && x.innerVal === null && x.untested === true);
+      if (oldRdy !== undefined) db.readiness[9] = oldRdy;
+      if (oldFld !== undefined) db.fieldScores[9] = oldFld;
+      // _corpusSignalsSeeded 清空不复活
+      const saved = structuredClone(db.corpusSignals);
+      db.corpusSignals = [];
+      syncDictDefaults(db);
+      const noResurrect = Array.isArray(db.corpusSignals) && db.corpusSignals.length === 0;
+      db.corpusSignals = saved;
+      return { count: snap.length, quads: [...qSet], allFour, hasFangzhou, fzUntested, noResurrect };
+    });
+    assert(seedCheck.allFour && !seedCheck.hasFangzhou && seedCheck.fzUntested && seedCheck.noResurrect, `CORPUS-QUAD 种子覆盖/未测评/防复活失败: ${JSON.stringify(seedCheck)}`);
+
+    // 2. 一线「我的学习 → 能力档案」：看依据脱敏原话 + 标记误判切为「申诉复核中」
+    const frontlineCheck = await page.evaluate(() => {
+      const origSignals = structuredClone(db.corpusSignals);
+      const origRdy0 = structuredClone(db.readiness[0]);
+      // 隔离前置测试对陈晓 KP-P01 / KP-P02 认知分的改动
+      db.readiness[0] = { scores: { 'KP-P01': 65, 'KP-S01': 75, 'KP-T01': 90, 'KP-P02': 85 }, takenAt: '2026-12-12' };
+      switchActor('sales'); db.person = 0; view.learnTab = 'profile';
+      view.corpusEvKey = ''; view.corpusDisputeKey = '';
+      nav('learn');
+      const txt0 = document.querySelector('main')?.innerText || '';
+      const hasLegend = txt0.includes('AI 语料测评演示槽位');
+      const hasQuadTags = txt0.includes('知行断层') && txt0.includes('基础薄弱');
+      handle('toggleCorpusEv', '0|KP-P02');
+      const evTxt = document.querySelector('.corpus-ev-box')?.innerText || '';
+      const hasExcerpt = evTxt.includes('脱敏原话摘录') && evTxt.includes('YU7');
+      handle('toggleCorpusDispute', '0|KP-P02');
+      submitCorpusDispute({ personIdx: 0, kp: 'KP-P02', note: '实际已说明前备箱与雨雪四驱区别' });
+      const diagAfter = kpSignalDiagnosis(0, 'KP-P02');
+      const hasModal = !!document.querySelector('.modal');
+      db.corpusSignals = origSignals;
+      if (origRdy0 !== undefined) db.readiness[0] = origRdy0;
+      view.corpusEvKey = ''; view.corpusDisputeKey = '';
+      return { hasLegend, hasQuadTags, hasExcerpt, quadAfter: diagAfter.quad, behAfter: diagAfter.beh, hasModal };
+    });
+    assert(frontlineCheck.hasLegend && frontlineCheck.hasQuadTags && frontlineCheck.hasExcerpt && frontlineCheck.quadAfter === 'reviewing' && frontlineCheck.behAfter === null && !frontlineCheck.hasModal, `CORPUS-QUAD 一线档案交互失败: ${JSON.stringify(frontlineCheck)}`);
+
+    // 3. 管理者「学情与效果 → 按人员」：4 主 Tab 不变 + 四象限筛选 + 派陪练 + 非能力因素转总部排查(不加补训) + 采纳误判闭环
+    const mgrCheck = await page.evaluate(() => {
+      const origSignals = structuredClone(db.corpusSignals);
+      const origRems = structuredClone(db.remedials);
+      const origTickets = structuredClone(db.tickets);
+      const origNotices = structuredClone(db.notices);
+
+      switchActor('hq');
+      view.statProvince = ''; view.statStore = ''; view.statChannel = '全部'; view.statStoreType = '全部';
+      view.statPos = '全部岗位'; view.statPplQ = ''; view.statPplCare = false; view.statQuick = '';
+      if (typeof setRegionScope === 'function') setRegionScope('全国');
+      const origRdy0 = structuredClone(db.readiness[0]);
+      const origRdy3 = structuredClone(db.readiness[3]);
+      db.readiness[0] = { scores: { 'KP-P01': 65, 'KP-S01': 75, 'KP-T01': 90, 'KP-P02': 85 }, takenAt: '2026-12-12' };
+      db.readiness[3] = { scores: { 'KP-P01': 80, 'KP-P02': 78, 'KP-S01': 86 }, takenAt: '2026-12-18' };
+      nav('stats', { statSub: 'people', statCorpusQuad: 'all', statCorpusDetailIdx: '' });
+      const mainTabs = document.querySelectorAll('.stat-tab-bar [data-a="statSub"]').length;
+
+      // 筛选知行断层
+      handle('statCorpusQuad', 'gap_practice');
+      const gpRows = [...document.querySelectorAll('.stat-person-row')].map(tr => tr.innerText);
+      const gpOk = gpRows.length >= 1 && gpRows.every(t => t.includes('陈晓') || t.includes('陆远'));
+
+      // 一键派陪练（陈晓 KP-P02）
+      const remBeforeDrill = db.remedials.length;
+      handle('corpusDispatchDrill', '0|KP-P02');
+      const remAfterDrill = db.remedials.length;
+      const drillRec = db.remedials[0];
+      const drillOk = remAfterDrill === remBeforeDrill + 1 && drillRec.src === '情景陪练' && drillRec.person === 0 && drillRec.kp === 'KP-P02';
+
+      // 非能力因素（顾宁 KP-S01）一键转总部排查：新增 ticket 且不新增 remedial！
+      const remBeforeEsc = db.remedials.length;
+      const tktBeforeEsc = db.tickets.length;
+      handle('corpusEscalateHq', '3|KP-S01');
+      const escOk = db.tickets.length === tktBeforeEsc + 1 && db.remedials.length === remBeforeEsc && db.tickets[0].msg.includes('非能力因素排查') && db.tickets[0].kp === 'KP-S01';
+
+      // 误判申诉 -> 采纳误判闭环
+      submitCorpusDispute({ personIdx: 0, kp: 'KP-P02', note: '录音尾段截断' });
+      const sig0 = db.corpusSignals.find(s => +s.personIdx === 0 && s.kp === 'KP-P02');
+      handle('resolveCorpusDispute', `${sig0.id}|accepted`);
+      const diagResolved = kpSignalDiagnosis(0, 'KP-P02');
+      const acceptOk = sig0.disputeStatus === 'accepted' && diagResolved.behSource !== 'corpus' && diagResolved.quad === 'pending_corpus';
+
+      db.corpusSignals = origSignals;
+      db.remedials = origRems;
+      db.tickets = origTickets;
+      db.notices = origNotices;
+      if (origRdy0 !== undefined) db.readiness[0] = origRdy0;
+      if (origRdy3 !== undefined) db.readiness[3] = origRdy3;
+      view.statCorpusQuad = 'all'; view.statCorpusDetailIdx = '';
+      return { mainTabs, gpOk, gpCount: gpRows.length, drillOk, escOk, acceptOk };
+    });
+    assert(mgrCheck.mainTabs === 4 && mgrCheck.gpOk && mgrCheck.drillOk && mgrCheck.escOk && mgrCheck.acceptOk, `CORPUS-QUAD 管理者筛选/派单/排查/复核失败: ${JSON.stringify(mgrCheck)}`);
+
+    // 4. HQ 回调模拟写入 + XSS 转义 + 权限硬隔离（sales/manager/regional 禁写入，跨范围禁复核，tech/support 零个人明细）
+    const secCheck = await page.evaluate(() => {
+      const origSignals = structuredClone(db.corpusSignals);
+
+      // 非 HQ 禁止回调写入
+      const blockIngest = {};
+      for (const r of ['sales', 'manager', 'regional']) {
+        switchActor(r);
+        blockIngest[r] = !guardAction('toggleCorpusIngest', '', null, '') && !guardAction('saveCorpusSignalIngest', '', null, '');
+      }
+      // 跨范围复核被拦截（manager 上海静安不得复核北京顾宁 CS-03；regional 华东不得复核北京顾宁 CS-03）
+      switchActor('manager');
+      const mgrCrossBlocked = !guardAction('resolveCorpusDispute', '', null, 'CS-03|accepted');
+      const mgrOwnAllowed = guardAction('resolveCorpusDispute', '', null, 'CS-01|accepted');
+      switchActor('regional');
+      const regCrossBlocked = !guardAction('resolveCorpusDispute', '', null, 'CS-03|accepted');
+
+      // tech/support 不可见个人明细
+      let techNoPeople = true;
+      for (const r of ['tech', 'support']) {
+        switchActor(r);
+        view.statSub = 'people';
+        nav('stats');
+        const txt = document.querySelector('main')?.innerText || '';
+        if (txt.includes('陈晓') || txt.includes('四象限诊断') || txt.includes('AI 语料回调接入')) techNoPeople = false;
+      }
+
+      // HQ 写入新语料含 XSS 负载，验证实时刷新且安全转义
+      switchActor('hq');
+      saveCorpusSignalIngest({
+        personIdx: 3, kp: 'KP-P02', sampleCount: 10, mustHitRate: 45, redlineHits: 2, outcomeHint: 'down',
+        excerpt: '<img src=x onerror=window.__xssCorpus=1>测试转义'
+      });
+      nav('stats', { statSub: 'people', statCorpusDetailIdx: '3' });
+      const xssClean = !window.__xssCorpus && !document.querySelector('.corpus-row-panel img') && (document.querySelector('.corpus-row-panel')?.innerText || '').includes('<img src=x onerror=window.__xssCorpus=1>');
+      const refreshedQuad = kpSignalDiagnosis(3, 'KP-P02').quad === 'gap_practice';
+
+      db.corpusSignals = origSignals;
+      view.statCorpusDetailIdx = ''; view.corpusIngestOpen = false;
+      return { blockIngest, mgrCrossBlocked, mgrOwnAllowed, regCrossBlocked, techNoPeople, xssClean, refreshedQuad };
+    });
+    assert(secCheck.blockIngest.sales && secCheck.blockIngest.manager && secCheck.blockIngest.regional && secCheck.mgrCrossBlocked && secCheck.mgrOwnAllowed && secCheck.regCrossBlocked && secCheck.techNoPeople && secCheck.xssClean && secCheck.refreshedQuad, `CORPUS-QUAD 权限/XSS/实时刷新失败: ${JSON.stringify(secCheck)}`);
+
+    // 5. 三视口几何零溢出、零 .modal、checkbox/radio 零塌缩
+    for (const vp of [{ width: 1440, height: 900, label: '1440' }, { width: 1280, height: 800, label: '1280' }, { width: 390, height: 844, label: '390' }]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.evaluate(() => {
+        switchActor('sales'); db.person = 0; view.learnTab = 'profile'; view.corpusEvKey = '0|KP-P02';
+        nav('learn');
+      });
+      const gLearn = await page.evaluate(() => ({
+        ov: document.documentElement.scrollWidth - window.innerWidth,
+        modal: !!document.querySelector('.modal'),
+        badChk: [...document.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.width > 24 || r.height > 24 || r.width < 8 || r.height < 8);
+        }).length
+      }));
+      assert(gLearn.ov <= 1 && !gLearn.modal && gLearn.badChk === 0, `CORPUS-QUAD learn @ ${vp.label} 溢出/modal/控件异常: ${JSON.stringify(gLearn)}`);
+
+      await page.evaluate(() => {
+        switchActor('hq');
+        nav('stats', { statSub: 'people', corpusIngestOpen: true, statCorpusDetailIdx: '0' });
+      });
+      const gStats = await page.evaluate(() => ({
+        ov: document.documentElement.scrollWidth - window.innerWidth,
+        modal: !!document.querySelector('.modal'),
+        badChk: [...document.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.width > 24 || r.height > 24 || r.width < 8 || r.height < 8);
+        }).length
+      }));
+      assert(gStats.ov <= 1 && !gStats.modal && gStats.badChk === 0, `CORPUS-QUAD stats @ ${vp.label} 溢出/modal/控件异常: ${JSON.stringify(gStats)}`);
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { view.corpusEvKey = ''; view.corpusDisputeKey = ''; view.corpusIngestOpen = false; view.statCorpusDetailIdx = ''; view.statCorpusQuad = 'all'; switchActor('hq'); nav('home'); });
+    assert(errors.length === cqErrBase, `CORPUS-QUAD 期间出现报错: ${errors.slice(cqErrBase).join(' | ')}`);
+    pass('CORPUS-QUAD', 'Item 32 三层信号归因/四象限诊断/误判申诉复核/精准派单与排查/HQ回调接入模拟/权限与XSS/三视口零溢出');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { view.corpusEvKey = ''; view.corpusDisputeKey = ''; view.corpusIngestOpen = false; view.statCorpusDetailIdx = ''; view.statCorpusQuad = 'all'; switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('CORPUS-QUAD', 'Item 32 三层信号归因闭环回归', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');

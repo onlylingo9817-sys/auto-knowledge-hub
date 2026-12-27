@@ -2315,6 +2315,23 @@ function ensureItem25DemoData(d){
  if(!d.trainingBudgetPlan||typeof d.trainingBudgetPlan!=='object')d.trainingBudgetPlan=structuredClone(DEFAULT_TRAINING_BUDGET_PLAN)
  d._item25Seeded=true
 }
+const DEFAULT_CORPUS_SIGNALS=[
+ {id:'CS-01',personIdx:0,kp:'KP-P02',sampleCount:14,mustHitRate:58,redlineHits:1,outcomeHint:'neutral',excerpt:'客户问 YU7 家庭空间与四驱差别时，口头答「都差不多，随便选个标准版就行」，未结合前备箱实车体验与冬季雨雪场景对比。',period:'近 30 天抽检',sourceNote:'语料槽位（演示）· 生产态对接既有 AI 语料测评回调',isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:'2026-12-26'},
+ {id:'CS-02',personIdx:0,kp:'KP-P01',sampleCount:16,mustHitRate:52,redlineHits:1,outcomeHint:'down',excerpt:'客户问续航时口头答「差不多都能跑八九百公里」，未先区分代际与 20 寸轮毂选装对 CLTC 标称值的影响。',period:'近 30 天抽检',sourceNote:'语料槽位（演示）· 生产态对接既有 AI 语料测评回调',isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:'2026-12-26'},
+ {id:'CS-03',personIdx:3,kp:'KP-S01',sampleCount:12,mustHitRate:84,redlineHits:0,outcomeHint:'down',excerpt:'客户对比竞品金融方案时已完整说明「以当期订单实时条款为准、不承诺叠加过期政策」，但仍因竞品限时贴息流失。',period:'近 30 天抽检',sourceNote:'语料槽位（演示）· 生产态对接既有 AI 语料测评回调',isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:'2026-12-25'},
+ {id:'CS-04',personIdx:1,kp:'KP-D01',sampleCount:18,mustHitRate:92,redlineHits:0,outcomeHint:'up',excerpt:'发现随车附件缺少一项后第一时间暂缓签收、逐项清点拍照留痕并同步客户预计补齐时间窗，全程无异议升级。',period:'近 30 天抽检',sourceNote:'语料槽位（演示）· 生产态对接既有 AI 语料测评回调',isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:'2026-12-26'},
+ {id:'CS-05',personIdx:2,kp:'KP-B01',sampleCount:11,mustHitRate:56,redlineHits:0,outcomeHint:'neutral',excerpt:'备件预计延误超 24 小时但仍答复客户「明天应该能到」，未提前在 DMS 更新 ETA 并联动服务顾问预警。',period:'近 30 天抽检',sourceNote:'语料槽位（演示）· 生产态对接既有 AI 语料测评回调',isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:'2026-12-24'},
+ {id:'CS-06',personIdx:7,kp:'KP-T01',sampleCount:15,mustHitRate:62,redlineHits:1,outcomeHint:'neutral',excerpt:'试驾前已口头核对驾照但未主动纠正客户「自动驾驶」简称，辅助驾驶边界说明略显简短。',period:'近 30 天抽检',sourceNote:'语料槽位（演示）· 生产态对接既有 AI 语料测评回调',isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:'2026-12-26'}
+]
+function ensureCorpusSignals(d){
+ if(!d||typeof d!=='object')return
+ if(d._corpusSignalsSeeded){
+  if(!Array.isArray(d.corpusSignals))d.corpusSignals=[]
+  return
+ }
+ if(!Array.isArray(d.corpusSignals))d.corpusSignals=structuredClone(DEFAULT_CORPUS_SIGNALS)
+ d._corpusSignalsSeeded=true
+}
 function syncDictDefaults(d){
  d.dicts||=structuredClone(DEFAULT_DICTS)
  Object.entries(DEFAULT_DICTS).forEach(([k,v])=>{
@@ -2340,6 +2357,7 @@ function syncDictDefaults(d){
  ensureWorkspaceProvinces(d)
  seedItem23DemoData(d)
  ensureItem25DemoData(d)
+ ensureCorpusSignals(d)
 }
 
 function migrateWorkspace(d){
