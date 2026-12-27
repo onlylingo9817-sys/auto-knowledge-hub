@@ -9166,6 +9166,1036 @@ async function run() {
     fail('WAVE-BC', 'Item 38 Wave B+C 全量验证', e.message);
   }
 
+  // PIM-PHASE1: Item 40 Phase 1 · 自家车型单一真值源 + series|trim 双层版型化 + 竞品/抽取止血
+  let pimBackup = null;
+  try {
+    const pimErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); });
+    pimBackup = await page.evaluate(() => JSON.stringify({
+      vehicles: db.vehicles,
+      competitors: db.competitors,
+      _item23Seeded: db._item23Seeded
+    }));
+
+    // 1. 种子单一真值 + scope 模型 + 锚点/迁移 + 竞品映射/抽取止血
+    const pimData = await page.evaluate(() => {
+      ensureVehicles();
+      const cat = DEFAULT_COMMODITY_CATALOG || [];
+      const norm = v => String(v ?? '').trim();
+      const conflicts = [];
+      const compareVeh = (v, label) => {
+        const c = cat.find(x => x.name === v.name);
+        if (!c) { conflicts.push(`${label}/${v.name}: 无中台真值`); return; }
+        (c.trims || []).forEach(ct => {
+          const vt = (v.trims || []).find(t => (t.trim || t.name) === (ct.trim || ct.name));
+          if (!vt) { conflicts.push(`${label}/${v.name}/${ct.trim}: 缺版型`); return; }
+          ['price', 'cltc', 'fuelCons'].forEach(k => {
+            const a = norm(vt[k]);
+            const b = norm(ct[k]);
+            if (a !== b) conflicts.push(`${label}/${v.name}/${ct.trim}/${k}: ${a || '（空）'} vs ${b || '（空）'}`);
+          });
+        });
+      };
+      ['新一代 SU7', 'YU7', 'SU7 Ultra', '第一代 SU7'].forEach(n => {
+        const dv = (DEFAULT_VEHICLES || []).find(x => x.name === n);
+        const dbv = (db.vehicles || []).find(x => x.name === n);
+        if (dv) compareVeh(dv, 'DEFAULT_VEHICLES');
+        if (dbv) compareVeh(dbv, 'db');
+      });
+      const erev = (db.vehicles || []).find(x => x.name === '大型增程 SUV（示范）');
+      if (erev) compareVeh(erev, 'db');
+      const su7 = (db.vehicles || []).find(x => x.name === '新一代 SU7');
+      const ultra = (db.vehicles || []).find(x => x.name === 'SU7 Ultra');
+      const yu7 = (db.vehicles || []).find(x => x.name === 'YU7');
+      const gen1 = (db.vehicles || []).find(x => x.name === '第一代 SU7');
+
+      const anchorChecks = ['新一代 SU7', 'YU7', 'SU7 Ultra', '大型增程 SUV（示范）'].map(n => {
+        const v = (db.vehicles || []).find(x => x.name === n);
+        const names = (v?.trims || []).map(t => t.trim);
+        return { n, anchor: v?.anchorTrim || '', valid: !!v && isAnchorTrimValid(v), inNames: names.includes(v?.anchorTrim) };
+      });
+      const gen1Check = {
+        trimsNoPrice: !!gen1 && gen1.trims.every(t => !String(t.price || '').trim()),
+        rangeNoStatus: !!gen1 && !String(gen1.priceRange || '').includes('已停售'),
+        trimStatusStopped: !!gen1 && gen1.trims.every(t => t.trimStatus === '停售'),
+        catalogNoStatus: !String((cat.find(x => x.name === '第一代 SU7')?.priceRange) || '').includes('已停售')
+      };
+      const erevEvSummary = erev ? summarizeTrimFieldSeries(erev, 'ev_range_cltc', { key: 'ev_range_cltc', unit: 'km' }) : '';
+      const erevCheck = {
+        fuelAll59: !!erev && erev.trims.every(t => t.fuelCons === '5.9 L/100km（WLTC 亏电）') && String(erev.tplFieldValues?.deficit_fuel?.value || '').startsWith('5.9'),
+        no58: !!erev && !JSON.stringify(erev).includes('5.8'),
+        cltcPerTrim: !!erev && erev.trims.some(t => t.cltc === '320 km（纯电）') && erev.trims.some(t => t.cltc === '360 km（纯电）'),
+        evSummary: erevEvSummary.includes('320') && erevEvSummary.includes('360')
+      };
+      const blob = JSON.stringify({ v: db.vehicles, c: cat });
+      const dirtyPatterns = ['800V（Max）', '400V / 准高压平台', '前排标配 / 后排选配', '碳陶瓷制动盘 / 固定式大尾翼', '678 / 1758', '520 / 1890', '5.8 L/100km', '待公布（参考', '已停售（保有维护）'];
+      const dirtyFound = dirtyPatterns.filter(s => blob.includes(s));
+      const doubleKeys = [];
+      cat.forEach(spu => (spu.trims || []).forEach(t => ['pureElecCltc', 'fuelConsumption', 'cltcRange'].forEach(k => {
+        if (Object.prototype.hasOwnProperty.call(t, k)) doubleKeys.push(`${spu.name}/${t.trim}/${k}`);
+      })));
+      const su7Tpl = su7?.tplFieldValues || {};
+      const yu7Tpl = yu7?.tplFieldValues || {};
+      const ultraTpl = ultra?.tplFieldValues || {};
+      const splitClean = {
+        trunkSplit: yu7Tpl.trunk_vol_std?.value === '678' && yu7Tpl.trunk_vol_folded?.value === '1758' && !yu7Tpl.trunk_vol,
+        comfortSplit: yu7Tpl.comfort_zero_gravity?.value === '选配' && yu7Tpl.comfort_fridge?.value === '选配' && !yu7Tpl.comfort_opts,
+        aeroSplit: ultraTpl.aero_brake?.value === '标配' && ultraTpl.aero_wing?.value === '选装' && !String(ultraTpl.aero_brake?.value || '').includes('/'),
+        seatClean: !String(su7?.customFields?.find(cf => cf.label === '座椅通风按摩')?.value || '').includes('/')
+          && !String(ultra?.customFields?.find(cf => cf.label === '座椅通风按摩')?.value || '').includes('Alcantara')
+      };
+      const bevCols = (DEFAULT_VEHICLE_TEMPLATES[0].trimColumns || []);
+      const missingCols = ['price', 'trimStatus', 'voltage', 'fast_charge_10_80', 'cold_range_retention', 'adas', 'chassis', 'seatVent'].filter(k => !bevCols.some(c => c.key === k));
+      const allColsTrim = bevCols.every(c => c.scope === 'trim');
+      const l2Fields = ensureVehicleFieldTemplates().flatMap(g => (g.fields || []).map(f => ({ gid: g.id, ...f })));
+      const l2MissingScope = l2Fields.filter(f => f.scope !== 'series' && f.scope !== 'trim').map(f => `${f.gid}:${f.key}`);
+      const l2TrimKeys = l2Fields.filter(f => f.scope === 'trim').map(f => f.key);
+      const scopeCompat = fieldScopeOf({ key: 'hv_platform' }) === 'trim' && fieldScopeOf({ key: 'gen' }) === 'series' && fieldScopeOf({ key: 'legacy_custom_field' }) === 'series';
+      const tplModulesScopeOk = (DEFAULT_VEHICLE_TEMPLATES || []).every(t => (t.modules || []).every(m => (m.fields || []).every(f => f.scope === 'series' || f.scope === 'trim')));
+      const c1 = compareSpecOf('cmp:CMP-01');
+      const cmp4 = allCompetitors().find(c => c.id === 'CMP-04');
+      const oldSt = cmp4.status;
+      cmp4.status = 'online';
+      const c4 = compareSpecOf('cmp:CMP-04');
+      cmp4.status = oldSt;
+      const manualProbe = { id: 'CMP-MANUAL-PROBE', brand: '测试', name: '手工竞品', trim: '', powerType: 'bev', priceRange: '20 万', specs: { cltc: '500 km', charge: '800V 快充', cockpit: '基础座舱', adas: '基础辅助驾驶', space: '4700×1800×1450mm' }, stdFields: {}, targetVehicles: ['新一代 SU7'], prosUs: [], prosThem: [], objections: [], redline: '', collectedAt: '2026-12-20', freshDays: 30, status: 'online', reviewStatus: 'confirmed' };
+      db.competitors.push(manualProbe);
+      const manualSpec = compareSpecOf('cmp:CMP-MANUAL-PROBE');
+      db.competitors.pop();
+      const compFix = {
+        c1AnchorFallback: c1.trimName === '长续航全轮驱动版' && c1.drive === '双电机四驱' && c1.battery === '78.4 kWh 电池包' && c1.charge === '400V 快充（峰值约 250 kW）',
+        c1DriveNotCharge: c1.drive !== '400V 快充' && c1.charge === '400V 快充（峰值约 250 kW）',
+        c1BatteryNotCharge: c1.battery !== '400V 快充' && c1.battery === '78.4 kWh 电池包',
+        c4AnchorFallback: c4.trimName === 'Ultra 智驾版' && c4.drive === '双电机四驱增程' && c4.battery === '42 kWh 电池包' && c4.cltc === '240 km' && c4.charge === '增程可油可电 · 直流快充（30%-80% 约 20 分钟）',
+        c4DriveNotCharge: c4.drive !== '增程可油可电 · 直流快充（30%-80% 约 20 分钟）' && c4.charge === '增程可油可电 · 直流快充（30%-80% 约 20 分钟）',
+        c4CombHonest: c4.combCltc === '1350 km' && c4.fuelCons === '6.8 L/100km（WLTC 亏电）',
+        manualNoTrimHonest: manualSpec.drive === '待补充' && manualSpec.battery === '待补充' && manualSpec.charge === '800V 快充' && manualSpec.drive !== manualSpec.charge
+      };
+      const aiP7 = buildAiUnionExtraction({ brand: '小鹏', name: 'P7+', specs: {} }, ['新一代 SU7']);
+      const fastRow = aiP7.unionRows.find(r => r.key === 'fast_charge_10_80');
+      const aiFastOk = !!fastRow && fastRow.aiCaliber === '10%-80%' && fastRow.value === '待核实' && !JSON.stringify(aiP7.unionRows).includes('30%-80%');
+      const tmpVeh = { fieldOverrides: { priceRange: { value: '22.00万', masterVal: '21.59万 - 29.99万' } } };
+      ensureVehicleLayerFields(tmpVeh);
+      const ovLegacy = tmpVeh.fieldOverrides.priceRange.originalMasterVal === '21.59万 - 29.99万' && !('masterVal' in tmpVeh.fieldOverrides.priceRange);
+
+      const oldWs = {
+        schemaVersion: 8,
+        vehicles: [{
+          name: '新一代 SU7', catalogStatus: '在售',
+          customFields: [{ id: 'cf-old', label: '座椅通风按摩', value: '前排标配 / 后排选配' }],
+          tplFieldValues: {
+            hv_platform: { value: '800V 碳化硅高压平台（Max）/ 400V（标准/Pro）' },
+            trunk_vol: { value: '678 / 1758', unit: 'L' },
+            comfort_opts: { value: '零重力座椅 / 车载冷暖箱（选装）' }
+          },
+          trims: [
+            { trim: '标准版', voltage: '400V / 准高压平台', price: '待公布（参考 35 万级）' },
+            { trim: 'Pro', price: '24.59 万', voltage: '400V / 准高压平台' }
+          ]
+        }],
+        competitors: [], docs: [], kps: [], classes: [], dicts: {}
+      };
+      syncDictDefaults(oldWs);
+      const ow = oldWs.vehicles[0];
+      const oldMig = {
+        flag: oldWs._modelPhase1Migrated === true,
+        trimsKept: ow.trims.length === 2,
+        placeholderFilled: ow.trims[0].price === '21.59 万',
+        manualPriceKept: ow.trims[1].price === '24.59 万',
+        voltageClean: ow.trims.every(t => t.voltage === '400V 准高压平台'),
+        anchorValid: isAnchorTrimValid(ow),
+        hvClean: !String(ow.tplFieldValues.hv_platform.value).includes('（Max）'),
+        trunkSplit: ow.tplFieldValues.trunk_vol_std?.value === '678' && ow.tplFieldValues.trunk_vol_folded?.value === '1758' && !ow.tplFieldValues.trunk_vol,
+        comfortSplit: !!ow.tplFieldValues.comfort_zero_gravity && !!ow.tplFieldValues.comfort_fridge && !ow.tplFieldValues.comfort_opts,
+        seatClean: ow.customFields.find(cf => cf.label === '座椅通风按摩')?.value === '前排标配'
+      };
+      ow.trims[1].price = '99.99 万';
+      syncDictDefaults(oldWs);
+      const oldMigIdempotent = ow.trims[1].price === '99.99 万' && oldWs.vehicles.length === 1 && ow.trims.length === 2;
+      return {
+        conflicts, anchorChecks, gen1Check, erevCheck, dirtyFound, doubleKeys, splitClean,
+        missingCols, allColsTrim, l2MissingScope,
+        l2TrimHas: ['hv_platform', 'fast_charge_10_80', 'cold_range_retention', 'ev_range_cltc', 'deficit_fuel'].every(k => l2TrimKeys.includes(k)),
+        scopeCompat, tplModulesScopeOk, compFix, aiFastOk, ovLegacy, oldMig, oldMigIdempotent
+      };
+    });
+    assert(pimData.conflicts.length === 0, `自家车型与中台目录存在字段冲突: ${JSON.stringify(pimData.conflicts)}`);
+    assert(pimData.anchorChecks.every(a => a.valid && a.inNames), `4 个自家主力锚点必须命中真实版型名: ${JSON.stringify(pimData.anchorChecks)}`);
+    assert(pimData.gen1Check.trimsNoPrice && pimData.gen1Check.rangeNoStatus && pimData.gen1Check.trimStatusStopped && pimData.gen1Check.catalogNoStatus, `停售老款第一代 SU7 仍存在假价格或状态文本: ${JSON.stringify(pimData.gen1Check)}`);
+    assert(pimData.erevCheck.fuelAll59 && pimData.erevCheck.no58 && pimData.erevCheck.cltcPerTrim && pimData.erevCheck.evSummary, `增程示范车亏电油耗/纯电续航未统一或未分版型: ${JSON.stringify(pimData.erevCheck)}`);
+    assert(pimData.dirtyFound.length === 0, `仍存在脏拼接/旧错值: ${JSON.stringify(pimData.dirtyFound)}`);
+    assert(pimData.doubleKeys.length === 0, `商品中台仍有冗余双键: ${JSON.stringify(pimData.doubleKeys)}`);
+    assert(pimData.splitClean.trunkSplit && pimData.splitClean.comfortSplit && pimData.splitClean.aeroSplit && pimData.splitClean.seatClean, `L2/L3 斜杠括号字段未拆清: ${JSON.stringify(pimData.splitClean)}`);
+    assert(pimData.missingCols.length === 0 && pimData.allColsTrim && pimData.l2MissingScope.length === 0 && pimData.l2TrimHas && pimData.scopeCompat && pimData.tplModulesScopeOk, `scope 模型未在模板/字段模板生效: ${JSON.stringify({ missingCols: pimData.missingCols, allColsTrim: pimData.allColsTrim, l2MissingScope: pimData.l2MissingScope, l2TrimHas: pimData.l2TrimHas, scopeCompat: pimData.scopeCompat, tplModulesScopeOk: pimData.tplModulesScopeOk })}`);
+    assert(Object.values(pimData.compFix).every(Boolean), `compareSpecOf 竞品字段错映未修复: ${JSON.stringify(pimData.compFix)}`);
+    assert(pimData.aiFastOk, 'buildAiUnionExtraction 的 fast_charge_10_80 口径仍错位');
+    assert(pimData.ovLegacy, 'L1 fieldOverrides 旧 masterVal 未迁移为 originalMasterVal');
+    assert(Object.values(pimData.oldMig).every(Boolean), `旧工作区 Phase1 迁移异常: ${JSON.stringify(pimData.oldMig)}`);
+    assert(pimData.oldMigIdempotent, '旧工作区 Phase1 迁移不具备幂等性（二次迁移覆盖了人工编辑价格）');
+
+    // 2. 详情页车系共性条 + 置顶单版型价/状态 + 差异列 + 无脏拼接
+    const pimDetail = await page.evaluate(() => {
+      closeModal();
+      view.vehDiffOnly = false;
+      view.vehSpecOpen = {};
+      switchActor('sales');
+      nav('models', { modelId: '新一代 SU7', vehTab: 'spec' });
+      const mainEl = document.querySelector('main');
+      const seriesBand = document.querySelector('.veh-series-band');
+      const seriesTxt = seriesBand?.innerText || '';
+      const rows = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)')];
+      const labels = rows.map(tr => (tr.querySelector('th')?.innerText || '').replace(/\s+/g, ' ').trim());
+      const rowCells = lbl => {
+        const tr = rows.find(r => (r.querySelector('th')?.innerText || '').includes(lbl));
+        return tr ? [...tr.querySelectorAll('td')].map(td => td.innerText.replace(/\s+/g, ' ').trim()) : [];
+      };
+      const headTxts = [...document.querySelectorAll('.vtm-head-col')].map(el => el.innerText.replace(/\s+/g, ' ').trim());
+      const mainTxt = mainEl?.innerText || '';
+      return {
+        hasSeriesBand: !!seriesBand && seriesTxt.includes('车系共性') && seriesTxt.includes('指导价区间')
+          && seriesTxt.includes('21.59万 - 29.99万') && seriesTxt.includes('2026 款（第二代）')
+          && seriesTxt.includes('纯电轿车') && seriesTxt.includes('2026 年 3 月'),
+        hasTrimBand: seriesTxt.includes('按版型配置'),
+        headTxts,
+        firstTwo: labels.slice(0, 2),
+        rowLabels: labels,
+        price: rowCells('官方指导价'),
+        voltage: rowCells('高压平台架构'),
+        fast: rowCells('10%-80% 快充时长'),
+        cold: rowCells('低温续航保持率'),
+        seat: rowCells('座椅通风按摩'),
+        adas: rowCells('智驾硬件平台'),
+        chassis: rowCells('底盘与悬架配置'),
+        dirty: ['800V（Max）', '400V / 准高压平台', '前排标配 / 后排选配', '800V（Max）/ 400V'].some(s => mainTxt.includes(s))
+      };
+    });
+    assert(pimDetail.hasSeriesBand && pimDetail.hasTrimBand, `详情页缺少车系共性/按版型配置分层展示: ${JSON.stringify({ hasSeriesBand: pimDetail.hasSeriesBand, hasTrimBand: pimDetail.hasTrimBand })}`);
+    assert(pimDetail.headTxts.length === 3
+      && pimDetail.headTxts[0].includes('21.59 万') && pimDetail.headTxts[0].includes('在售')
+      && pimDetail.headTxts[1].includes('24.59 万') && pimDetail.headTxts[1].includes('在售')
+      && pimDetail.headTxts[2].includes('29.99 万') && pimDetail.headTxts[2].includes('在售'), `版型矩阵表头未显示单版型价与状态微标: ${JSON.stringify(pimDetail.headTxts)}`);
+    assert(pimDetail.firstTwo[0].includes('官方指导价') && pimDetail.firstTwo[1].includes('销售状态'), `版型矩阵未置顶官方指导价与销售状态: ${JSON.stringify(pimDetail.firstTwo)}`);
+    assert(['高压平台架构', '10%-80% 快充时长', '低温续航保持率', '智驾硬件平台', '底盘与悬架配置', '座椅通风按摩'].every(l => pimDetail.rowLabels.some(x => x.includes(l))), `版型矩阵缺少关键差异列: ${JSON.stringify(pimDetail.rowLabels)}`);
+    assert(JSON.stringify(pimDetail.price) === JSON.stringify(['21.59 万', '24.59 万', '29.99 万']), `矩阵单版型价格异常: ${JSON.stringify(pimDetail.price)}`);
+    assert(JSON.stringify(pimDetail.voltage) === JSON.stringify(['400V 准高压平台', '400V 准高压平台', '800V 碳化硅高压平台']), `矩阵单版型电压异常: ${JSON.stringify(pimDetail.voltage)}`);
+    assert(pimDetail.fast[0].includes('25 分钟') && pimDetail.fast[1].includes('25 分钟') && pimDetail.fast[2].includes('15 分钟'), `矩阵单版型快充异常: ${JSON.stringify(pimDetail.fast)}`);
+    assert(pimDetail.cold.length === 3 && pimDetail.cold[0].includes('71%') && pimDetail.cold[2].includes('70%'), `矩阵低温续航保持率异常: ${JSON.stringify(pimDetail.cold)}`);
+    assert(pimDetail.seat.length === 3 && pimDetail.seat.every(v => v.includes('前排标配')), `矩阵座椅通风按摩口径异常: ${JSON.stringify(pimDetail.seat)}`);
+    assert(pimDetail.adas[0].includes('基础智驾硬件平台') && pimDetail.adas[1].includes('高阶智驾硬件') && pimDetail.adas[2].includes('高阶智驾硬件'), `矩阵智驾值异常: ${JSON.stringify(pimDetail.adas)}`);
+    assert(pimDetail.chassis[0].includes('均衡运动底盘调校') && pimDetail.chassis[2].includes('空气弹簧 + CDC 阻尼'), `矩阵底盘值异常: ${JSON.stringify(pimDetail.chassis)}`);
+    assert(!pimDetail.dirty, '详情页仍存在斜杠/括号脏拼接文本');
+
+    // 3. 全系默认值 + 单版型差异覆写（Pro 清空独立值回退全系默认；L2 保存可一键应用全系）
+    const pimDefault = await page.evaluate(() => {
+      closeModal();
+      switchActor('hq');
+      const su7 = vehRecordByName('新一代 SU7');
+      ensureVehicleLayerFields(su7);
+      const pro = su7.trims.find(t => t.trim === 'Pro');
+      const oldVolt = pro.voltage;
+      const oldDef = JSON.stringify(su7.tplFieldValues.hv_platform);
+      const oldTpl = JSON.stringify(su7.tplFieldValues);
+      const oldTrims = JSON.stringify(su7.trims);
+      su7.tplFieldValues.hv_platform = { ...(su7.tplFieldValues.hv_platform || {}), value: '420V 测试默认平台', unit: '', caliber: '标称电压', visibility: 'public', ttlDays: 180, source: 'manual', updatedAt: today(), scope: 'trim' };
+      delete pro.voltage;
+      syncVehicleRegistries();
+      switchActor('sales');
+      view.vehDiffOnly = false;
+      nav('models', { modelId: '新一代 SU7', vehTab: 'spec' });
+      const rows = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)')];
+      const tr = rows.find(r => (r.querySelector('th')?.innerText || '').includes('高压平台架构'));
+      const cells = [...(tr?.querySelectorAll('td') || [])].map(td => td.innerText.replace(/\s+/g, ' ').trim());
+      const defaultWorked = cells[0] === '400V 准高压平台' && cells[1] === '420V 测试默认平台' && cells[2] === '800V 碳化硅高压平台';
+      switchActor('hq');
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: false, vehTab: 'spec' });
+      const layerTxt = document.querySelector('.vf-layers-card')?.innerText || '';
+      const summaryWorked = layerTxt.includes('按版型配置') && layerTxt.includes('420V 测试默认平台') && layerTxt.includes('800V 碳化硅高压平台');
+      // 恢复单版型覆写后，验证 L2「同时应用到全部版型」写回所有 trims 与全系默认
+      su7.tplFieldValues = JSON.parse(oldTpl);
+      su7.trims = JSON.parse(oldTrims);
+      saveL2FieldVal({ carName: '新一代 SU7', fieldKey: 'hv_platform', value: '450V 测试全系平台', unit: '', caliber: '标称电压', visibility: 'public', applyAll: '1' });
+      const l2ApplyAll = su7.trims.every(t => t.voltage === '450V 测试全系平台') && su7.tplFieldValues.hv_platform.value === '450V 测试全系平台';
+      // 恢复现场
+      su7.tplFieldValues = JSON.parse(oldTpl);
+      su7.trims = JSON.parse(oldTrims);
+      syncVehicleRegistries();
+      save();
+      return { defaultWorked, summaryWorked, l2ApplyAll, cells };
+    });
+    assert(pimDefault.defaultWorked, `全系默认值 + 单版型覆写解析异常: ${JSON.stringify(pimDefault.cells)}`);
+    assert(pimDefault.summaryWorked, 'L2 面板未展示按版型聚合后的差异值');
+    assert(pimDefault.l2ApplyAll, 'L2 版型字段保存「同时应用到全部版型」未写回所有版型');
+
+    // 4. 维护模式：行内改价刷新车系区间 + 应用到全系版型 + 新增版型弹窗补齐字段
+    await page.evaluate(() => {
+      closeModal();
+      switchActor('hq');
+      view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+    });
+    const editInfo = await page.evaluate(() => ({
+      priceInput: !!document.querySelector('input[data-veh-cell="新一代 SU7|标准版|price"]'),
+      applyBtns: document.querySelectorAll('[data-a="vehApplyTrimFieldAll"]').length,
+      hasApplyText: (document.querySelector('.vtm-table')?.innerText || '').includes('应用到全系版型'),
+      headPrices: [...document.querySelectorAll('.vtm-head-price')].map(x => x.innerText.trim()),
+      headTags: [...document.querySelectorAll('.vtm-head-col')].map(el => [...el.querySelectorAll('.tag')].map(t => t.innerText.trim()))
+    }));
+    assert(editInfo.priceInput && editInfo.applyBtns > 0 && editInfo.hasApplyText, `维护模式缺少行内改价或「应用到全系版型」快捷动作: ${JSON.stringify(editInfo)}`);
+    assert(editInfo.headPrices.includes('21.59 万') && editInfo.headPrices.includes('24.59 万') && editInfo.headPrices.includes('29.99 万') && editInfo.headTags.every(ts => ts.includes('在售')), `维护模式表头价格/状态微标异常: ${JSON.stringify(editInfo)}`);
+
+    await page.evaluate(() => { document.querySelector('[data-a="vehApplyTrimFieldAll"][data-v="新一代 SU7|Max|fast_charge_10_80"]')?.click(); });
+    const applyAllRes = await page.evaluate(() => {
+      const { target } = vehWorkObj('新一代 SU7');
+      return { vals: (target?.trims || []).map(t => t.fast_charge_10_80), def: target?.tplFieldValues?.fast_charge_10_80?.value };
+    });
+    assert(applyAllRes.vals.length === 3 && applyAllRes.vals.every(v => v === '15 分钟') && applyAllRes.def === '15 分钟', `应用到全系版型未同步写回所有版型与全系默认: ${JSON.stringify(applyAllRes)}`);
+
+    await page.evaluate(() => {
+      const inp = document.querySelector('input[data-veh-cell="新一代 SU7|标准版|price"]');
+      inp.value = '20.99 万';
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const inlinePriceRes = await page.evaluate(() => {
+      const { target } = vehWorkObj('新一代 SU7');
+      return {
+        price: target?.trims?.find(t => t.trim === '标准版')?.price,
+        range: target?.priceRange,
+        seriesTxt: document.querySelector('.veh-series-price')?.innerText || '',
+        head: document.querySelector('.vtm-head-price')?.innerText || ''
+      };
+    });
+    assert(inlinePriceRes.price === '20.99 万' && String(inlinePriceRes.range).includes('20.99万 - 29.99万')
+      && inlinePriceRes.seriesTxt.includes('20.99万 - 29.99万') && inlinePriceRes.head.includes('20.99 万'), `行内改价后车系汇总价未实时刷新: ${JSON.stringify(inlinePriceRes)}`);
+
+    await page.evaluate(() => openAddTrimModal('新一代 SU7'));
+    const modalFields = await page.evaluate(() => [...document.querySelectorAll('form[data-f="addVehTrim"] input, form[data-f="addVehTrim"] select')].map(i => i.name));
+    for (const n of ['col_price', 'col_trimStatus', 'col_voltage', 'col_fast_charge_10_80', 'col_chassis', 'col_adas', 'col_optImpact', 'col_seatVent']) {
+      assert(modalFields.includes(n), `新增版型弹窗缺少字段: ${n}（实际 ${JSON.stringify(modalFields)}）`);
+    }
+    await page.fill('form[data-f="addVehTrim"] input[name="trim"]', 'PIM 测试版');
+    await page.fill('form[data-f="addVehTrim"] input[name="col_price"]', '35.99 万');
+    await page.selectOption('form[data-f="addVehTrim"] select[name="col_trimStatus"]', '在售');
+    await page.fill('form[data-f="addVehTrim"] input[name="col_voltage"]', '800V 碳化硅高压平台');
+    await page.fill('form[data-f="addVehTrim"] input[name="col_fast_charge_10_80"]', '14 分钟');
+    await page.fill('form[data-f="addVehTrim"] input[name="col_chassis"]', '双腔空气悬架');
+    await page.fill('form[data-f="addVehTrim"] input[name="col_adas"]', '高阶智驾硬件');
+    await page.fill('form[data-f="addVehTrim"] input[name="col_optImpact"]', '选装影响测试');
+    await page.fill('form[data-f="addVehTrim"] input[name="col_seatVent"]', '前排标配');
+    await page.click('form[data-f="addVehTrim"] button.primary');
+    await page.waitForTimeout(100);
+    const addTrimRes = await page.evaluate(() => {
+      const { target } = vehWorkObj('新一代 SU7');
+      const nt = (target?.trims || []).find(t => t.trim === 'PIM 测试版');
+      return {
+        found: !!nt, price: nt?.price, trimStatus: nt?.trimStatus, voltage: nt?.voltage,
+        fast: nt?.fast_charge_10_80, chassis: nt?.chassis, adas: nt?.adas, seat: nt?.seatVent, opt: nt?.optImpact,
+        range: target?.priceRange,
+        seriesTxt: document.querySelector('.veh-series-price')?.innerText || ''
+      };
+    });
+    assert(addTrimRes.found && addTrimRes.price === '35.99 万' && addTrimRes.trimStatus === '在售'
+      && addTrimRes.voltage === '800V 碳化硅高压平台' && addTrimRes.fast === '14 分钟'
+      && addTrimRes.chassis === '双腔空气悬架' && addTrimRes.adas === '高阶智驾硬件'
+      && addTrimRes.seat === '前排标配' && addTrimRes.opt === '选装影响测试',
+      `新增版型字段未完整落库: ${JSON.stringify(addTrimRes)}`);
+    assert(String(addTrimRes.range).includes('20.99万 - 35.99万') && addTrimRes.seriesTxt.includes('20.99万 - 35.99万'), `新增版型后车系指导价区间未自动刷新: ${JSON.stringify(addTrimRes)}`);
+
+    // 5. 模板配置中心 vehTplMgr 暴露归属层级 scope
+    const pimScopeUi = await page.evaluate(() => {
+      closeModal();
+      switchActor('hq');
+      nav('vehTplMgr', { tplGrpId: 'grp-bev', tplEditKey: 'hv_platform' });
+      const mgrTxt = document.querySelector('main')?.innerText || '';
+      const sel = document.querySelector('form[data-f="editFieldTplRow"] select[name="scope"]');
+      nav('kbConfig', { kbCfgSub: 'vehTpl' });
+      const tplCfgTxt = document.querySelector('main')?.innerText || '';
+      nav('vehTplMgr', { tplGrpId: 'grp-bev' });
+      view.tplAddingField = 'grp-bev';
+      render(true);
+      const addSel = !!document.querySelector('form[data-f="addFieldTplRow"] select[name="scope"]');
+      return {
+        mgrHasScopeCol: mgrTxt.includes('归属层级') && mgrTxt.includes('按版型配置 · trim'),
+        editScopeVal: sel?.value || '',
+        editFormHasScope: !!sel,
+        tplCfgHasScope: tplCfgTxt.includes('按版型') || tplCfgTxt.includes('scope=trim'),
+        addFormHasScope: addSel
+      };
+    });
+    assert(pimScopeUi.mgrHasScopeCol && pimScopeUi.editFormHasScope && pimScopeUi.editScopeVal === 'trim' && pimScopeUi.tplCfgHasScope && pimScopeUi.addFormHasScope, `vehTplMgr/模板配置未暴露 scope 归属层级: ${JSON.stringify(pimScopeUi)}`);
+
+    // 6. fieldOverrides 统一键名（originalMasterVal / pendingMasterVal 互通）
+    const pimOverride = await page.evaluate(() => {
+      switchActor('hq');
+      const su7 = vehRecordByName('新一代 SU7');
+      const snap = JSON.stringify(su7.fieldOverrides || {});
+      su7.fieldOverrides = { priceRange: { value: '21.99万 - 29.99万', masterVal: '21.59万 - 29.99万', updatedAt: '2026-01-01' } };
+      ensureVehicleLayerFields(su7);
+      const normalized = su7.fieldOverrides.priceRange.originalMasterVal === '21.59万 - 29.99万' && !('masterVal' in su7.fieldOverrides.priceRange);
+      const l1Before = getL1FieldsForVehicle(su7).find(x => x.key === 'priceRange');
+      syncVehiclePriceRange(su7);
+      const afterSync = su7.fieldOverrides.priceRange.originalMasterVal === '21.59万 - 29.99万' && !('masterVal' in su7.fieldOverrides.priceRange);
+      simulateL1MasterSync('新一代 SU7');
+      const ov = su7.fieldOverrides.priceRange;
+      const pendingOk = !!ov.pendingMasterVal && !String(ov.pendingMasterVal).includes('（') && !String(ov.pendingMasterVal).includes('中台更新');
+      su7.fieldOverrides = JSON.parse(snap);
+      save();
+      return { normalized, l1Original: l1Before?.originalMasterVal, afterSync, pendingOk, pendingVal: ov.pendingMasterVal };
+    });
+    assert(pimOverride.normalized && pimOverride.l1Original === '21.59万 - 29.99万' && pimOverride.afterSync && pimOverride.pendingOk, `fieldOverrides 键名未统一或兼容迁移失败: ${JSON.stringify(pimOverride)}`);
+
+    // 7. compare_picker + compare 对比表：SU7 标准版/Pro/Max 各自独立单版型值 + 竞品 drive/battery 不再错映充电
+    const pimCompare = await page.evaluate(() => {
+      closeModal();
+      switchActor('sales');
+      view.cmpPicker = null;
+      const idxs = ['标准版', 'Pro', 'Max'].map(tn => variants.findIndex(v => v[0] === '新一代 SU7' && v[1] === tn));
+      nav('compare', { cmpCols: idxs, diff: false, hideEmpty: false });
+      const rowVals = label => {
+        const row = [...document.querySelectorAll('.cmp-row')].find(r => (r.querySelector('.cmp-lbl')?.innerText || '').includes(label));
+        return row ? [...row.querySelectorAll('.cmp-cell')].map(c => c.innerText.replace(/\s+/g, ' ').trim()) : [];
+      };
+      const heads = [...document.querySelectorAll('.cmp-head .cmp-col-hd')].map(el => el.innerText.replace(/\s+/g, ' ').trim());
+      const ownTable = {
+        price: rowVals('代际 / 参考价'),
+        voltage: rowVals('高压平台架构'),
+        fast: rowVals('10%-80% 快充时长'),
+        seat: rowVals('座椅通风按摩'),
+        adas: rowVals('智驾硬件平台'),
+        dirty: (document.querySelector('.cmp-table')?.innerText || '').includes('800V（Max）')
+      };
+      document.querySelector('[data-a="cmpPickerOpen"][data-v="replace:0"]')?.click();
+      const pickerItems = [...document.querySelectorAll('.cmp-picker-item')].map(el => el.innerText.replace(/\s+/g, ' ').trim());
+      view.cmpPicker = null;
+      const compIdx = variants.findIndex(v => v[0] === '新一代 SU7' && v[1] === 'Pro');
+      nav('compare', { cmpCols: [compIdx, 'cmp:CMP-01'], diff: false, hideEmpty: false });
+      const compRow = label => {
+        const row = [...document.querySelectorAll('.cmp-row')].find(r => (r.querySelector('.cmp-lbl')?.innerText || '').includes(label));
+        return row ? [...row.querySelectorAll('.cmp-cell')].map(c => c.innerText.replace(/\s+/g, ' ').trim()) : [];
+      };
+      return {
+        heads,
+        ...ownTable,
+        pickerItems,
+        compDrive: compRow('驱动形式'),
+        compCharge: compRow('补能架构'),
+        compBattery: compRow('电池包')
+      };
+    });
+    assert(pimCompare.heads.length === 3
+      && pimCompare.heads[0].includes('21.59 万') && pimCompare.heads[1].includes('24.59 万') && pimCompare.heads[2].includes('29.99 万'), `compare 表头未展示单版型价: ${JSON.stringify(pimCompare.heads)}`);
+    assert(pimCompare.price.some(v => v.includes('21.59 万')) && pimCompare.price.some(v => v.includes('24.59 万')) && pimCompare.price.some(v => v.includes('29.99 万')), `compare 核心速览单版型价异常: ${JSON.stringify(pimCompare.price)}`);
+    assert(pimCompare.voltage.includes('400V 准高压平台') && pimCompare.voltage.includes('800V 碳化硅高压平台'), `compare 单版型电压异常: ${JSON.stringify(pimCompare.voltage)}`);
+    assert(pimCompare.fast[0].includes('25 分钟') && pimCompare.fast[1].includes('25 分钟') && pimCompare.fast[2].includes('15 分钟'), `compare 单版型快充异常: ${JSON.stringify(pimCompare.fast)}`);
+    assert(pimCompare.seat.length === 3 && pimCompare.seat.every(v => v.includes('前排标配')), `compare 座椅配置异常: ${JSON.stringify(pimCompare.seat)}`);
+    assert(pimCompare.adas[0].includes('基础智驾硬件平台') && pimCompare.adas[1].includes('高阶智驾硬件') && pimCompare.adas[2].includes('高阶智驾硬件'), `compare 单版型智驾异常: ${JSON.stringify(pimCompare.adas)}`);
+    assert(pimCompare.pickerItems.some(t => t.includes('标准版') && t.includes('21.59 万')) && pimCompare.pickerItems.some(t => t.includes('Pro') && t.includes('24.59 万')) && pimCompare.pickerItems.some(t => t.includes('Max') && t.includes('29.99 万')), `compare_picker 未独立展示单版型价: ${JSON.stringify(pimCompare.pickerItems)}`);
+    assert(JSON.stringify(pimCompare.compDrive) === JSON.stringify(['单电机后驱', '双电机四驱']) && JSON.stringify(pimCompare.compBattery) === JSON.stringify(['长续航电池包（主力里程）', '78.4 kWh 电池包']) && JSON.stringify(pimCompare.compCharge) === JSON.stringify(['400V 准高压平台 · 25 分钟', '400V 快充（峰值约 250 kW）']), `竞品 drive/battery/charge 对比行仍错位: ${JSON.stringify({ drive: pimCompare.compDrive, charge: pimCompare.compCharge, battery: pimCompare.compBattery })}`);
+    assert(!pimCompare.dirty, 'compare 表仍存在脏拼接值');
+
+    // 8. 三视口零水平溢出 + 零控制台报错
+    const viewports = [{ w: 1440, h: 900 }, { w: 1280, h: 800 }, { w: 390, h: 844 }];
+    for (const vp of viewports) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const geom = await page.evaluate(() => {
+        closeModal();
+        const check = () => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth });
+        switchActor('sales');
+        view.vehDiffOnly = false;
+        nav('models', { modelId: '新一代 SU7', vehTab: 'spec' });
+        const detail = check();
+        nav('compare', { diff: false, hideEmpty: false });
+        const compare = check();
+        document.querySelector('[data-a="cmpPickerOpen"]')?.click();
+        const picker = check();
+        view.cmpPicker = null;
+        switchActor('hq');
+        view.vehMasterUnlocked = true;
+        nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+        const edit = check();
+        openAddTrimModal('新一代 SU7');
+        const modal = check();
+        closeModal();
+        view.vehEditMode = false;
+        return { detail, compare, picker, edit, modal };
+      });
+      for (const [k, v] of Object.entries(geom)) {
+        assert(v.sw <= v.iw + 1, `PIM-PHASE1 ${vp.w}px ${k} 横向溢出: ${v.sw} > ${v.iw}`);
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 9. 盲审 R2 修复回归：RBAC 守卫 / 销售状态枚举 / 在售区间过滤 / 角标下拉收敛 / UX 文案与兜底
+    const pimR2Rbac = await page.evaluate(() => {
+      closeModal();
+      const prevActor = db.actor;
+      const roleGate = {};
+      ['hq', 'tech', 'support', 'sales', 'manager'].forEach(r => { switchActor(r); roleGate[r] = isOwner(); });
+      switchActor('sales');
+      const su7 = vehRecordByName('新一代 SU7');
+      const before = JSON.stringify(su7.trims || []);
+      closeModal();
+      const r1 = updateVehSpecCell('新一代 SU7', '标准版', 'price', '0.01 万', false);
+      const r2 = openAddTrimModal('新一代 SU7');
+      const modalOpen = !!document.querySelector('.modal');
+      const r3 = addVehTrim({ carName: '新一代 SU7', trim: 'Evil_sales', col_price: '1 万' });
+      const r4 = dupVehTrim('新一代 SU7', 'Pro');
+      const r5 = delVehTrim('新一代 SU7', 'Pro', true);
+      const after = JSON.stringify(vehRecordByName('新一代 SU7').trims || []);
+      const unchanged = before === after && !(vehRecordByName('新一代 SU7').trims || []).some(t => t.trim === 'Evil_sales');
+      const salesBlocked = r1 === false && r2 === false && !modalOpen && r3 === false && r4 === false && r5 === false && unchanged;
+      switchActor('hq');
+      const ownerCan = isOwner() === true;
+      db.actor = prevActor;
+      return { salesBlocked, ownerCan, roleGate, results: [r1, r2, r3, r4, r5], modalOpen, unchanged };
+    });
+    assert(pimR2Rbac.salesBlocked && pimR2Rbac.ownerCan && pimR2Rbac.roleGate.hq && pimR2Rbac.roleGate.tech && pimR2Rbac.roleGate.support && !pimR2Rbac.roleGate.sales && !pimR2Rbac.roleGate.manager,
+      `R2 RBAC 守卫未阻止非运营角色写入版型矩阵/新增/复制/删除: ${JSON.stringify(pimR2Rbac)}`);
+
+    const pimR2 = await page.evaluate(() => {
+      closeModal();
+      switchActor('hq');
+      const liveSu7ForR2 = vehRecordByName('新一代 SU7');
+      if (liveSu7ForR2) liveSu7ForR2.draft = null;
+      view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+      openAddTrimModal('新一代 SU7');
+      const sel = document.querySelector('form[data-f="addVehTrim"] select[name="col_trimStatus"]');
+      const statusSelect = { isSelect: !!sel && sel.tagName === 'SELECT', opts: sel ? [...sel.options].map(o => o.value) : [], def: sel?.value || '' };
+      closeModal();
+      const beforeTrims = (vehWorkObj('新一代 SU7').target?.trims || []).length;
+      const badRes = addVehTrim({ carName: '新一代 SU7', trim: '非法状态版', col_price: '15.99 万', col_trimStatus: '停售了' });
+      const afterBad = (vehWorkObj('新一代 SU7').target?.trims || []).length;
+      addVehTrim({ carName: '新一代 SU7', trim: '预售测试版', col_price: '39.99 万', col_trimStatus: '预售', col_cltc: '950 km' });
+      const target = vehWorkObj('新一代 SU7').target;
+      const presaleTrim = (target?.trims || []).find(t => t.trim === '预售测试版');
+      const presaleRange = target?.priceRange;
+      if (target) {
+        target.trims = (target.trims || []).filter(t => t.trim !== '预售测试版');
+        syncVehiclePriceRange(target);
+      }
+      const dummyPresale = { trims: [{ trim: 'A', price: '35.99 万', trimStatus: '预售' }, { trim: 'B', price: '42.99 万', trimStatus: '预售' }] };
+      const dummyMixed = { trims: [{ trim: 'A', price: '21.59 万', trimStatus: '在售' }, { trim: 'B', price: '29.99 万', trimStatus: '在售' }, { trim: 'C', price: '39.99 万', trimStatus: '预售' }, { trim: 'D', price: '18.99 万', trimStatus: '停售' }] };
+      const priceChecks = {
+        presaleFallback: computeVehiclePriceRange(dummyPresale) === '35.99万 - 42.99万',
+        mixedOnSaleOnly: computeVehiclePriceRange(dummyMixed) === '21.59万 - 29.99万',
+        presaleRange
+      };
+      closeModal();
+      view.vehEditMode = false;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+      const rows = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)')];
+      const rowBy = lbl => rows.find(tr => (tr.querySelector('th')?.innerText || '').includes(lbl));
+      const stCount = lbl => rowBy(lbl) ? rowBy(lbl).querySelectorAll('.vtm-inline-st').length : -1;
+      const applyCount = lbl => rowBy(lbl) ? rowBy(lbl).querySelectorAll('[data-a="vehApplyTrimFieldAll"]').length : -1;
+      const adasSt = rowBy('智驾硬件平台')?.querySelector('.vtm-inline-st');
+      const uxChecks = {
+        priceSt: stCount('官方指导价'),
+        cltcSt: stCount('CLTC 续航'),
+        statusSt: stCount('销售状态'),
+        adasSt: stCount('智驾硬件平台'),
+        voltageSt: stCount('高压平台架构'),
+        stDefaultText: adasSt?.options?.[0]?.textContent || '',
+        priceApply: applyCount('官方指导价'),
+        adasApply: applyCount('智驾硬件平台'),
+        applyPriceBlocked: (() => {
+          const t = vehWorkObj('新一代 SU7').target;
+          const b = JSON.stringify(t?.trims || []);
+          const r = applyTrimFieldToAll('新一代 SU7|Max|price');
+          const a = JSON.stringify(t?.trims || []);
+          return r === false && a === b;
+        })()
+      };
+      view.vehEditMode = false;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: false, vehTab: 'spec' });
+      openL1OverrideModal('新一代 SU7|gen');
+      const l1Txt = document.querySelector('form[data-f="saveL1Override"]')?.innerText || '';
+      const ux5 = { noEnglishKey: !l1Txt.includes('originalMasterVal') && l1Txt.includes('中台原值：') };
+      view.vehInlineEdit = null;
+      view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+      const masterBar = document.querySelector('.veh-layer-bar')?.innerText || '';
+      const liveSu7Meta = vehRecordByName('新一代 SU7');
+      const ux6 = { hasSpu: !!liveSu7Meta?.spuCode && masterBar.includes(liveSu7Meta.spuCode) && !masterBar.includes('SPU —'), hasSync: !!liveSu7Meta?.syncedAt && masterBar.includes(liveSu7Meta.syncedAt) && !masterBar.includes('上次同步 —') };
+      view.vehEditMode = false;
+      nav('vehAdmin', { modelId: '第一代 SU7', vehEditMode: false, vehTab: 'spec' });
+      const heroTags = [...document.querySelectorAll('.veh-compact-hero .tag')].map(el => el.innerText.trim());
+      const ux7 = { stopCount: heroTags.filter(t => t.includes('停售')).length, tags: heroTags };
+      return { statusSelect, badBlocked: badRes === false && afterBad === beforeTrims, presaleAdded: !!presaleTrim && presaleTrim.trimStatus === '预售', priceChecks, uxChecks, ux5, ux6, ux7 };
+    });
+    assert(pimR2.statusSelect.isSelect && JSON.stringify(pimR2.statusSelect.opts) === JSON.stringify(['在售', '预售', '停售']) && pimR2.statusSelect.def === '在售', `openAddTrimModal 销售状态仍不是合法枚举 select: ${JSON.stringify(pimR2.statusSelect)}`);
+    assert(pimR2.badBlocked, 'addVehTrim 未拦截非法销售状态');
+    assert(pimR2.presaleAdded && pimR2.priceChecks.presaleFallback && pimR2.priceChecks.mixedOnSaleOnly && pimR2.priceChecks.presaleRange === '21.59万 - 29.99万', `在售 priceRange 过滤/整车预售回退异常: ${JSON.stringify(pimR2.priceChecks)}`);
+    assert(pimR2.uxChecks.priceSt === 0 && pimR2.uxChecks.cltcSt === 0 && pimR2.uxChecks.statusSt === 0 && pimR2.uxChecks.adasSt > 0 && pimR2.uxChecks.voltageSt > 0 && pimR2.uxChecks.stDefaultText === '配置角标', `vtm-inline-st 角标下拉未收敛到配置类字段或默认文案仍歧义: ${JSON.stringify(pimR2.uxChecks)}`);
+    assert(pimR2.uxChecks.priceApply === 0 && pimR2.uxChecks.adasApply > 0 && pimR2.uxChecks.applyPriceBlocked, `官方指导价/版型名仍展示或允许应用到全系版型: ${JSON.stringify(pimR2.uxChecks)}`);
+    assert(pimR2.ux5.noEnglishKey, 'L1 覆写面板仍暴露内部英文字段名 originalMasterVal');
+    assert(pimR2.ux6.hasSpu && pimR2.ux6.hasSync, '维护态草稿蓝条未显示真实 SPU 与同步时间');
+    assert(pimR2.ux7.stopCount === 1, `adminMode 下第一代 SU7 停售徽标重复: ${JSON.stringify(pimR2.ux7)}`);
+
+    assert(errors.length === pimErrBase, `PIM-PHASE1 期间出现控制台/页面报错: ${errors.slice(pimErrBase).join(' | ')}`);
+
+    // 恢复测试前车型/竞品状态
+    await page.evaluate((backup) => {
+      const s = JSON.parse(backup);
+      db.vehicles = s.vehicles;
+      db.competitors = s.competitors;
+      db._item23Seeded = s._item23Seeded;
+      view.vehEditMode = false;
+      view.modelId = '';
+      view.cmpCols = null;
+      view.cmpPicker = null;
+      delete view.vehInlineEdit;
+      delete view.vehMasterUnlocked;
+      delete view.vehDiffOnly;
+      closeModal();
+      switchActor('hq');
+      syncVehicleRegistries();
+      save();
+      nav('home');
+    }, pimBackup);
+    pass('PIM-PHASE1', 'Item 40 Phase 1 单一真值源 + series|trim 双层版型化 + 竞品/抽取止血验证通过', 'anchors=4, trims=3, compare=3cols, vp=1440/1280/390');
+  } catch (e) {
+    if (pimBackup) {
+      await page.evaluate((backup) => {
+        try {
+          const s = JSON.parse(backup);
+          db.vehicles = s.vehicles;
+          db.competitors = s.competitors;
+          db._item23Seeded = s._item23Seeded;
+        } catch {}
+        view.vehEditMode = false; view.cmpPicker = null; view.cmpCols = null;
+        delete view.vehInlineEdit; delete view.vehMasterUnlocked; delete view.vehDiffOnly;
+        closeModal(); switchActor('hq');
+        try { syncVehicleRegistries(); save(); nav('home'); } catch {}
+      }, pimBackup).catch(() => {});
+    }
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    fail('PIM-PHASE1', 'Item 40 Phase 1 单一真值源与双层版型化验证', e.message);
+  }
+
+  // PIM-PHASE2: Item 41 Phase 2 · 竞品版型化 trims[] 子表 + 门店/KP/项目主数据单源收敛
+  let pim2Backup = null;
+  try {
+    const pim2ErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { closeModal(); switchActor('hq'); nav('home'); });
+    pim2Backup = await page.evaluate(() => JSON.stringify({
+      competitors: db.competitors,
+      tickets: db.tickets,
+      lecturers: db.lecturers,
+      trainingSchedules: db.trainingSchedules,
+      projects: db.projects,
+      kps: db.kps
+    }));
+
+    // 1. 竞品 trims[] 原子字段 / 锚点 / 汇总 / compareSpecOf 单版型 / 门店与 KP 主数据 / Phase2 迁移幂等
+    const pim2Data = await page.evaluate(() => {
+      ensureVehicles();
+      const norm = v => String(v ?? '').trim();
+      const trimKeys = ['trim', 'price', 'trimStatus', 'drive', 'cltc', 'battery', 'hv_platform', 'charge', 'adas', 'cockpit'];
+      const comps = DEFAULT_COMPETITORS || [];
+      const compChecks = comps.map(c => {
+        const trims = Array.isArray(c.trims) ? c.trims : [];
+        const missing = trims.flatMap(t => trimKeys.filter(k => !norm(t[k])).map(k => `${t.trim}:${k}`));
+        const erevMissing = c.powerType === 'erev' ? trims.filter(t => !norm(t.combCltc) || !norm(t.fuelCons)).map(t => t.trim) : [];
+        const bevDirty = c.powerType === 'bev' ? trims.filter(t => norm(t.combCltc) || norm(t.fuelCons)).map(t => t.trim) : [];
+        const adsDirty = trims.some(t => /分版型|可选装\/标配按版型/.test(String(t.adas || '')));
+        const rangeOk = trims.length >= 2 && trims.every(t => norm(t.price).includes('万'));
+        return {
+          id: c.id, count: trims.length, missing, erevMissing, bevDirty, adsDirty, rangeOk,
+          anchorOk: !!c.anchorTrim && trims.some(t => t.trim === c.anchorTrim),
+          trimEq: c.trim === trims.map(t => t.trim).join(' / '),
+          priceRangeEq: c.priceRange === compTrimPriceRange(trims),
+          specsOk: !!(c.specs && c.specs.cltc && c.specs.space && c.specs.adas && c.specs.cockpit && c.specs.charge),
+          keysOk: trims.every(t => trimKeys.every(k => Object.prototype.hasOwnProperty.call(t, k)))
+        };
+      });
+      const compBlob = JSON.stringify(comps);
+      const dirtyComp = ['高阶智驾（分版型）', '可选装/标配按版型', '纯电 200-240km / 综合 1200km+', '增程可油可电 / 快充', '基础 AP（可选装）', '高阶智驾可选装/标配按版型'].filter(s => compBlob.includes(s));
+
+      const s01Lr = compareSpecOf('cmp:CMP-01:长续航全轮驱动版');
+      const s01Legacy = compareSpecOf('cmp:CMP-01');
+      const s01Rwd = compareSpecOf('cmp:CMP-01:后轮驱动版');
+      const s02 = compareSpecOf('cmp:CMP-02:四驱智驾版');
+      const s03 = compareSpecOf('cmp:CMP-03:后轮驱动版');
+      const cmp4 = allCompetitors().find(c => c.id === 'CMP-04');
+      const oldC4St = cmp4.status;
+      cmp4.status = 'online';
+      const s04Pro = compareSpecOf('cmp:CMP-04:Pro 五座版');
+      const s04Ultra = compareSpecOf('cmp:CMP-04:Ultra 智驾版');
+      const s04Legacy = compareSpecOf('cmp:CMP-04');
+      cmp4.status = oldC4St;
+      const specChecks = {
+        s01LrOk: s01Lr.trimName === '长续航全轮驱动版' && s01Lr.price === '27.19 万' && s01Lr.drive === '双电机四驱' && s01Lr.battery === '78.4 kWh 电池包' && s01Lr.cltc === '713 km' && s01Lr.voltage === '400V 平台' && s01Lr.hv_platform === '400V 平台' && s01Lr.charge === '400V 快充（峰值约 250 kW）' && s01Lr.adas.includes('HW 辅助驾驶硬件') && s01Lr.cabin.includes('15.4 英寸中控屏') && s01Lr.cockpit.includes('15.4 英寸中控屏') && s01Lr.gen === '27.19 万',
+        s01LegacyOk: s01Legacy.trimName === '长续航全轮驱动版' && s01Legacy.price === '27.19 万' && s01Legacy.drive === '双电机四驱' && s01Legacy.battery === '78.4 kWh 电池包' && s01Legacy.cltc === '713 km',
+        s01RwdOk: s01Rwd.trimName === '后轮驱动版' && s01Rwd.price === '23.19 万' && s01Rwd.drive === '单电机后驱' && s01Rwd.cltc === '606 km' && s01Rwd.charge === '400V 快充（峰值约 170 kW）',
+        s02Ok: s02.price === '29.99 万' && s02.drive === '双电机四驱' && s02.cltc === '870 km' && s02.voltage === '800V 高压平台' && s02.adas.includes('激光雷达') && s02.combCltc === '—' && s02.fuelCons === '—',
+        s03Ok: s03.price === '24.99 万' && s03.drive === '单电机后驱' && s03.battery === '60 kWh 磷酸铁锂电池包' && s03.cltc === '554 km',
+        s04ProOk: s04Pro.trimName === 'Pro 五座版' && s04Pro.price === '24.98 万' && s04Pro.drive === '后驱单电机增程' && s04Pro.cltc === '200 km' && s04Pro.combCltc === '1300 km' && s04Pro.fuelCons === '6.5 L/100km（WLTC 亏电）' && s04Pro.charge === '增程可油可电 · 直流快充（30%-80% 约 20 分钟）' && s04Pro.adas === 'ADS 基础版（视觉感知方案）',
+        s04UltraOk: s04Ultra.trimName === 'Ultra 智驾版' && s04Ultra.price === '32.98 万' && s04Ultra.drive === '双电机四驱增程' && s04Ultra.battery === '42 kWh 电池包' && s04Ultra.cltc === '240 km' && s04Ultra.combCltc === '1350 km' && s04Ultra.fuelCons === '6.8 L/100km（WLTC 亏电）' && s04Ultra.adas.includes('激光雷达'),
+        s04LegacyOk: s04Legacy.trimName === 'Ultra 智驾版' && s04Legacy.price === '32.98 万' && s04Legacy.combCltc === '1350 km' && s04Legacy.fuelCons === '6.8 L/100km（WLTC 亏电）'
+      };
+
+      const storeNames = DEFAULT_STORES.map(s => s.name);
+      const treeGroups = STORE_TREE || [];
+      const treeItems = treeGroups.flatMap(g => g.items || []);
+      const treeNames = treeItems.map(it => it.v);
+      const storeChecks = {
+        count7: DEFAULT_STORES.length === 7 && storeNames.length === 7,
+        treeSameSource: treeNames.length === storeNames.length && storeNames.every(n => treeNames.includes(n)),
+        treeRegions: ['华东', '华北', '西南'].every(r => treeGroups.some(g => g.id === r && (g.items || []).length > 0)),
+        hasOnline: treeNames.includes('全国线上客服中心'),
+        hasTech: treeNames.includes('华东技术支持中心'),
+        virtualOk: treeItems.filter(it => it.isVirtualCenter).every(it => ['全国线上客服中心', '华东技术支持中心'].includes(it.v)) && treeItems.filter(it => it.isVirtualCenter).length === 2,
+        physicalOk: treeItems.find(it => it.v === '北京朝阳合生汇店')?.isVirtualCenter === false,
+        peopleLen: people.length === 12,
+        peopleFieldsOk: people.every(p => Array.isArray(p) && p.length >= 6 && p[2] && p[5]),
+        org10: people[10][2].includes('直管') && isNoStorePerson(10) && personStoreDisplay(10).startsWith('无门店 · '),
+        org11: people[11][2].includes('直管') && isNoStorePerson(11) && personStoreDisplay(11).startsWith('无门店 · '),
+        orgMetaOk: (() => {
+          const m = storeMetaOf(people[10][2]);
+          const m2 = storeMetaOf(people[11][2]);
+          return m.isOrgUnit === true && m2.isOrgUnit === true && m.region !== undefined && m.province !== undefined && m.city !== undefined && m2.region === '华东';
+        })(),
+        lecturersOk: (DEFAULT_LECTURERS || []).every(l => storeNames.includes(l.store)),
+        dirtyLecturerStore: (DEFAULT_LECTURERS || []).filter(l => !storeNames.includes(l.store)).map(l => l.store),
+        ticketsOk: (db.tickets || []).every(t => !['上海静安店 ·', '成都太古里店 ·', '杭州滨江店 ·'].some(p => String(t.by || '').startsWith(p))),
+        dirtyCombos: ['深圳南山万象店', '武汉江汉路体验店', '西安经开体验店'].filter(s => JSON.stringify(DEFAULT_LECTURERS || []).includes(s))
+      };
+
+      const p12 = (db.projects || []).find(p => p.id === 'PRJ-12');
+      const prjCheck = {
+        name: p12?.name || '', areas: p12?.areas || [],
+        aligned: !!p12 && /华东/.test(p12.name || '') && /华北/.test(p12.name || '') && Array.isArray(p12.areas) && p12.areas.length === 2 && p12.areas.includes('华东') && p12.areas.includes('华北')
+      };
+
+      const kps = db.kps || [];
+      const multi = kps.filter(k => kpBizLinesOf(k).length > 1);
+      const fuIds = kps.filter(k => kpBizLinesOf(k).includes('服')).map(k => k.id);
+      const kpCheck = {
+        len: kps.length,
+        allHaveBizLines: kps.every(k => Array.isArray(k.bizLines) && k.bizLines.length > 0),
+        allHaveLegacyBizLine: kps.every(k => typeof k.bizLine === 'string' && k.bizLine.length > 0),
+        multiCount: multi.length,
+        p01: kpBizLinesOf(kps.find(k => k.id === 'KP-P01')).join(','),
+        d02: kpBizLinesOf(kps.find(k => k.id === 'KP-D02')).join(','),
+        fuHas: ['KP-P04', 'KP-T01', 'KP-D02'].every(id => fuIds.includes(id)),
+        fuExcludesP01: !fuIds.includes('KP-P01'),
+        noSlash: kps.every(k => kpBizLinesOf(k).every(x => !/[\/／]/.test(x))),
+        legacyParse: JSON.stringify(kpBizLinesOf({ bizLine: '销/服' })) === JSON.stringify(['销', '服']) && JSON.stringify(kpBizLinesOf({ bizLines: ['交', '服'], bizLine: '销' })) === JSON.stringify(['交', '服']),
+        storeTypesLabeled: kps.every(k => (k.storeTypes || []).every(t => STORE_TYPES[t] && STORE_TYPES[t].label && STORE_TYPES[t].short && STORE_TYPES[t].label !== t))
+      };
+
+      const oldWs = {
+        schemaVersion: 8,
+        competitors: [
+          { id: 'CMP-01', brand: 'Tesla', name: 'Model 3 焕新版', trim: '后轮驱动版 / 长续航全轮驱动版', powerType: 'bev', priceRange: '23.19万 - 27.19万', specs: { cltc: '606km / 713km', charge: '400V 快充', cockpit: 'AMD 车机', adas: '基础 AP（可选装）', space: '4720×1848×1442mm' }, stdFields: { adas: { label: '辅助驾驶', value: '基础 AP（可选装）' }, cltc: { label: '续航参考', value: '606km / 713km' } }, anchorTrim: 'Model 3 长续航全轮驱动版', targetVehicles: ['新一代 SU7'], status: 'online', collectedAt: '2026-12-18' },
+          { id: 'CMP-02', brand: '极氪', name: '极氪 007', trims: [{ trim: '用户自定义版', price: '22 万', trimStatus: '在售', drive: '单电机后驱' }], anchorTrim: '用户自定义版', status: 'online' }
+        ],
+        tickets: [{ id: 1, by: '上海静安店 · 服务顾问' }, { id: 2, by: '成都太古里店 · 零售顾问' }, { id: 3, by: '杭州滨江店 · 交付专员' }],
+        lecturers: [{ id: 'LEC-06', store: '深圳南山万象店', region: '华南' }, { id: 'LEC-07', store: '武汉江汉路体验店', region: '华中' }, { id: 'LEC-08', store: '西安经开体验店', region: '西北' }],
+        trainingSchedules: [{ id: 'SCH-05', store: '深圳南山万象店', region: '华南', title: 'Q2 国地补政策与合规宣讲（华南）' }],
+        projects: [{ id: 'PRJ-12', name: '华东/华北新车试驾安全复训营', areas: ['全国'], classes: [] }],
+        kps: [{ id: 'KP-P01', name: '旧 KP', bizLine: '销/通' }, { id: 'KP-D02', name: '旧 KP2', bizLine: '交/服' }]
+      };
+      syncDictDefaults(oldWs);
+      const mig1 = {
+        flag: oldWs._modelPhase2Migrated === true,
+        c1Trims: oldWs.competitors[0].trims?.length === 2,
+        c1Anchor: oldWs.competitors[0].anchorTrim === '长续航全轮驱动版',
+        c1AdasClean: oldWs.competitors[0].stdFields.adas.value === 'HW 辅助驾驶硬件（基础辅助驾驶标配）' && oldWs.competitors[0].specs.adas === 'HW 辅助驾驶硬件（基础辅助驾驶标配）',
+        c2Kept: oldWs.competitors[1].trims.length === 1 && oldWs.competitors[1].trims[0].trim === '用户自定义版',
+        noResurrectComp: oldWs.competitors.length === 2 && !oldWs.competitors.some(c => ['CMP-03', 'CMP-04'].includes(c.id)),
+        ticketOk: oldWs.tickets[0].by.startsWith('上海静安体验店') && oldWs.tickets[1].by.startsWith('成都太古里体验店') && oldWs.tickets[2].by.startsWith('杭州滨江交付中心'),
+        lecOk: oldWs.lecturers.every(l => storeNames.includes(l.store)) && oldWs.lecturers[0].region === '华东',
+        schOk: oldWs.trainingSchedules[0].store === '上海静安体验店' && oldWs.trainingSchedules[0].region === '华东',
+        prjOk: JSON.stringify(oldWs.projects[0].areas) === JSON.stringify(['华东', '华北']),
+        kpOk: JSON.stringify(oldWs.kps.find(k => k.id === 'KP-P01').bizLines) === JSON.stringify(['销', '通']) && JSON.stringify(oldWs.kps.find(k => k.id === 'KP-D02').bizLines) === JSON.stringify(['交', '服'])
+      };
+      oldWs.competitors[0].trims.pop();
+      oldWs.competitors[0].trims[0].price = '99.99 万';
+      syncDictDefaults(oldWs);
+      const mig2 = {
+        c1Trims: oldWs.competitors[0].trims.length === 1,
+        priceKept: oldWs.competitors[0].trims[0].price === '99.99 万',
+        noResurrect: oldWs.competitors.length === 2 && oldWs._modelPhase2Migrated === true
+      };
+      return { compChecks, dirtyComp, specChecks, storeChecks, prjCheck, kpCheck, mig1, mig2 };
+    });
+    assert(pim2Data.compChecks.length === 4 && pim2Data.compChecks.every(c => c.count >= 2 && c.missing.length === 0 && c.erevMissing.length === 0 && c.bevDirty.length === 0 && !c.adsDirty && c.rangeOk && c.anchorOk && c.trimEq && c.priceRangeEq && c.specsOk && c.keysOk), `4 款默认竞品 trims[] 子表/锚点/汇总不完整: ${JSON.stringify(pim2Data.compChecks)}`);
+    assert(pim2Data.dirtyComp.length === 0, `竞品默认数据仍存在脏值/模糊口径: ${JSON.stringify(pim2Data.dirtyComp)}`);
+    assert(Object.values(pim2Data.specChecks).every(Boolean), `compareSpecOf 单版型/旧列回退精确值异常: ${JSON.stringify(pim2Data.specChecks)}`);
+    assert(pim2Data.storeChecks.count7 && pim2Data.storeChecks.treeSameSource && pim2Data.storeChecks.treeRegions && pim2Data.storeChecks.hasOnline && pim2Data.storeChecks.hasTech && pim2Data.storeChecks.virtualOk && pim2Data.storeChecks.physicalOk, `STORE_TREE 未与 DEFAULT_STORES 同源: ${JSON.stringify(pim2Data.storeChecks)}`);
+    assert(pim2Data.storeChecks.peopleLen && pim2Data.storeChecks.peopleFieldsOk && pim2Data.storeChecks.org10 && pim2Data.storeChecks.org11 && pim2Data.storeChecks.orgMetaOk, `people 组织单元归类/下标稳定异常: ${JSON.stringify(pim2Data.storeChecks)}`);
+    assert(pim2Data.storeChecks.lecturersOk && pim2Data.storeChecks.dirtyLecturerStore.length === 0 && pim2Data.storeChecks.ticketsOk && pim2Data.storeChecks.dirtyCombos.length === 0, `讲师/工单门店脏引用未收敛: ${JSON.stringify(pim2Data.storeChecks)}`);
+    assert(pim2Data.prjCheck.aligned, `PRJ-12 标题与 areas 不一致: ${JSON.stringify(pim2Data.prjCheck)}`);
+    assert(pim2Data.kpCheck.len === 32 && pim2Data.kpCheck.allHaveBizLines && pim2Data.kpCheck.allHaveLegacyBizLine && pim2Data.kpCheck.multiCount === 12 && pim2Data.kpCheck.p01 === '销,通' && pim2Data.kpCheck.d02 === '交,服' && pim2Data.kpCheck.fuHas && pim2Data.kpCheck.fuExcludesP01 && pim2Data.kpCheck.noSlash && pim2Data.kpCheck.legacyParse && pim2Data.kpCheck.storeTypesLabeled, `KP bizLines 结构化/筛选/门店业态标签异常: ${JSON.stringify(pim2Data.kpCheck)}`);
+    assert(Object.values(pim2Data.mig1).every(Boolean) && Object.values(pim2Data.mig2).every(Boolean), `Phase2 迁移或幂等/防复活异常: ${JSON.stringify({ mig1: pim2Data.mig1, mig2: pim2Data.mig2 })}`);
+
+    // 2. compare 选车面板单版型卡片 + 单版型 PK 表 + KP 业务线筛选/徽标 + cmpEdit 版型子表维护与权限
+    const pim2Ui = await page.evaluate(() => {
+      closeModal();
+      switchActor('sales');
+      view.cmpPicker = null;
+      const su7max = variants.findIndex(v => v[0] === '新一代 SU7' && v[1] === 'Max');
+      nav('compare', { cmpCols: [su7max, 'cmp:CMP-01:长续航全轮驱动版'], diff: false, hideEmpty: false });
+      const rowVals = label => {
+        const row = [...document.querySelectorAll('.cmp-row')].find(r => (r.querySelector('.cmp-lbl')?.innerText || '').includes(label));
+        return row ? [...row.querySelectorAll('.cmp-cell')].map(c => c.innerText.replace(/\s+/g, ' ').trim()) : [];
+      };
+      const heads = [...document.querySelectorAll('.cmp-head .cmp-col-hd .cmp-col-trigger-txt')].map(e => e.innerText.trim());
+      const pk = {
+        heads,
+        price: rowVals('代际 / 参考价'),
+        body: rowVals('车身 / 版型'),
+        cltc: rowVals('核心续航 / 油耗'),
+        drive: rowVals('驱动形式'),
+        battery: rowVals('电池包'),
+        voltage: rowVals('高压平台架构'),
+        adas: rowVals('智驾硬件平台'),
+        charge: rowVals('补能架构'),
+        cabin: rowVals('智能座舱体验')
+      };
+      // 旧列值 cmp:CMP-01 自动回退 anchorTrim
+      nav('compare', { cmpCols: [su7max, 'cmp:CMP-01'], diff: false, hideEmpty: false });
+      const legacy = {
+        heads: [...document.querySelectorAll('.cmp-head .cmp-col-hd .cmp-col-trigger-txt')].map(e => e.innerText.trim()),
+        price: rowVals('代际 / 参考价'),
+        drive: rowVals('驱动形式')
+      };
+      // 选车面板展开竞品单版型卡片
+      view.cmpPicker = { open: true, mode: 'add', colPos: -1, q: '', camp: 'comp', pt: 'all', series: 'comp:Tesla' };
+      render(true);
+      const seriesTexts = [...document.querySelectorAll('.cmp-picker-series')].map(e => e.innerText.replace(/\s+/g, ' ').trim());
+      const itemEls = [...document.querySelectorAll('.cmp-picker-item')];
+      const itemTexts = itemEls.map(e => e.innerText.replace(/\s+/g, ' ').trim());
+      const itemVals = itemEls.map(e => e.dataset.v);
+      const rwdBtn = itemEls.find(e => (e.innerText || '').includes('Model 3 后轮驱动版'));
+      if (rwdBtn) rwdBtn.click();
+      const pickedCol = Array.isArray(view.cmpCols) && view.cmpCols.includes('cmp:CMP-01:后轮驱动版');
+      view.cmpCols = null;
+      view.cmpPicker = null;
+      // 自家详情页竞品对标 Tab 展示 anchorTrim 单版型参考
+      switchActor('sales');
+      nav('models', { modelId: 'YU7', vehTab: 'comp' });
+      const frontTxt = document.querySelector('main')?.innerText || '';
+      const front = {
+        modelY: frontTxt.includes('Model Y'),
+        anchor: frontTxt.includes('长续航全轮驱动版'),
+        price: frontTxt.includes('29.09 万'),
+        drive: frontTxt.includes('双电机四驱'),
+        battery: frontTxt.includes('78.4 kWh 电池包'),
+        hv: frontTxt.includes('400V 平台')
+      };
+      // KP 业务线结构化筛选 + 多徽标 + 新增/编辑多选
+      switchActor('hq');
+      view.kpBizFilter = 'all';
+      nav('kp', { kpId: 'KP-P01', kpTab: 'docs' });
+      const kpChips = [...document.querySelectorAll('.kp-biz-chip')].map(e => e.innerText.replace(/\s+/g, ' ').trim());
+      const heroBizTags = [...document.querySelectorAll('.kp-hero-title-row .kp-biz-tag')].map(e => e.innerText.trim());
+      view.kpBizFilter = '服';
+      render(true);
+      const fuNodes = [...document.querySelectorAll('.kp-node')].map(e => e.innerText.replace(/\s+/g, ' ').trim());
+      const fuFilterOk = ['KP-P04', 'KP-T01', 'KP-D02'].every(id => fuNodes.some(t => t.includes(id))) && !fuNodes.some(t => t.includes('KP-P01')) && fuNodes.length === 8;
+      view.kpBizFilter = 'all';
+      render(true);
+      editKpModal('KP-T01');
+      const editForm = document.querySelector('form[data-f="saveEditKp"]');
+      const editBizChecks = editForm ? [...editForm.querySelectorAll('input[type="checkbox"][name^="bizLine_"]')].map(el => ({ name: el.name, checked: el.checked })) : [];
+      closeModal();
+      const kpT01 = db.kps.find(k => k.id === 'KP-T01');
+      const origT01 = JSON.stringify({ bizLine: kpT01.bizLine, bizLines: kpT01.bizLines });
+      saveEditKp({ id: 'KP-T01', name: kpT01.name, domain: kpT01.domain, owner: kpT01.owner, passScore: kpT01.passScore, subPoints: (kpT01.subPoints || []).join('\n'), status: kpT01.status, level: kpT01.level, scope: kpT01.scope, bizLine_销: '销', bizLine_服: '服', bizLine_交: '交' });
+      const kpSaved = { bizLine: kpT01.bizLine, bizLines: kpT01.bizLines.join(',') };
+      Object.assign(kpT01, JSON.parse(origT01));
+      newKpModal();
+      const newBizCheckCount = document.querySelectorAll('form[data-f="addKp"] input[type="checkbox"][name^="bizLine_"]').length;
+      closeModal();
+      // cmpEdit 竞品版型子表维护
+      switchActor('sales');
+      const salesGuardAdd = guardAction('compTrimAdd', '', null, '');
+      const salesGuardDel = guardAction('compTrimDel', '', null, '0');
+      compModalState = null;
+      openCompEditModal('CMP-01');
+      const salesBlocked = !compModalState;
+      switchActor('hq');
+      compModalState = null;
+      openCompEditModal('CMP-01');
+      const addBtnEl = document.querySelector('[data-a="compTrimAdd"]');
+      const addBtnText = (addBtnEl?.textContent || '').trim();
+      const trimInputEls = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-f]')];
+      const trimInputMinW = trimInputEls.length ? Math.round(Math.min(...trimInputEls.map(e => e.getBoundingClientRect().width))) : 0;
+      const trimCards = [...document.querySelectorAll('#compTrimsBox .cmp-trim-card')];
+      const delBtnEls = [...document.querySelectorAll('#compTrimsBox [data-a="compTrimDel"]')];
+      const delNotClipped = delBtnEls.length === 2 && delBtnEls.every((b, i) => {
+        const r = b.getBoundingClientRect(), c = trimCards[i]?.getBoundingClientRect();
+        return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.right <= window.innerWidth;
+      });
+      const editor = {
+        hasBox: !!document.querySelector('#compTrimsBox'),
+        cards: trimCards.length,
+        hasAdd: !!addBtnEl,
+        addBtnText,
+        noPlusDup: !!addBtnEl && !addBtnText.includes('+') && addBtnText.includes('添加版型'),
+        inputs: trimInputEls.length,
+        minInputW: trimInputMinW,
+        delNotClipped,
+        bevNoErev: document.querySelectorAll('#compTrimsBox [data-comp-trim-f="combCltc"],#compTrimsBox [data-comp-trim-f="fuelCons"]').length === 0 && !(document.querySelector('#compTrimsBox')?.innerText || '').includes('综合续航（增程）') && !(document.querySelector('#compTrimsBox')?.innerText || '').includes('亏电油耗（增程）'),
+        footStatic: (() => { const f = document.querySelector('.cmp-page-foot'); return !!f && getComputedStyle(f).position === 'static'; })()
+      };
+      document.querySelector('[data-a="compTrimAdd"]').click();
+      const newIdx = compModalState.trims.length - 1;
+      const setTrim = (idx, f, val) => {
+        const el = document.querySelector(`[data-comp-trim-idx="${idx}"][data-comp-trim-f="${f}"]`);
+        if (!el) return;
+        el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      setTrim(newIdx, 'trim', '高性能测试版');
+      setTrim(newIdx, 'price', '29.99 万');
+      setTrim(newIdx, 'drive', '双电机四驱');
+      const rangeAfterAdd = compModalState.priceRange;
+      document.querySelector(`[data-a="compTrimDel"][data-v="${newIdx}"]`)?.click();
+      const delModalTxt = document.querySelector('.modal')?.innerText || '';
+      const delModalOk = delModalTxt.includes('确认删除竞品版型') && delModalTxt.includes('高性能测试版');
+      document.querySelector('[data-a="compTrimDelConfirm"]')?.click();
+      const rangeAfterDel = compModalState.priceRange;
+      const rowsAfterDel = compModalState.trims.length;
+      document.querySelector('[data-a="compTrimAdd"]').click();
+      const idx2 = compModalState.trims.length - 1;
+      setTrim(idx2, 'trim', '长续航测试版');
+      setTrim(idx2, 'price', '31.99 万');
+      setTrim(idx2, 'trimStatus', '预售');
+      saveCompetitorFromModal('draft');
+      const savedC1 = allCompetitors().find(c => c.id === 'CMP-01');
+      const saveOk = !!savedC1 && Array.isArray(savedC1.trims) && savedC1.trims.length === 3 && savedC1.trims.some(t => t.trim === '长续航测试版' && t.price === '31.99 万' && t.trimStatus === '预售') && savedC1.priceRange === '23.19万 - 27.19万' && savedC1.anchorTrim === '长续航全轮驱动版';
+      compModalState = null;
+      closeModal();
+      openCompEditModal('CMP-04');
+      const erevInputEls = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-f]')];
+      const erevCards = [...document.querySelectorAll('#compTrimsBox .cmp-trim-card')];
+      const erevDelEls = [...document.querySelectorAll('#compTrimsBox [data-a="compTrimDel"]')];
+      const erevBox = {
+        cards: erevCards.length,
+        inputs: erevInputEls.length,
+        hasComb: !!document.querySelector('#compTrimsBox [data-comp-trim-f="combCltc"]'),
+        hasFuel: !!document.querySelector('#compTrimsBox [data-comp-trim-f="fuelCons"]'),
+        hasErevLabels: /综合续航（增程）/.test(document.querySelector('#compTrimsBox')?.innerText || '') && /亏电油耗（增程）/.test(document.querySelector('#compTrimsBox')?.innerText || ''),
+        minInputW: erevInputEls.length ? Math.round(Math.min(...erevInputEls.map(e => e.getBoundingClientRect().width))) : 0,
+        delNotClipped: erevDelEls.length === 2 && erevDelEls.every((b, i) => {
+          const r = b.getBoundingClientRect(), c = erevCards[i]?.getBoundingClientRect();
+          return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.right <= window.innerWidth;
+        })
+      };
+      compModalState = null;
+      closeModal();
+      return { pk, legacy, seriesTexts, itemTexts, itemVals, pickedCol, front, kpChips, heroBizTags, fuFilterOk, fuNodes: fuNodes.length, editBizChecks, kpSaved, newBizCheckCount, salesGuardAdd, salesGuardDel, salesBlocked, editor, erevBox, rangeAfterAdd, delModalOk, rangeAfterDel, rowsAfterDel, saveOk };
+    });
+    assert(pim2Ui.pk.heads.length === 2 && pim2Ui.pk.heads[1] === 'Model 3 长续航全轮驱动版'
+      && pim2Ui.pk.price[1] === '27.19 万'
+      && pim2Ui.pk.drive[1] === '双电机四驱'
+      && pim2Ui.pk.battery[1] === '78.4 kWh 电池包'
+      && pim2Ui.pk.cltc[1] === 'CLTC 713 km'
+      && pim2Ui.pk.voltage[1] === '400V 平台'
+      && pim2Ui.pk.adas[1].includes('HW 辅助驾驶硬件')
+      && pim2Ui.pk.charge[1] === '400V 快充（峰值约 250 kW）'
+      && pim2Ui.pk.cabin[1].includes('15.4 英寸中控屏')
+      && pim2Ui.pk.body[1] === '长续航全轮驱动版', `compare 单版型 PK 对比表输出异常: ${JSON.stringify(pim2Ui.pk)}`);
+    assert(pim2Ui.legacy.heads[1] === 'Model 3 长续航全轮驱动版' && pim2Ui.legacy.price[1] === '27.19 万' && pim2Ui.legacy.drive[1] === '双电机四驱', `旧列值 cmp:CMP-01 未回退 anchorTrim: ${JSON.stringify(pim2Ui.legacy)}`);
+    assert(pim2Ui.seriesTexts.some(t => t.includes('竞品 · Tesla')) && pim2Ui.itemTexts.some(t => t.includes('Model 3 后轮驱动版') && t.includes('23.19 万')) && pim2Ui.itemTexts.some(t => t.includes('Model 3 长续航全轮驱动版') && t.includes('27.19 万')) && pim2Ui.itemVals.includes('cmp:CMP-01:后轮驱动版') && pim2Ui.itemVals.includes('cmp:CMP-01:长续航全轮驱动版') && pim2Ui.pickedCol, `compare 选车面板未展示/入列竞品单版型卡片: ${JSON.stringify({ series: pim2Ui.seriesTexts, items: pim2Ui.itemTexts, vals: pim2Ui.itemVals, picked: pim2Ui.pickedCol })}`);
+    assert(pim2Ui.front.modelY && pim2Ui.front.anchor && pim2Ui.front.price && pim2Ui.front.drive && pim2Ui.front.battery && pim2Ui.front.hv, `详情页竞品对标 Tab 未展示 anchorTrim 单版型参考: ${JSON.stringify(pim2Ui.front)}`);
+    assert(pim2Ui.kpChips.some(t => t.startsWith('全部业务线')) && ['销', '交', '服', '通', '管'].every(b => pim2Ui.kpChips.some(t => t.startsWith(b + ' '))) && pim2Ui.heroBizTags.includes('销') && pim2Ui.heroBizTags.includes('通') && pim2Ui.fuFilterOk && pim2Ui.fuNodes === 8, `KP 业务线结构化筛选/徽标异常: ${JSON.stringify({ chips: pim2Ui.kpChips, tags: pim2Ui.heroBizTags, fuOk: pim2Ui.fuFilterOk, fuNodes: pim2Ui.fuNodes })}`);
+    assert(pim2Ui.editBizChecks.length === 5 && pim2Ui.editBizChecks.filter(x => x.checked).map(x => x.name).sort().join(',') === ['bizLine_服', 'bizLine_销'].sort().join(',') && pim2Ui.kpSaved.bizLine === '销/交/服' && pim2Ui.kpSaved.bizLines === '销,交,服' && pim2Ui.newBizCheckCount === 5, `KP 编辑/新增多选业务线异常: ${JSON.stringify({ checks: pim2Ui.editBizChecks, saved: pim2Ui.kpSaved, newCnt: pim2Ui.newBizCheckCount })}`);
+    assert(!pim2Ui.salesGuardAdd && !pim2Ui.salesGuardDel && pim2Ui.salesBlocked, `非 isOwner 未硬拦截竞品版型维护: ${JSON.stringify({ add: pim2Ui.salesGuardAdd, del: pim2Ui.salesGuardDel, blocked: pim2Ui.salesBlocked })}`);
+    assert(pim2Ui.editor.hasBox && pim2Ui.editor.cards === 2 && pim2Ui.editor.hasAdd && pim2Ui.editor.inputs === 20 && pim2Ui.rangeAfterAdd === '23.19万 - 29.99万' && pim2Ui.delModalOk && pim2Ui.rangeAfterDel === '23.19万 - 27.19万' && pim2Ui.rowsAfterDel === 2 && pim2Ui.saveOk, `cmpEdit 竞品 trims[] 维护/二次确认/汇总刷新/保存异常: ${JSON.stringify({ editor: pim2Ui.editor, add: pim2Ui.rangeAfterAdd, delModal: pim2Ui.delModalOk, del: pim2Ui.rangeAfterDel, rows: pim2Ui.rowsAfterDel, save: pim2Ui.saveOk })}`);
+    assert(pim2Ui.editor.noPlusDup && pim2Ui.editor.addBtnText === '添加版型', `cmpEdit 添加版型按钮存在重复加号: ${JSON.stringify({ text: pim2Ui.editor.addBtnText, noPlusDup: pim2Ui.editor.noPlusDup })}`);
+    assert(pim2Ui.editor.bevNoErev && pim2Ui.editor.minInputW >= 140 && pim2Ui.editor.delNotClipped && pim2Ui.editor.footStatic, `cmpEdit BEV 版型卡片布局/字段/输入框宽度/删除按钮/底栏异常: ${JSON.stringify({ bevNoErev: pim2Ui.editor.bevNoErev, minInputW: pim2Ui.editor.minInputW, delNotClipped: pim2Ui.editor.delNotClipped, footStatic: pim2Ui.editor.footStatic })}`);
+    assert(pim2Ui.erevBox.cards === 2 && pim2Ui.erevBox.inputs === 24 && pim2Ui.erevBox.hasComb && pim2Ui.erevBox.hasFuel && pim2Ui.erevBox.hasErevLabels && pim2Ui.erevBox.minInputW >= 140 && pim2Ui.erevBox.delNotClipped, `cmpEdit EREV 版型卡片增程字段/宽度/删除按钮异常: ${JSON.stringify(pim2Ui.erevBox)}`);
+
+    // 3. 恢复现场后做三视口零水平溢出校验
+    await page.evaluate((raw) => {
+      const s = JSON.parse(raw);
+      db.competitors = s.competitors;
+      db.tickets = s.tickets;
+      db.lecturers = s.lecturers;
+      db.trainingSchedules = s.trainingSchedules;
+      db.projects = s.projects;
+      db.kps = s.kps;
+      compModalState = null;
+      closeModal();
+      view.cmpPicker = null;
+      view.cmpCols = null;
+      view.kpBizFilter = 'all';
+      switchActor('hq');
+      save();
+      nav('home');
+    }, pim2Backup);
+    for (const vp of [{ w: 1440, h: 900 }, { w: 1280, h: 800 }, { w: 390, h: 844 }]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const geom = await page.evaluate(() => {
+        closeModal();
+        const ov = () => Math.round(document.documentElement.scrollWidth - window.innerWidth);
+        switchActor('sales');
+        const su7max = variants.findIndex(v => v[0] === '新一代 SU7' && v[1] === 'Max');
+        nav('compare', { cmpCols: [su7max, 'cmp:CMP-01:长续航全轮驱动版'], diff: false, hideEmpty: false });
+        const compareOv = ov();
+        view.cmpPicker = { open: true, mode: 'replace', colPos: 1, q: '', camp: 'comp', pt: 'all', series: 'comp:Tesla' };
+        render(true);
+        const pickerOv = ov();
+        view.cmpPicker = null;
+        switchActor('hq');
+        view.kpBizFilter = '服';
+        nav('kp', { kpId: 'KP-P01', kpTab: 'docs' });
+        const kpOv = ov();
+        openCompEditModal('CMP-01');
+        const cmpEditOv = ov();
+        const trimInputs = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-f]')];
+        const trimMinW = trimInputs.length ? Math.round(Math.min(...trimInputs.map(e => e.getBoundingClientRect().width))) : 0;
+        const trimCards = [...document.querySelectorAll('#compTrimsBox .cmp-trim-card')];
+        const delBtns = [...document.querySelectorAll('#compTrimsBox [data-a="compTrimDel"]')];
+        const delNotClipped = delBtns.length === trimCards.length && delBtns.every((b, i) => {
+          const r = b.getBoundingClientRect(), c = trimCards[i]?.getBoundingClientRect();
+          return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.right <= window.innerWidth;
+        });
+        compModalState = null;
+        view.kpBizFilter = 'all';
+        view.cmpCols = null;
+        closeModal();
+        nav('home');
+        return { compareOv, pickerOv, kpOv, cmpEditOv, trimMinW, delNotClipped };
+      });
+      assert(geom.compareOv <= 1 && geom.pickerOv <= 1 && geom.kpOv <= 1 && geom.cmpEditOv <= 1, `PIM-PHASE2 ${vp.w}×${vp.h} 出现水平溢出: ${JSON.stringify(geom)}`);
+      assert(geom.trimMinW >= 140 && geom.delNotClipped, `PIM-PHASE2 ${vp.w}×${vp.h} 版型卡片输入框宽度不足或删除按钮被裁切: ${JSON.stringify(geom)}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert(errors.length === pim2ErrBase, `PIM-PHASE2 期间出现控制台/页面报错: ${errors.slice(pim2ErrBase).join(' | ')}`);
+    pass('PIM-PHASE2', 'Item 41 Phase 2 竞品版型子表 + 门店/KP/项目主数据单源收敛验证通过', 'trims=4x2, compare=单版型PK, kpBizLines=32/12, vp=1440/1280/390');
+  } catch (e) {
+    if (pim2Backup) {
+      await page.evaluate((raw) => {
+        try {
+          const s = JSON.parse(raw);
+          db.competitors = s.competitors;
+          db.tickets = s.tickets;
+          db.lecturers = s.lecturers;
+          db.trainingSchedules = s.trainingSchedules;
+          db.projects = s.projects;
+          db.kps = s.kps;
+        } catch {}
+        compModalState = null;
+        closeModal();
+        view.cmpPicker = null;
+        view.cmpCols = null;
+        view.kpBizFilter = 'all';
+        switchActor('hq');
+        try { save(); nav('home'); } catch {}
+      }, pim2Backup).catch(() => {});
+    }
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    fail('PIM-PHASE2', 'Item 41 Phase 2 竞品版型子表与主数据单源收敛验证', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');

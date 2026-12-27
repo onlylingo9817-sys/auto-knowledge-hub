@@ -113,8 +113,8 @@ const people=[
  ['陆远','试驾专员','上海静安体验店','上海',62,'上海市'],
  ['唐宁','DCC专员','成都太古里体验店','成都',115,'四川省'],
  ['方舟','备件专员','上海浦东服务中心','上海',260,'上海市'],
- ['总部演示账号','总部运营','总部运营中心','全国',365,'全国'],
- ['林老师','区域培训老师','华东大区培训中心','上海',365,'上海市']
+ ['总部演示账号','总部运营','总部运营中心（总部直管）','全国',365,'全国'],
+ ['林老师','区域培训老师','华东大区培训中心（大区直管）','上海',365,'上海市']
 ]
 function personProvince(idx){
  const p=people[idx]
@@ -136,7 +136,10 @@ function storeMetaOf(store){
  const hit=list.find(x=>x.name===store)
  if(hit)return {...hit,store:hit.name}
  const p=people.find(x=>x[2]===store)
- if(p)return {store,name:store,city:p[3]||'',province:personProvince(people.indexOf(p)),region:cityToRegion(p[3]||''),storeType:'experience',channel:'direct',status:'operating'}
+ if(p){
+  const isOrg=/总部运营中心|大区培训中心|直管/.test(String(store||''))
+  return {store,name:store,city:p[3]||'',province:personProvince(people.indexOf(p)),region:cityToRegion(p[3]||''),storeType:'experience',channel:'direct',status:'operating',isOrgUnit:isOrg,isVirtualCenter:isOrg,storeTypeLabel:isOrg?'无门店直管':''}
+ }
  const inferredCity=inferStoreCity(store)
  if(inferredCity)return {store,name:store,city:inferredCity,province:cityToProvince(inferredCity),region:typeof cityToRegion==='function'?cityToRegion(inferredCity):'',storeType:'experience',channel:'direct',status:'operating'}
  return {store,name:store,city:'',province:'未分配省份',region:'',storeType:'experience',channel:'direct',status:'operating'}
@@ -162,19 +165,25 @@ const POS_TREE=[
  {id:'expert',name:'专业维护',items:POSITIONS.filter(p=>p.group=='专业维护').map(p=>({v:p.name,label:p.name}))},
  {id:'mgr',name:'门店管理',items:POSITIONS.filter(p=>p.group=='门店管理').map(p=>({v:p.name,label:p.name}))}
 ]
-const STORE_TREE=[
- {id:'华东',name:'华东大区',items:[
-  {v:'上海静安体验店',label:'上海静安体验店',sub:'上海市',region:'华东',city:'上海',province:'上海市'},
-  {v:'杭州滨江交付中心',label:'杭州滨江交付中心',sub:'浙江省',region:'华东',city:'杭州',province:'浙江省'},
-  {v:'上海浦东服务中心',label:'上海浦东服务中心',sub:'上海市',region:'华东',city:'上海',province:'上海市'}
- ]},
- {id:'华北',name:'华北大区',items:[
-  {v:'北京朝阳合生汇店',label:'北京朝阳合生汇店',sub:'北京市',region:'华北',city:'北京',province:'北京市'}
- ]},
- {id:'西南',name:'西南大区',items:[
-  {v:'成都太古里体验店',label:'成都太古里体验店',sub:'四川省',region:'西南',city:'成都',province:'四川省'}
- ]}
-]
+// 门店主数据唯一真值源派生：STORE_TREE 必须与 DEFAULT_STORES 同源，不手写第二份门店清单
+function storeTreeFromStores(stores=DEFAULT_STORES){
+ const list=Array.isArray(stores)?stores:[]
+ const byRegion=new Map()
+ list.forEach(s=>{
+  if(!s||!s.name)return
+  const region=String(s.region||'').trim()||'未分配大区'
+  if(!byRegion.has(region))byRegion.set(region,{id:region,name:region==='未分配大区'?region:region+'大区',items:[]})
+  const isVirtual=/线上客服|技术支持/.test(String(s.name))
+  byRegion.get(region).items.push({
+   v:s.name,label:s.name,sub:s.province||s.city||'',region,city:s.city||'',province:s.province||'',
+   storeType:s.storeType||'experience',channel:s.channel||'direct',status:s.status||'operating',
+   isVirtualCenter:isVirtual,storeKind:/线上/.test(String(s.name))?'virtual_online':/技术支持/.test(String(s.name))?'technical_center':'physical'
+  })
+ })
+ const order=[...REGION_LIST,[...byRegion.keys()].filter(r=>!REGION_LIST.includes(r))]
+ return order.filter(r=>byRegion.has(r)).map(r=>byRegion.get(r))
+}
+const STORE_TREE=storeTreeFromStores(DEFAULT_STORES)
 // V6 员工能力 5 大评价维度（蓝外圈=学/考掌握度，橙内圈=实战开口/行为得分，灰虚线=全城标尺）
 const DEFAULT_EVAL_DIMS=[
  {dk:'d1',name:'场景化讲车',weight:16,target:76,kps:['KP-P01','KP-P02']},
@@ -1013,6 +1022,20 @@ const KP_LEVELS={
  core:{label:'核心能力',short:'核心',color:'blue'},
  elective:{label:'进阶选修',short:'进阶',color:'gray'}
 }
+const KP_BIZ_LINES=['销','交','服','通','管']
+const KP_BIZ_LINE_LABELS={销:'销售接待',交:'交付上牌',服:'售后服务',通:'通用通识',管:'门店管理'}
+function parseKpBizLines(raw){
+ const parts=Array.isArray(raw)?raw:String(raw??'').split(/[\/／、,，\s]+/)
+ return [...new Set(parts.map(x=>String(x??'').trim()).filter(Boolean))]
+}
+// 业务线统一读取：优先结构化 bizLines 数组，兼容旧斜杠字符串 bizLine
+function kpBizLinesOf(k){
+ if(!k||typeof k!=='object')return []
+ const raw=Array.isArray(k.bizLines)?k.bizLines:parseKpBizLines(k.bizLine)
+ return [...new Set((Array.isArray(raw)?raw:parseKpBizLines(raw)).map(x=>String(x??'').trim()).filter(Boolean))]
+}
+function kpBizLineText(k){return kpBizLinesOf(k).join('/')}
+function kpBizLinesFromForm(f){return KP_BIZ_LINES.filter(b=>f&&f['bizLine_'+b])}
 const DEFAULT_XIAOMI_KPS=[
  // ① 产品与人车家生态（P · 6 个，跳过 KP-P03）
  {id:'KP-P01',status:'active',name:'SU7 代际识别与续航选装口径',domain:'产品与人车家生态',bizLine:'销/通',scope:'准确区分第一代与新一代 SU7 参数及轮毂对续航的影响，不承诺实际续航',cars:['新一代 SU7','第一代 SU7'],positions:['零售顾问','试驾专员','DCC专员'],storeTypes:['experience','integrated'],channelScope:'all',passScore:85,level:'core',prepPriority:'知识·题库·演练 全P0',owner:'产品营销部',subPoints:['一代/新一代配置混淆','20寸轮毂续航衰减口径','冬季低温续航异议应对','CLTC 标称与实测边界']},
@@ -1054,6 +1077,7 @@ const DEFAULT_XIAOMI_KPS=[
  {id:'KP-O03',status:'planned',name:'30 天入店辅导与门店红黑榜复盘',domain:'门店运营、带教与合规',bizLine:'管',scope:'掌握摸底诊断、定整改项（PDCA）、30 天陪跑与结项汇报方法，区分门店业态',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:75,level:'elective',prepPriority:'课程·模板 P1',owner:'总部运营部',subPoints:['跳过摸底直接套通用模板整改','整改项无责任人/无验收日期','给交付/服务店套销售体检项']},
  {id:'KP-O04',status:'active',name:'客户隐私保护、信息安全与飞书合规',domain:'门店运营、带教与合规',bizLine:'通',scope:'严守 PII（手机号/身份证/车架号）最小化采集与脱敏规范，严禁外泄内部文档',cars:['全车系'],positions:ALL_POS_NAMES,storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['截图将内部密级/红线备注发客户','表格存完整车架号/身份证发公共群','离职人员账号未回收']}
 ]
+DEFAULT_XIAOMI_KPS.forEach(k=>{if(!Array.isArray(k.bizLines))k.bizLines=kpBizLinesOf(k)})
 
 function initial(){
  const docs=seeds.map(([id,d,type,title,m,v,hits,tags,answer,steps,say,ref,end='',area='全国'],i)=>{
@@ -1098,9 +1122,9 @@ function initial(){
   {...docs[13],v:'1.3',status:'草稿',note:'补充客户确认节点',date:'2026-12-11'}
  ]
  const tickets=[
-  {id:1,doc:109,v:'2.0',kind:'内容缺失',msg:'单位提车需要哪些补充资料？希望增加独立清单。',by:'杭州滨江店 · 交付专员',pos:'交付专员',region:'杭州',hits:4,state:'待受理',date:'2026-12-13'},
-  {id:2,doc:103,v:'1.2',kind:'内容纠错',msg:'希望补充说明如何区分发布公告与实车已推送。',by:'上海静安店 · 服务顾问',pos:'服务顾问',region:'上海',hits:3,state:'处理中',date:'2026-12-12'},
-  {id:3,doc:0,v:'',kind:'搜问盲区',msg:'客户问 YU7 后排放倒尺寸能不能放露营床垫？目前搜不到具体口径。',by:'成都太古里店 · 零售顾问',pos:'零售顾问',region:'成都',hits:7,state:'待受理',date:'2026-12-14'}
+  {id:1,doc:109,v:'2.0',kind:'内容缺失',msg:'单位提车需要哪些补充资料？希望增加独立清单。',by:'杭州滨江交付中心 · 交付专员',pos:'交付专员',region:'杭州',hits:4,state:'待受理',date:'2026-12-13'},
+  {id:2,doc:103,v:'1.2',kind:'内容纠错',msg:'希望补充说明如何区分发布公告与实车已推送。',by:'上海静安体验店 · 服务顾问',pos:'服务顾问',region:'上海',hits:3,state:'处理中',date:'2026-12-12'},
+  {id:3,doc:0,v:'',kind:'搜问盲区',msg:'客户问 YU7 后排放倒尺寸能不能放露营床垫？目前搜不到具体口径。',by:'成都太古里体验店 · 零售顾问',pos:'零售顾问',region:'成都',hits:7,state:'待受理',date:'2026-12-14'}
  ]
 
  // 知识点体系：引用模块级 7 大能力域 × 32 个标准知识点
@@ -1145,7 +1169,7 @@ function initial(){
   {id:'PRJ-09',name:'新人第 1 周：展厅接待与三分钟讲车',topicId:'',kps:['KP-P01','KP-D01'],positions:['零售顾问'],areas:['西安'],staffTag:'新人（入职≤90天）',goal:{name:'新人首月开单率',unit:'%',base:71,target:82,current:76,dir:'高'},modules:['展厅接待流程','线下班次：三分钟讲车','入门 20 题','带训师傅签字'],hasOffline:true,classPub:true,classes:['新人 23 期（西安）'],approver:'门店店长',status:'进行中',due:'2026-12-15',trend:{before:[69,70,71,71],after:[72,74,75,76],control:[70,71,70,72]},conclusion:'',log:['2026-11-15 新人 23 期开班','2026-12-13 进入评估中，首月开单率 76%'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(MID)',quota:30,maxSignupAttempts:2,stages:structuredClone(DEFAULT_NEWBIE_STAGES),rel:'B',cycle:30,start:'2026-11-15'},
   {id:'PRJ-10',name:'入店辅导：西安经开店转化率提升',topicId:'',kps:['KP-S01','KP-P01'],positions:['零售顾问','试驾专员','门店店长'],areas:['西安'],goal:{name:'试驾→锁单率',unit:'%',base:11.7,target:15,current:13.4,dir:'高'},modules:['驻店陪访 2 天','现场双人演练','复盘要点回看'],hasOffline:true,classPub:false,classes:['经开店驻店辅导'],approver:'区域老师',status:'进行中',due:'2026-12-14',trend:{before:[11.2,11.5,11.6,11.7],after:[12.1,12.7,13.1,13.4],control:[11.5,11.6,11.5,11.8]},conclusion:'',log:['2026-12-01 区域老师进店','2026-12-11 返场复盘，试驾→锁单率 13.4%'],type:'入店辅导',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'F',cycle:14,start:'2026-12-01'},
   {id:'PRJ-11',name:'SU7 / YU7 销交服冬季专项通关营',topicId:'',kps:['KP-P01','KP-P02','KP-D02'],positions:['零售顾问','DCC专员','试驾专员','交付专员','服务顾问','备件专员','门店店长'],areas:['全国'],goal:{name:'冬季场景一次答对率',unit:'%',base:72,target:92,current:84,dir:'高'},modules:['冬季补能微知识','YU7 空间与选配测验','交付延误关怀演练','线下分班实操'],hasOffline:true,classPub:true,classes:['华东冬季 1 班（上海静安）','华北冬季 1 班（北京朝阳）','西南冬季 1 班（成都太古里）'],approver:'门店店长',status:'进行中',due:'2027-01-10',trend:{before:[70,71,72,72],after:[76,79,82,84],control:[71,72,72,73]},conclusion:'',log:['2026-12-12 总部立项发布冬季专项通关营','2026-12-13 开放全国分班报名（名额 12 人，支持满员候补）'],type:'专题训',sub:'强竞品',signup:'报名制',roster:'按覆盖角色',quota:12,rel:'A',cycle:28,start:'2026-12-12'},
-  {id:'PRJ-12',name:'华东/华北新车试驾安全复训营',topicId:'',kps:['KP-T01','KP-T04'],positions:['试驾专员','零售顾问','门店店长'],areas:['全国'],goal:{name:'试驾合规零红线违规率',unit:'%',base:91,target:100,current:96,dir:'高'},modules:['雨雪安全发车 SOP','突发事故应急 4 题','路线变更演练','先报名后建班实训'],hasOffline:true,classPub:false,classPlanMode:'after_signup',classes:[],approver:'区域老师',status:'进行中',due:'2027-01-08',trend:{before:[90,91,91,91],after:[93,94,95,96],control:[90,91,92,91]},conclusion:'',log:['2026-12-14 发起先报名后分班试驾复训营（0 班次待建班）'],type:'进阶训',sub:'',signup:'报名制',roster:'按覆盖角色',quota:20,rel:'B',cycle:25,start:'2026-12-14'},
+  {id:'PRJ-12',name:'华东/华北新车试驾安全复训营',topicId:'',kps:['KP-T01','KP-T04'],positions:['试驾专员','零售顾问','门店店长'],areas:['华东','华北'],goal:{name:'试驾合规零红线违规率',unit:'%',base:91,target:100,current:96,dir:'高'},modules:['雨雪安全发车 SOP','突发事故应急 4 题','路线变更演练','先报名后建班实训'],hasOffline:true,classPub:false,classPlanMode:'after_signup',classes:[],approver:'区域老师',status:'进行中',due:'2027-01-08',trend:{before:[90,91,91,91],after:[93,94,95,96],control:[90,91,92,91]},conclusion:'',log:['2026-12-14 发起先报名后分班试驾复训营（0 班次待建班）'],type:'进阶训',sub:'',signup:'报名制',roster:'按覆盖角色',quota:20,rel:'B',cycle:25,start:'2026-12-14'},
   {id:'PRJ-13',name:'全渠道合规与高压安全必修营',topicId:'',kps:['KP-C03','KP-A03','KP-O04','KP-O01'],positions:['门店店长','技术专员','备件专员','零售顾问','交付专员','服务顾问'],areas:['全国'],goal:{name:'红线规范抽检达标率',unit:'%',base:86,target:100,current:94,dir:'高'},modules:['报价透明与禁飞单红线','高压下电挂牌与危废管控','隐私脱敏与截屏五不准','晨会带教闭环'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2027-01-12',trend:{before:[84,85,86,86],after:[89,91,93,94],control:[85,86,86,87]},conclusion:'',log:['2026-12-15 总部发布合规与安全必修营，覆盖全部门店核心岗位'],type:'专题训',sub:'政策类',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:28,start:'2026-12-15'}
  ]
  const enrollments=[
@@ -1466,9 +1490,9 @@ function initial(){
 /* ========== 3.5 P0/P1 配置字典、车型模板、任务规则与 v7->v8 无损迁移 ========== */
 const DEFAULT_DICTS={
  powertrainTypes:[
-  {id:'bev',label:'纯电 BEV',short:'纯电',enabled:true,order:1,energyKpis:[{k:'cltcRange',label:'CLTC 续航',unit:'km'}]},
-  {id:'erev',label:'增程 EREV',short:'增程',enabled:true,order:2,energyKpis:[{k:'pureElecCltc',label:'CLTC 纯电',unit:'km'},{k:'combCltc',label:'综合续航',unit:'km'},{k:'fuelConsumption',label:'亏电油耗',unit:'L/100km'}]},
-  {id:'ice',label:'燃油 ICE',short:'燃油',enabled:true,order:3,energyKpis:[{k:'displacement',label:'排量/动力',unit:''},{k:'wltcFuel',label:'WLTC 油耗',unit:'L/100km'},{k:'tankVolume',label:'油箱容积',unit:'L'}]}
+  {id:'bev',label:'纯电 BEV',short:'纯电',enabled:true,order:1,energyKpis:[{k:'cltc',label:'CLTC 续航',unit:'km'}]},
+  {id:'erev',label:'增程 EREV',short:'增程',enabled:true,order:2,energyKpis:[{k:'cltc',label:'CLTC 纯电',unit:'km'},{k:'combCltc',label:'综合续航',unit:'km'},{k:'fuelCons',label:'亏电油耗',unit:'L/100km'}]},
+  {id:'ice',label:'燃油 ICE',short:'燃油',enabled:true,order:3,energyKpis:[{k:'displacement',label:'排量',unit:''},{k:'wltcFuel',label:'WLTC 油耗',unit:'L/100km'},{k:'tankVolume',label:'油箱容积',unit:'L'}]}
  ],
  bodyTypes:[
   {id:'ev-sedan',label:'纯电轿车',powertrain:'bev',enabled:true,order:1},
@@ -1623,116 +1647,350 @@ function searchEvalAll(){
 const DEFAULT_COMMODITY_CATALOG=[
  {
   spuCode:'SPU-SU7-2026',name:'新一代 SU7',powertrain:'bev',bodyType:'纯电轿车',gen:'2026 款（第二代）',
-  catalogStatus:'在售',priceRange:'21.59–29.99 万',syncedAt:'2026-12-23 09:00',
+  catalogStatus:'在售',priceRange:'21.59万 - 29.99万',syncedAt:'2026-12-23 09:00',
   trims:[
-   {trim:'标准版',price:'21.59 万',cltc:'720 km',cond:'19 英寸钻石轮毂长续航胎',drive:'单电机后驱',battery:'标准续航电池包（家用均衡）',voltage:'400V / 准高压平台',chassis:'均衡运动底盘调校',adas:'基础智驾硬件平台',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'},
-   {trim:'Pro',price:'24.59 万',cltc:'902 km',cond:'19 英寸钻石轮毂长续航胎',drive:'单电机后驱',battery:'长续航电池包（主力里程）',voltage:'400V / 准高压平台',chassis:'均衡运动底盘调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'},
-   {trim:'Max',price:'29.99 万',cltc:'835 km',cond:'19 英寸钻石轮毂长续航胎',drive:'双电机四驱',battery:'800V 高压平台 + 超充',voltage:'800V 碳化硅高压平台',chassis:'空气弹簧 + CDC 阻尼（高阶操控）',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'}
+   {trim:'标准版',trimStatus:'在售',price:'21.59 万',cltc:'720 km',cond:'19 英寸钻石轮毂长续航胎',drive:'单电机后驱',battery:'标准续航电池包（家用均衡）',voltage:'400V 准高压平台',fast_charge_10_80:'25 分钟',cold_range_retention:'71%',chassis:'均衡运动底盘调校',adas:'基础智驾硬件平台',seatVent:'前排标配',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'},
+   {trim:'Pro',trimStatus:'在售',price:'24.59 万',cltc:'902 km',cond:'19 英寸钻石轮毂长续航胎',drive:'单电机后驱',battery:'长续航电池包（主力里程）',voltage:'400V 准高压平台',fast_charge_10_80:'25 分钟',cold_range_retention:'72%',chassis:'均衡运动底盘调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',seatVent:'前排标配',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'},
+   {trim:'Max',trimStatus:'在售',price:'29.99 万',cltc:'835 km',cond:'19 英寸钻石轮毂长续航胎',drive:'双电机四驱',battery:'800V 高压平台 + 超充',voltage:'800V 碳化硅高压平台',fast_charge_10_80:'15 分钟',cold_range_retention:'70%',chassis:'空气弹簧 + CDC 阻尼（高阶操控）',adas:'高阶智驾硬件（支持小米 HAD 领航）',seatVent:'前排标配',optImpact:'换装 20 寸轮毂将影响 CLTC 标称值'}
   ],
   demoDelta:{trim:'Max',field:'battery',newVal:'800V 碳化硅高压平台 + 5.2C 超充（20%-80% 约 11.5 分钟）',note:'商品中台同步 2026Q4 超充补能参数更新'}
  },
  {
   spuCode:'SPU-YU7-2025',name:'YU7',powertrain:'bev',bodyType:'纯电 SUV',gen:'2025 款（中大型 SUV）',
-  catalogStatus:'在售',priceRange:'25.35–32.99 万',syncedAt:'2026-12-23 09:00',
+  catalogStatus:'在售',priceRange:'25.35万 - 32.99万',syncedAt:'2026-12-23 09:00',
   trims:[
-   {trim:'标准版',price:'25.35 万',cltc:'835 km',cond:'后驱 · 上市最高值',drive:'单电机后驱',battery:'长续航电池包（主力里程）',voltage:'800V 碳化硅高压平台',chassis:'家用舒适 SUV 调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'},
-   {trim:'Pro',price:'27.99 万',cltc:'770 km',cond:'四驱 · 上市最高值',drive:'双电机四驱',battery:'长续航电池包（双电机四驱）',voltage:'800V 碳化硅高压平台',chassis:'家用舒适 SUV 调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'},
-   {trim:'Max',price:'32.99 万',cltc:'760 km',cond:'四驱 · 上市最高值',drive:'双电机四驱',battery:'800V 高压平台 + 超充',voltage:'800V 碳化硅高压平台',chassis:'空气弹簧 + CDC 阻尼（高阶舒适）',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'}
+   {trim:'标准版',trimStatus:'在售',price:'25.35 万',cltc:'835 km',cond:'后驱 · 上市最高值',drive:'单电机后驱',battery:'长续航电池包（主力里程）',voltage:'800V 碳化硅高压平台',fast_charge_10_80:'16 分钟',chassis:'家用舒适 SUV 调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'},
+   {trim:'Pro',trimStatus:'在售',price:'27.99 万',cltc:'770 km',cond:'四驱 · 上市最高值',drive:'双电机四驱',battery:'长续航电池包（双电机四驱）',voltage:'800V 碳化硅高压平台',fast_charge_10_80:'16 分钟',chassis:'家用舒适 SUV 调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'},
+   {trim:'Max',trimStatus:'在售',price:'32.99 万',cltc:'760 km',cond:'四驱 · 上市最高值',drive:'双电机四驱',battery:'800V 高压平台 + 超充',voltage:'800V 碳化硅高压平台',fast_charge_10_80:'16 分钟',chassis:'空气弹簧 + CDC 阻尼（高阶舒适）',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'后驱/四驱与轮毂影响标称值'}
   ],
   demoDelta:{trim:'标准版',field:'optImpact',newVal:'20 英寸轮毂选装后 CLTC 标称值微调，下单前按配置器实配核对',note:'商品中台更新 YU7 轮毂选装口径'}
  },
  {
   spuCode:'SPU-ULTRA-2025',name:'SU7 Ultra',powertrain:'bev',bodyType:'纯电轿车',gen:'2025 款（高性能旗舰）',
-  catalogStatus:'在售',priceRange:'52.99 万起',syncedAt:'2026-12-23 09:00',
+  catalogStatus:'在售',priceRange:'52.99万 - 58.99万',syncedAt:'2026-12-23 09:00',
   trims:[
-   {trim:'长续航胎',price:'52.99 万',cltc:'630 km',cond:'未选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'未选碳翼；换高性能胎降续航约 75 km'},
-   {trim:'高性能胎',price:'54.99 万',cltc:'555 km',cond:'未选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'未选碳翼；选碳翼再降续航约 35 km'},
-   {trim:'长续航胎 + 碳翼',price:'56.99 万',cltc:'600 km',cond:'选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'选装碳翼降续航约 30 km'},
-   {trim:'高性能胎 + 碳翼',price:'58.99 万',cltc:'520 km',cond:'选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'高性能胎 + 碳翼组合对应 CLTC 520 km'}
+   {trim:'长续航胎',trimStatus:'在售',price:'52.99 万',cltc:'630 km',cond:'未选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',fast_charge_10_80:'11 分钟',cold_range_retention:'69%',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',seatVent:'标配',seatMaterial:'Alcantara 运动座椅',optImpact:'未选碳翼；换高性能胎降续航约 75 km'},
+   {trim:'高性能胎',trimStatus:'在售',price:'54.99 万',cltc:'555 km',cond:'未选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',fast_charge_10_80:'11 分钟',cold_range_retention:'69%',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',seatVent:'标配',seatMaterial:'Alcantara 运动座椅',optImpact:'未选碳翼；选碳翼再降续航约 35 km'},
+   {trim:'长续航胎 + 碳翼',trimStatus:'在售',price:'56.99 万',cltc:'600 km',cond:'选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',fast_charge_10_80:'11 分钟',cold_range_retention:'69%',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',seatVent:'标配',seatMaterial:'Alcantara 运动座椅',optImpact:'选装碳翼降续航约 30 km'},
+   {trim:'高性能胎 + 碳翼',trimStatus:'在售',price:'58.99 万',cltc:'520 km',cond:'选装碳纤维尾翼',drive:'三电机超级四驱',battery:'赛道级高功率电池包 + 800V 超充',voltage:'800V 碳化硅高压平台',fast_charge_10_80:'11 分钟',cold_range_retention:'69%',chassis:'赛道级制动 + 高性能调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',seatVent:'标配',seatMaterial:'Alcantara 运动座椅',optImpact:'高性能胎 + 碳翼组合对应 CLTC 520 km'}
   ]
  },
  {
   spuCode:'SPU-SU7-2024',name:'第一代 SU7',powertrain:'bev',bodyType:'纯电轿车',gen:'2024 款（初代保有车型）',
-  catalogStatus:'停售',priceRange:'已停售（保有维护）',syncedAt:'2026-12-01 10:00',
+  catalogStatus:'停售',priceRange:'',syncedAt:'2026-12-01 10:00',
   trims:[
-   {trim:'标准版',cltc:'700 km',cond:'首发参数表',drive:'单电机后驱',battery:'初代标准续航电池包',voltage:'400V 平台',chassis:'初代运动底盘调校',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'},
-   {trim:'Pro',cltc:'830 km',cond:'首发参数表',drive:'单电机后驱',battery:'初代长续航电池包',voltage:'400V 平台',chassis:'初代运动底盘调校',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'},
-   {trim:'Max',cltc:'800 km',cond:'首发参数表',drive:'双电机四驱',battery:'初代 800V 高压平台',voltage:'800V 碳化硅高压平台',chassis:'初代空气弹簧 + CDC 阻尼',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'}
+   {trim:'标准版',trimStatus:'停售',cltc:'700 km',cond:'首发参数表',drive:'单电机后驱',battery:'初代标准续航电池包',voltage:'400V 平台',chassis:'初代运动底盘调校',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'},
+   {trim:'Pro',trimStatus:'停售',cltc:'830 km',cond:'首发参数表',drive:'单电机后驱',battery:'初代长续航电池包',voltage:'400V 平台',chassis:'初代运动底盘调校',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'},
+   {trim:'Max',trimStatus:'停售',cltc:'800 km',cond:'首发参数表',drive:'双电机四驱',battery:'初代 800V 高压平台',voltage:'800V 碳化硅高压平台',chassis:'初代空气弹簧 + CDC 阻尼',adas:'一代智驾硬件平台（持续 OTA 维护）',optImpact:'仅用于初代老款核对，勿与新款混用'}
   ]
  },
  {
   spuCode:'SPU-EREV-2026',name:'大型增程 SUV（示范）',powertrain:'erev',bodyType:'大型增程 SUV',gen:'2026 款（增程示范）',
-  catalogStatus:'在售',priceRange:'34.99–40.99 万',syncedAt:'2026-12-23 09:00',
+  catalogStatus:'在售',priceRange:'34.99万 - 40.99万',syncedAt:'2026-12-23 09:00',
   trims:[
-   {trim:'Pro 六座版',price:'34.99 万',cltc:'320 km（纯电）',pureElecCltc:'320 km（纯电）',combCltc:'1,420 km（综合）',fuelCons:'5.9 L/100km（WLTC 亏电）',fuelConsumption:'5.9 L/100km（WLTC 亏电）',cond:'20 英寸低风阻轮毂',drive:'双电机四驱',battery:'52 kWh 增程大电池 + 4C 快充',chassis:'双腔空气弹簧 + CDC 阻尼',adas:'高阶智驾硬件（支持高速/城市领航）',optImpact:'选装 21 英寸轮毂纯电/综合标称续航均会小幅下降'},
-   {trim:'Max 六座旗舰',price:'40.99 万',cltc:'360 km（纯电）',pureElecCltc:'360 km（纯电）',combCltc:'1,480 km（综合）',fuelCons:'5.9 L/100km（WLTC 亏电）',fuelConsumption:'5.9 L/100km（WLTC 亏电）',cond:'20 英寸低风阻轮毂',drive:'双电机四驱（高功率）',battery:'62 kWh 增程超大电池 + 5C 超充',chassis:'双腔空悬 + 后轮转向 + CDC',adas:'高阶智驾硬件 + 激光雷达全系标配',optImpact:'选装 21 英寸轮毂或车顶行李箱会影响高速风阻与实测油耗'}
+   {trim:'Pro 六座版',trimStatus:'在售',price:'34.99 万',cltc:'320 km（纯电）',combCltc:'1,420 km（综合）',fuelCons:'5.9 L/100km（WLTC 亏电）',cond:'20 英寸低风阻轮毂',drive:'双电机四驱',battery:'52 kWh 增程大电池 + 4C 快充',chassis:'双腔空气弹簧 + CDC 阻尼',adas:'高阶智驾硬件（支持高速/城市领航）',optImpact:'选装 21 英寸轮毂纯电/综合标称续航均会小幅下降'},
+   {trim:'Max 六座旗舰',trimStatus:'在售',price:'40.99 万',cltc:'360 km（纯电）',combCltc:'1,480 km（综合）',fuelCons:'5.9 L/100km（WLTC 亏电）',cond:'20 英寸低风阻轮毂',drive:'双电机四驱（高功率）',battery:'62 kWh 增程超大电池 + 5C 超充',chassis:'双腔空悬 + 后轮转向 + CDC',adas:'高阶智驾硬件 + 激光雷达',optImpact:'选装 21 英寸轮毂或车顶行李箱会影响高速风阻与实测油耗'}
   ],
   demoDelta:{trim:'Max 六座旗舰',field:'combCltc',newVal:'1,510 km（综合 · 2026Q4 标定）',note:'商品中台同步增程综合续航新标定值'}
  },
  {
   spuCode:'SPU-YU7GT-2027',name:'YU7 GT',powertrain:'bev',bodyType:'纯电 SUV',gen:'2027 款（高性能版）',
-  catalogStatus:'预售',priceRange:'35.99–42.99 万',syncedAt:'2026-12-23 09:30',
+  catalogStatus:'预售',priceRange:'35.99万 - 42.99万',syncedAt:'2026-12-23 09:30',
   trims:[
-   {trim:'Pro 性能版',price:'35.99 万',cltc:'675 km',cltcRange:'675 km',cond:'21 英寸长续航胎',drive:'双电机高功率四驱',battery:'101 kWh · 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'双腔空悬 + 主动防倾杆',adas:'高阶智驾硬件 + 激光雷达',optImpact:'选装碳纤维尾翼续航约 -25 km'},
-   {trim:'GT 旗舰版',price:'42.99 万',cltc:'635 km',cltcRange:'635 km',cond:'21 英寸半热熔胎 + 碳陶',drive:'三电机超级四驱',battery:'101 kWh 赛道级电池包 + 5C 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 碳陶盘 + CDC',adas:'高阶智驾硬件 + 激光雷达',optImpact:'高性能胎与碳纤维套件组合对应 CLTC 635 km'}
+   {trim:'Pro 性能版',trimStatus:'预售',price:'35.99 万',cltc:'675 km',cond:'21 英寸长续航胎',drive:'双电机高功率四驱',battery:'101 kWh · 800V 超充',voltage:'800V 碳化硅高压平台',chassis:'双腔空悬 + 主动防倾杆',adas:'高阶智驾硬件 + 激光雷达',optImpact:'选装碳纤维尾翼续航约 -25 km'},
+   {trim:'GT 旗舰版',trimStatus:'预售',price:'42.99 万',cltc:'635 km',cond:'21 英寸半热熔胎 + 碳陶',drive:'三电机超级四驱',battery:'101 kWh 赛道级电池包 + 5C 超充',voltage:'800V 碳化硅高压平台',chassis:'赛道级制动 + 碳陶盘 + CDC',adas:'高阶智驾硬件 + 激光雷达',optImpact:'高性能胎与碳纤维套件组合对应 CLTC 635 km'}
   ]
  },
  {
   spuCode:'SPU-SU7L-2027',name:'SU7 L 行政加长版',powertrain:'bev',bodyType:'纯电轿车',gen:'2027 款（行政加长）',
-  catalogStatus:'预售',priceRange:'28.99–34.99 万',syncedAt:'2026-12-23 09:30',
+  catalogStatus:'预售',priceRange:'28.99万 - 34.99万',syncedAt:'2026-12-23 09:30',
   trims:[
-   {trim:'行政长续航版',price:'28.99 万',cltc:'860 km',cltcRange:'860 km',cond:'19 英寸静音低风阻轮毂',drive:'单电机后驱',battery:'101 kWh 麒麟电池 + 800V',voltage:'800V 碳化硅高压平台',chassis:'双腔空气悬架 + 后排舒适调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'选装 20 英寸多辐轮毂续航约 -40 km'},
-   {trim:'行政四驱旗舰',price:'34.99 万',cltc:'810 km',cltcRange:'810 km',cond:'20 英寸静音轮毂',drive:'双电机四驱',battery:'101 kWh + 5C 超充',voltage:'800V 碳化硅高压平台',chassis:'双腔空悬 + 后轮转向 + 行政零重力后排',adas:'高阶智驾硬件 + 激光雷达',optImpact:'标配后排双屏与静音玻璃'}
+   {trim:'行政长续航版',trimStatus:'预售',price:'28.99 万',cltc:'860 km',cond:'19 英寸静音低风阻轮毂',drive:'单电机后驱',battery:'101 kWh 麒麟电池 + 800V',voltage:'800V 碳化硅高压平台',chassis:'双腔空气悬架 + 后排舒适调校',adas:'高阶智驾硬件（支持小米 HAD 领航）',optImpact:'选装 20 英寸多辐轮毂续航约 -40 km'},
+   {trim:'行政四驱旗舰',trimStatus:'预售',price:'34.99 万',cltc:'810 km',cond:'20 英寸静音轮毂',drive:'双电机四驱',battery:'101 kWh + 5C 超充',voltage:'800V 碳化硅高压平台',chassis:'双腔空悬 + 后轮转向 + 行政零重力后排',adas:'高阶智驾硬件 + 激光雷达',optImpact:'标配后排双屏与静音玻璃'}
   ]
  },
  {
   spuCode:'SPU-MPV-2027',name:'大型增程 MPV',powertrain:'erev',bodyType:'增程 MPV',gen:'2027 款（旗舰七座）',
-  catalogStatus:'在售',priceRange:'36.99–43.99 万',syncedAt:'2026-12-23 09:30',
+  catalogStatus:'在售',priceRange:'36.99万 - 43.99万',syncedAt:'2026-12-23 09:30',
   trims:[
-   {trim:'尊享七座版',price:'36.99 万',cltc:'280 km（纯电）',pureElecCltc:'280 km（纯电）',combCltc:'1,360 km（综合）',fuelCons:'6.1 L/100km（WLTC 亏电）',fuelConsumption:'6.1 L/100km（WLTC 亏电）',cond:'19 英寸静音轮毂 · 65L 油箱',drive:'双电机四驱',battery:'48 kWh 增程大电池 + 4C 快充',chassis:'双腔空气悬架 + 魔毯预瞄',adas:'高阶智驾硬件（支持高速/城市领航）',optImpact:'满载七座与车顶行李箱会轻微影响高速油耗'},
-   {trim:'旗舰四座行政版',price:'43.99 万',cltc:'310 km（纯电）',pureElecCltc:'310 km（纯电）',combCltc:'1,390 km（综合）',fuelCons:'6.2 L/100km（WLTC 亏电）',fuelConsumption:'6.2 L/100km（WLTC 亏电）',cond:'20 英寸豪华轮毂 · 65L 油箱',drive:'双电机四驱',battery:'56 kWh 增程大电池 + 5C 超充',chassis:'双腔空悬 + 后轮转向',adas:'高阶智驾硬件 + 激光雷达',optImpact:'二排独立航空座椅标配冷暖冰箱'}
+   {trim:'尊享七座版',trimStatus:'在售',price:'36.99 万',cltc:'280 km（纯电）',combCltc:'1,360 km（综合）',fuelCons:'6.1 L/100km（WLTC 亏电）',cond:'19 英寸静音轮毂 · 65L 油箱',drive:'双电机四驱',battery:'48 kWh 增程大电池 + 4C 快充',chassis:'双腔空气悬架 + 魔毯预瞄',adas:'高阶智驾硬件（支持高速/城市领航）',optImpact:'满载七座与车顶行李箱会轻微影响高速油耗'},
+   {trim:'旗舰四座行政版',trimStatus:'在售',price:'43.99 万',cltc:'310 km（纯电）',combCltc:'1,390 km（综合）',fuelCons:'6.2 L/100km（WLTC 亏电）',cond:'20 英寸豪华轮毂 · 65L 油箱',drive:'双电机四驱',battery:'56 kWh 增程大电池 + 5C 超充',chassis:'双腔空悬 + 后轮转向',adas:'高阶智驾硬件 + 激光雷达',optImpact:'二排独立航空座椅标配冷暖冰箱'}
   ]
  },
  {
   spuCode:'SPU-ICE-2027',name:'燃油示范 SUV',powertrain:'ice',bodyType:'燃油 SUV',gen:'2027 款（第一代）',
-  catalogStatus:'预售',priceRange:'18.99–23.99 万',syncedAt:'2026-12-23 09:30',
+  catalogStatus:'预售',priceRange:'18.99万 - 23.99万',syncedAt:'2026-12-23 09:30',
   trims:[]
  },
  {
   spuCode:'SPU-ICE-TEST-2027',name:'燃油导入测试 SUV',powertrain:'ice',bodyType:'燃油 SUV',gen:'2027 款（第一代）',
-  catalogStatus:'预售',priceRange:'19.99–24.99 万',syncedAt:'2026-12-23 09:30',
+  catalogStatus:'预售',priceRange:'19.99万 - 24.99万',syncedAt:'2026-12-23 09:30',
   trims:[]
  }
 ]
 
+/* ========== Item 40 · Phase 1：车系/版型双层字段模型（scope: series | trim） ========== */
+const VEHICLE_FIELD_SCOPE_LABELS={series:'车系共性',trim:'按版型配置'};
+const SERIES_SCOPE_FIELD_KEYS=['gen','powertrain','bodyType','batch','tagline','targetUsers','priceRange'];
+const TRIM_SCOPE_FIELD_KEYS=[
+ 'price','trimStatus','hv_platform','voltage','fast_charge_10_80','cold_range_retention','seatVent','seatVentRear',
+ 'seatMaterial','comfort_opts','comfort_zero_gravity','comfort_fridge','adas','chassis','ev_range_cltc','deficit_fuel',
+ 'cltc','fuelCons','drive','battery','engine','optImpact','cond','aero_brake','aero_wing','zero_to_100','top_speed','brake_100_0'
+];
+const TRIM_FIELD_ALIASES={
+ name:'trim',
+ cltcRange:'cltc',
+ pureElecCltc:'cltc',
+ ev_range_cltc:'cltc',
+ fuelConsumption:'fuelCons',
+ wltcFuel:'fuelCons',
+ deficit_fuel:'fuelCons',
+ batterySpec:'battery',
+ displacement:'engine',
+ note:'cond',
+ hv_platform:'voltage'
+};
+const TRIM_FIELD_LEGACY_ALIASES={
+ cltc:['pureElecCltc','cltcRange','ev_range_cltc'],
+ fuelCons:['fuelConsumption','wltcFuel','deficit_fuel'],
+ battery:['batterySpec'],
+ engine:['displacement'],
+ cond:['note'],
+ voltage:['hv_platform']
+};
+function trimFieldKeyOf(key){return TRIM_FIELD_ALIASES[key]||key}
+function fieldScopeOf(field,fallback='series'){
+ if(field&&typeof field==='object'&&(field.scope==='series'||field.scope==='trim'))return field.scope
+ const k=String(field&&typeof field==='object'?field.key:field||'')
+ if(TRIM_SCOPE_FIELD_KEYS.includes(k)||TRIM_FIELD_ALIASES[k])return 'trim'
+ if(SERIES_SCOPE_FIELD_KEYS.includes(k))return 'series'
+ return fallback==='trim'?'trim':'series'
+}
+function appendUnitIfNeeded(val,unit){
+ const v=String(val??'').trim(),u=String(unit??'').trim()
+ if(!v)return ''
+ if(!u)return v
+ return v.toLowerCase().includes(u.toLowerCase())?v:`${v} ${u}`
+}
+function readTrimFieldValue(tObj,key){
+ if(!tObj)return ''
+ if(key==='trimStatus'){
+  const st=tObj.trimStatus??tObj.status
+  if(st!==undefined&&st!==null&&String(st).trim()!=='')return String(st).trim()
+ }
+ const canon=trimFieldKeyOf(key)
+ if(tObj[canon]!==undefined&&tObj[canon]!==null&&String(tObj[canon]).trim()!=='')return String(tObj[canon]).trim()
+ for(const alias of (TRIM_FIELD_LEGACY_ALIASES[canon]||[])){
+  const av=tObj[alias]
+  if(av!==undefined&&av!==null&&String(av).trim()!=='')return String(av).trim()
+ }
+ return ''
+}
+function writeTrimFieldValue(tObj,key,val){
+ if(!tObj)return
+ const canon=trimFieldKeyOf(key)
+ const v=val==null?'':String(val).trim()
+ tObj[canon]=v
+ if(canon==='trim'&&!tObj.trim)tObj.trim=v
+ if(canon==='trimStatus')tObj.trimStatus=v
+}
+function trimStatusOf(veh,trimObj){
+ const raw=String(trimObj?.trimStatus??trimObj?.status??'').trim()
+ if(raw)return raw
+ const cs=String(veh?.catalogStatus||'').trim()
+ if(cs)return cs
+ if(veh?.status==='历史保有')return '停售'
+ if(veh?.status==='预热草稿')return '预售'
+ return '在售'
+}
+function isTrimStopped(trimObj,veh){
+ if(!trimObj)return true
+ const st=String(trimObj.trimStatus??trimObj.status??'').trim()
+ if(trimObj.offline||['已下线','offline','停售下线','停售','已停售'].includes(st))return true
+ if(!st&&veh&&(veh.catalogStatus==='停售'||veh.status==='历史保有'))return true
+ return false
+}
+function tplFieldDefaultEntry(veh,key){
+ const tfv=veh?.tplFieldValues
+ if(!tfv||typeof tfv!=='object')return null
+ if(tfv[key])return tfv[key]
+ const canon=trimFieldKeyOf(key)
+ if(tfv[canon])return tfv[canon]
+ for(const [k,v] of Object.entries(TRIM_FIELD_ALIASES)){
+  if(v===canon&&tfv[k])return tfv[k]
+ }
+ return null
+}
+function legacyTrunkVolParts(veh){
+ const old=veh?.tplFieldValues?.trunk_vol
+ if(!old)return {std:'',folded:'',unit:'L',meta:null}
+ const raw=String(old.value??'').trim()
+ const m=raw.match(/^([\d,.]+)\s*\/\s*([\d,.]+)$/)
+ if(m)return {std:m[1],folded:m[2],unit:old.unit||'L',meta:old}
+ return {std:raw,folded:'',unit:old.unit||'L',meta:old}
+}
+function getL2FieldDisplayObj(veh,key){
+ const tfv=veh?.tplFieldValues||{}
+ const direct=tfv[key]
+ if(direct&&String(direct.value??'').trim()!=='')return direct
+ if(key==='trunk_vol_std'||key==='trunk_vol_folded'){
+  const parts=legacyTrunkVolParts(veh)
+  const val=key==='trunk_vol_std'?parts.std:parts.folded
+  if(val)return {...(parts.meta||{}),value:val,unit:parts.unit||'L'}
+ }
+ const canon=trimFieldKeyOf(key)
+ for(const [alias,v] of Object.entries(TRIM_FIELD_ALIASES)){
+  if(v!==canon)continue
+  if(tfv[canon]&&String(tfv[canon].value??'').trim()!=='')return tfv[canon]
+  if(tfv[alias]&&String(tfv[alias].value??'').trim()!=='')return tfv[alias]
+ }
+ return direct||{}
+}
+function getTrimFieldText(veh,trimObj,key,fieldDef){
+ if(key==='trimStatus')return trimStatusOf(veh,trimObj)
+ const raw=readTrimFieldValue(trimObj,key)
+ if(raw)return raw
+ const def=tplFieldDefaultEntry(veh,key)
+ if(def&&String(def.value??'').trim()!==''){
+  return appendUnitIfNeeded(def.value, def.unit??fieldDef?.unit??'')
+ }
+ return ''
+}
+function summarizeTrimFieldSeries(veh,key,fieldDef){
+ const active=(veh?.trims||[]).filter(t=>!isTrimStopped(t,veh))
+ const vals=[]
+ active.forEach(t=>{
+  const v=getTrimFieldText(veh,t,key,fieldDef)
+  if(v&&!vals.includes(v))vals.push(v)
+ })
+ if(!vals.length){
+  const def=tplFieldDefaultEntry(veh,key)
+  if(def&&String(def.value??'').trim()!=='')return appendUnitIfNeeded(def.value, def.unit??fieldDef?.unit??'')
+  return ''
+ }
+ if(vals.length===1)return vals[0]
+ if(trimFieldKeyOf(key)==='price'){
+  const nums=vals.map(v=>typeof parseTrimPriceWan==='function'?parseTrimPriceWan(v):null).filter(n=>n!=null).sort((a,b)=>a-b)
+  if(nums.length>=2){
+   const lo=nums[0],hi=nums[nums.length-1]
+   if(lo===hi)return typeof fmtPriceWan==='function'?fmtPriceWan(lo):String(lo)
+   return `${typeof fmtPriceWan==='function'?fmtPriceWan(lo):lo} - ${typeof fmtPriceWan==='function'?fmtPriceWan(hi):hi}`
+  }
+ }
+ return vals.join(' / ')
+}
+const ANCHOR_TRIM_LEGACY_FIX={
+ '新一代 SU7':{'SU7 Pro':'Pro'},
+ 'SU7 Ultra':{'SU7 Ultra 标准版':'长续航胎'},
+ 'YU7':{'YU7 Max':'Max'},
+ '大型增程 SUV（示范）':{'增程 Max 六座':'Max 六座旗舰'}
+}
+function trimNamesOfVehicle(veh){
+ return (veh?.trims||[]).map(t=>String(t?.trim||t?.name||'').trim()).filter(Boolean)
+}
+function isAnchorTrimValid(veh,candidate){
+ const c=String(candidate??veh?.anchorTrim??'').trim()
+ return !!c&&trimNamesOfVehicle(veh).includes(c)
+}
+function normalizeAnchorTrim(veh){
+ if(!veh)return ''
+ const names=trimNamesOfVehicle(veh)
+ if(!names.length)return String(veh.anchorTrim||'').trim()
+ const cur=String(veh.anchorTrim||'').trim()
+ if(cur&&names.includes(cur))return cur
+ const fixes=ANCHOR_TRIM_LEGACY_FIX[veh.name]||{}
+ if(cur&&fixes[cur]&&names.includes(fixes[cur]))return fixes[cur]
+ const suffix=names.find(n=>cur&&(cur===n||cur.endsWith(' '+n)))
+ if(suffix)return suffix
+ if(names.includes('Pro'))return 'Pro'
+ const mx=names.find(n=>/Max/.test(n))
+ if(mx)return mx
+ return names[0]
+}
+const PHASE1_CANONICAL_TRIM_KEYS=[
+ 'price','trimStatus','cltc','combCltc','fuelCons','cond','drive','battery','voltage','chassis','adas','optImpact',
+ 'fast_charge_10_80','cold_range_retention','seatVent','seatMaterial'
+]
+function canonicalCommodityForVehicle(veh,list){
+ const all=Array.isArray(list)?list:(typeof DEFAULT_COMMODITY_CATALOG!=='undefined'?DEFAULT_COMMODITY_CATALOG:[])
+ return all.find(s=>s&&s.name===veh?.name)||(veh?.spuCode?all.find(s=>s.spuCode===veh.spuCode):null)||null
+}
+function isPlaceholderFieldValue(v){
+ const s=String(v??'').trim()
+ return !s||/待公布|待定|未知|面议|^[-—]+$/.test(s)
+}
+function applyCanonicalCatalogToVehicle(veh,opts={}){
+ if(!veh)return veh
+ const spu=canonicalCommodityForVehicle(veh,opts.catalog)
+ if(!spu)return veh
+ if(!veh.spuCode)veh.spuCode=spu.spuCode
+ if(!veh.catalogStatus)veh.catalogStatus=spu.catalogStatus
+ if(opts.priceRange===true||(!veh.priceManual&&veh.priceRange===undefined))veh.priceRange=spu.priceRange||''
+ if(Array.isArray(veh.trims)&&Array.isArray(spu.trims)){
+  veh.trims.forEach(t=>{
+   const ct=spu.trims.find(x=>(x.trim||x.name)===(t.trim||t.name))
+   if(!ct)return
+   PHASE1_CANONICAL_TRIM_KEYS.forEach(k=>{
+    if(ct[k]===undefined)return
+    const cur=String(t[k]??'').trim()
+    if(k==='price'){
+     if(opts.force===true||(isPlaceholderFieldValue(cur)&&!isPlaceholderFieldValue(ct[k])))t.price=ct[k]
+    }else if(opts.force===true||!cur){
+     t[k]=ct[k]
+    }
+   })
+  })
+ }
+ return veh
+}
+function normalizeL1OverrideKeys(veh){
+ if(!veh||!veh.fieldOverrides||typeof veh.fieldOverrides!=='object')return veh
+ Object.entries(veh.fieldOverrides).forEach(([k,ov])=>{
+  if(!ov||typeof ov!=='object')return
+  if((ov.originalMasterVal===undefined||ov.originalMasterVal===null||ov.originalMasterVal==='')&&ov.masterVal!==undefined&&ov.masterVal!==null){
+   ov.originalMasterVal=String(ov.masterVal)
+  }
+  if(Object.prototype.hasOwnProperty.call(ov,'masterVal'))delete ov.masterVal
+ })
+ return veh
+}
+
 const DEFAULT_VEHICLE_TEMPLATES=[
  {
   id:'tpl-bev',name:'纯电车型标准模板',powertrain:'bev',version:1,status:'published',isDefault:true,
-  desc:'适用于纯电轿车 / 纯电 SUV（CLTC 续航、高压平台与快充口径）',
+  desc:'适用于纯电轿车 / 纯电 SUV（车系共性 + 按版型价格/高压平台/快充/智驾/座椅配置）',
   trimColumns:[
-   {key:'name',label:'版型名',required:true,ph:'标准版'},
-   {key:'drive',label:'驱动形式',required:true,ph:'后驱 / 四驱'},
-   {key:'cltcRange',label:'CLTC 续航',required:true,ph:'720 km'},
-   {key:'batterySpec',label:'电池/补能',required:false,ph:'96.3 kWh · 800V'},
-   {key:'note',label:'轮胎/选装备注',required:false,ph:'19 英寸长续航胎'}
+   {key:'name',label:'版型名',required:true,ph:'标准版',scope:'trim'},
+   {key:'price',label:'官方指导价',required:true,ph:'21.59 万',scope:'trim'},
+   {key:'trimStatus',label:'销售状态',required:false,ph:'在售 / 预售 / 停售',scope:'trim'},
+   {key:'drive',label:'驱动形式',required:true,ph:'单电机后驱',scope:'trim'},
+   {key:'cltc',label:'CLTC 续航',required:true,ph:'720 km',scope:'trim'},
+   {key:'battery',label:'电池包',required:false,ph:'96.3 kWh · 800V',scope:'trim'},
+   {key:'voltage',label:'高压平台架构',required:false,ph:'800V 碳化硅高压平台',scope:'trim'},
+   {key:'fast_charge_10_80',label:'10%-80% 快充时长',required:false,ph:'15 分钟',scope:'trim'},
+   {key:'cold_range_retention',label:'低温续航保持率',required:false,ph:'71%（-7℃ CLTC）',scope:'trim'},
+   {key:'adas',label:'智驾硬件平台',required:false,ph:'高阶智驾硬件（支持小米 HAD 领航）',scope:'trim'},
+   {key:'chassis',label:'底盘与悬架配置',required:false,ph:'空气弹簧 + CDC 阻尼',scope:'trim'},
+   {key:'seatVent',label:'座椅通风按摩',required:false,ph:'前排标配',scope:'trim'},
+   {key:'note',label:'轮胎/选装备注',required:false,ph:'19 英寸长续航胎',scope:'trim'}
   ],
   requiredFields:['power.platform','power.battery','smart.cabin','sales.pitch'],
   modules:[
    {id:'power',label:'三电与底盘',fields:[
-    {key:'platform',label:'电压平台与架构',required:true},
-    {key:'battery',label:'电池包与补能口径',required:true},
-    {key:'chassis',label:'悬架与制动规格',required:false}
+    {key:'platform',label:'电压平台与架构',required:true,scope:'trim'},
+    {key:'battery',label:'电池包与补能口径',required:true,scope:'trim'},
+    {key:'chassis',label:'悬架与制动规格',required:false,scope:'trim'}
    ]},
    {id:'smart',label:'座舱与智驾',fields:[
-    {key:'cabin',label:'智能座舱与互联',required:true},
-    {key:'adas',label:'辅助驾驶硬件与边界',required:true}
+    {key:'cabin',label:'智能座舱与互联',required:true,scope:'series'},
+    {key:'adas',label:'辅助驾驶硬件与边界',required:true,scope:'trim'}
    ]},
    {id:'sales',label:'销售卖点与选装',fields:[
-    {key:'pitch',label:'核心三句话卖点',required:true},
-    {key:'options',label:'选装轮毂/权益注意点',required:false}
+    {key:'pitch',label:'核心三句话卖点',required:true,scope:'series'},
+    {key:'options',label:'选装轮毂/权益注意点',required:false,scope:'series'}
    ]},
    {id:'service',label:'售后与维保口径',fields:[
-    {key:'maint',label:'保养与质保口径',required:false}
+    {key:'maint',label:'保养与质保口径',required:false,scope:'series'}
    ]}
   ]
  },
@@ -1740,60 +1998,68 @@ const DEFAULT_VEHICLE_TEMPLATES=[
   id:'tpl-erev',name:'增程车型标准模板',powertrain:'erev',version:1,status:'published',isDefault:true,
   desc:'适用于增程 SUV / 增程轿车（纯电/综合双续航、亏电油耗、油箱与充电）',
   trimColumns:[
-   {key:'name',label:'版型名',required:true,ph:'Pro 增程版'},
-   {key:'drive',label:'驱动形式',required:true,ph:'双电机四驱'},
-   {key:'pureElecCltc',label:'CLTC 纯电',required:true,ph:'320 km'},
-   {key:'combCltc',label:'综合续航',required:true,ph:'1400 km'},
-   {key:'fuelConsumption',label:'亏电油耗',required:false,ph:'5.8 L/100km'},
-   {key:'note',label:'增程器/油箱备注',required:false,ph:'1.5T · 60L · 92#'}
+   {key:'name',label:'版型名',required:true,ph:'Pro 六座版',scope:'trim'},
+   {key:'price',label:'官方指导价',required:true,ph:'34.99 万',scope:'trim'},
+   {key:'trimStatus',label:'销售状态',required:false,ph:'在售 / 预售 / 停售',scope:'trim'},
+   {key:'drive',label:'驱动形式',required:true,ph:'双电机四驱',scope:'trim'},
+   {key:'cltc',label:'CLTC 纯电续航',required:true,ph:'320 km',scope:'trim'},
+   {key:'combCltc',label:'CLTC 综合续航',required:true,ph:'1420 km',scope:'trim'},
+   {key:'fuelCons',label:'WLTC 亏电油耗',required:false,ph:'5.9 L/100km',scope:'trim'},
+   {key:'voltage',label:'高压平台架构',required:false,ph:'800V 碳化硅高压平台',scope:'trim'},
+   {key:'fast_charge_10_80',label:'10%-80% 快充时长',required:false,ph:'15 分钟',scope:'trim'},
+   {key:'cold_range_retention',label:'低温续航保持率',required:false,ph:'71%',scope:'trim'},
+   {key:'adas',label:'智驾硬件平台',required:false,ph:'高阶智驾硬件',scope:'trim'},
+   {key:'chassis',label:'底盘与悬架配置',required:false,ph:'双腔空气弹簧 + CDC 阻尼',scope:'trim'},
+   {key:'seatVent',label:'座椅通风按摩',required:false,ph:'前排标配',scope:'trim'},
+   {key:'note',label:'轮胎/选装备注',required:false,ph:'20 英寸低风阻轮毂',scope:'trim'}
   ],
   requiredFields:['power.platform','power.battery','smart.cabin','sales.pitch'],
   modules:[
    {id:'power',label:'增程动力与能源',fields:[
-    {key:'platform',label:'增程器与驱动架构',required:true},
-    {key:'battery',label:'纯电/综合续航与油耗口径',required:true},
-    {key:'chassis',label:'底盘与 NVH 表现',required:false}
+    {key:'platform',label:'增程器与驱动架构',required:true,scope:'trim'},
+    {key:'battery',label:'纯电/综合续航与油耗口径',required:true,scope:'trim'},
+    {key:'chassis',label:'底盘与 NVH 表现',required:false,scope:'trim'}
    ]},
    {id:'smart',label:'座舱与智驾',fields:[
-    {key:'cabin',label:'智能座舱与多屏联动',required:true},
-    {key:'adas',label:'辅助驾驶与边界',required:true}
+    {key:'cabin',label:'智能座舱与多屏联动',required:true,scope:'series'},
+    {key:'adas',label:'辅助驾驶与边界',required:true,scope:'trim'}
    ]},
    {id:'sales',label:'销售卖点与选装',fields:[
-    {key:'pitch',label:'增程核心卖点与竞品对比',required:true},
-    {key:'options',label:'油电补能话术与选装',required:false}
+    {key:'pitch',label:'增程核心卖点与竞品对比',required:true,scope:'series'},
+    {key:'options',label:'油电补能话术与选装',required:false,scope:'series'}
    ]},
    {id:'service',label:'售后与维保口径',fields:[
-    {key:'maint',label:'增程器机油/三电双保养口径',required:false}
+    {key:'maint',label:'增程器机油/三电双保养口径',required:false,scope:'series'}
    ]}
   ]
  },
  {
   id:'tpl-ice',name:'燃油车型标准模板',powertrain:'ice',version:1,status:'published',isDefault:true,
-  desc:'适用于传统燃油轿车 / 燃油 SUV（发动机/变速箱、WLTC 油耗、油箱与油品标号）',
+  desc:'适用于传统燃油轿车 / 燃油 SUV（排量、驱动形式、WLTC 油耗、油箱容积）',
   trimColumns:[
-   {key:'name',label:'版型名',required:true,ph:'2.0T 旗舰版'},
-   {key:'drive',label:'驱动/变速箱',required:true,ph:'前驱 · 8AT'},
-   {key:'displacement',label:'排量/动力',required:true,ph:'2.0T 185kW'},
-   {key:'wltcFuel',label:'WLTC 油耗',required:true,ph:'7.2 L/100km'},
-   {key:'tankVolume',label:'油箱/油号',required:false,ph:'65L · 95#'}
+   {key:'name',label:'版型名',required:true,ph:'2.0T 旗舰版',scope:'trim'},
+   {key:'drive',label:'驱动形式',required:true,ph:'前置前驱',scope:'trim'},
+   {key:'displacement',label:'排量',required:true,ph:'2.0T',scope:'trim'},
+   {key:'wltcFuel',label:'WLTC 油耗',required:true,ph:'7.2 L/100km',scope:'trim'},
+   {key:'tankVolume',label:'油箱容积',required:false,ph:'65L',scope:'trim'}
   ],
   requiredFields:['power.platform','power.battery','smart.cabin','sales.pitch'],
   modules:[
    {id:'power',label:'发动机与传动系统',fields:[
-    {key:'platform',label:'发动机与变速箱参数',required:true},
-    {key:'battery',label:'WLTC 油耗与油箱/油品口径',required:true},
-    {key:'chassis',label:'底盘悬挂与操控',required:false}
+    {key:'platform',label:'发动机与变速箱参数',required:true,scope:'trim'},
+    {key:'battery',label:'WLTC 油耗与油箱口径',required:true,scope:'trim'},
+    {key:'chassis',label:'底盘悬挂与操控',required:false,scope:'trim'}
    ]},
    {id:'smart',label:'座舱与驾驶辅助',fields:[
-    {key:'cabin',label:'车机互联与舒适配置',required:true},
-    {key:'adas',label:'L2 辅助驾驶边界',required:false}
+    {key:'cabin',label:'车机互联与舒适配置',required:true,scope:'series'},
+    {key:'adas',label:'L2 辅助驾驶边界',required:false,scope:'trim'}
    ]},
    {id:'sales',label:'销售卖点与选装',fields:[
-    {key:'pitch',label:'燃油核心卖点与保值/补能优势',required:true},
-    {key:'options',label:'外观包与选装说明',required:false}
+    {key:'pitch',label:'燃油核心卖点与保值/补能优势',required:true,scope:'series'},
+    {key:'options',label:'外观包与选装说明',required:false,scope:'series'}
    ]},
    {id:'service',label:'售后与维保口径',fields:[
-    {key:'maint',label:'机油机滤保养周期与质保',required:false}
+    {key:'maint',label:'机油机滤保养周期与质保',required:false,scope:'series'}
    ]}
   ]
  }
@@ -1878,6 +2144,7 @@ function ensureXiaomiKpsCompat(d){
    // O1：旧工作区 9 个既有 KP 仍为旧 5 域默认名时，按原 ID 平滑映射到新 7 大域；用户自定义域名保持不动
    if(cur.domain===undefined||cur.domain===''||OLD_KP_DOMAINS.has(cur.domain))cur.domain=std.domain
    if(cur.bizLine===undefined)cur.bizLine=std.bizLine
+   if(!Array.isArray(cur.bizLines))cur.bizLines=kpBizLinesOf(cur)
    if(cur.scope===undefined)cur.scope=std.scope
    if(!Array.isArray(cur.storeTypes))cur.storeTypes=[...std.storeTypes]
    if(cur.channelScope===undefined)cur.channelScope=std.channelScope
@@ -1890,17 +2157,80 @@ function ensureXiaomiKpsCompat(d){
  })
  return d
 }
+// 竞品版型子表：单版型对单版型 PK 的原子参数源；车系级 priceRange/trim/specs 均由 trims[] 自动汇总
+function compTrimPriceWan(raw){
+ const s=String(raw??'').trim()
+ if(!s||/待公布|待定|未知|面议|^[-—]+$/.test(s))return null
+ const cleaned=s.replace(/[¥￥,\s]/g,'')
+ const m=cleaned.match(/^(\d+(?:\.\d+)?)万/)
+ if(m){const n=parseFloat(m[1]);return Number.isFinite(n)&&n>0?n:null}
+ if(/^\d+(?:\.\d+)?$/.test(cleaned)){
+  const n=parseFloat(cleaned)
+  if(!Number.isFinite(n)||n<=0)return null
+  return n>=10000?Math.round((n/10000)*100)/100:n
+ }
+ return null
+}
+function compFmtPriceWan(num){
+ if(!Number.isFinite(num)||num<=0)return ''
+ const rounded=Math.round(num*100)/100
+ return (Number.isInteger(rounded)?String(rounded):rounded.toFixed(2).replace(/0$/,''))+'万'
+}
+function compTrimPriceRange(trims){
+ const list=Array.isArray(trims)?trims:[]
+ const offline=st=>['停售','已停售','已下线','offline'].includes(String(st||'').trim())
+ const active=list.filter(t=>t&&!offline(t.trimStatus))
+ const onSale=active.filter(t=>String(t.trimStatus||'').trim()==='在售')
+ const use=onSale.length?onSale:(active.length?active:list)
+ const nums=[...new Set(use.map(t=>compTrimPriceWan(t?.price)).filter(n=>n!=null))].sort((a,b)=>a-b)
+ if(nums.length>=2)return `${compFmtPriceWan(nums[0])} - ${compFmtPriceWan(nums[nums.length-1])}`
+ if(nums.length===1)return compFmtPriceWan(nums[0])
+ return ''
+}
+function compAggregateTrimField(trims,key){
+ const vals=[]
+ ;(Array.isArray(trims)?trims:[]).forEach(t=>{
+  const v=String(t?.[key]??'').trim()
+  if(v)vals.push({trim:String(t.trim||'').trim(),v})
+ })
+ if(!vals.length)return ''
+ const uniq=[...new Set(vals.map(x=>x.v))]
+ if(uniq.length===1)return uniq[0]
+ const byTrim=new Map()
+ vals.forEach(({trim,v})=>{const arr=byTrim.get(trim)||[];if(!arr.includes(v))arr.push(v);byTrim.set(trim,arr)})
+ return [...byTrim.entries()].map(([trim,vs])=>`${trim||'主销版型'}：${vs.join(' / ')}`).join('；')
+}
+function syncCompetitorTrimAggregates(c){
+ if(!c||typeof c!=='object')return c
+ const trims=Array.isArray(c.trims)?c.trims:[]
+ if(!trims.length)return c
+ const range=compTrimPriceRange(trims)
+ if(range)c.priceRange=range
+ const names=trims.map(t=>String(t?.trim||'').trim()).filter(Boolean)
+ if(names.length)c.trim=names.join(' / ')
+ c.specs=c.specs||{}
+ ;['cltc','charge','cockpit','adas'].forEach(k=>{
+  const agg=compAggregateTrimField(trims,k)
+  if(agg)c.specs[k]=agg
+ })
+ return c
+}
 const DEFAULT_COMPETITORS=[
  {
   id:'CMP-01',
   brand:'Tesla',
   name:'Model 3 焕新版',
+  anchorTrim:'长续航全轮驱动版',
   trim:'后轮驱动版 / 长续航全轮驱动版',
+  trims:[
+   {trim:'后轮驱动版',price:'23.19 万',trimStatus:'在售',drive:'单电机后驱',cltc:'606 km',combCltc:'',fuelCons:'',battery:'60 kWh 磷酸铁锂电池包',hv_platform:'400V 平台',charge:'400V 快充（峰值约 170 kW）',adas:'HW 辅助驾驶硬件（基础辅助驾驶标配）',cockpit:'15.4 英寸中控屏 · AMD Ryzen 车机'},
+   {trim:'长续航全轮驱动版',price:'27.19 万',trimStatus:'在售',drive:'双电机四驱',cltc:'713 km',combCltc:'',fuelCons:'',battery:'78.4 kWh 电池包',hv_platform:'400V 平台',charge:'400V 快充（峰值约 250 kW）',adas:'HW 辅助驾驶硬件（基础辅助驾驶标配）',cockpit:'15.4 英寸中控屏 · AMD Ryzen 车机'}
+  ],
   powerType:'bev',
   targetVehicles:['新一代 SU7'],
   priceRange:'23.19万 - 27.19万',
   publicPromo:'演示示例：官方公开限时金融政策（以官网为准）',
-  specs:{cltc:'606km / 713km',charge:'400V 快充',cockpit:'AMD 车机 / 无物理仪表',adas:'基础 AP（可选装）',space:'4720×1848×1442mm'},
+  specs:{cltc:'606 km / 713 km',charge:'400V 快充',cockpit:'15.4 英寸中控屏 · AMD Ryzen 车机',adas:'HW 辅助驾驶硬件（基础辅助驾驶标配）',space:'4720×1848×1442mm'},
   prosUs:['800V 高压平台快充效率与补能体验更优','人车家全生态互联与实体按键/HUD 体验','底盘调校与运动操控感'],
   prosThem:['品牌全球保有量大、超充网络成熟','电耗控制口碑扎实'],
   objections:[
@@ -1921,12 +2251,17 @@ const DEFAULT_COMPETITORS=[
   id:'CMP-02',
   brand:'极氪',
   name:'极氪 007',
+  anchorTrim:'四驱智驾版',
   trim:'后驱增强版 / 四驱智驾版',
+  trims:[
+   {trim:'后驱增强版',price:'20.99 万',trimStatus:'在售',drive:'单电机后驱',cltc:'688 km',combCltc:'',fuelCons:'',battery:'75.6 kWh 金砖电池包',hv_platform:'800V 高压平台',charge:'800V 高压快充（10%-80% 约 11 分钟）',adas:'基础辅助驾驶（L2 级）',cockpit:'8295 座舱芯片 · AR-HUD'},
+   {trim:'四驱智驾版',price:'29.99 万',trimStatus:'在售',drive:'双电机四驱',cltc:'870 km',combCltc:'',fuelCons:'',battery:'100 kWh 麒麟电池包',hv_platform:'800V 高压平台',charge:'800V 高压快充（10%-80% 约 11 分钟）',adas:'高阶智驾硬件（激光雷达 + Orin-X 芯片）',cockpit:'8295 座舱芯片 · AR-HUD'}
+  ],
   powerType:'bev',
   targetVehicles:['新一代 SU7','SU7 Ultra'],
   priceRange:'20.99万 - 29.99万',
   publicPromo:'演示示例：官网公开选装权益与金融方案（以官网为准）',
-  specs:{cltc:'688km / 870km',charge:'800V 高压快充',cockpit:'8295 座舱芯片 / AR-HUD',adas:'高阶智驾可选装/标配按版型',space:'4865×1900×1450mm'},
+  specs:{cltc:'688 km / 870 km',charge:'800V 高压快充（10%-80% 约 11 分钟）',cockpit:'8295 座舱芯片 · AR-HUD',adas:'高阶智驾硬件（激光雷达 + Orin-X 芯片）',space:'4865×1900×1450mm'},
   prosUs:['小米人车家全生态无缝流转与高频 OTA 口碑','整车运动造型辨识度与操控一致性','赛道版 SU7 Ultra 性能储备与品牌热度'],
   prosThem:['入门版即搭载 800V 架构，性价比突出','后排头部与纵向空间表现均衡'],
   objections:[
@@ -1947,12 +2282,17 @@ const DEFAULT_COMPETITORS=[
   id:'CMP-03',
   brand:'Tesla',
   name:'Model Y',
+  anchorTrim:'长续航全轮驱动版',
   trim:'后轮驱动版 / 长续航全轮驱动版',
+  trims:[
+   {trim:'后轮驱动版',price:'24.99 万',trimStatus:'在售',drive:'单电机后驱',cltc:'554 km',combCltc:'',fuelCons:'',battery:'60 kWh 磷酸铁锂电池包',hv_platform:'400V 平台',charge:'400V 快充（峰值约 170 kW）',adas:'HW 辅助驾驶硬件（基础辅助驾驶标配）',cockpit:'15 英寸中控屏 · 极简内饰'},
+   {trim:'长续航全轮驱动版',price:'29.09 万',trimStatus:'在售',drive:'双电机四驱',cltc:'688 km',combCltc:'',fuelCons:'',battery:'78.4 kWh 电池包',hv_platform:'400V 平台',charge:'400V 快充（峰值约 250 kW）',adas:'HW 辅助驾驶硬件（基础辅助驾驶标配）',cockpit:'15 英寸中控屏 · 极简内饰'}
+  ],
   powerType:'bev',
   targetVehicles:['YU7'],
   priceRange:'24.99万 - 29.09万',
   publicPromo:'演示示例：官网公开现车/金融活动（已超期需核验官网）',
-  specs:{cltc:'554km / 688km',charge:'400V 快充',cockpit:'15 英寸中控屏 / 极简内饰',adas:'基础 AP（可选装）',space:'4750×1921×1624mm'},
+  specs:{cltc:'554 km / 688 km',charge:'400V 快充',cockpit:'15 英寸中控屏 · 极简内饰',adas:'HW 辅助驾驶硬件（基础辅助驾驶标配）',space:'4750×1921×1624mm'},
   prosUs:['CLTC 续航与 800V 快充补能效率更突出','内饰质感、座椅舒适度与静谧性表现','人车家生态与后排娱乐扩展性'],
   prosThem:['纯电 SUV 全球销量与保值参考基数大','超充网络覆盖广、补能路径成熟'],
   objections:[
@@ -1973,12 +2313,17 @@ const DEFAULT_COMPETITORS=[
   id:'CMP-04',
   brand:'问界',
   name:'问界 M7',
-  trim:'Pro 五座/六座 / Ultra 智驾版',
+  anchorTrim:'Ultra 智驾版',
+  trim:'Pro 五座版 / Ultra 智驾版',
+  trims:[
+   {trim:'Pro 五座版',price:'24.98 万',trimStatus:'在售',drive:'后驱单电机增程',cltc:'200 km',combCltc:'1300 km',fuelCons:'6.5 L/100km（WLTC 亏电）',battery:'37.4 kWh 电池包',hv_platform:'400V 增程平台',charge:'增程可油可电 · 直流快充（30%-80% 约 20 分钟）',adas:'ADS 基础版（视觉感知方案）',cockpit:'鸿蒙智能座舱（15.6 英寸中控屏）'},
+   {trim:'Ultra 智驾版',price:'32.98 万',trimStatus:'在售',drive:'双电机四驱增程',cltc:'240 km',combCltc:'1350 km',fuelCons:'6.8 L/100km（WLTC 亏电）',battery:'42 kWh 电池包',hv_platform:'400V 增程平台',charge:'增程可油可电 · 直流快充（30%-80% 约 20 分钟）',adas:'ADS 高阶版（激光雷达 + 毫米波雷达）',cockpit:'鸿蒙智能座舱（15.6 英寸中控屏）'}
+  ],
   powerType:'erev',
   targetVehicles:['YU7'],
   priceRange:'24.98万 - 32.98万',
   publicPromo:'演示示例：官方公开限时购车礼遇（待运营核对确认）',
-  specs:{cltc:'纯电 200-240km / 综合 1200km+',charge:'增程可油可电 / 快充',cockpit:'鸿蒙智能座舱',adas:'高阶智驾（分版型）',space:'5020×1945×1760mm'},
+  specs:{cltc:'200 km / 240 km',charge:'增程可油可电 · 直流快充（30%-80% 约 20 分钟）',cockpit:'鸿蒙智能座舱（15.6 英寸中控屏）',adas:'ADS 高阶版（激光雷达 + 毫米波雷达）',space:'5020×1945×1760mm'},
   prosUs:['纯电驱动静谧平顺与低能耗日常通勤成本','800V 超充补能与年轻运动化设计语言','更偏向驾驶乐趣与纯电专属平台空间利用'],
   prosThem:['增程方案长途无里程焦虑、可加油','大五座/六座家庭空间与高阶智驾口碑'],
   objections:[
@@ -1996,6 +2341,7 @@ const DEFAULT_COMPETITORS=[
   fieldSources:{brand:'ai_import',name:'ai_import',priceRange:'ai_import',specs:'ai_import',objections:'ai_import'}
  }
 ]
+DEFAULT_COMPETITORS.forEach(c=>syncCompetitorTrimAggregates(c))
 const CMP_REDLINE_WORDS=['垃圾','碾压','秒杀','完爆','绝对','保证','100%','肯定降价']
 function scanCompetitorRedlines(text){
  const s=String(text||'')
@@ -2017,9 +2363,9 @@ const DEFAULT_VEHICLE_FIELD_TEMPLATES=[
   desc:'纯电车型专属参数（增程/燃油车不显示）',
   match:{powertrain:['bev']},
   fields:[
-   {key:'hv_platform',label:'高压平台架构',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180},
-   {key:'fast_charge_10_80',label:'10%-80% 快充时长',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90},
-   {key:'cold_range_retention',label:'低温续航保持率',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90}
+   {key:'hv_platform',label:'高压平台架构',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,scope:'trim'},
+   {key:'fast_charge_10_80',label:'10%-80% 快充时长',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,scope:'trim'},
+   {key:'cold_range_retention',label:'低温续航保持率',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90,scope:'trim'}
   ]
  },
  {
@@ -2027,10 +2373,10 @@ const DEFAULT_VEHICLE_FIELD_TEMPLATES=[
   desc:'增程车型专属参数（纯电车绝不显示）',
   match:{powertrain:['erev']},
   fields:[
-   {key:'fuel_tank',label:'油箱容积',unit:'L',caliber:'标称容积',visibility:'public',ttlDays:180},
-   {key:'ev_range_cltc',label:'CLTC 纯电续航',unit:'km',caliber:'CLTC',visibility:'public',ttlDays:90},
-   {key:'deficit_fuel',label:'亏电油耗',unit:'L/100km',caliber:'WLTC',visibility:'public',ttlDays:90},
-   {key:'extender_power',label:'增程器功率',unit:'kW',caliber:'最大净功率',visibility:'public',ttlDays:180}
+   {key:'fuel_tank',label:'油箱容积',unit:'L',caliber:'标称容积',visibility:'public',ttlDays:180,scope:'series'},
+   {key:'ev_range_cltc',label:'CLTC 纯电续航',unit:'km',caliber:'CLTC',visibility:'public',ttlDays:90,scope:'trim'},
+   {key:'deficit_fuel',label:'亏电油耗',unit:'L/100km',caliber:'WLTC',visibility:'public',ttlDays:90,scope:'trim'},
+   {key:'extender_power',label:'增程器功率',unit:'kW',caliber:'最大净功率',visibility:'public',ttlDays:180,scope:'series'}
   ]
  },
  {
@@ -2038,10 +2384,11 @@ const DEFAULT_VEHICLE_FIELD_TEMPLATES=[
   desc:'性能/赛道版车型自动挂载（普通轿车不显示）',
   match:{keywords:['Ultra','GT','性能','赛道']},
   fields:[
-   {key:'zero_to_100',label:'零百加速',unit:'s',caliber:'官方标称',visibility:'public',ttlDays:180},
-   {key:'top_speed',label:'最高车速',unit:'km/h',caliber:'官方标称',visibility:'public',ttlDays:180},
-   {key:'brake_100_0',label:'100-0 制动距离',unit:'m',caliber:'干地标称',visibility:'public',ttlDays:180},
-   {key:'aero_brake',label:'空气动力学/刹车配置',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:180}
+   {key:'zero_to_100',label:'零百加速',unit:'s',caliber:'官方标称',visibility:'public',ttlDays:180,scope:'trim'},
+   {key:'top_speed',label:'最高车速',unit:'km/h',caliber:'官方标称',visibility:'public',ttlDays:180,scope:'trim'},
+   {key:'brake_100_0',label:'100-0 制动距离',unit:'m',caliber:'干地标称',visibility:'public',ttlDays:180,scope:'trim'},
+   {key:'aero_brake',label:'制动配置',unit:'',caliber:'标准口径',visibility:'public',ttlDays:180,scope:'trim'},
+   {key:'aero_wing',label:'固定式大尾翼',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:180,scope:'trim'}
   ]
  },
  {
@@ -2049,10 +2396,12 @@ const DEFAULT_VEHICLE_FIELD_TEMPLATES=[
   desc:'SUV / MPV 车型自动挂载家庭空间与舒适配置',
   match:{keywords:['SUV','MPV','家庭','六座','七座']},
   fields:[
-   {key:'seat_layout',label:'座椅布局',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:180},
-   {key:'row23_space',label:'二/三排空间',unit:'',caliber:'官方/实测',visibility:'public',ttlDays:180},
-   {key:'trunk_vol',label:'后备厢容积',unit:'L',caliber:'常规/放倒',visibility:'public',ttlDays:180},
-   {key:'comfort_opts',label:'舒适选配',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90}
+   {key:'seat_layout',label:'座椅布局',unit:'',caliber:'标配',visibility:'public',ttlDays:180,scope:'series'},
+   {key:'row23_space',label:'二/三排空间',unit:'',caliber:'官方/实测',visibility:'public',ttlDays:180,scope:'series'},
+   {key:'trunk_vol_std',label:'后备厢常规容积',unit:'L',caliber:'常规状态',visibility:'public',ttlDays:180,scope:'series'},
+   {key:'trunk_vol_folded',label:'后备厢放倒容积',unit:'L',caliber:'放倒状态',visibility:'public',ttlDays:180,scope:'series'},
+   {key:'comfort_zero_gravity',label:'零重力座椅',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90,scope:'trim'},
+   {key:'comfort_fridge',label:'车载冷暖箱',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90,scope:'trim'}
   ]
  }
 ]
@@ -2101,6 +2450,7 @@ function ensureVehicleLayerFields(v){
  if(!v.tplFieldValues||typeof v.tplFieldValues!=='object')v.tplFieldValues={}
  if(!Array.isArray(v.customFields))v.customFields=[]
  if(typeof v.anchorTrim!=='string')v.anchorTrim=''
+ normalizeL1OverrideKeys(v)
  return v
 }
 function ensureCompetitorSchema(c){
@@ -2132,43 +2482,46 @@ function seedItem23DemoData(d){
    const byName=n=>d.vehicles.find(v=>v?.name===n)
    const su7=byName('新一代 SU7')
    if(su7){
-    if(!su7.anchorTrim)su7.anchorTrim='SU7 Pro'
+    su7.anchorTrim=isAnchorTrimValid(su7)?su7.anchorTrim:'Pro'
     Object.assign(su7.tplFieldValues,{
-     hv_platform:{value:'800V 碳化硅高压平台（Max）/ 400V（标准/Pro）',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     fast_charge_10_80:{value:'15',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-12'},
-     cold_range_retention:{value:'71',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-08'}
+     hv_platform:{value:'400V 准高压平台',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     fast_charge_10_80:{value:'25 分钟',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-12',scope:'trim'},
+     cold_range_retention:{value:'71%',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-08',scope:'trim'}
     })
     su7.fieldMeta.priceRange=su7.fieldMeta.priceRange||{source:'master',caliber:'指导价',visibility:'public',ttlDays:30,updatedAt:'2026-12-18'}
     if(!su7.customFields.some(f=>f.label==='座椅通风按摩')){
-     su7.customFields.push({id:'cf-su7-seat',key:'seat_vent_massage',label:'座椅通风按摩',value:'前排标配 / 后排选配',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-18'})
+     su7.customFields.push({id:'cf-su7-seat',key:'seat_vent_massage',label:'座椅通风按摩',value:'前排标配',unit:'',caliber:'前排配置',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-18'})
     }
    }
    const ultra=byName('SU7 Ultra')
    if(ultra){
-    if(!ultra.anchorTrim)ultra.anchorTrim='SU7 Ultra 标准版'
+    ultra.anchorTrim=isAnchorTrimValid(ultra)?ultra.anchorTrim:'长续航胎'
     Object.assign(ultra.tplFieldValues,{
-     hv_platform:{value:'800V 高功率碳化硅平台',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     fast_charge_10_80:{value:'11',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10'},
-     cold_range_retention:{value:'69',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-11'},
-     zero_to_100:{value:'1.98',unit:'s',caliber:'官方标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     top_speed:{value:'350',unit:'km/h',caliber:'官方标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     brake_100_0:{value:'30.8',unit:'m',caliber:'干地标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     aero_brake:{value:'碳陶瓷制动盘 / 固定式大尾翼（选装）',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:180,source:'manual',updatedAt:'2026-12-12'}
+     hv_platform:{value:'800V 碳化硅高压平台',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     fast_charge_10_80:{value:'11 分钟',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     cold_range_retention:{value:'69%',unit:'%',caliber:'-7℃ CLTC',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-11',scope:'trim'},
+     zero_to_100:{value:'1.98',unit:'s',caliber:'官方标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     top_speed:{value:'350',unit:'km/h',caliber:'官方标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     brake_100_0:{value:'30.8',unit:'m',caliber:'干地标称',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     aero_brake:{value:'标配',unit:'',caliber:'碳陶瓷制动盘',visibility:'public',ttlDays:180,source:'manual',updatedAt:'2026-12-12',scope:'trim'},
+     aero_wing:{value:'选装',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:180,source:'manual',updatedAt:'2026-12-12',scope:'trim'}
     })
     if(!ultra.customFields.some(f=>f.label==='座椅通风按摩')){
-     ultra.customFields.push({id:'cf-ultra-seat',key:'seat_vent_massage',label:'座椅通风按摩',value:'前排 Alcantara 运动座椅标配',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-19'})
+     ultra.customFields.push({id:'cf-ultra-seat',key:'seat_vent_massage',label:'座椅通风按摩',value:'标配',unit:'',caliber:'功能配置',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-19'})
     }
    }
    const yu7=byName('YU7')
    if(yu7){
-    if(!yu7.anchorTrim)yu7.anchorTrim='YU7 Max'
+    yu7.anchorTrim=isAnchorTrimValid(yu7)?yu7.anchorTrim:'Max'
     Object.assign(yu7.tplFieldValues,{
-     hv_platform:{value:'800V 碳化硅高压平台',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     fast_charge_10_80:{value:'16',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-15'},
-     seat_layout:{value:'大五座',unit:'',caliber:'标配',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     row23_space:{value:'二排腿部充裕，支持靠背电动调节',unit:'',caliber:'实测/官方',visibility:'public',ttlDays:180,source:'manual',updatedAt:'2026-12-14'},
-     trunk_vol:{value:'678 / 1758',unit:'L',caliber:'常规/放倒',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     comfort_opts:{value:'零重力座椅 / 车载冷暖箱（选装）',unit:'',caliber:'标配/选装',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-11-10'}
+     hv_platform:{value:'800V 碳化硅高压平台',unit:'',caliber:'标称电压',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     fast_charge_10_80:{value:'16 分钟',unit:'分钟',caliber:'10%-80%',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-12-15',scope:'trim'},
+     seat_layout:{value:'大五座',unit:'',caliber:'标配',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'series'},
+     row23_space:{value:'二排腿部充裕，支持靠背电动调节',unit:'',caliber:'实测/官方',visibility:'public',ttlDays:180,source:'manual',updatedAt:'2026-12-14',scope:'series'},
+     trunk_vol_std:{value:'678',unit:'L',caliber:'常规状态',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'series'},
+     trunk_vol_folded:{value:'1758',unit:'L',caliber:'放倒状态',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'series'},
+     comfort_zero_gravity:{value:'选配',unit:'',caliber:'选配',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-11-10',scope:'trim'},
+     comfort_fridge:{value:'选配',unit:'',caliber:'选配',visibility:'public',ttlDays:90,source:'manual',updatedAt:'2026-11-10',scope:'trim'}
     })
     // 演示分字段 30 天保鲜期提醒（仅价格/权益区待复核，不影响整车使用）
     yu7.fieldMeta.priceRange=yu7.fieldMeta.priceRange||{source:'master',caliber:'指导价',visibility:'public',ttlDays:30,updatedAt:'2026-11-10'}
@@ -2178,14 +2531,15 @@ function seedItem23DemoData(d){
    }
    const erev=byName('大型增程 SUV（示范）')
    if(erev){
-    if(!erev.anchorTrim)erev.anchorTrim='增程 Max 六座'
+    erev.anchorTrim=isAnchorTrimValid(erev)?erev.anchorTrim:'Max 六座旗舰'
     Object.assign(erev.tplFieldValues,{
-     fuel_tank:{value:'65',unit:'L',caliber:'标称容积',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     ev_range_cltc:{value:'320',unit:'km',caliber:'CLTC',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10'},
-     deficit_fuel:{value:'5.8',unit:'L/100km',caliber:'WLTC',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10'},
-     extender_power:{value:'115',unit:'kW',caliber:'最大净功率',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     seat_layout:{value:'2+2+2 六座',unit:'',caliber:'标配',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'},
-     trunk_vol:{value:'520 / 1890',unit:'L',caliber:'常规/放倒',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10'}
+     fuel_tank:{value:'65',unit:'L',caliber:'标称容积',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'series'},
+     ev_range_cltc:{value:'320 km（纯电）',unit:'km',caliber:'CLTC',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     deficit_fuel:{value:'5.9 L/100km（WLTC 亏电）',unit:'L/100km',caliber:'WLTC 亏电',visibility:'public',ttlDays:90,source:'master',updatedAt:'2026-12-10',scope:'trim'},
+     extender_power:{value:'115',unit:'kW',caliber:'最大净功率',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'series'},
+     seat_layout:{value:'2+2+2 六座',unit:'',caliber:'标配',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'series'},
+     trunk_vol_std:{value:'520',unit:'L',caliber:'常规状态',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'series'},
+     trunk_vol_folded:{value:'1890',unit:'L',caliber:'放倒状态',visibility:'public',ttlDays:180,source:'master',updatedAt:'2026-12-10',scope:'series'}
     })
    }
    d._item23Seeded=true
@@ -2195,7 +2549,7 @@ function seedItem23DemoData(d){
   d.competitors.forEach(ensureCompetitorSchema)
   const cmp01=d.competitors.find(c=>c?.id==='CMP-01')
   if(cmp01){
-   if(!cmp01.anchorTrim)cmp01.anchorTrim='Model 3 长续航全轮驱动版'
+   if(!cmp01.anchorTrim)cmp01.anchorTrim='长续航全轮驱动版'
    if(!Array.isArray(cmp01.targetVehicles))cmp01.targetVehicles=['新一代 SU7']
    if(!cmp01.targetVehicles.includes('第一代 SU7'))cmp01.targetVehicles.push('第一代 SU7')
    if(!Object.keys(cmp01.pairLinks||{}).length){
@@ -2216,9 +2570,9 @@ function seedItem23DemoData(d){
    }
   }
   const cmp03=d.competitors.find(c=>c?.id==='CMP-03')
-  if(cmp03&&!cmp03.anchorTrim)cmp03.anchorTrim='Model Y 长续航全轮驱动版'
+  if(cmp03&&!cmp03.anchorTrim)cmp03.anchorTrim='长续航全轮驱动版'
   const cmp04=d.competitors.find(c=>c?.id==='CMP-04')
-  if(cmp04&&!cmp04.anchorTrim)cmp04.anchorTrim='问界 M7 Ultra 五座版'
+  if(cmp04&&!cmp04.anchorTrim)cmp04.anchorTrim='Ultra 智驾版'
  }
 }
 function ensureCompetitors(d){
@@ -2262,9 +2616,9 @@ const DEFAULT_LECTURERS=[
  {id:'LEC-03',name:'陈思远',level:'大区认证内训师',region:'华北',store:'北京朝阳合生汇店',kps:['KP-T01','KP-T04','KP-P01'],courses:['试驾安全与辅助驾驶红线','低温补能口径对齐'],rating:4.7,sessions:28,status:'可排期',bio:'华北区域试驾合规官，覆盖北京、天津、石家庄门店巡训。'},
  {id:'LEC-04',name:'沈嘉禾',level:'大区认证内训师',region:'西南',store:'成都太古里体验店',kps:['KP-P02','KP-S01','KP-O01'],courses:['竞品对比破冰','权益边界与促单合规'],rating:4.8,sessions:24,status:'可排期',bio:'西南大区标杆内训师，专注 DCC 与展厅协同转化提升。'},
  {id:'LEC-05',name:'许明辉',level:'大区认证内训师',region:'华东',store:'上海浦东服务中心',kps:['KP-A01','KP-A03','KP-B01'],courses:['OTA 灰度排查提速','高压下电挂牌实操'],rating:4.6,sessions:19,status:'可排期',bio:'售后高级技术认证导师，持高压电工与危废合规双证。'},
- {id:'LEC-06',name:'陆景辰',level:'门店带教导师',region:'华南',store:'深圳南山万象店',kps:['KP-P01','KP-T01'],courses:['展厅三分钟讲车','动态试驾路线风险预判'],rating:4.7,sessions:15,status:'可排期',bio:'华南新晋带教导师，负责新人首月通关签字验收。'},
- {id:'LEC-07',name:'宋佳宁',level:'门店带教导师',region:'华中',store:'武汉江汉路体验店',kps:['KP-S01','KP-C03'],courses:['报价透明与禁飞单十条红线','政策补贴核算演练'],rating:4.5,sessions:12,status:'可排期',bio:'门店合规与销售双线带教，熟悉地补窗口期实操口径。'},
- {id:'LEC-08',name:'高远帆',level:'大区认证内训师',region:'西北',store:'西安经开体验店',kps:['KP-P01','KP-D01'],courses:['新人 1 周接待通关','入店辅导转化提升'],rating:4.6,sessions:17,status:'暂停排期',bio:'近期借调总部新品课件研发，本月暂停线下排期。'}
+ {id:'LEC-06',name:'陆景辰',level:'门店带教导师',region:'华东',store:'上海静安体验店',kps:['KP-P01','KP-T01'],courses:['展厅三分钟讲车','动态试驾路线风险预判'],rating:4.7,sessions:15,status:'可排期',bio:'新晋带教导师，负责新人首月通关签字验收。'},
+ {id:'LEC-07',name:'宋佳宁',level:'门店带教导师',region:'华东',store:'上海浦东服务中心',kps:['KP-S01','KP-C03'],courses:['报价透明与禁飞单十条红线','政策补贴核算演练'],rating:4.5,sessions:12,status:'可排期',bio:'门店合规与销售双线带教，熟悉地补窗口期实操口径。'},
+ {id:'LEC-08',name:'高远帆',level:'大区认证内训师',region:'华东',store:'华东技术支持中心',kps:['KP-P01','KP-D01'],courses:['新人 1 周接待通关','入店辅导转化提升'],rating:4.6,sessions:17,status:'暂停排期',bio:'近期借调总部新品课件研发，本月暂停线下排期。'}
 ]
 const DEFAULT_RESOURCES=[
  {id:'RES-01',kind:'classroom',name:'静安旗舰店 3F 多功能训战厅',region:'华东',store:'上海静安体验店',capacity:'40 人 · 双屏投屏/录播',plateOrCode:'SH-JA-R301',status:'可用',note:'配备实车演练区与无线领夹麦'},
@@ -2283,10 +2637,10 @@ const DEFAULT_TRAINING_SCHEDULES=[
  {id:'SCH-02',projId:'PRJ-09',title:'Q1 新人展厅接待通关营（华东）',quarter:'Q1',startDate:'2026-02-09',endDate:'2026-02-14',lecturerId:'LEC-01',resourceIds:['RES-01','RES-07'],store:'上海静安体验店',region:'华东',budget:145000,actualCost:141200,status:'已完成'},
  {id:'SCH-03',projId:'PRJ-02',title:'Q1 交付 PDI 认证春训',quarter:'Q1',startDate:'2026-03-10',endDate:'2026-03-13',lecturerId:'LEC-02',resourceIds:['RES-02'],store:'杭州滨江交付中心',region:'华东',budget:110000,actualCost:104800,status:'已完成'},
  {id:'SCH-04',projId:'PRJ-06',title:'Q2 OTA 与座舱排查进阶班',quarter:'Q2',startDate:'2026-04-14',endDate:'2026-04-17',lecturerId:'LEC-05',resourceIds:['RES-05'],store:'上海浦东服务中心',region:'华东',budget:130000,actualCost:122000,status:'已完成'},
- {id:'SCH-05',projId:'PRJ-04',title:'Q2 国地补政策与合规宣讲（华南）',quarter:'Q2',startDate:'2026-05-11',endDate:'2026-05-13',lecturerId:'LEC-06',resourceIds:['RES-06'],store:'深圳南山万象店',region:'华南',budget:95000,actualCost:91000,status:'已完成'},
+ {id:'SCH-05',projId:'PRJ-04',title:'Q2 国地补政策与合规宣讲（华东）',quarter:'Q2',startDate:'2026-05-11',endDate:'2026-05-13',lecturerId:'LEC-06',resourceIds:['RES-06'],store:'上海静安体验店',region:'华东',budget:95000,actualCost:91000,status:'已完成'},
  {id:'SCH-06',projId:'PRJ-05',title:'Q2 锁单权益与改配边界专训',quarter:'Q2',startDate:'2026-06-08',endDate:'2026-06-11',lecturerId:'LEC-04',resourceIds:['RES-04','RES-09'],store:'成都太古里体验店',region:'西南',budget:135000,actualCost:129500,status:'已完成'},
  {id:'SCH-07',projId:'PRJ-07',title:'Q3 备件加急与三包承诺轮训',quarter:'Q3',startDate:'2026-07-15',endDate:'2026-07-18',lecturerId:'LEC-05',resourceIds:['RES-06'],store:'上海浦东服务中心',region:'华东',budget:115000,actualCost:108000,status:'已完成'},
- {id:'SCH-08',projId:'PRJ-13',title:'Q3 报价透明与禁飞单合规特训',quarter:'Q3',startDate:'2026-08-20',endDate:'2026-08-22',lecturerId:'LEC-07',resourceIds:['RES-04'],store:'武汉江汉路体验店',region:'华中',budget:105000,actualCost:98500,status:'已完成'},
+ {id:'SCH-08',projId:'PRJ-13',title:'Q3 报价透明与禁飞单合规特训',quarter:'Q3',startDate:'2026-08-20',endDate:'2026-08-22',lecturerId:'LEC-07',resourceIds:['RES-04'],store:'上海浦东服务中心',region:'华东',budget:105000,actualCost:98500,status:'已完成'},
  // 刻意预置：SCH-09 与 SCH-10 同讲师 LEC-01 在 2026-12-16~2026-12-18 撞期；SCH-10 与 SCH-11 同试驾车 RES-07 在 2026-12-17~2026-12-19 撞期
  {id:'SCH-09',projId:'PRJ-01',title:'新一代 SU7 续航话术华东 1 班',quarter:'Q4',startDate:'2026-12-14',endDate:'2026-12-18',lecturerId:'LEC-01',resourceIds:['RES-01'],store:'上海静安体验店',region:'华东',budget:150000,actualCost:62000,status:'进行中'},
  {id:'SCH-10',projId:'PRJ-11',title:'SU7/YU7 冬季专项通关营（静安）',quarter:'Q4',startDate:'2026-12-16',endDate:'2026-12-20',lecturerId:'LEC-01',resourceIds:['RES-07'],store:'上海静安体验店',region:'华东',budget:160000,actualCost:45000,status:'计划中'},
@@ -2568,6 +2922,228 @@ function ensureCorpusRichProfiles(d){
  }
  d._corpusRichProfileSeeded=true
 }
+function migrateModelPhase1(d){
+ if(!d||typeof d!=='object'||d._modelPhase1Migrated)return d
+ if(Array.isArray(d.vehicleTemplates)){
+  d.vehicleTemplates.forEach(t=>{
+   ;(t?.trimColumns||[]).forEach(c=>{
+    if(c&&!c.scope)c.scope=fieldScopeOf({...c,scope:undefined},'trim')
+   })
+   ;(t?.modules||[]).forEach(m=>{
+    ;(m.fields||[]).forEach(f=>{
+     if(!f||f.scope)return
+     const trimKey=['platform','battery','chassis','adas'].includes(f.key)
+     f.scope=trimKey?'trim':fieldScopeOf(f,'series')
+    })
+   })
+  })
+ }
+ if(Array.isArray(d.vehicleFieldTemplates)){
+  const addFieldIfMissing=(grp,fd)=>{
+   if(!grp||!fd)return
+   if(!Array.isArray(grp.fields))grp.fields=[]
+   if(!grp.fields.some(x=>x&&x.key===fd.key))grp.fields.push(structuredClone(fd))
+  }
+  d.vehicleFieldTemplates.forEach(g=>{
+   const def=DEFAULT_VEHICLE_FIELD_TEMPLATES.find(x=>x.id===g?.id)
+   if(!def)return
+   if(!g.desc)g.desc=def.desc
+   ;(g.fields||[]).forEach(f=>{
+    if(!f||f.scope)return
+    f.scope=fieldScopeOf(f,TRIM_SCOPE_FIELD_KEYS.includes(f.key)?'trim':'series')
+   })
+   ;(def.fields||[]).forEach(fd=>addFieldIfMissing(g,fd))
+  })
+ }
+ if(Array.isArray(d.commodityCatalog)){
+  d.commodityCatalog.forEach(spu=>{
+   if(spu?.name==='第一代 SU7'&&spu.priceRange==='已停售（保有维护）')spu.priceRange=''
+   ;(spu?.trims||[]).forEach(t=>{
+    if(t.pureElecCltc&&!t.cltc)t.cltc=t.pureElecCltc
+    if(t.fuelConsumption&&!t.fuelCons)t.fuelCons=t.fuelConsumption
+    if(t.cltcRange&&!t.cltc)t.cltc=t.cltcRange
+    delete t.pureElecCltc
+    delete t.fuelConsumption
+    delete t.cltcRange
+    if(t.voltage==='400V / 准高压平台')t.voltage='400V 准高压平台'
+    if(t.adas==='高阶智驾硬件 + 激光雷达全系标配')t.adas='高阶智驾硬件 + 激光雷达'
+   })
+  })
+ }
+ if(Array.isArray(d.vehicles)){
+  d.vehicles.forEach(v=>{
+   if(!v||typeof v!=='object')return
+   ensureVehicleLayerFields(v)
+   normalizeL1OverrideKeys(v)
+   const spu=DEFAULT_COMMODITY_CATALOG.find(s=>s.name===v.name)
+   ;(v.trims||[]).forEach(t=>{
+    if(!t||typeof t!=='object')return
+    if(t.voltage==='400V / 准高压平台')t.voltage='400V 准高压平台'
+    if(t.adas==='高阶智驾硬件 + 激光雷达全系标配')t.adas='高阶智驾硬件 + 激光雷达'
+    if(t.pureElecCltc&&!t.cltc)t.cltc=t.pureElecCltc
+    if(t.fuelConsumption&&!t.fuelCons)t.fuelCons=t.fuelConsumption
+    if(t.cltcRange&&!t.cltc)t.cltc=t.cltcRange
+    delete t.pureElecCltc
+    delete t.fuelConsumption
+    delete t.cltcRange
+    if(spu){
+     const ct=(spu.trims||[]).find(x=>(x.trim||x.name)===(t.trim||t.name))
+     if(ct){
+      if(isPlaceholderFieldValue(t.price)&&!isPlaceholderFieldValue(ct.price))t.price=ct.price
+      ;['trimStatus','fast_charge_10_80','cold_range_retention','seatVent','seatMaterial'].forEach(k=>{
+       if(!String(t[k]??'').trim()&&ct[k]!==undefined)t[k]=ct[k]
+      })
+      if(!String(t.trimStatus??t.status??'').trim())t.trimStatus=spu.catalogStatus||'在售'
+     }
+    }
+   })
+   if(v.name==='第一代 SU7'&&v.priceRange==='已停售（保有维护）')v.priceRange=''
+   const tfv=v.tplFieldValues||(v.tplFieldValues={})
+   if(tfv.trunk_vol&&!tfv.trunk_vol_std&&!tfv.trunk_vol_folded){
+    const old=tfv.trunk_vol,raw=String(old?.value??'').trim()
+    const m=raw.match(/^([\d,.]+)\s*\/\s*([\d,.]+)$/)
+    if(m){
+     tfv.trunk_vol_std={...old,value:m[1],unit:old.unit||'L',caliber:'常规状态',scope:'series'}
+     tfv.trunk_vol_folded={...old,value:m[2],unit:old.unit||'L',caliber:'放倒状态',scope:'series'}
+     delete tfv.trunk_vol
+    }
+   }
+   if(tfv.comfort_opts&&!tfv.comfort_zero_gravity&&!tfv.comfort_fridge){
+    const raw=String(tfv.comfort_opts.value||'')
+    if(raw.includes('/')){
+     const names=raw.replace(/（[^）]*）/g,'').split('/').map(s=>s.trim()).filter(Boolean)
+     if(names.length===2){
+      tfv.comfort_zero_gravity={...tfv.comfort_opts,value:'选配',caliber:'选配',scope:'trim'}
+      tfv.comfort_fridge={...tfv.comfort_opts,value:'选配',caliber:'选配',scope:'trim'}
+      delete tfv.comfort_opts
+     }
+    }
+   }
+   if(v.name==='新一代 SU7'){
+    const hv=tfv.hv_platform
+    if(hv&&String(hv.value||'').includes('（Max）')){hv.value='400V 准高压平台';hv.scope='trim'}
+    const fc=tfv.fast_charge_10_80
+    if(fc&&String(fc.value).trim()==='15'&&fc.updatedAt==='2026-12-12'&&fc.source==='manual'){fc.value='25 分钟';fc.unit=fc.unit||'分钟'}
+    const cold=tfv.cold_range_retention
+    if(cold&&String(cold.value).trim()==='71')cold.value='71%'
+    ;(v.customFields||[]).forEach(cf=>{
+     if(cf.label==='座椅通风按摩'&&cf.value==='前排标配 / 后排选配'){cf.value='前排标配';cf.caliber='前排配置'}
+    })
+   }else if(v.name==='SU7 Ultra'){
+    const hv=tfv.hv_platform
+    if(hv&&String(hv.value||'')==='800V 高功率碳化硅平台')hv.value='800V 碳化硅高压平台'
+    const fc=tfv.fast_charge_10_80
+    if(fc&&String(fc.value).trim()==='11')fc.value='11 分钟'
+    const cold=tfv.cold_range_retention
+    if(cold&&String(cold.value).trim()==='69')cold.value='69%'
+    const ab=tfv.aero_brake
+    if(ab&&String(ab.value||'').includes('碳陶瓷制动盘 /')){ab.value='标配';ab.caliber='碳陶瓷制动盘'}
+    if(!tfv.aero_wing&&ab){
+     tfv.aero_wing={value:'选装',unit:'',caliber:'标配/选装',visibility:ab.visibility||'public',ttlDays:ab.ttlDays||180,source:ab.source||'manual',updatedAt:ab.updatedAt||today(),scope:'trim'}
+    }
+    ;(v.customFields||[]).forEach(cf=>{
+     if(cf.label==='座椅通风按摩'&&String(cf.value||'').includes('Alcantara')){cf.value='标配';cf.caliber='功能配置'}
+    })
+   }else if(v.name==='YU7'){
+    const fc=tfv.fast_charge_10_80
+    if(fc&&String(fc.value).trim()==='16')fc.value='16 分钟'
+   }else if(v.name==='大型增程 SUV（示范）'){
+    const ev=tfv.ev_range_cltc
+    if(ev&&String(ev.value).trim()==='320')ev.value='320 km（纯电）'
+    const df=tfv.deficit_fuel
+    if(df&&String(df.value).trim()==='5.8'){df.value='5.9 L/100km（WLTC 亏电）';df.caliber='WLTC 亏电'}
+   }
+   if(spu){
+    if(!String(v.anchorTrim||'').trim()||!isAnchorTrimValid(v))v.anchorTrim=normalizeAnchorTrim(v)
+   }
+  })
+ }
+ d._modelPhase1Migrated=true
+ return d
+}
+
+// Item 41 Phase 2：竞品版型子表 + 门店/KP/项目主数据单源收敛（幂等、不复活、不覆盖用户手工值）
+const TICKET_STORE_ALIASES={'上海静安店':'上海静安体验店','成都太古里店':'成都太古里体验店','杭州滨江店':'杭州滨江交付中心'}
+const LECTURER_STORE_ALIASES={
+ '深圳南山万象店':{store:'上海静安体验店',region:'华东'},
+ '武汉江汉路体验店':{store:'上海浦东服务中心',region:'华东'},
+ '西安经开体验店':{store:'华东技术支持中心',region:'华东'}
+}
+function migrateModelPhase2(d){
+ if(!d||typeof d!=='object'||d._modelPhase2Migrated)return d
+ if(Array.isArray(d.competitors)){
+  d.competitors.forEach(c=>{
+   if(!c||typeof c!=='object')return
+   const def=DEFAULT_COMPETITORS.find(x=>x.id===c.id)
+   // 仅对旧工作区缺失 trims 字段的既有竞品补齐默认版型；不复活已删除竞品，不覆写已有/用户已删版型
+   if(!Array.isArray(c.trims)&&def&&Array.isArray(def.trims))c.trims=structuredClone(def.trims)
+   if(Array.isArray(c.trims)&&c.trims.length){
+    if(!c.trims.some(t=>t&&t.trim===c.anchorTrim)){
+     const defAnchor=def?.anchorTrim||''
+     if(def&&c.trims.some(t=>t&&t.trim===defAnchor))c.anchorTrim=defAnchor
+     else c.anchorTrim=String(c.trims[0]?.trim||'')
+    }
+    // 仅清理已知旧种子脏值，绝不覆盖运营手工修改过的值
+    const dirtyByComp={
+     'CMP-01':{adas:['基础 AP（可选装）']},
+     'CMP-02':{adas:['高阶智驾可选装/标配按版型']},
+     'CMP-03':{adas:['基础 AP（可选装）']},
+     'CMP-04':{adas:['高阶智驾（分版型）'],cltc:['纯电 200-240km / 综合 1200km+']}
+    }[c.id]||{}
+    if(c.specs&&def?.specs){
+     Object.entries(dirtyByComp).forEach(([k,olds])=>{
+      if(olds.includes(String(c.specs[k]||'').trim())&&def.specs[k])c.specs[k]=def.specs[k]
+     })
+    }
+    if(c.stdFields){
+     if(dirtyByComp.adas&&dirtyByComp.adas.includes(String(c.stdFields.adas?.value||'').trim()))c.stdFields.adas.value=c.specs.adas||''
+     if(dirtyByComp.cltc&&dirtyByComp.cltc.includes(String(c.stdFields.cltc?.value||'').trim()))c.stdFields.cltc.value=c.specs.cltc||''
+    }
+    if(String(c.trim||'').trim()==='Pro 五座/六座 / Ultra 智驾版')c.trim='Pro 五座版 / Ultra 智驾版'
+   }
+   ensureCompetitorSchema(c)
+  })
+ }
+ if(Array.isArray(d.tickets)){
+  d.tickets.forEach(t=>{
+   const by=String(t?.by||'')
+   const hit=Object.keys(TICKET_STORE_ALIASES).find(old=>by.startsWith(old+' · '))
+   if(hit)t.by=TICKET_STORE_ALIASES[hit]+by.slice(hit.length)
+  })
+ }
+ if(Array.isArray(d.lecturers)){
+  d.lecturers.forEach(l=>{
+   const alias=l&&LECTURER_STORE_ALIASES[l.store]
+   if(alias){
+    l.store=alias.store
+    if(alias.region)l.region=alias.region
+   }
+  })
+ }
+ if(Array.isArray(d.trainingSchedules)){
+  d.trainingSchedules.forEach(s=>{
+   const oldStore=String(s?.store||'')
+   if(oldStore==='深圳南山万象店'){s.store='上海静安体验店';s.region='华东';if(String(s.title||'').includes('（华南）'))s.title=String(s.title).replace('（华南）','（华东）')}
+   else if(oldStore==='武汉江汉路体验店'){s.store='上海浦东服务中心';s.region='华东'}
+  })
+ }
+ if(Array.isArray(d.projects)){
+  d.projects.forEach(p=>{
+   if(p?.id==='PRJ-12'&&/华东/.test(p.name||'')&&/华北/.test(p.name||'')&&Array.isArray(p.areas)&&p.areas.length===1&&p.areas[0]==='全国'){
+    p.areas=['华东','华北']
+   }
+  })
+ }
+ if(Array.isArray(d.kps)){
+  d.kps.forEach(k=>{
+   if(!k||typeof k!=='object')return
+   if(!Array.isArray(k.bizLines))k.bizLines=kpBizLinesOf(k)
+  })
+ }
+ d._modelPhase2Migrated=true
+ return d
+}
+
 function syncDictDefaults(d){
  d.dicts||=structuredClone(DEFAULT_DICTS)
  Object.entries(DEFAULT_DICTS).forEach(([k,v])=>{
@@ -2596,6 +3172,8 @@ function syncDictDefaults(d){
  ensureCorpusSignals(d)
  ensureCorpusV8DemoData(d)
  ensureCorpusRichProfiles(d)
+ migrateModelPhase1(d)
+ migrateModelPhase2(d)
 }
 
 function migrateWorkspace(d){

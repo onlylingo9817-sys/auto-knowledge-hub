@@ -22,7 +22,7 @@ function powertrainMeta(id){
  if(hit)return hit
  if(raw.includes('增程')||raw==='erev')return list.find(x=>x.id==='erev')||list[0]
  if(raw.includes('燃油')||raw==='ice')return list.find(x=>x.id==='ice')||list[0]
- return list[0]||{id:'bev',label:'纯电 BEV',short:'纯电',enabled:true,energyKpis:[{k:'cltcRange',label:'CLTC 续航',unit:'km'}]}
+ return list[0]||{id:'bev',label:'纯电 BEV',short:'纯电',enabled:true,energyKpis:[{k:'cltc',label:'CLTC 续航',unit:'km'}]}
 }
 
 function powertrainOfBodyType(bt){
@@ -117,7 +117,7 @@ function openDictAddModal(kind){
   </div>
   <div class="grid2">
    ${field('简称 *',input('short','','例如：插混'))}
-   ${field('核心指标（逗号分隔，格式 key:名称:单位）',input('kpis','pureElecCltc:纯电续航:km,combCltc:综合续航:km,fuelConsumption:亏电油耗:L/100km',''))}
+   ${field('核心指标（逗号分隔，格式 key:名称:单位）',input('kpis','cltc:纯电续航:km,combCltc:综合续航:km,fuelCons:亏电油耗:L/100km',''))}
   </div>
   <div class="row spacing"><button class="primary">保存并生效</button>${btn('close','取消','','outline')}</div>
  </form>`)
@@ -184,8 +184,8 @@ function vehTplConfigPanel(){
     </div>
     ${t.desc?`<p class="muted" style="margin:6px 0 8px">${esc(t.desc)}</p>`:''}
     <div class="row wrap" style="gap:6px;margin-bottom:6px">
-     <small class="muted">版型列：</small>
-     ${(t.trimColumns||[]).map(c=>tag(c.label+(c.required?'*':''),'gray')).join('')}
+     <small class="muted">版型列（scope=trim）：</small>
+     ${(t.trimColumns||[]).map(c=>tag(c.label+(c.required?'*':'')+(fieldScopeOf(c,'trim')==='series'?' · 车系':' · 版型'),'gray')).join('')}
     </div>
     <div class="between wrap muted" style="font-size:12px">
      <span>模块：${(t.modules||[]).map(m=>m.label).join(' · ')}（必填项 ${(t.requiredFields||[]).length} 个）</span>
@@ -196,10 +196,15 @@ function vehTplConfigPanel(){
   btn('vehTplNewModal','新建车型模板','plus','primary slim'))
 }
 
-function vehTplColRowHtml(c={key:'',label:'',required:false,ph:''}){
+function vehTplColRowHtml(c={key:'',label:'',required:false,ph:'',scope:'trim'}){
+ const sc=fieldScopeOf(c,'trim')
  return `<div class="tpl-edit-row" data-vt-row="1">
-  <input type="text" data-vt-f="label" value="${esc(c.label||'')}" placeholder="列名称（如：变速箱）" style="flex:1.2;min-width:110px">
-  <input type="text" data-vt-f="key" value="${esc(c.key||'')}" placeholder="字段标识（如：gearbox）" style="flex:1;min-width:95px">
+  <input type="text" data-vt-f="label" value="${esc(c.label||'')}" placeholder="列名称（如：驱动形式）" style="flex:1.2;min-width:110px">
+  <input type="text" data-vt-f="key" value="${esc(c.key||'')}" placeholder="字段标识（如：drive）" style="flex:1;min-width:95px">
+  <select data-vt-f="scope" style="width:110px;flex:none" title="字段归属层级">
+   <option value="trim" ${sc==='trim'?'selected':''}>按版型 trim</option>
+   <option value="series" ${sc==='series'?'selected':''}>车系共性 series</option>
+  </select>
   <input type="text" data-vt-f="ph" value="${esc(c.ph||'')}" placeholder="填报示例" style="flex:1.2;min-width:100px">
   <label class="row" style="gap:4px;font-size:12px;flex:none"><input type="checkbox" data-vt-f="required" ${c.required?'checked':''}>必填</label>
   <button type="button" class="link err slim" data-a="delTplEditRow" title="删除此列">删除</button>
@@ -211,7 +216,7 @@ function openVehTplModal(tplId=''){
  const t=tplId?tpls.find(x=>x.id===tplId):null
  const pts=ensureDicts().powertrainTypes.filter(x=>x.enabled!==false)
  const cols=t?.trimColumns?.length?t.trimColumns:DEFAULT_VEHICLE_TEMPLATES[0].trimColumns
- const colsText=cols.map(c=>`${c.key}|${c.label}|${c.required?'1':'0'}|${c.ph||''}`).join('\n')
+ const colsText=cols.map(c=>`${c.key}|${c.label}|${c.required?'1':'0'}|${c.ph||''}|${fieldScopeOf(c,'trim')}`).join('\n')
  const reqText=(t?.requiredFields||['power.platform','power.battery','smart.cabin','sales.pitch']).join(', ')
  openModal(t?'编辑车型模板 · '+t.name:'新建车型模板',`<form data-f="vehTplSave">
   <input type="hidden" name="id" value="${esc(t?.id||'')}">
@@ -245,13 +250,16 @@ function saveVehTpl(f,formEl){
    const key=(r.querySelector('[data-vt-f="key"]')?.value||'').trim()||('col_'+(idx+1))
    const ph=(r.querySelector('[data-vt-f="ph"]')?.value||'').trim()
    const required=!!r.querySelector('[data-vt-f="required"]')?.checked
-   return label?{key,label,required,ph}:null
+   const rawScope=(r.querySelector('[data-vt-f="scope"]')?.value||'').trim()
+   const scope=rawScope==='series'||rawScope==='trim'?rawScope:fieldScopeOf({key,label},'trim')
+   return label?{key,label,required,ph,scope}:null
   }).filter(Boolean)
  }
  if(!cols.length){
   cols=(f.trimCols||'').split('\n').map(l=>l.trim()).filter(Boolean).map(line=>{
-   const [key,label,req='0',ph='']=line.split('|').map(x=>x.trim())
-   return {key:key||'col',label:label||key||'列',required:req==='1'||req==='true',ph}
+   const [key,label,req='0',ph='',rawScope='']=line.split('|').map(x=>x.trim())
+   const scope=rawScope==='series'||rawScope==='trim'?rawScope:fieldScopeOf({key,label},'trim')
+   return {key:key||'col',label:label||key||'列',required:req==='1'||req==='true',ph,scope}
   })
  }
  if(!cols.length)return toast('请至少配置 1 个版型矩阵列')

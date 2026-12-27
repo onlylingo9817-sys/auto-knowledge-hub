@@ -2746,7 +2746,7 @@ body.split-open .pf-grid{grid-template-columns:1fr}
 .cmp-extra-add-form{border:1px solid #bfdbfe;border-radius:10px;padding:10px;background:#f8fbff;min-width:0}
 .cmp-extra-add-form input,.cmp-extra-add-form select{width:100%;min-width:0;padding:6px 8px;font-size:12.5px}
 @media(max-width:640px){.cmp-dyn-inputs{grid-template-columns:1fr}}
-.cmp-page-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:12px 16px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;margin-top:4px;position:sticky;bottom:10px;z-index:12;box-shadow:0 4px 16px rgba(15,23,42,.06)}
+.cmp-page-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:12px 16px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;margin-top:12px;position:static;box-shadow:0 2px 8px rgba(15,23,42,.04)}
 .cmp-page-foot .mr-auto{margin-right:auto}
 .tpl-mgr-layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;align-items:start}
 .tpl-mgr-side{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:12px;background:#fff;border:1px solid #e6ebf2}
@@ -3127,3 +3127,61 @@ mark.ai-hl{background:#ffe599;color:#4a2f00;padding:0 3px;border-radius:3px;font
 }
 
 
+
+/* === Item 40 Phase 1: series/trim 双层字段模型与版型矩阵增强 === */
+.veh-series-band{border:1px solid #dbeafe;background:linear-gradient(120deg,#f8fbff 0%,#ffffff 70%);border-radius:12px;padding:11px 14px;margin:0 0 12px;min-width:0}
+.veh-scope-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#1d4ed8;background:#eff6ff;border:1px solid #bfdbfe;white-space:nowrap}
+.veh-scope-tag.is-trim{color:#c2410c;background:#fff7ed;border-color:#fed7aa}
+.veh-series-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:7px 12px;margin:9px 0 7px;min-width:0}
+.veh-series-grid>span{display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 9px;border-radius:8px;background:#fff;border:1px solid #eef2f7}
+.veh-series-grid small{font-size:11px;color:#64748b}
+.veh-series-grid b{font-size:12.5px;color:#0f172a;line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
+.veh-series-price{color:#c2410c!important}
+.veh-series-divider{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:7px;border-top:1px dashed #dbeafe}
+.vtm-head-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:5px 0 2px}
+.vtm-head-price{font-size:12.5px;font-weight:700;color:#c2410c;white-space:nowrap}
+.vtm-apply-all{display:block;margin-top:5px;font-size:10.5px;line-height:1.35;color:#2563eb;background:none;border:0;padding:0;cursor:pointer;text-align:left;text-decoration:underline;white-space:normal}
+.vtm-apply-all:hover{color:#1d4ed8}
+.vf-mbadge.is-scope{background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe}
+.vf-mbadge.is-scope.is-trim{background:#fff7ed;color:#c2410c;border-color:#fed7aa}
+.vf-trim-breakdown{display:block;margin-top:3px;font-size:11px;line-height:1.45;color:#64748b;overflow-wrap:anywhere;word-break:break-word}
+.vf-auto-hint{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:10.5px;white-space:nowrap}
+@media(max-width:640px){
+ .veh-series-grid{grid-template-columns:minmax(0,1fr)}
+ .vtm-head-price{white-space:normal}
+}
+
+/* === Item 41 Phase 2: 竞品版型子表 + KP 多业务线 + 主数据单源 === */
+.kp-biz-filters{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 8px}
+.kp-biz-chip{display:inline-flex;align-items:center;gap:3px;padding:4px 8px;border-radius:7px;font-size:12px;font-weight:600;color:#55647c;background:#f4f6fa;border:1px solid transparent;cursor:pointer;white-space:nowrap}
+.kp-biz-chip small{font-size:10.5px;font-weight:500;color:#94a3b8}
+.kp-biz-chip:hover{background:#fff6ef;color:#d84e09}
+.kp-biz-chip.on{background:#fff0e6;color:#d84e09;border-color:#ffd3b5}
+.kp-biz-chip.on small{color:#d84e09}
+.kp-biz-tag{display:inline-flex;align-items:center}
+.kp-biz-tag .tag{font-weight:700}
+.cmp-trim-pill{background:#eef2ff!important;color:#3730a3!important;border-color:#c7d2fe!important}
+.cmp-trims-box{border:1px solid #dbeafe;background:linear-gradient(120deg,#f8fbff 0%,#ffffff 70%);border-radius:12px;padding:12px 14px;margin:12px 0;min-width:0;max-width:100%}
+.cmp-trim-cards{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cmp-trim-card{border:1px solid #dbeafe;border-radius:11px;background:#fff;padding:10px 12px 12px;min-width:0}
+.cmp-trim-card.is-anchor{border-color:#93c5fd;box-shadow:0 0 0 2px #eff6ff}
+.cmp-trim-card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.cmp-trim-card-title{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#1e3a8a;white-space:nowrap}
+.cmp-trim-anchor-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-size:10.5px;font-weight:600;white-space:nowrap}
+.cmp-trim-card-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0}
+.cmp-trim-card-acts button{white-space:nowrap}
+.cmp-trim-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:9px 12px;min-width:0}
+.cmp-trim-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.cmp-trim-field>span{font-size:11.5px;font-weight:600;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmp-trim-field input[type="text"],.cmp-trim-field select{width:100%;min-width:0;box-sizing:border-box;padding:6px 8px;font-size:12.5px;border:1px solid #dbe2ec;border-radius:8px;background:#fff}
+.cmp-trim-empty{text-align:center;padding:16px;color:#64748b;font-size:12.5px;border:1px dashed #cbd5e1;border-radius:10px;background:#fff}
+.kp-biz-check-row{row-gap:8px}
+@media(max-width:900px){
+ .cmp-trim-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:640px){
+ .cmp-trims-box{padding:10px}
+ .cmp-trim-card{padding:9px 10px 11px}
+ .cmp-trim-fields{grid-template-columns:1fr}
+ .kp-biz-chip{padding:4px 7px;font-size:11.5px}
+}

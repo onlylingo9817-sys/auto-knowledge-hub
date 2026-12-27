@@ -35,6 +35,8 @@ function kpPage(){
  const kpDocType=['all','qa','std'].includes(view.kpDocType)?view.kpDocType:'all'
  const kpQStatus=['all','pending','confirmed'].includes(view.kpQStatus)?view.kpQStatus:'all'
  const kpTreeFilter=view.kpTreeFilter==='gap'?'gap':'all'
+ const kpBizFilter=KP_BIZ_LINES.includes(view.kpBizFilter)?view.kpBizFilter:'all'
+ const kpBizCnt=b=>db.kps.filter(k=>kpBizLinesOf(k).includes(b)).length
  const kpQ=norm(view.kpQ||''),kpTreeQ=norm(view.kpTreeQ||'')
 
  const selId=view.kpId||db.kps[0]?.id
@@ -54,11 +56,16 @@ function kpPage(){
    ${btn('kpTreeFilter',`全部 (${db.kps.length})`,'','kp-tf-chip '+(kpTreeFilter==='all'?'on':''),'all')}
    ${btn('kpTreeFilter',`仅看待补 (${gapKpsCount})`,'','kp-tf-chip '+(kpTreeFilter==='gap'?'on':''),'gap')}
   </div>
+  <div class="kp-biz-filters" role="group" aria-label="按业务线筛选">
+   <button type="button" class="kp-biz-chip ${kpBizFilter==='all'?'on':''}" data-a="kpBizFilter" data-v="all">全部业务线</button>
+   ${KP_BIZ_LINES.map(b=>`<button type="button" class="kp-biz-chip ${kpBizFilter===b?'on':''}" data-a="kpBizFilter" data-v="${b}" title="${esc(b)} · ${esc(KP_BIZ_LINE_LABELS[b]||b)}">${esc(b)} <small>${kpBizCnt(b)}</small></button>`).join('')}
+  </div>
   <div class="tree-scroll">${domains.map((dom,di)=>{
    const list=db.kps.filter(k=>{
     if(k.domain!=dom)return false
     if(kpTreeFilter==='gap'&&(k.status==='planned'||!kpAssets(k.id).missing.length))return false
-    if(kpTreeQ&&!norm(k.id+k.name+k.domain+(k.bizLine||'')).includes(kpTreeQ))return false
+    if(kpBizFilter!=='all'&&!kpBizLinesOf(k).includes(kpBizFilter))return false
+    if(kpTreeQ&&!norm(k.id+k.name+k.domain+kpBizLineText(k)).includes(kpTreeQ))return false
     return true
    })
    if(!list.length)return ''
@@ -269,7 +276,7 @@ function kpPage(){
   <section class="panel kp-hero-panel">
    <div class="kp-hero-head">
     <div class="kp-hero-main">
-     <div class="row kp-hero-title-row">${tag(kp.id,'purple')}${tag(kp.domain,'blue')}${kp.bizLine?tag(kp.bizLine,'gray'):''}${kpLv?tag(kpLv.label,kpLv.color):''}${kp.status==='planned'?tag('规划中','gray'):''}${kpChannelTag}${st.alert?tag('源知识换版待复核','orange'):(kp.level==='redline'&&(!st.docs.length||!st.qs.filter(q=>q.reviewStatus!=='pending').length))?tag('红线待补','red'):st.missing.length?tag('备料缺口 '+st.missing.length+' 项','orange'):tag('备料齐全 ✓','teal')}<h2 class="kp-hero-title">${esc(kp.name)}</h2></div>
+     <div class="row kp-hero-title-row">${tag(kp.id,'purple')}${tag(kp.domain,'blue')}${kpBizLinesOf(kp).map(b=>`<span class="kp-biz-tag" title="业务线：${esc(KP_BIZ_LINE_LABELS[b]||b)}">${tag(b,'gray')}</span>`).join('')}${kpLv?tag(kpLv.label,kpLv.color):''}${kp.status==='planned'?tag('规划中','gray'):''}${kpChannelTag}${st.alert?tag('源知识换版待复核','orange'):(kp.level==='redline'&&(!st.docs.length||!st.qs.filter(q=>q.reviewStatus!=='pending').length))?tag('红线待补','red'):st.missing.length?tag('备料缺口 '+st.missing.length+' 项','orange'):tag('备料齐全 ✓','teal')}<h2 class="kp-hero-title">${esc(kp.name)}</h2></div>
      ${kpScopeHtml}
      <p class="muted kp-hero-meta">车型：${esc((kp.cars||['全车系']).join(' / '))} · 岗位：${esc((kp.positions||[]).join('、'))}${kpStoreLabel?` · 门店：${esc(kpStoreLabel)}`:''} · 达标线：${kp.passScore||80} 分 · 归口：${esc(kp.owner||'')}</p>
     </div>
@@ -542,17 +549,23 @@ function pickDocKpModal(){
 }
 function manageDocKpModal(docId){openLinker('doc_kps',docId)}
 
+function kpBizChecksHtml(selected=[]){
+ const sel=new Set((Array.isArray(selected)?selected:[]).map(x=>String(x).trim()).filter(Boolean))
+ return `<div class="row wrap kp-biz-check-row" style="gap:10px">${KP_BIZ_LINES.map(b=>`<label class="cmp-fchk"><input type="checkbox" name="bizLine_${b}" value="${b}" ${sel.has(b)?'checked':''}><span>${esc(b)} · ${esc(KP_BIZ_LINE_LABELS[b]||b)}</span></label>`).join('')}</div>`
+}
 function newKpModal(){
  if(!isHQ())return toast('仅总部运营可新增知识点')
  const domOpts=[...new Set([...(typeof KP_DOMAINS!=='undefined'?KP_DOMAINS:BASE_CATALOG.map(g=>g.name))])]
- openModal('新增知识点',`<form data-f="addKp">${field('知识点名称 *',input('name','','例如：冬季用车续航与热泵保养口径'))}<div class="twocol">${field('所属能力域',select('domain',domOpts,domOpts[0]))}${field('归口部门',select('owner',teams,'产品营销部'))}</div>${field('达标分数线',input('passScore',String(db.cfg?.passScore||80),'','number'))}${field('高频易错细项（每行一条，用于入店辅导精准定位，选填）',area('subPoints','','例如：\n一代/新一代配置混淆\n20寸轮毂续航衰减口径\n冬季低温续航异议应对',4))}<div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button class="primary">创建知识点</button></div></form>`)
+ openModal('新增知识点',`<form data-f="addKp">${field('知识点名称 *',input('name','','例如：冬季用车续航与热泵保养口径'))}<div class="twocol">${field('所属能力域',select('domain',domOpts,domOpts[0]))}${field('归口部门',select('owner',teams,'产品营销部'))}</div>${field('业务线（可多选）',kpBizChecksHtml(['通']))}${field('达标分数线',input('passScore',String(db.cfg?.passScore||80),'','number'))}${field('高频易错细项（每行一条，用于入店辅导精准定位，选填）',area('subPoints','','例如：\n一代/新一代配置混淆\n20寸轮毂续航衰减口径\n冬季低温续航异议应对',4))}<div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button class="primary">创建知识点</button></div></form>`)
 }
 function addKp(f){
  if(!isHQ())return toast('仅总部运营可新增知识点')
  if(!f.name.trim())return toast('请填写知识点名称')
  const id='KP-X'+String(db.kps.length+1).padStart(2,'0')
  const subPoints=String(f.subPoints||'').split('\n').map(s=>s.trim()).filter(Boolean)
- db.kps.push({id,status:'active',name:f.name.trim(),domain:f.domain,bizLine:'通',scope:'',cars:['全车系'],positions:['零售顾问'],storeTypes:['experience','integrated'],channelScope:'all',owner:f.owner,passScore:+f.passScore||80,level:'core',prepPriority:'',subPoints})
+ const bizLines=kpBizLinesFromForm(f)
+ const finalBizLines=bizLines.length?bizLines:['通']
+ db.kps.push({id,status:'active',name:f.name.trim(),domain:f.domain,bizLine:finalBizLines.join('/'),bizLines:finalBizLines,scope:'',cars:['全车系'],positions:['零售顾问'],storeTypes:['experience','integrated'],channelScope:'all',owner:f.owner,passScore:+f.passScore||80,level:'core',prepPriority:'',subPoints})
  save();closeModal();nav('kp',{kpId:id},true);toast('已创建知识点 '+id)
 }
 function editKpModal(kpId,focusSub=false){
@@ -562,7 +575,7 @@ function editKpModal(kpId,focusSub=false){
  const domOpts=[...new Set([...(typeof KP_DOMAINS!=='undefined'?KP_DOMAINS:BASE_CATALOG.map(g=>g.name)),kp.domain].filter(Boolean))]
  const curStatus=kp.status==='planned'?'planned':'active'
  const curLevel=['redline','core','elective'].includes(kp.level)?kp.level:'core'
- openModal('编辑知识点 · '+kp.id,`<form data-f="saveEditKp"><input type="hidden" name="id" value="${esc(kp.id)}">${field('知识点名称 *',input('name',kp.name,''))}<div class="twocol">${field('所属能力域',select('domain',domOpts,kp.domain||domOpts[0]))}${field('归口部门',select('owner',teams,kp.owner||'产品营销部'))}</div><div class="twocol">${field('启用状态',`<select name="status"><option value="active" ${curStatus==='active'?'selected':''}>启用（纳入备料完整率）</option><option value="planned" ${curStatus==='planned'?'selected':''}>规划中（暂不计入分母）</option></select>`)}${field('管控等级',`<select name="level"><option value="redline" ${curLevel==='redline'?'selected':''}>红线强控</option><option value="core" ${curLevel==='core'?'selected':''}>核心能力</option><option value="elective" ${curLevel==='elective'?'selected':''}>进阶选修</option></select>`)}</div>${field('达标分数线',input('passScore',String(kp.passScore||80),'','number'))}${field('适用范围说明',area('scope',kp.scope||'','说明本知识点覆盖的业务边界与红线要求',2))}${field('高频易错细项（每行一条，仅用于入店辅导定位与复盘聚合；知识/考题/课程仍挂载在主知识点下）',area('subPoints',(kp.subPoints||[]).join('\n'),'每行一条易错细项，例如：\n一代/新一代配置混淆\n20寸轮毂续航衰减口径',4))}<div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button class="primary">保存知识点修改</button></div></form>`)
+ openModal('编辑知识点 · '+kp.id,`<form data-f="saveEditKp"><input type="hidden" name="id" value="${esc(kp.id)}">${field('知识点名称 *',input('name',kp.name,''))}<div class="twocol">${field('所属能力域',select('domain',domOpts,kp.domain||domOpts[0]))}${field('归口部门',select('owner',teams,kp.owner||'产品营销部'))}</div>${field('业务线（可多选）',kpBizChecksHtml(kpBizLinesOf(kp)))}<div class="twocol">${field('启用状态',`<select name="status"><option value="active" ${curStatus==='active'?'selected':''}>启用（纳入备料完整率）</option><option value="planned" ${curStatus==='planned'?'selected':''}>规划中（暂不计入分母）</option></select>`)}${field('管控等级',`<select name="level"><option value="redline" ${curLevel==='redline'?'selected':''}>红线强控</option><option value="core" ${curLevel==='core'?'selected':''}>核心能力</option><option value="elective" ${curLevel==='elective'?'selected':''}>进阶选修</option></select>`)}</div>${field('达标分数线',input('passScore',String(kp.passScore||80),'','number'))}${field('适用范围说明',area('scope',kp.scope||'','说明本知识点覆盖的业务边界与红线要求',2))}${field('高频易错细项（每行一条，仅用于入店辅导定位与复盘聚合；知识/考题/课程仍挂载在主知识点下）',area('subPoints',(kp.subPoints||[]).join('\n'),'每行一条易错细项，例如：\n一代/新一代配置混淆\n20寸轮毂续航衰减口径',4))}<div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button class="primary">保存知识点修改</button></div></form>`)
  if(focusSub){
   const ta=$('form[data-f="saveEditKp"] textarea[name="subPoints"]')
   if(ta){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}
@@ -576,6 +589,13 @@ function saveEditKp(f){
  kp.name=f.name.trim()
  kp.domain=f.domain||kp.domain
  kp.owner=f.owner||kp.owner
+ const hasBizFields=Object.keys(f||{}).some(k=>k.startsWith('bizLine_'))
+ const pickedBiz=kpBizLinesFromForm(f)
+ if(hasBizFields){
+  const finalBiz=pickedBiz.length?pickedBiz:kpBizLinesOf(kp)
+  kp.bizLines=finalBiz
+  kp.bizLine=finalBiz.join('/')
+ }
  if(f.status==='active'||f.status==='planned')kp.status=f.status
  if(['redline','core','elective'].includes(f.level))kp.level=f.level
  if(f.scope!==undefined)kp.scope=String(f.scope||'').trim()

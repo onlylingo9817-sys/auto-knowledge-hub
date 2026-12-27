@@ -314,6 +314,11 @@ function handle(act,v){
  case 'compAiToggleAddExtra':{if(!isOwner()||!compModalState)return;syncCompModalStateFromDom();compModalState.aiExtraOpen=!compModalState.aiExtraOpen;render(true);return}
  case 'compAiAddExtraRow':return addAiExtraRow()
  case 'compClearOrphan':return clearCompOrphanField(v)
+ case 'compTrimAdd':return addCompTrim()
+ case 'compTrimDel':return delCompTrimPrompt(v)
+ case 'compTrimDelConfirm':return confirmDelCompTrim(v)
+ case 'compTrimAnchor':return setCompTrimAnchor(v)
+ case 'kpBizFilter':view.kpBizFilter=v||'all';break
  case 'compToggleStatus':return toggleCompetitorStatus(v)
  case 'compDelete':return deleteCompetitor(v)
  case 'compCopyScript':return copyText(v)
@@ -338,7 +343,9 @@ function handle(act,v){
  case 'compareWithComp':{
   const [mn,cid]=String(v||'').split('|')
   const vi=variants.findIndex(x=>x[0]===mn)
-  return nav('compare',{cmpCols:[vi>=0?vi:0,'cmp:'+cid],diff:true})
+  const c=allCompetitors().find(x=>x.id===cid)
+  const tr=c&&typeof resolveCompTrim==='function'?resolveCompTrim(c,'').trim:null
+  return nav('compare',{cmpCols:[vi>=0?vi:0,'cmp:'+cid+(tr?':'+tr.trim:'')],diff:true})
  }
  case 'goTrainDrillAdmin':return nav('kp',{kpTab:'drill'})
  case 'setModelFilter':view.modelFilter=v;break
@@ -474,6 +481,7 @@ function handle(act,v){
  case 'vehDismissCold':view.vehColdDismissed=true;break
  case 'vehClearFocus':db.focus=-1;ctx.m='全部车型';save();break
  case 'vehAddTrim':return openAddTrimModal(v)
+ case 'vehApplyTrimFieldAll':return applyTrimFieldToAll(v)
  case 'vehDupTrim':{const [mn,tn]=v.split('|');return dupVehTrim(mn,tn)}
  case 'vehDelTrim':{const [mn,tn]=v.split('|');return delVehTrim(mn,tn)}
  case 'confirmDelVehTrim':{const [mn,tn]=v.split('|');return delVehTrim(mn,tn,true)}
@@ -512,7 +520,18 @@ function handle(act,v){
   const cur=view.cmpPicker
   if(cur?.open&&cur.mode===mode&&cur.colPos===colPos){view.cmpPicker=null;break}
   if(mode==='add'&&comparisonCols().length>=4)return toast('最多同屏对比 4 款车型')
-  view.cmpPicker={open:true,mode,colPos,q:'',camp:'all',pt:'all',series:''}
+  let initSeries=''
+  if(mode==='replace'){
+   const cols=comparisonCols()
+   const curCol=cols[colPos]
+   if(typeof isCompCol==='function'&&isCompCol(curCol)){
+    const c=typeof compByCol==='function'?compByCol(curCol):null
+    initSeries=c?'comp:'+String(c.brand||'竞品').trim():''
+   }else if(typeof variants!=='undefined'&&variants[curCol]){
+    initSeries='own:'+variants[curCol][0]
+   }
+  }
+  view.cmpPicker={open:true,mode,colPos,q:'',camp:'all',pt:'all',series:initSeries}
   render(true);setTimeout(()=>{const inp=document.getElementById('cmpPickerSearch');if(inp)inp.focus()},0);return
  }
  case 'cmpPickerClose':view.cmpPicker=null;break
@@ -525,13 +544,14 @@ function handle(act,v){
   if(!pk)return
   const cols=[...comparisonCols()]
   const parsed=String(v).startsWith('cmp:')?String(v):+v
+  const normKey=x=>typeof normalizeCompColKey==='function'?normalizeCompColKey(x):String(x)
   if(pk.mode==='add'){
    if(cols.length>=4)return toast('最多同屏对比 4 款车型')
-   if(cols.some(x=>String(x)===String(parsed)))return toast('该车型已在对比栏中')
+   if(cols.some(x=>normKey(x)===normKey(parsed)))return toast('该车型已在对比栏中')
    cols.push(parsed)
   }else{
    const pos=Math.max(0,Math.min(cols.length-1,pk.colPos||0))
-   if(cols.some((x,i)=>i!==pos&&String(x)===String(parsed)))return toast('该车型已在其他列对比中')
+   if(cols.some((x,i)=>i!==pos&&normKey(x)===normKey(parsed)))return toast('该车型已在其他列对比中')
    cols[pos]=parsed
   }
   view.cmpCols=cols
@@ -3035,6 +3055,9 @@ document.addEventListener('change',e=>{
  if(e.target?.matches?.('[data-comp-target]')){
   if(typeof refreshCompDynamicFields==='function')refreshCompDynamicFields()
  }
+ if(e.target?.matches?.('[data-comp-trim-f]')&&typeof syncCompTrimFieldFromEl==='function'){
+  syncCompTrimFieldFromEl(e.target)
+ }
 })
 document.addEventListener('compositionend',e=>{if(e.target.id=='search')showMatches(e.target)})
 document.addEventListener('focusin',e=>{if(e.target.id=='search')showMatches(e.target);else if(!e.target.closest('#matches'))hideMatches()})
@@ -3077,6 +3100,10 @@ document.addEventListener('drop',e=>{
 document.addEventListener('dragend',()=>{dragFolderId=null;$$('.cfg-grp-node.is-drop-over').forEach(x=>x.classList.remove('is-drop-over'))})
 document.addEventListener('input',e=>{
  if(e.target?.matches?.('[data-comp-scan]'))updateCompRedlineBanner()
+ if(e.target?.matches?.('[data-comp-trim-f]')&&typeof syncCompTrimFieldFromEl==='function'){
+  syncCompTrimFieldFromEl(e.target)
+  return
+ }
  if(e.target?.matches?.('[data-comp-union-val]')&&compModalState?.unionRows){
   const i=+e.target.dataset.compUnionVal
   const r=compModalState.unionRows[i]

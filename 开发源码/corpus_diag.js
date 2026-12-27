@@ -37,7 +37,7 @@ function isNoStorePerson(idxOrPerson){
  if(!p)return false
  const st=String(p[2]??'').trim()
  if(!st||['null','undefined','无门店','无固定门店','直管','线上直管'].includes(st))return true
- return /无固定门店|线上客服|客服中心|无门店|直管/.test(st)
+ return /无固定门店|线上客服|客服中心|无门店|直管|总部运营中心|大区培训中心/.test(st)
 }
 
 function personStoreDisplay(idxOrPerson){
