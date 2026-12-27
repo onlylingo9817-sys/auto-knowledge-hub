@@ -1383,7 +1383,29 @@ function handle(act,v){
  case 'personRadarBase':{
   const [pIdx='',mode='national']=String(v||'').split('|')
   view.personRadarBase=mode==='store'?'store':'national'
+  if(view.p==='stats'&&view.statSub==='person'&&!document.querySelector('.modal'))break
   if(pIdx&&typeof openPersonModal==='function')return openPersonModal(+pIdx)
+  break
+ }
+ case 'openPersonPage':{
+  const targetIdx=+v
+  if(!people[targetIdx])return toast('人员不存在')
+  if(typeof canViewPersonProfile==='function'&&!canViewPersonProfile(targetIdx))return toast('当前角色无权查看该人员能力档案')
+  closeModal()
+  if(view.p==='stats'&&view.statSub&&view.statSub!=='person')view.statReturnSub=view.statSub
+  else if(!view.statReturnSub)view.statReturnSub='people'
+  if(+view.statPersonIdx!==targetIdx)view.personPkIdx=''
+  view.statPersonIdx=targetIdx
+  if(view.p!=='stats')return nav('stats',{statSub:'person',statPersonIdx:targetIdx})
+  view.statSub='person'
+  break
+ }
+ case 'backFromPersonPage':{
+  view.statSub=view.statReturnSub||'people'
+  break
+ }
+ case 'personListSort':{
+  view.personListSort=v==='mastery'?'mastery':'practice'
   break
  }
  case 'resolveCorpusDispute':return resolveCorpusDispute(v)

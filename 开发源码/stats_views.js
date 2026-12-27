@@ -195,6 +195,7 @@ function statsResolveSub(raw,actor=whoAmI()){
  if(raw==='kbops'&&actor==='hq')return 'kbops'
  if(raw==='kp'&&['hq','regional','manager','tech','support'].includes(actor))return 'kp'
  if(raw==='roi'&&['hq','regional','manager'].includes(actor))return 'roi'
+ if(raw==='person'&&['hq','regional','manager'].includes(actor))return 'person'
  if(raw&&keys.includes(raw))return raw
  return actor==='manager'?'people':keys[0]
 }

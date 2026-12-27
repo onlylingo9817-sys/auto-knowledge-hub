@@ -2977,3 +2977,86 @@ mark.ai-hl{background:#ffe599;color:#4a2f00;padding:0 3px;border-radius:3px;font
  .corpus-clip-text{flex:1 1 100%;min-width:0}
 }
 
+/* ---------- Item 35：人员能力档案独立整页双栏工作台（statSub=person） ---------- */
+.pp-topbar{padding:10px 16px;margin-bottom:12px}
+.pp-layout{display:grid;grid-template-columns:268px minmax(0,1fr);gap:14px;align-items:start}
+.pp-sidebar{position:sticky;top:72px;z-index:1;padding:12px;max-height:calc(100vh - 88px);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.pp-sort-tabs{display:flex;gap:6px;margin-bottom:10px;flex:none}
+.pp-sort-tabs .chip{flex:1;justify-content:center;font-size:11.5px;padding:4px 6px}
+.pp-side-list{display:flex;flex-direction:column;gap:7px;overflow-y:auto;padding-right:2px;flex:1;min-height:0}
+.pp-side-card{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;text-align:left;background:#fff;border:1px solid #e4e7ec;border-radius:10px;padding:9px 10px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;flex:none}
+.pp-side-card:hover{border-color:#bfd4f8;background:#f8fbff}
+.pp-side-card.is-active{border-color:#f35d13;background:#fff7f2;box-shadow:0 0 0 2px rgba(243,93,19,.10)}
+.pp-side-card .between{width:100%}
+.pp-rank{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:6px;background:#f2f4f7;color:#475467;font-size:11px;font-weight:700;flex:none}
+.pp-side-card.is-active .pp-rank{background:#f35d13;color:#fff}
+.pp-name{font-size:13px;color:#101828;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-score{font-size:14px;color:#101828;flex:none}
+.pp-dot{width:8px;height:8px;border-radius:999px;flex:none;background:#98a2b3}
+.pp-dot.is-red{background:#d94342}
+.pp-dot.is-orange{background:#ed8b2d}
+.pp-dot.is-teal{background:#0cad8f}
+.pp-dot.is-purple{background:#7c3aed}
+.pp-dot.is-gray{background:#98a2b3}
+.pp-rank-meta{font-size:11px;color:#667085;margin-top:2px;line-height:1.2}
+
+.pp-main{display:flex;flex-direction:column;gap:12px;min-width:0}
+.pp-hero{padding:16px 18px}
+.pp-hero-stack{display:flex;flex-direction:column;gap:12px}
+.pp-hero-top{min-width:0;width:100%}
+.pp-hero-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid #f0f2f5}
+.pp-summary-line{margin-top:8px;padding:7px 10px;border-radius:8px;background:#f8fafc;border:1px solid #eaecf0;color:#344054;font-size:12.5px}
+.pp-pk-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;background:#f8fafc;border:1px solid #e4e7ec;border-radius:8px;padding:3px 8px}
+.pp-pk-label select{border:0;background:transparent;font-size:12.5px;color:#101828;padding:2px 4px;min-width:110px}
+
+.pp-kpi-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.pp-kpi{padding:14px 16px;min-width:0}
+.pp-kpi h1{margin:8px 0 4px;font-size:28px;line-height:1.15}
+.pp-biz-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.pp-biz-item{background:#f8fafc;border:1px solid #eaecf0;border-radius:8px;padding:7px 8px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pp-biz-item span{font-size:11px}
+.pp-biz-item b{font-size:15px;color:#101828}
+.pp-biz-item small{font-size:10.5px}
+
+.pp-radar-grid{display:grid;grid-template-columns:minmax(260px,315px) minmax(0,1fr);gap:14px;align-items:center}
+.person-dim-tbl{min-width:0;width:100%}
+.person-dim-tbl th,.person-dim-tbl td{padding:8px 6px;font-size:12.5px;white-space:nowrap}
+.delta-pos{color:#0a9382}
+.delta-neg{color:#d94342}
+
+.pp-dims-list{display:flex;flex-direction:column;gap:10px}
+.pp-dim-card{background:#fff;border:1px solid #eaecf0;border-radius:10px;padding:12px 14px}
+.pp-subdim-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pp-subdim-card{background:#f9fafb;border:1px solid #e4e7ec;border-radius:8px;padding:10px 12px;min-width:0}
+.pp-subdim-card.is-low{background:#fff5f5;border-color:#fecaca}
+.pp-four-lines{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#344054;line-height:1.45}
+
+.corpus-case-card.is-best{border-left:3.5px solid #0cad8f}
+.corpus-case-card.is-worst{border-left:3.5px solid #d94342}
+.corpus-clip-row{background:#f8fafc;border:1px solid #e4e7ec;border-radius:7px;padding:5px 8px}
+
+.person-scatter-wrap{width:100%;overflow:hidden}
+.person-scatter-svg{width:100%;max-width:740px;height:auto;display:block;margin:0 auto}
+.person-scatter-svg .scatter-dot:hover circle{stroke:#101828;stroke-width:2}
+
+@media(max-width:960px){
+ .pp-layout{grid-template-columns:minmax(0,1fr)}
+ .pp-sidebar{position:static;max-height:none;overflow:visible}
+ .pp-side-list{flex-direction:row;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;scroll-snap-type:x proximity;flex:none}
+ .pp-side-card{flex:0 0 172px;width:172px;scroll-snap-align:start}
+ .pp-kpi-grid{grid-template-columns:minmax(0,1fr)}
+ .pp-radar-grid{grid-template-columns:minmax(0,1fr)}
+ .pp-subdim-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+ .pp-biz-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .pp-biz-item{padding:6px 5px}
+ .pp-biz-item b{font-size:13px}
+ .pp-hero{padding:12px}
+ .pp-kpi{padding:12px}
+ .pp-dim-card{padding:10px}
+ .pp-pk-label{width:100%;justify-content:space-between}
+ .person-dim-tbl{min-width:0}
+}
+
+

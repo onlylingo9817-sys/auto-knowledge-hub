@@ -2406,6 +2406,168 @@ function ensureCorpusV8DemoData(d){
  }
  d._corpusV8Seeded=true
 }
+const CORPUS_RICH_PROFILE_DEMO={
+ 0:{
+  joinedDate:'2026-09-23',
+  sampleStats:{testDrives:14,calls:16,validTotal:30,filteredInvalid:3,channelLabel:'有效电话'},
+  bizRef:[
+   {label:'试驾接待量',val:'24 场',sub:'近 90 天（示例）'},
+   {label:'线索到店排程率',val:'38%',sub:'店均 42%'},
+   {label:'试驾转化率参考',val:'16.7%',sub:'店均 19.5%'}
+  ],
+  dims:{
+   d1:[
+    {name:'前备箱与家庭空间场景展示',weight:'45%',score:5.4,ratio:'命中 7 / 13 场',deltaText:'较店均 -1.8 分',advice:'接待家庭客户时先引导体验前备箱与二排放倒纯平空间。',note:'近 9 天语料窗平滑（示例）'},
+    {name:'核心卖点与竞品差异化表达',weight:'55%',score:6.2,ratio:'命中 9 / 14 场',deltaText:'较店均 -1.1 分',advice:'用具体用车路况对比后驱/四驱，避免口头笼统概括。',note:'有效试驾与电话合并口径'}
+   ],
+   d2:[
+    {name:'家庭出行与充电条件探需',weight:'50%',score:6.8,ratio:'完成 10 / 15 场',deltaText:'较店均 -0.4 分',advice:'开场 3 分钟内补问通勤半径与家充安装条件。',note:'近 9 天语料窗（示例）'},
+    {name:'预算与换购决策节奏确认',weight:'50%',score:6.0,ratio:'完成 9 / 15 场',deltaText:'较店均 -1.2 分',advice:'结合置换补贴节点引导客户明确决策时间窗。',note:'低样本字段已做贝叶斯平滑'}
+   ],
+   d3:[
+    {name:'CLTC 续航口径与轮毂说明',weight:'55%',score:4.8,ratio:'命中 7 / 16 通',deltaText:'较店均 -2.5 分',advice:'先核对代际与轮毂尺寸再报 CLTC 标称值，杜绝笼统估算。',note:'红线相关项 · 重点复核'},
+    {name:'竞品对比与贴息政策异议化解',weight:'45%',score:6.3,ratio:'命中 8 / 13 场',deltaText:'较店均 -0.9 分',advice:'引用官方配置表客观回应，不贬损竞品或口头承诺过期权益。',note:'近 9 天语料窗（示例）'}
+   ],
+   d4:[
+    {name:'试驾邀约与日程锁单',weight:'50%',score:8.1,ratio:'完成 13 / 16 通',deltaText:'较店均 +0.8 分',advice:'保持二选一时间邀约习惯，提升周末档期转化。',note:'近 9 天语料窗（示例）'},
+    {name:'试驾后 24h 跟进闭环',weight:'50%',score:7.7,ratio:'完成 11 / 14 场',deltaText:'较店均 +0.4 分',advice:'跟进消息附带客户关注点对应的实拍配置卡。',note:'近 90 天关联窗口（示例）'}
+   ],
+   d5:[
+    {name:'辅助驾驶边界与安全宣导',weight:'50%',score:7.6,ratio:'命中 10 / 13 场',deltaText:'较店均 -0.3 分',advice:'客户简称「自动驾驶」时须当场纠正并说明接管责任。',note:'独立合规副轨同步抽检'},
+    {name:'金融政策实时条款说明',weight:'50%',score:9.0,ratio:'命中 14 / 15 场',deltaText:'较店均 +0.7 分',advice:'继续保持「以当期订单实时条款为准」的标准收口。',note:'近 9 天语料窗（示例）'}
+   ]
+  }
+ },
+ 1:{
+  joinedDate:'2026-05-31',
+  sampleStats:{testDrives:6,calls:18,validTotal:24,filteredInvalid:1,channelLabel:'有效电话'},
+  bizRef:[
+   {label:'交付接待量',val:'32 台',sub:'近 90 天（示例）'},
+   {label:'一次清点零投诉率',val:'96.9%',sub:'店均 91.0%'},
+   {label:'客户满意度参考',val:'4.9 / 5',sub:'店均 4.6'}
+  ],
+  dims:{
+   d1:[
+    {name:'交车前核心功能实车讲解',weight:'55%',score:8.4,ratio:'命中 15 / 18 台',deltaText:'较店均 +0.9 分',advice:'可提炼为新人交付讲解早会示例卡片。',note:'近 9 天语料窗（示例）'},
+    {name:'车机与手机生态互联演示',weight:'45%',score:8.0,ratio:'命中 14 / 18 台',deltaText:'较店均 +0.6 分',advice:'补充冬季远程备车预设步骤演示。',note:'有效交付录音样本'}
+   ],
+   d2:[
+    {name:'交付期望与上牌节点确认',weight:'50%',score:7.9,ratio:'完成 14 / 18 台',deltaText:'较店均 +0.5 分',advice:'继续前置核对保险生效时间与临牌周期。',note:'近 9 天语料窗（示例）'},
+    {name:'家庭成员用车偏好收集',weight:'50%',score:7.7,ratio:'完成 13 / 17 台',deltaText:'较店均 +0.3 分',advice:'副驾座椅与儿童锁提醒可形成标准清单。',note:'低样本字段已平滑'}
+   ],
+   d3:[
+    {name:'缺件与异常暂缓签收处置',weight:'60%',score:9.2,ratio:'命中 17 / 18 台',deltaText:'较店均 +1.7 分',advice:'标杆动作：拍照留痕并给出 24h 补齐时间窗。',note:'零异议升级记录'},
+    {name:'物流与补件时效沟通',weight:'40%',score:7.2,ratio:'命中 12 / 16 台',deltaText:'较店均 +0.2 分',advice:'放慢语速并增加一句关键节点复述确认。',note:'近 9 天语料窗（示例）'}
+   ],
+   d4:[
+    {name:'交付后 48h 用车回访',weight:'55%',score:9.3,ratio:'完成 17 / 18 台',deltaText:'较店均 +1.4 分',advice:'保持回访话术与快速工单分流效率。',note:'近 90 天关联窗口（示例）'},
+    {name:'老带新与转介绍自然引导',weight:'45%',score:9.0,ratio:'完成 15 / 17 台',deltaText:'较店均 +1.2 分',advice:'无明显短板，可参与跨店经验分享。',note:'近 9 天语料窗（示例）'}
+   ],
+   d5:[
+    {name:'附件清点与签收单留痕',weight:'50%',score:9.4,ratio:'命中 18 / 18 台',deltaText:'较店均 +1.1 分',advice:'全店零遗漏标杆，建议固化为 SOP 模板。',note:'独立合规副轨绿灯'},
+    {name:'交车安全边界口播提醒',weight:'50%',score:8.8,ratio:'命中 16 / 18 台',deltaText:'较店均 +0.5 分',advice:'保持出发前辅助驾驶边界标准宣导。',note:'近 9 天语料窗（示例）'}
+   ]
+  }
+ },
+ 5:{
+  joinedDate:'2026-07-30',
+  isNoStore:true,
+  sampleStats:{testDrives:0,calls:42,validTotal:42,filteredInvalid:2,channelLabel:'在线会话'},
+  bizRef:[
+   {label:'会话接待量',val:'186 通',sub:'近 90 天（示例）'},
+   {label:'一次解决率',val:'89.2%',sub:'同岗均值 84.5%'},
+   {label:'满意度参考',val:'4.8 / 5',sub:'同岗均值 4.5'}
+  ],
+  dims:{
+   d1:[
+    {name:'开场响应与问题快速复述',weight:'50%',score:8.1,ratio:'命中 36 / 42 通',deltaText:'较同岗 +0.6 分',advice:'保持 30 秒内首响并复述核心诉求。',note:'线上会话口径（无门店）'},
+    {name:'产品政策与版本口径准确',weight:'50%',score:7.9,ratio:'命中 35 / 42 通',deltaText:'较同岗 +0.5 分',advice:'涉及 OTA 推送时间继续按分批灰度机制说明。',note:'近 9 天语料窗（示例）'}
+   ],
+   d2:[
+    {name:'故障/咨询场景需求澄清',weight:'55%',score:8.3,ratio:'完成 37 / 42 通',deltaText:'较同岗 +0.8 分',advice:'前置确认车机版本号与发生频次，减少往返追问。',note:'线上会话口径（示例）'},
+    {name:'情绪识别与安抚共情',weight:'45%',score:7.8,ratio:'完成 33 / 42 通',deltaText:'较同岗 +0.3 分',advice:'对重复咨询客户增加进度透明同步。',note:'线上会话质检'}
+   ],
+   d3:[
+    {name:'OTA 灰度与升级异议化解',weight:'55%',score:8.6,ratio:'命中 38 / 42 通',deltaText:'较同岗 +1.1 分',advice:'不承诺具体推送日期，标杆口径可推广全组。',note:'近 9 天语料窗（示例）'},
+    {name:'售后权益与保修政策解答',weight:'45%',score:8.1,ratio:'命中 34 / 42 通',deltaText:'较同岗 +0.6 分',advice:'引用官方权益细则链接辅助客户理解。',note:'低样本字段已平滑'}
+   ],
+   d4:[
+    {name:'跨部门工单一次闭环',weight:'55%',score:7.6,ratio:'完成 32 / 42 通',deltaText:'较同岗 +0.2 分',advice:'复杂件升级时同步明确预计回电时间窗。',note:'近 90 天关联窗口（示例）'},
+    {name:'48h 主动跟进与回访',weight:'45%',score:7.4,ratio:'完成 31 / 42 通',deltaText:'较同岗 +0.1 分',advice:'可利用快捷话术模板缩短收尾耗时。',note:'线上会话口径（示例）'}
+   ],
+   d5:[
+    {name:'隐私脱敏与信息核验合规',weight:'50%',score:8.9,ratio:'命中 40 / 42 通',deltaText:'较同岗 +0.7 分',advice:'继续保持核验手机号后四位再查询工单。',note:'独立合规副轨绿灯'},
+    {name:'红线口径与服务承诺规范',weight:'50%',score:8.5,ratio:'命中 39 / 42 通',deltaText:'较同岗 +0.5 分',advice:'无明显合规风险，保持季度抽听绿灯。',note:'线上会话口径（示例）'}
+   ]
+  }
+ },
+ 7:{
+  joinedDate:'2026-10-26',
+  sampleStats:{testDrives:18,calls:9,validTotal:27,filteredInvalid:1,channelLabel:'有效电话'},
+  bizRef:[
+   {label:'试驾接待量',val:'38 场',sub:'近 90 天（示例）'},
+   {label:'线索到店排程率',val:'46%',sub:'店均 42%'},
+   {label:'试驾转化率参考',val:'21.0%',sub:'店均 19.5%'}
+  ],
+  dims:{
+   d1:[
+    {name:'路线亮点与动态体验讲解',weight:'50%',score:7.8,ratio:'命中 14 / 18 场',deltaText:'较店均 +0.5 分',advice:'可增加高速路段隔音与能耗体验对比。',note:'近 9 天语料窗（示例）'},
+    {name:'底盘与电耗差异化表达',weight:'50%',score:7.4,ratio:'命中 13 / 18 场',deltaText:'较店均 +0.1 分',advice:'结合客户日常路况推荐对应驾驶模式。',note:'有效试驾样本'}
+   ],
+   d2:[
+    {name:'驾乘偏好与同行需求确认',weight:'50%',score:7.6,ratio:'完成 14 / 18 场',deltaText:'较店均 +0.3 分',advice:'提前确认是否有同行家人需体验后排。',note:'近 9 天语料窗（示例）'},
+    {name:'竞品试驾经历探询',weight:'50%',score:7.2,ratio:'完成 12 / 18 场',deltaText:'较店均 +0.0 分',advice:'试驾前了解客户对比车型便于重点展示。',note:'近 9 天语料窗（示例）'}
+   ],
+   d3:[
+    {name:'操控与悬架顾虑解答',weight:'50%',score:7.5,ratio:'命中 13 / 18 场',deltaText:'较店均 +0.2 分',advice:'遇到减速带场景可主动切换模式对比体感。',note:'有效试驾样本'},
+    {name:'辅助驾驶能力边界澄清',weight:'50%',score:6.1,ratio:'命中 10 / 18 场',deltaText:'较店均 -1.4 分',advice:'客户简称「自动驾驶」时必须第一时间纠偏说明。',note:'红线关注项 · 需抽听复查'}
+   ],
+   d4:[
+    {name:'试驾后即刻衔接顾问复盘',weight:'55%',score:8.4,ratio:'完成 16 / 18 场',deltaText:'较店均 +1.1 分',advice:'保持交接时 3 句话总结客户核心关注点。',note:'近 9 天语料窗（示例）'},
+    {name:'二次深度试驾邀约',weight:'45%',score:7.9,ratio:'完成 14 / 18 场',deltaText:'较店均 +0.6 分',advice:'对未当场定车客户留存高速试驾预约入口。',note:'近 90 天关联窗口（示例）'}
+   ],
+   d5:[
+    {name:'驾照核对与试驾协议签署',weight:'50%',score:8.6,ratio:'命中 18 / 18 场',deltaText:'较店均 +0.4 分',advice:'出发前核对规范完整，零遗漏。',note:'合规基础达标'},
+    {name:'辅助驾驶安全宣导完整性',weight:'50%',score:5.8,ratio:'命中 10 / 18 场',deltaText:'较店均 -2.1 分',advice:'强化双手轻扶方向盘与接管条件的必说提醒。',note:'独立合规副轨重点抽听'}
+   ]
+  }
+ },
+ 6:{
+  joinedDate:'2025-11-02',
+  sampleStats:{testDrives:12,calls:22,validTotal:34,filteredInvalid:0,channelLabel:'有效电话'},
+  bizRef:[
+   {label:'带教场次',val:'19 场',sub:'近 90 天（示例）'},
+   {label:'门店排程率',val:'45%',sub:'区域均值 40%'},
+   {label:'试驾转化率参考',val:'24.2%',sub:'区域均值 19.8%'}
+  ],
+  dims:{
+   d1:[{name:'全车系场景化讲车示范',weight:'50%',score:8.9,ratio:'命中 11 / 12 场',deltaText:'较店均 +1.6 分',advice:'继续作为门店早会与陪练标杆。',note:'近 9 天语料窗（示例）'},{name:'竞品对比客观表达',weight:'50%',score:8.7,ratio:'命中 20 / 22 通',deltaText:'较店均 +1.4 分',advice:'无明显短板，可沉淀为讲师教案。',note:'有效电话与试驾合并'}],
+   d2:[{name:'多维家庭与商务探需',weight:'50%',score:8.6,ratio:'完成 20 / 22 通',deltaText:'较店均 +1.2 分',advice:'保持分层追问节奏。',note:'近 9 天语料窗（示例）'},{name:'预算与决策链确认',weight:'50%',score:8.5,ratio:'完成 19 / 22 通',deltaText:'较店均 +1.1 分',advice:'可向新人示范如何温和确认家庭决策人。',note:'近 9 天语料窗（示例）'}],
+   d3:[{name:'续航与能耗异议化解',weight:'50%',score:8.4,ratio:'命中 19 / 22 通',deltaText:'较店均 +1.2 分',advice:'数据口径严谨清晰。',note:'近 9 天语料窗（示例）'},{name:'价格与金融政策说明',weight:'50%',score:8.6,ratio:'命中 20 / 22 通',deltaText:'较店均 +1.3 分',advice:'零过期承诺记录。',note:'近 9 天语料窗（示例）'}],
+   d4:[{name:'试驾锁单与跟进管理',weight:'50%',score:9.1,ratio:'完成 21 / 22 通',deltaText:'较店均 +1.4 分',advice:'保持闭环推进力度。',note:'近 90 天关联窗口（示例）'},{name:'高意向线索复盘指导',weight:'50%',score:8.9,ratio:'完成 18 / 20 场',deltaText:'较店均 +1.2 分',advice:'带动全店跟进率稳步提升。',note:'管理复盘口径'}],
+   d5:[{name:'红线话术巡检把关',weight:'50%',score:9.5,ratio:'命中 34 / 34 场',deltaText:'较店均 +1.4 分',advice:'独立合规副轨全优绿灯。',note:'近 9 天语料窗（示例）'},{name:'试驾与交付流程合规',weight:'50%',score:9.3,ratio:'命中 12 / 12 场',deltaText:'较店均 +1.1 分',advice:'建议负责本月全店合规抽听校准。',note:'近 9 天语料窗（示例）'}]
+  }
+ }
+}
+const CORPUS_V8_NOSTORE_CASES={
+ best:{date:'2026-12-26',carModel:'YU7 OTA',score:91,summary:'准确解释分批灰度推送机制与适用版本号，不承诺具体推送日期并约定 48h 跟进回访。',topGap:'无明显短板',nextAction:'建议沉淀为线上客服标准口径示例',clips:[{role:'客户',start:10000,end:18000,text:'我的车怎么还没收到新版本 OTA，明天能推吗？'},{role:'顾问',start:18500,end:32000,text:'新版本采用分批灰度推送，暂时无法承诺具体到账日期；我先帮您核验当前版本号，48 小时内主动回访进度。'}]},
+ worst:{date:'2026-12-21',carModel:'SU7 车机',score:76,summary:'口径正确无红线风险，但未在结尾复述回访时间窗与工单编号。',topGap:'收尾确认信息可更完整',nextAction:'结尾增加工单号与预计回电时间复述',clips:[{role:'客户',start:40000,end:46500,text:'好的，那我怎么查这个反馈进度？'},{role:'顾问',start:47000,end:53000,text:'后续我们同事会联系您的，请留意来电。'}]}
+}
+function ensureCorpusRichProfiles(d){
+ if(!d||typeof d!=='object')return
+ if(d._corpusRichProfileSeeded)return
+ if(!d.corpusRichProfiles||typeof d.corpusRichProfiles!=='object')d.corpusRichProfiles={}
+ Object.entries(CORPUS_RICH_PROFILE_DEMO).forEach(([idx,prof])=>{
+  // 严格保护方舟(9)零假分契约
+  if(+idx===9)return
+  if(!d.corpusRichProfiles[idx])d.corpusRichProfiles[idx]=structuredClone(prof)
+ })
+ if(Array.isArray(d.corpusSignals)){
+  const cs7=d.corpusSignals.find(s=>s.id==='CS-07'||(+s.personIdx===5&&s.kp==='KP-A01'))
+  if(cs7&&!cs7.cases)cs7.cases=structuredClone(CORPUS_V8_NOSTORE_CASES)
+ }
+ d._corpusRichProfileSeeded=true
+}
 function syncDictDefaults(d){
  d.dicts||=structuredClone(DEFAULT_DICTS)
  Object.entries(DEFAULT_DICTS).forEach(([k,v])=>{
@@ -2433,6 +2595,7 @@ function syncDictDefaults(d){
  ensureItem25DemoData(d)
  ensureCorpusSignals(d)
  ensureCorpusV8DemoData(d)
+ ensureCorpusRichProfiles(d)
 }
 
 function migrateWorkspace(d){

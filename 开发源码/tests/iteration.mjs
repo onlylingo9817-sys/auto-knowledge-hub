@@ -8420,6 +8420,173 @@ async function run() {
     fail('V8-FUSION', 'Item 34 V8 双轨融合回归', e.message);
   }
 
+  // ===== PERSON-PAGE: Item 35 人员能力档案独立整页双栏工作台（statSub=person） =====
+  try {
+    const ppErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      switchActor('hq');
+      nav('stats', {
+        statSub: 'people',
+        statProvince: '上海市',
+        statStore: '上海静安体验店',
+        statPersonIdx: '',
+        personPkIdx: '',
+        personListSort: 'practice',
+        personRadarBase: 'national'
+      });
+    });
+    await page.waitForSelector('[data-a="openPersonPage"][data-v="0"]');
+    await page.locator('[data-a="openPersonPage"][data-v="0"]').first().click();
+    await page.waitForSelector('.pp-layout');
+
+    // 1. 整页无弹窗、保留 4 个主 Tab、7 大区块完整
+    const ppInit = await page.evaluate(() => ({
+      sub: view.statSub,
+      hasModal: !!document.querySelector('.modal'),
+      tabCount: document.querySelectorAll('.stat-tab-bar [data-a="statSub"]').length,
+      kpiCount: document.querySelectorAll('.pp-kpi').length,
+      radarPolys: document.querySelectorAll('.radar-box svg polygon').length,
+      hasDeltaCol: (document.querySelector('.person-dim-tbl thead')?.innerText || '').includes('较基准'),
+      subdimCount: document.querySelectorAll('.pp-subdim-card').length,
+      hasScatter: !!document.querySelector('.person-scatter-svg'),
+      hasReadHist: !!document.querySelector('.person-read-history'),
+      sideCards: document.querySelectorAll('.pp-side-card').length,
+      text: document.querySelector('.pp-main')?.innerText || ''
+    }));
+    assert(
+      ppInit.sub === 'person' && !ppInit.hasModal && ppInit.tabCount === 4 &&
+      ppInit.kpiCount === 3 && ppInit.radarPolys >= 5 && ppInit.hasDeltaCol &&
+      ppInit.subdimCount >= 8 && ppInit.hasScatter && ppInit.hasReadHist && ppInit.sideCards >= 5 &&
+      !ppInit.text.includes('NaN'),
+      `PERSON-PAGE 初始渲染异常: ${JSON.stringify({ ...ppInit, text: ppInit.text.slice(0, 120) })}`
+    );
+
+    // 2. 左侧快切栏双榜切换与点击秒切
+    await page.locator('[data-a="personListSort"][data-v="mastery"]').click();
+    await page.waitForTimeout(50);
+    const sortMastery = await page.evaluate(() => view.personListSort);
+    assert(sortMastery === 'mastery', 'PERSON-PAGE 左侧快切栏应支持切换按掌握度排');
+    await page.locator('[data-a="personListSort"][data-v="practice"]').click();
+    await page.waitForTimeout(50);
+
+    // 3. 找同事 PK 下拉叠加第 3 条雷达线与表格列
+    const pkTarget = await page.evaluate(() => {
+      const sel = document.querySelector('select[data-k="personPkIdx"]');
+      return sel && sel.options.length > 1 ? sel.options[1].value : '';
+    });
+    assert(!!pkTarget, 'PERSON-PAGE 应提供可用 PK 同事选项');
+    await page.selectOption('select[data-k="personPkIdx"]', pkTarget);
+    await page.waitForTimeout(80);
+    const pkCheck = await page.evaluate(() => ({
+      hasPkPoly: !!document.querySelector('.radar-pk-poly'),
+      hasPkLegend: (document.querySelector('.radar-legend')?.innerText || '').includes('PK'),
+      hasPkCol: (document.querySelector('.person-dim-tbl thead')?.innerText || '').includes('PK')
+    }));
+    assert(pkCheck.hasPkPoly && pkCheck.hasPkLegend && pkCheck.hasPkCol, `PERSON-PAGE PK 叠加失败: ${JSON.stringify(pkCheck)}`);
+
+    // 4. 散点图点击同事切换
+    const scatterTarget = await page.evaluate(() => {
+      const g = [...document.querySelectorAll('.person-scatter-svg .scatter-dot')].find(el => el.dataset.v !== '0');
+      return g ? g.dataset.v : '';
+    });
+    if (scatterTarget) {
+      await page.evaluate(v => {
+        const g = document.querySelector(`.person-scatter-svg .scatter-dot[data-v="${v}"]`);
+        g?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      }, scatterTarget);
+      await page.waitForTimeout(80);
+      const afterScatter = await page.evaluate(() => ({ idx: String(view.statPersonIdx), pk: String(view.personPkIdx || '') }));
+      assert(afterScatter.idx === scatterTarget && afterScatter.pk === '', `散点切换同事或重置 PK 异常: ${JSON.stringify(afterScatter)}`);
+    }
+
+    // 5. 返回学情明细保留筛选上下文
+    await page.locator('[data-a="backFromPersonPage"]').click();
+    await page.waitForTimeout(80);
+    const backState = await page.evaluate(() => ({ sub: view.statSub, prov: view.statProvince, store: view.statStore }));
+    assert(backState.sub === 'people' && backState.prov === '上海市' && backState.store === '上海静安体验店', `返回学情明细应保留筛选上下文: ${JSON.stringify(backState)}`);
+
+    // 6. 无门店客服（林清 idx 5）口径兼容
+    await page.evaluate(() => { nav('stats', { statSub: 'person', statPersonIdx: 5, personPkIdx: '', personRadarBase: 'store' }); });
+    await page.waitForTimeout(80);
+    const noStoreCheck = await page.evaluate(() => {
+      const txt = document.querySelector('.pp-main')?.innerText || '';
+      const subTxt = [...document.querySelectorAll('.pp-subdim-card')].map(el => el.innerText).join(' ');
+      return {
+        hasNoStore: txt.includes('无门店 · 客服'),
+        hasOnlineCaliber: txt.includes('在线会话') && txt.includes('一次解决率'),
+        noTdInSub: !subTxt.includes('试驾接待'),
+        noNaN: !txt.includes('NaN'),
+        baseFallback: txt.includes('同岗位均值') || txt.includes('目标标尺')
+      };
+    });
+    assert(
+      noStoreCheck.hasNoStore && noStoreCheck.hasOnlineCaliber && noStoreCheck.noTdInSub &&
+      noStoreCheck.noNaN && noStoreCheck.baseFallback,
+      `PERSON-PAGE 无门店客服兼容异常: ${JSON.stringify(noStoreCheck)}`
+    );
+
+    // 7. 方舟（idx 9）零假分契约
+    await page.evaluate(() => { nav('stats', { statSub: 'person', statPersonIdx: 9, personPkIdx: '', personRadarBase: 'national' }); });
+    await page.waitForTimeout(80);
+    const fzCheck = await page.evaluate(() => {
+      const txt = document.querySelector('.pp-main')?.innerText || '';
+      return {
+        hasPending: txt.includes('待评定'),
+        hasNoBiz: txt.includes('暂无外部业务结果'),
+        hasNoPractice: txt.includes('暂无实战结果'),
+        noFakeScore: !db.readiness?.[9]?.scores && !db.corpusSignals.some(s => +s.personIdx === 9)
+      };
+    });
+    assert(fzCheck.hasPending && fzCheck.hasNoBiz && fzCheck.hasNoPractice && fzCheck.noFakeScore, `PERSON-PAGE 方舟零假分失败: ${JSON.stringify(fzCheck)}`);
+
+    // 8. RBAC 安全：tech / L4 越权拦截
+    const rbacCheck = await page.evaluate(() => {
+      switchActor('tech');
+      nav('stats', { statSub: 'person', statPersonIdx: 0 });
+      const techBlocked = statsResolveSub(view.statSub, 'tech') !== 'person' && !document.querySelector('.pp-layout');
+      const techHasBtns = !!document.querySelector('[data-a="coachForPerson"], [data-a="newRemForPerson"]');
+      switchActor('sales');
+      const l4Other = canViewPersonProfile(3) === false;
+      switchActor('hq');
+      return { techBlocked, techHasBtns, l4Other };
+    });
+    assert(rbacCheck.techBlocked && !rbacCheck.techHasBtns && rbacCheck.l4Other, `PERSON-PAGE RBAC 拦截失败: ${JSON.stringify(rbacCheck)}`);
+
+    // 9. XSS 转义探针
+    const xssCheck = await page.evaluate(() => {
+      const orig = structuredClone(db.corpusRichProfiles);
+      if (db.corpusRichProfiles?.[0]?.dims?.d1?.[0]) {
+        db.corpusRichProfiles[0].dims.d1[0].name = '<img src=x onerror=window.__ppXss=1>探针子项';
+      }
+      nav('stats', { statSub: 'person', statPersonIdx: 0 });
+      const html = document.querySelector('.pp-main')?.innerHTML || '';
+      const flag = !!window.__ppXss;
+      db.corpusRichProfiles = orig;
+      return { flag, rawTag: html.includes('<img src=x onerror=window.__ppXss=1>'), escaped: html.includes('探针子项') };
+    });
+    assert(!xssCheck.flag && !xssCheck.rawTag && xssCheck.escaped, `PERSON-PAGE XSS 转义失败: ${JSON.stringify(xssCheck)}`);
+
+    // 10. 390px 移动端零横向溢出
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { nav('stats', { statSub: 'person', statPersonIdx: 0 }); });
+    await page.waitForTimeout(80);
+    const mobOv = await page.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth
+    }));
+    assert(mobOv.scrollW <= mobOv.clientW + 1, `PERSON-PAGE 390px 存在横向溢出: ${JSON.stringify(mobOv)}`);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { view.statStore = ''; view.statProvince = ''; view.personPkIdx = ''; switchActor('hq'); nav('home'); });
+    assert(errors.length === ppErrBase, `PERSON-PAGE 期间出现报错: ${errors.slice(ppErrBase).join(' | ')}`);
+    pass('PERSON-PAGE', 'Item 35 人员能力档案独立整页双栏工作台（快切双榜/PK雷达/较基准/子项进度条/散点切换/客服兼容/方舟零假分/RBAC/XSS/390px零溢出）');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); view.statStore = ''; view.statProvince = ''; view.personPkIdx = ''; switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('PERSON-PAGE', 'Item 35 人员能力档案独立整页双栏工作台', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');
