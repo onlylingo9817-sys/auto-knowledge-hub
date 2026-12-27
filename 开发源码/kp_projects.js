@@ -1507,6 +1507,41 @@ function dimScoreTableHtml(items,baseLabel='标尺'){
  }).join('')}</tbody></table></div>`
 }
 
+function personBaselineInfo(idx,mode='national'){
+ const p=people[+idx]
+ const dims=evalDimsOf()
+ const defaultMap={}
+ dims.forEach(d=>{defaultMap[d.dk]=d.target||76})
+ if(!p||mode!=='store'){
+  return {mode:'national',label:'全城标尺',shortLabel:'全城标尺',map:defaultMap,hasSample:true,count:0,note:'',isNoStore:false}
+ }
+ const noStore=typeof isNoStorePerson==='function'?isNoStorePerson(idx):false
+ const allStaff=typeof statsStaffIndices==='function'?statsStaffIndices():people.map((_,i)=>i)
+ const peerIndices=noStore
+  ?allStaff.filter(i=>people[i]?.[1]===p[1])
+  :allStaff.filter(i=>people[i]?.[2]===p[2])
+ const peersWithScore=peerIndices.filter(i=>{
+  const it=personRadarItems(i)
+  return it.some(x=>x.innerVal!=null||x.val!=null)
+ })
+ if(noStore){
+  if(peersWithScore.length>=2){
+   const grp=groupRadarItems(peersWithScore)
+   const map={}
+   grp.forEach(g=>{map[g.dk]=g.innerVal!=null?g.innerVal:g.target})
+   return {mode:'store',label:'同岗位均值（无固定门店）',shortLabel:'同岗位均值',map,hasSample:true,count:peersWithScore.length,note:`按同岗位 ${peersWithScore.length} 人聚合（无固定门店）`,isNoStore:true}
+  }
+  return {mode:'store',label:'目标标尺',shortLabel:'目标标尺',map:defaultMap,hasSample:false,count:peersWithScore.length,note:'暂无同岗位均值样本，已回退目标标尺',isNoStore:true}
+ }
+ if(peersWithScore.length>=2){
+  const grp=groupRadarItems(peersWithScore)
+  const map={}
+  grp.forEach(g=>{map[g.dk]=g.innerVal!=null?g.innerVal:g.target})
+  return {mode:'store',label:'本店均值',shortLabel:'本店均值',map,hasSample:true,count:peersWithScore.length,note:`按本店 ${peersWithScore.length} 人实时聚合`,isNoStore:false}
+ }
+ return {mode:'store',label:'目标标尺',shortLabel:'目标标尺',map:defaultMap,hasSample:false,count:peersWithScore.length,note:'本店有效样本不足，已回退目标标尺',isNoStore:false}
+}
+
 function openPersonModal(idx){
  const p=people[idx]
  if(!p)return
@@ -1515,19 +1550,31 @@ function openPersonModal(idx){
  if(isRegional()&&!regionMatch(p[3]||'',myRegion()))return toast('仅可查看本大区人员档案')
  if(['sales','testdrive','dcc','delivery','service','parts'].includes(whoAmI())&&+idx!==+db.person)return toast('仅可查看本人档案')
  const rdy=calcReadiness(idx)
- const radar=personRadarItems(idx)
+ const pBaseMode=view.personRadarBase==='store'?'store':'national'
+ const baseInfo=personBaselineInfo(idx,pBaseMode)
+ const rawRadar=personRadarItems(idx)
+ const radar=rawRadar.map(it=>({...it,target:baseInfo.map[it.dk]??it.target}))
  const concave=radar.filter(x=>x.gap)
  const scoredRadar=radar.filter(x=>x.innerVal!=null)
  const capScore=scoredRadar.length?Math.round(scoredRadar.reduce((s,x)=>s+x.innerVal*x.weight,0)/Math.max(1,scoredRadar.reduce((s,x)=>s+x.weight,0))):null
+ const comp=typeof personComplianceOf==='function'?personComplianceOf(idx):null
+ const sigs=typeof corpusSignalsList==='function'?corpusSignalsList().filter(x=>+x.personIdx===+idx&&x.disputeStatus!=='accepted'):[]
+ const firstSig=sigs[0]||null
+ const winTxt=firstSig&&typeof corpusTimeWindowText==='function'?corpusTimeWindowText(firstSig):''
+ const storeDisp=typeof personStoreDisplay==='function'?personStoreDisplay(idx):(p[2]||'')
  const mis=(db.mistakes?.[idx]||[]).filter(m=>!m.fixed)
  const ens=db.enrollments.filter(e=>e.person==idx&&e.status!=='已取消')
  const rems=(db.remedials||[]).filter(r=>r.person==idx)
  const manualWeak=(db.personWeakNotes?.[idx]||[])
  const storeLogs=(db.storeCoaching||[]).filter(s=>s.target&&s.target.includes(p[0]))
+ const storeBaseBtnLabel=(typeof isNoStorePerson==='function'&&isNoStorePerson(idx))?'同岗位均值':'本店均值'
+ const radarBaseToggle=`<div class="row wrap" style="gap:6px">${btn('personRadarBase','全城标尺','','chip '+(pBaseMode==='national'?'selected':''),idx+'|national')}${btn('personRadarBase',storeBaseBtnLabel,'','chip '+(pBaseMode==='store'?'selected':''),idx+'|store')}</div>`
+ const evCompareSec=sigs.length?`<div class="subcard spacing"><h4>外部语料证据与对照（示例）${winTxt?` <small class="muted" style="font-weight:400">${esc(winTxt)}</small>`:''}</h4>${sigs.map(sg=>{const kpObj=db.kps.find(k=>k.id===sg.kp);const sc=complianceLightOf(sg);return `<div class="corpus-modal-sig"><div class="row wrap" style="gap:6px;margin-bottom:4px">${tag(sg.kp,'purple')}<b>${esc(kpObj?.name||'')}</b>${complianceBadgeHtml(sc)}<small class="muted">抽检 ${sg.sampleCount||0} 通 · 命中 ${sg.mustHitRate}%</small></div>${sg.excerpt?`<p class="corpus-excerpt-inline">脱敏摘录：${esc(sg.excerpt)}</p>`:''}${typeof corpusCasesCompareHtml==='function'?corpusCasesCompareHtml(sg):''}${typeof corpusTagsStripHtml==='function'?corpusTagsStripHtml(sg):''}</div>`}).join('')}</div>`:''
  const weakNotesSec=`<div class="subcard spacing"><div class="between wrap"><h4>入店辅导标注短板与巡店记录 (${manualWeak.length+storeLogs.length})</h4>${canCoachManage()?btn('editPersonWeakModal','+ 标注/编辑短板','pencil-line','outline slim','|'+idx):''}</div>${manualWeak.length?manualWeak.map(w=>`<div class="row wrap" style="gap:6px;margin-top:6px;font-size:12.5px">${tag('入店辅导标注','orange')}${w.kp?tag(w.kp,'purple'):''}<b>${esc(w.subPoint||w.note||'现场薄弱项')}</b>${w.note&&w.subPoint?`<span class="muted">· ${esc(w.note)}</span>`:''}<small class="muted">（${esc(w.by||'培训老师')} · ${esc(w.at||'')}）</small></div>`).join(''):''}${storeLogs.length?storeLogs.map(s=>`<div class="row wrap" style="gap:6px;margin-top:6px;font-size:12.5px">${tag('巡店观察','blue')}${s.kp?tag(s.kp,'purple'):''}<span>${esc(s.customSub||s.subPoint||s.obs.slice(0,36))}</span><small class="muted">（${esc(s.date)}）</small></div>`).join(''):''}${!manualWeak.length&&!storeLogs.length?'<p class="muted" style="margin-top:6px">暂无入店辅导标注或巡店观察记录</p>':''}</div>`
  openModal(`人员档案 · ${p[0]}（${p[1]}）`,
-  `<div class="between wrap spacing"><div><div class="row">${tag(p[1],'blue')}${tag(p[3]||'全国','gray')}${capScore!=null?tag('实战综合 '+capScore+' 分',capScore>=75?'teal':'orange'):tag('未测评','gray')}<small class="muted">${esc(p[2]||'')} · 入职 ${p[4]||'-'} 天</small></div></div><div class="row">${canCoachManage()?btn('coachForPerson','入店辅导','notebook-pen','outline slim',idx):''}${canCoachManage()?btn('newRemForPerson','指派补训','plus','primary slim',idx):''}${canCoachManage()?btn('asPerson','切换学员视角','arrow-right','outline slim',idx):''}</div></div>`+
-  `<div class="subcard spacing"><h4>5 维双圈能力雷达与各维度评分</h4><div class="radar-grid spacing" style="margin-bottom:0">${renderDualRadarSvg(radar,{w:270,h:238,r:82})}${dimScoreTableHtml(radar)}</div>${concave.length?`<div class="warn" style="margin-top:10px">凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论学考已达标但现场实战偏低（差 ≥15 分），建议安排情景演练或入店带教。</div>`:''}</div>`+
+  `<div class="between wrap spacing"><div><div class="row wrap" style="gap:6px">${tag(p[1],'blue')}${tag(p[3]||'全国','gray')}${capScore!=null?tag('实战综合 '+capScore+' 分',capScore>=75?'teal':'orange'):tag('未测评','gray')}${comp?complianceBadgeHtml(comp):''}<small class="muted">${esc(storeDisp)} · 入职 ${p[4]||'-'} 天</small></div>${comp?`<div class="muted" style="font-size:11.5px;margin-top:4px">主轨能力分与副轨合规灯号解耦 · ${esc(comp.summaryText||'')}</div>`:''}</div><div class="row">${canCoachManage()?btn('coachForPerson','入店辅导','notebook-pen','outline slim',idx):''}${canCoachManage()?btn('newRemForPerson','指派补训','plus','primary slim',idx):''}${canCoachManage()?btn('asPerson','切换学员视角','arrow-right','outline slim',idx):''}</div></div>`+
+  `<div class="subcard spacing"><div class="between wrap" style="gap:8px"><h4>5 维双圈能力雷达与各维度评分</h4>${radarBaseToggle}</div>${baseInfo.note||winTxt?`<div class="muted" style="font-size:11.5px;margin-top:4px">${baseInfo.note?esc(baseInfo.note):''}${baseInfo.note&&winTxt?' · ':''}${winTxt?esc(winTxt):''}</div>`:''}<div class="radar-grid spacing" style="margin-bottom:0">${renderDualRadarSvg(radar,{w:270,h:238,r:82,baseLabel:baseInfo.label})}${dimScoreTableHtml(radar,baseInfo.shortLabel)}</div>${concave.length?`<div class="warn" style="margin-top:10px">凹角预警：<b>${esc(concave.map(c=>c.label).join('、'))}</b> 理论学考已达标但现场实战偏低（差 ≥15 分），建议安排情景演练或入店带教。</div>`:''}</div>`+
+  evCompareSec+
   `<div class="subcard spacing"><h4>各知识点就绪度（均值：${rdy.val!=null?rdy.val+' 分':'待摸底'}）</h4>${rdy.items.length?rdy.items.map(x=>`<div style="margin-top:8px"><div class="between"><span>${tag(x.kid,'purple')} ${esc(x.kp.name)}</span><b>${x.val} / ${x.kp.passScore} 分</b></div><div class="progress"><i style="width:${x.val}%;background:${x.pass?'#0cad8f':x.val>=65?'#ed8b2d':'#d94342'}"></i></div></div>`).join(''):'<p class="muted" style="margin-top:6px">尚未完成线上摸底测（可由实战分与入店辅导标注补齐画像）</p>'}</div>`+
   weakNotesSec+
   `<div class="twocol">`+
@@ -1690,9 +1737,47 @@ function statsPage(){
  }else{
   const baseRows=vm.peopleRows
   const quadFilter=view.statCorpusQuad||'all'
+  const rankMode=view.statPplRank==='practice'?'practice':'mastery'
   const quadCounts={all:baseRows.length,gap_practice:0,gap_basic:0,non_ability:0,benchmark:0,reviewing:0}
+  const hasNoStoreRows=vm.allPeople.some(r=>r.isNoStore)
+  // 预先计算双榜排名（按掌握度 / 按实战能力分）
+  const practiceScoreOf=idx=>{
+   const items=personRadarItems(idx).filter(x=>x&&x.innerVal!=null)
+   if(!items.length)return null
+   const ws=items.reduce((s,x)=>s+(+x.weight||0),0)||1
+   return Math.round(items.reduce((s,x)=>s+(+x.weight||0)*(+x.innerVal||0),0)/ws)
+  }
+  const masteryRankMap=new Map(),practiceRankMap=new Map()
+  baseRows.filter(r=>r.rdy!=null).sort((a,b)=>b.rdy-a.rdy).forEach((r,i)=>masteryRankMap.set(r.idx,i+1))
+  baseRows.map(r=>({idx:r.idx,sc:practiceScoreOf(r.idx)})).filter(x=>x.sc!=null).sort((a,b)=>b.sc-a.sc).forEach((x,i)=>practiceRankMap.set(x.idx,i+1))
+  // 预计算门店均值与同岗位均值（用于 |Δ基准| >= 6 热力底色，无可用基准不误标）
+  const storeAvgMap=new Map(),posAvgMap=new Map()
+  vm.allPeople.forEach(r=>{
+   if(r.assessAvg==null)return
+   if(!r.isNoStore&&r.store){
+    const cur=storeAvgMap.get(r.store)||{sum:0,n:0}
+    cur.sum+=r.assessAvg;cur.n++;storeAvgMap.set(r.store,cur)
+   }
+   const pCur=posAvgMap.get(r.pos)||{sum:0,n:0}
+   pCur.sum+=r.assessAvg;pCur.n++;posAvgMap.set(r.pos,pCur)
+  })
   const rowsWithQuad=baseRows.map(r=>{
    const sum=typeof personCorpusSummary==='function'?personCorpusSummary(r.idx):null
+   const comp=typeof personComplianceOf==='function'?personComplianceOf(r.idx):null
+   const pScore=practiceScoreOf(r.idx)
+   const mRank=masteryRankMap.get(r.idx)||null
+   const pRank=practiceRankMap.get(r.idx)||null
+   let heatCls='',heatTip=''
+   if(r.assessAvg!=null){
+    const ref=r.isNoStore?posAvgMap.get(r.pos):storeAvgMap.get(r.store)
+    if(ref&&ref.n>=2){
+     const avg=Math.round(ref.sum/ref.n)
+     const diff=r.assessAvg-avg
+     const lbl=r.isNoStore?'同岗位均值':'本店均值'
+     if(diff<=-6){heatCls='cell-heat-weak';heatTip=`较${lbl} ${diff} 分（基准 ${avg}）`}
+     else if(diff>=6){heatCls='cell-heat-strong';heatTip=`较${lbl} +${diff} 分（基准 ${avg}）`}
+    }
+   }
    if(sum){
     if(sum.counts.gap_practice>0)quadCounts.gap_practice++
     if(sum.counts.gap_basic>0)quadCounts.gap_basic++
@@ -1700,14 +1785,24 @@ function statsPage(){
     if(sum.counts.benchmark>0)quadCounts.benchmark++
     if(sum.pendingDisputeCount>0)quadCounts.reviewing++
    }
-   return {...r,corpusSum:sum}
+   return {...r,corpusSum:sum,compliance:comp,practiceScore:pScore,mRank,pRank,heatCls,heatTip}
   })
-  const rows=quadFilter==='all'?rowsWithQuad:rowsWithQuad.filter(r=>{
+  let rows=quadFilter==='all'?rowsWithQuad:rowsWithQuad.filter(r=>{
    const sum=r.corpusSum
    if(!sum)return false
    if(quadFilter==='reviewing')return sum.pendingDisputeCount>0
    return sum.counts[quadFilter]>0
   })
+  if(!view.statSort||view.statSort.tab!=='people'){
+   rows=[...rows].sort((a,b)=>{
+    const va=rankMode==='practice'?a.practiceScore:a.rdy
+    const vb=rankMode==='practice'?b.practiceScore:b.rdy
+    if(va==null&&vb==null)return 0
+    if(va==null)return 1
+    if(vb==null)return -1
+    return (vb-va)||a.name.localeCompare(b.name,'zh-Hans-CN')
+   })
+  }
   const pplPg=paginate(rows,'stPplPg',10)
   const careCnt=rows.filter(r=>r.needTrain||r.lowRead).length
   const rdyVals=rows.map(r=>r.rdy).filter(v=>v!=null)
@@ -1729,20 +1824,20 @@ function statsPage(){
   const radarBaseBtns=btn('radarBase','对比全国均值','','chip '+(rBase==='national'?'selected':''),'national')+(hasRegionBase?btn('radarBase','对比'+regionBaseLabel,'','chip '+(rBase==='region'?'selected':''),isMgr?'store':'region'):'')
   const grpRadar=groupRadarItems(rows.map(r=>r.idx)).map((it,i)=>({...it,target:baseRadar[i]?.innerVal??it.target}))
   const scopeName=actor==='manager'?managerStore():statsScopeLabel(actor,vm)
-  const quadStripHtml=`<div class="corpus-quad-bar" role="group" aria-label="四象限短板诊断筛选"><span class="muted" style="font-size:12px;font-weight:600;white-space:nowrap">四象限诊断</span>${[['all','全部',quadCounts.all],['gap_practice','知行断层',quadCounts.gap_practice],['gap_basic','基础薄弱',quadCounts.gap_basic],['non_ability','非能力因素',quadCounts.non_ability],['benchmark','标杆示范',quadCounts.benchmark],['reviewing','待复核误判',quadCounts.reviewing]].map(([k,lbl,cnt])=>`<button type="button" class="chip corpus-q-chip${quadFilter===k?' selected':''}" data-a="statCorpusQuad" data-v="${k}">${lbl}${cnt?` <b>${cnt}</b>`:''}</button>`).join('')}<span class="corpus-slot-chip">演示槽位</span></div>`
+  const quadStripHtml=`<div class="corpus-quad-bar" role="group" aria-label="四象限短板诊断筛选"><span class="muted" style="font-size:12px;font-weight:600;white-space:nowrap">四象限诊断</span>${[['all','全部',quadCounts.all],['gap_practice','知行断层',quadCounts.gap_practice],['gap_basic','基础薄弱',quadCounts.gap_basic],['non_ability','非能力因素',quadCounts.non_ability],['benchmark','标杆示范',quadCounts.benchmark],['reviewing','待复核误判',quadCounts.reviewing]].map(([k,lbl,cnt])=>`<button type="button" class="chip corpus-q-chip${quadFilter===k?' selected':''}" data-a="statCorpusQuad" data-v="${k}">${lbl}${cnt?` <b>${cnt}</b>`:''}</button>`).join('')}<span class="corpus-rank-toggle">${btn('statPplRank','按掌握度','','chip slim '+(rankMode==='mastery'?'selected':''),'mastery')}${btn('statPplRank','按实战能力分','','chip slim '+(rankMode==='practice'?'selected':''),'practice')}</span><span class="corpus-slot-chip">外部语料分析（示例）</span></div>`
   body=`<div class="kpis">
    <section class="panel"><div class="muted">${esc(scopeName)}在岗人员</div><h1>${rows.length}</h1><small>范围内 ${vm.allPeople.length} 人 · 当前筛选 ${rows.length} 人</small></section>
    <section class="panel"><div class="muted">待补训 / 低阅读</div><h1 style="color:${careCnt?'#d94342':'#0a9382'}">${careCnt}</h1><small>未核销补训或${esc(statsRangeLabel(range))} 0 篇阅读</small></section>
-   <section class="panel"><div class="muted">平均就绪度</div><h1>${avgRdy!=null?avgRdy+' 分':'—'}</h1><small>达标线 ${db.cfg?.passScore||80} 分 · 考核均分按 5 维加权</small></section>
+   <section class="panel"><div class="muted">平均就绪度</div><h1>${avgRdy!=null?avgRdy+' 分':'—'}</h1><small>达标线 ${db.cfg?.passScore||80} 分 · 主轨能力分与副轨合规灯号解耦</small></section>
    <section class="panel"><div class="muted">人均阅读篇数</div><h1>${perCap}</h1><small>${esc(statsRangeLabel(range))} · 累计 ${viewTotal} 次</small></section>
   </div>`+
   section('全员学情明细（点击姓名打开个人能力档案）',
-   `<div class="between wrap stat-filters" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px"><select data-k="statProvince" aria-label="按省份筛选"><option value="">全部省份</option>${vm.provinces.map(v=>`<option value="${esc(v)}" ${vm.filters.province===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statStore" aria-label="按门店筛选"><option value="">全部门店</option>${vm.storeOptions.map(v=>`<option value="${esc(v)}" ${vm.filters.store===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statChannel" aria-label="按渠道筛选"><option value="全部" ${vm.filters.channel==='全部'?'selected':''}>全部渠道</option><option value="direct" ${vm.filters.channel==='direct'?'selected':''}>直营</option><option value="authorized" ${vm.filters.channel==='authorized'?'selected':''}>授权</option></select><select data-k="statStoreType" aria-label="按门店类型筛选"><option value="全部" ${vm.filters.storeType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${vm.filters.storeType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><select data-k="statPos" aria-label="按岗位筛选">${vm.posOptions.map(v=>`<option value="${esc(v)}" ${vm.filters.pos===v?'selected':''}>${v==='全部岗位'?'全部岗位':esc(v)}</option>`).join('')}</select><form class="inlineform${view.statPplQ?' has-clear':''}" data-f="statPplSearch">${input('q',view.statPplQ||'','搜姓名 / 工号 / 门店 / 岗位')}${view.statPplQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="statPplQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form><label class="chkchip"><input type="checkbox" data-k="statPplCare" ${view.statPplCare?'checked':''}>仅看待补训或低阅读</label>${btn('statQuick','低分 Top20','','chip '+(vm.filters.quick==='top20'?'selected':''),'top20')}${btn('statQuick','零阅读','','chip '+(vm.filters.quick==='zero'?'selected':''),'zero')}${(vm.filters.province||vm.filters.store||vm.filters.channel!=='全部'||vm.filters.storeType!=='全部'||(vm.filters.pos&&vm.filters.pos!=='全部岗位')||view.statPplQ||view.statPplCare||vm.filters.quick||quadFilter!=='all')?btn('resetStatPplFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row">${btn('exportStatsCsv','导出 CSV','file-spreadsheet','primary slim')}</div></div>`+
+   `<div class="between wrap stat-filters" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:8px"><select data-k="statProvince" aria-label="按省份筛选"><option value="">全部省份</option>${vm.provinces.map(v=>`<option value="${esc(v)}" ${vm.filters.province===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statStore" aria-label="按门店筛选"><option value="">全部门店</option>${hasNoStoreRows?`<option value="__NO_STORE__" ${vm.filters.store==='__NO_STORE__'?'selected':''}>无门店 / 线上直管</option>`:''}${vm.storeOptions.map(v=>`<option value="${esc(v)}" ${vm.filters.store===v?'selected':''}>${esc(v)}</option>`).join('')}</select><select data-k="statChannel" aria-label="按渠道筛选"><option value="全部" ${vm.filters.channel==='全部'?'selected':''}>全部渠道</option><option value="direct" ${vm.filters.channel==='direct'?'selected':''}>直营</option><option value="authorized" ${vm.filters.channel==='authorized'?'selected':''}>授权</option></select><select data-k="statStoreType" aria-label="按门店类型筛选"><option value="全部" ${vm.filters.storeType==='全部'?'selected':''}>全部门店类型</option>${Object.entries(typeof STORE_TYPES!=='undefined'?STORE_TYPES:{}).map(([k,v])=>`<option value="${k}" ${vm.filters.storeType===k?'selected':''}>${esc(v.short)}</option>`).join('')}</select><select data-k="statPos" aria-label="按岗位筛选">${vm.posOptions.map(v=>`<option value="${esc(v)}" ${vm.filters.pos===v?'selected':''}>${v==='全部岗位'?'全部岗位':esc(v)}</option>`).join('')}</select><form class="inlineform${view.statPplQ?' has-clear':''}" data-f="statPplSearch">${input('q',view.statPplQ||'','搜姓名 / 工号 / 门店 / 岗位')}${view.statPplQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="statPplQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form><label class="chkchip"><input type="checkbox" data-k="statPplCare" ${view.statPplCare?'checked':''}>仅看待补训或低阅读</label>${btn('statQuick','低分 Top20','','chip '+(vm.filters.quick==='top20'?'selected':''),'top20')}${btn('statQuick','零阅读','','chip '+(vm.filters.quick==='zero'?'selected':''),'zero')}${(vm.filters.province||vm.filters.store||vm.filters.channel!=='全部'||vm.filters.storeType!=='全部'||(vm.filters.pos&&vm.filters.pos!=='全部岗位')||view.statPplQ||view.statPplCare||vm.filters.quick||quadFilter!=='all')?btn('resetStatPplFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row">${btn('exportStatsCsv','导出 CSV','file-spreadsheet','primary slim')}</div></div>`+
    quadStripHtml+
-   `<p class="muted stat-note">个人明细口径：${esc(statsRangeLabel(range))}（基准日 ${today()}）；阅读篇数按文档去重、次数按阅读留痕累计；最近活跃时间为范围内最近一次阅读时间；点击列头可正 / 倒序排序。${actor==='manager'?'已锁定本店全员，不可查看他店数据。':actor==='regional'?'已按本大区范围隔离，不可越区。':''}</p>`+
-   (rows.length?`<div class="table-wrap"><table class="cms-table stat-table"><thead><tr>${statSortTh('people','name','姓名 / 岗位','rdy',-1,'position:sticky;left:0;z-index:2;background:#fff')}${statSortTh('people','province','省 · 店','rdy',-1)}${statSortTh('people','rdy','岗位就绪度','rdy',-1,'width:94px')}<th>四象限诊断</th>${statSortTh('people','signDone','必签完成（已签/应签）','rdy',-1)}${statSortTh('people','grad','参训项目（结业/参训）','rdy',-1)}${statSortTh('people','assessAvg','考核均分','rdy',-1,'width:86px')}${statSortTh('people','readDocs','文章阅读（篇数/次）','rdy',-1)}${statSortTh('people','openRem','待补训','rdy',-1,'width:96px')}${statSortTh('people','lastAt','最近活跃时间','rdy',-1)}</tr></thead><tbody>${pplPg.slice.map(r=>{const cs=r.corpusSum;const diagOpen=view.statCorpusDetailIdx===String(r.idx);const diagCell=cs?`<div class="row wrap" style="gap:4px">${tag(cs.primaryLabel,cs.primaryTone)}${cs.primaryKp?`<small class="muted">${esc(cs.primaryKp)}</small>`:''}${cs.pendingDisputeCount?tag('待复核 '+cs.pendingDisputeCount,'purple'):''}</div><button type="button" class="link" style="font-size:11.5px;margin-top:2px" data-a="toggleStatCorpusDetail" data-v="${r.idx}">${diagOpen?'收起依据':'诊断与派单'}</button>`:'<span class="muted">未测评</span>';return `<tr class="stat-person-row"><td class="col-sticky"><button type="button" class="person-chip" data-a="openPerson" data-v="${r.idx}">${esc(r.name)}</button><div class="muted" style="font-size:12px">${esc(r.pos)}</div></td><td><div>${esc(r.province)} · ${esc(r.store)}</div><small class="muted">${esc(r.city)}</small></td><td>${r.rdy!=null?tag(r.rdy+' 分',r.rdy>=(db.cfg?.passScore||80)?'teal':r.rdy>=65?'orange':'red'):tag('待诊断','gray')}</td><td>${diagCell}</td><td>${r.signReq?`<b>${r.signDone}</b> / ${r.signReq} <small class="muted">(${r.signRate}%)</small>`:'<span class="muted">—</span>'}</td><td>${r.enrTotal?`<b>${r.grad}</b> / ${r.enrTotal}`:'<span class="muted">—</span>'}</td><td>${r.assessAvg!=null?`<b>${r.assessAvg}</b>`:'<span class="muted">—</span>'}</td><td>${tag(r.readDocs+' 篇 / '+r.views+' 次',r.readDocs===0?'red':r.readDocs<2?'orange':'teal')}</td><td>${r.openRem?tag('待补训 '+r.openRem+' 项','orange'):r.lowRead?tag('低阅读','orange'):'<span class="muted">0</span>'}</td><td>${r.lastAt?`<small>${esc(r.lastAt)}</small>`:'<span class="muted">暂无阅读</span>'}</td></tr>${typeof statsCorpusRowDetailHtml==='function'?statsCorpusRowDetailHtml(r):''}`}).join('')}</tbody></table></div>${pplPg.barHtml}`:empty('暂无匹配人员','请调整省份 / 门店 / 岗位 / 四象限诊断 / 时间范围或取消「仅看待补训或低阅读」'))
+   `<p class="muted stat-note">个人明细口径：${esc(statsRangeLabel(range))}（基准日 ${today()}）；主轨能力分与副轨合规灯号解耦（合规灯号按失败率及最小样本门槛判定）；考核均分较本店/同岗位均值 |Δ|≥6 分显示淡绿/淡红热力提示。${actor==='manager'?'已锁定本店全员，不可查看他店数据。':actor==='regional'?'已按本大区范围隔离，不可越区。':''}</p>`+
+   (rows.length?`<div class="table-wrap"><table class="cms-table stat-table stat-people-table"><thead><tr>${statSortTh('people','name','姓名 / 岗位','rdy',-1,'position:sticky;left:0;z-index:2;background:#fff')}${statSortTh('people','province','省 · 店','rdy',-1)}${statSortTh('people','rdy','岗位就绪度','rdy',-1)}<th>四象限诊断</th><th>合规灯号</th>${statSortTh('people','signDone','必签完成（已签/应签）','rdy',-1)}${statSortTh('people','grad','参训项目（结业/参训）','rdy',-1)}${statSortTh('people','assessAvg','考核均分','rdy',-1)}${statSortTh('people','readDocs','文章阅读（篇数/次）','rdy',-1)}${statSortTh('people','openRem','待补训','rdy',-1)}${statSortTh('people','lastAt','最近活跃时间','rdy',-1)}</tr></thead><tbody>${pplPg.slice.map(r=>{const cs=r.corpusSum;const diagOpen=view.statCorpusDetailIdx===String(r.idx);const diagCell=cs?`<div class="row wrap stat-badge-row" style="gap:3px">${tag(cs.primaryLabel,cs.primaryTone)}${cs.primaryKp?`<small class="muted">${esc(cs.primaryKp)}</small>`:''}${cs.pendingDisputeCount?tag('待复核 '+cs.pendingDisputeCount,'purple'):''}</div><button type="button" class="link" style="font-size:11px;margin-top:2px" data-a="toggleStatCorpusDetail" data-v="${r.idx}">${diagOpen?'收起依据':'诊断与派单'}</button>`:'<span class="muted">未测评</span>';const rankHint=(r.mRank!=null||r.pRank!=null)?`<div class="stat-rank-hint">${r.mRank!=null?`掌#${r.mRank}`:'掌—'} / ${r.pRank!=null?`实#${r.pRank}`:'实—'}</div>`:'';const compCell=typeof complianceBadgeHtml==='function'?complianceBadgeHtml(r.compliance):'<span class="muted">—</span>';const storeLine=r.isNoStore?`<div class="stat-store-line">${esc(r.storeDisplay)}</div><small class="muted">${esc(r.province)} · 无固定门店</small>`:`<div class="stat-store-line">${esc(r.province)} · ${esc(r.store)}</div><small class="muted">${esc(r.city)}</small>`;return `<tr class="stat-person-row${diagOpen?' is-detail-open':''}"><td class="col-sticky"><button type="button" class="person-chip" data-a="openPerson" data-v="${r.idx}">${esc(r.name)}</button><div class="muted" style="font-size:11.5px">${esc(r.pos)}</div>${rankHint}</td><td>${storeLine}</td><td>${r.rdy!=null?tag(r.rdy+' 分',r.rdy>=(db.cfg?.passScore||80)?'teal':r.rdy>=65?'orange':'red'):tag('待诊断','gray')}</td><td>${diagCell}</td><td class="stat-compliance-cell">${compCell}</td><td class="stat-num-cell">${r.signReq?`<b>${r.signDone}</b>/${r.signReq}<small class="muted"> (${r.signRate}%)</small>`:'<span class="muted">—</span>'}</td><td class="stat-num-cell">${r.enrTotal?`<b>${r.grad}</b>/${r.enrTotal}`:'<span class="muted">—</span>'}</td><td class="stat-num-cell ${r.heatCls}" ${r.heatTip?`title="${esc(r.heatTip)}"`:''}>${r.assessAvg!=null?`<b>${r.assessAvg}</b>`:'<span class="muted">—</span>'}</td><td>${tag(r.readDocs+'篇/'+r.views+'次',r.readDocs===0?'red':r.readDocs<2?'orange':'teal')}</td><td>${r.openRem?tag('补训 '+r.openRem,'orange'):r.lowRead?tag('低阅读','orange'):'<span class="muted">0</span>'}</td><td>${r.lastAt?`<small>${esc(r.lastAt.slice(0,10))}</small>`:'<span class="muted">暂无阅读</span>'}</td></tr>`}).join('')}</tbody></table></div>${pplPg.barHtml}${(()=>{const dr=pplPg.slice.find(x=>String(x.idx)===String(view.statCorpusDetailIdx));return dr&&typeof statsCorpusRowDetailHtml==='function'?statsCorpusRowDetailHtml(dr):''})()}`:empty('暂无匹配人员','请调整省份 / 门店 / 岗位 / 四象限诊断 / 时间范围或取消「仅看待补训或低阅读」'))
   )+
-  section('群体 5 维双圈能力雷达与均值对比',`<div class="between wrap" style="margin-bottom:10px"><small class="muted">对比当前筛选人员与全国 / ${isMgr?'本店':'本区'}实战均值，快速定位门店薄弱人</small><div class="row">${radarBaseBtns}</div></div><div class="radar-grid">${renderDualRadarSvg(grpRadar,{w:300,h:255,r:88,baseLabel})}${dimScoreTableHtml(grpRadar,baseLabel)}</div>`,isHQ()?btn('goCfgDims','调整维度权重','settings-2','link blueText'):'')
+  section('群体 5 维双圈能力雷达与均值对比',`<div class="between wrap" style="margin-bottom:10px"><small class="muted">对比当前筛选人员与全国 / ${isMgr?'本店':'本区'}实战均值，快速定位门店薄弱人（主轨能力分与副轨合规灯号解耦）</small><div class="row">${radarBaseBtns}</div></div><div class="radar-grid">${renderDualRadarSvg(grpRadar,{w:300,h:255,r:88,baseLabel})}${dimScoreTableHtml(grpRadar,baseLabel)}</div>`,isHQ()?btn('goCfgDims','调整维度权重','settings-2','link blueText'):'')
  }
  return pageHead('学情与效果','按省份 / 门店 / 人员三级下钻与项目效果走势追踪学情，阅读与活跃口径按角色自动隔离。',row(isHQ()?btn('toggleCorpusIngest','导入语料结果','webhook','outline slim'):'',maySeePage('topics')?go('topics','课题池','lightbulb','outline slim'):'',['hq','regional','manager','tech','support'].includes(actor)?btn('statSub','按知识点','network',sub==='kp'?'light slim':'outline slim','kp'):'',['hq','regional','manager'].includes(actor)?btn('statSub','训战 ROI 对照','trending-up',sub==='roi'?'light slim':'outline slim','roi'):'',isHQ()?btn('statSub','知识运营通晒','chart-column-big',sub==='kbops'?'light slim':'outline slim','kbops'):'',maySeePage('projects')?go('projects','学习项目','briefcase-business','outline slim'):''))+
  (typeof statsCorpusIngestPanelHtml==='function'?statsCorpusIngestPanelHtml():'')+

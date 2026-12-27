@@ -112,7 +112,9 @@ function statsPeopleRows(opt={}){
   const lowRead=readDocs===0
   const needTrain=openRem>0
   const behind=needTrain||lowRead||(rdy!=null&&rdy<passScore)||signDone<signReq
-  return {idx,empId:typeof empIdFor==='function'?empIdFor(idx):'',name:p[0],pos:p[1],store,storeType:stMeta.storeType||'experience',channel:stMeta.channel||'direct',city,province,region,hire:p[4]||0,
+  const noStore=typeof isNoStorePerson==='function'?isNoStorePerson(idx):false
+  const storeDisplay=typeof personStoreDisplay==='function'?personStoreDisplay(idx):(store||'无门店')
+  return {idx,empId:typeof empIdFor==='function'?empIdFor(idx):'',name:p[0],pos:p[1],store,isNoStore:noStore,storeDisplay,storeType:stMeta.storeType||'experience',channel:stMeta.channel||'direct',city,province,region,hire:p[4]||0,
    rdy,signDone,signReq,signRate:signReq?Math.round(100*signDone/signReq):null,
    enrTotal,grad,gradRate:enrTotal?Math.round(100*grad/enrTotal):null,
    assessAvg,drillScore:drill.score,drillPass:!!drill.pass,drillSource:drill.source,
@@ -310,7 +312,7 @@ function statsViewModel(opt={}){
  if(province==='全部'||province==='全部省份'||!provinces.includes(province))province=''
  const storeOptions=stores.filter(st=>!province||regionStores.some(s=>s.store===st&&s.province===province))
  let store=view.statStore||''
- if(store==='全部'||store==='全部门店'||(store&&!storeOptions.includes(store)))store=''
+ if(store==='全部'||store==='全部门店'||(store&&store!=='__NO_STORE__'&&!storeOptions.includes(store)))store=''
  const fStoreQ=norm(view.statStoreQ||'')
  const fBehind=!!view.statBehindOnly
  const fChannel=view.statChannel||'全部'
@@ -333,7 +335,8 @@ function statsViewModel(opt={}){
  const posOptions=['全部岗位',...new Set(regionPeople.map(r=>r.pos))]
  let peopleRows=regionPeople
  if(province)peopleRows=peopleRows.filter(r=>r.province===province)
- if(store)peopleRows=peopleRows.filter(r=>r.store===store)
+ if(store==='__NO_STORE__')peopleRows=peopleRows.filter(r=>r.isNoStore)
+ else if(store)peopleRows=peopleRows.filter(r=>r.store===store)
  if(fChannel!=='全部')peopleRows=peopleRows.filter(r=>r.channel===fChannel)
  if(fStoreType!=='全部')peopleRows=peopleRows.filter(r=>r.storeType===fStoreType)
  if(pPos!=='全部岗位')peopleRows=peopleRows.filter(r=>r.pos===pPos)

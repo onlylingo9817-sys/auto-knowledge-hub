@@ -1378,6 +1378,14 @@ function handle(act,v){
  case 'toggleCorpusEv':view.corpusEvKey=view.corpusEvKey===String(v)?'':String(v||'');break
  case 'toggleCorpusDispute':view.corpusDisputeKey=view.corpusDisputeKey===String(v)?'':String(v||'');break
  case 'toggleCorpusIngest':view.corpusIngestOpen=!view.corpusIngestOpen;break
+ case 'fillSampleCorpusJson':return fillSampleCorpusJson()
+ case 'statPplRank':view.statPplRank=v||'mastery';view.statSort=null;view.stPplPg=1;break
+ case 'personRadarBase':{
+  const [pIdx='',mode='national']=String(v||'').split('|')
+  view.personRadarBase=mode==='store'?'store':'national'
+  if(pIdx&&typeof openPersonModal==='function')return openPersonModal(+pIdx)
+  break
+ }
  case 'resolveCorpusDispute':return resolveCorpusDispute(v)
  case 'corpusDispatchDrill':{const [pi,kp]=String(v||'').split('|');return corpusDispatchDrill(+pi,kp)}
  case 'corpusDispatchRemedial':{const [pi,kp]=String(v||'').split('|');return corpusDispatchRemedial(+pi,kp)}
@@ -2013,6 +2021,7 @@ document.addEventListener('submit',e=>{
  if(f=='statStoreSearch'){view.statStoreQ=x.q;view.stStorePg=1;render(true);return}
  if(f=='saveRoiSlot')return saveRoiSlot(x)
  if(f=='saveCorpusSignalIngest')return saveCorpusSignalIngest(x)
+ if(f=='runCorpusJsonImport'){view.corpusJsonDraft=x.jsonText||'';return importExternalCorpusJson(x.jsonText||'')}
  if(f=='submitCorpusDispute')return submitCorpusDispute(x)
  if(f=='saveBudgetPlan')return saveBudgetPlan(x)
  if(f=='saveSchedule')return saveSchedule(x,e.target)

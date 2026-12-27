@@ -8111,6 +8111,315 @@ async function run() {
     fail('CORPUS-QUAD', 'Item 32 三层信号归因闭环回归', e.message);
   }
 
+  // V8-FUSION: Item 34 V8 双轨能力评估融合 + 无门店岗位兼容 + 折行修复
+  try {
+    const v8ErrBase = errors.length;
+    await page.evaluate(() => {
+      closeModal();
+      switchActor('hq');
+      view.regScope = '全国';
+      view.statProvince = ''; view.statStore = ''; view.statPos = '全部岗位'; view.statPplQ = '';
+      view.statCorpusQuad = 'all'; view.statCorpusDetailIdx = ''; view.corpusIngestOpen = false;
+      view.statPplRank = 'mastery'; view.statSort = null; view.personRadarBase = 'national';
+      nav('stats', { statSub: 'people' });
+    });
+
+    // 1. 独立合规灯号四态（绿/黄/红/样本不足）与申诉防误伤 + 无门店客服仅靠 slObjN >= 5 正常出灯
+    const lightCheck = await page.evaluate(() => {
+      const red = complianceLightOf({ tdObjN: 4, tdFailN: 1, slObjN: 6, slSevN: 0 });
+      const redSl = complianceLightOf({ tdObjN: 0, tdFailN: 0, slObjN: 5, slSevN: 1 });
+      const yellow = complianceLightOf({ tdObjN: 8, tdFailN: 1, slObjN: 0, slSevN: 0 });
+      const green = complianceLightOf({ tdObjN: 5, tdFailN: 0, slObjN: 8, slSevN: 0 });
+      const insuff = complianceLightOf({ tdObjN: 2, tdFailN: 1, slObjN: 4, slSevN: 1 });
+      const singleKpInsuff = complianceLightOf({ riskDenom: 2, redlineHits: 2 });
+      const singleKpRed = complianceLightOf({ riskDenom: 4, redlineHits: 1 });
+      const pendingProtect = complianceLightOf({ tdObjN: 4, tdFailN: 2, disputeStatus: 'pending' });
+      const csNoStoreGreen = complianceLightOf({ tdObjN: 0, tdFailN: 0, slObjN: 6, slSevN: 0 });
+      const csNoStoreRed = complianceLightOf({ slObjN: 5, slSevN: 1 });
+      const seedRed = personComplianceOf(0);
+      const seedGreen = personComplianceOf(1);
+      const seedInsuff = personComplianceOf(2);
+      const seedYellow = personComplianceOf(7);
+      const seedNoStore = personComplianceOf(5);
+      const fz = personComplianceOf(9);
+      return {
+        red: red.level, redSl: redSl.level, yellow: yellow.level, green: green.level,
+        insuff: insuff.level, singleKpInsuff: singleKpInsuff.level, singleKpRed: singleKpRed.level,
+        pendingProtect: pendingProtect.level, csNoStoreGreen: csNoStoreGreen.level, csNoStoreRed: csNoStoreRed.level,
+        seedRed: seedRed.level, seedGreen: seedGreen.level, seedInsuff: seedInsuff.level,
+        seedYellow: seedYellow.level, seedNoStore: seedNoStore.level, fz: fz.level
+      };
+    });
+    assert(
+      lightCheck.red === 'red' && lightCheck.redSl === 'red' &&
+      lightCheck.yellow === 'yellow' && lightCheck.green === 'green' &&
+      lightCheck.insuff === 'insufficient' && lightCheck.singleKpInsuff === 'insufficient' &&
+      lightCheck.singleKpRed === 'red' && lightCheck.pendingProtect === 'reviewing' &&
+      lightCheck.csNoStoreGreen === 'green' && lightCheck.csNoStoreRed === 'red' &&
+      lightCheck.seedRed === 'red' && lightCheck.seedGreen === 'green' &&
+      lightCheck.seedInsuff === 'insufficient' && lightCheck.seedYellow === 'yellow' &&
+      lightCheck.seedNoStore === 'green' && lightCheck.fz === 'none',
+      `V8-FUSION 合规灯号判定失败: ${JSON.stringify(lightCheck)}`
+    );
+
+    // 2. 无门店岗位（客服）诚实展示、基准自动退化、筛选可见
+    const noStoreCheck = await page.evaluate(() => {
+      const disp = personStoreDisplay(5);
+      const base = personBaselineInfo(5, 'store');
+      const allOpts = [...document.querySelectorAll('select[data-k="statStore"] option')].map(o => ({ v: o.value, t: o.textContent.trim() }));
+      const hasAllOpt = allOpts.some(o => o.v === '__NO_STORE__');
+      const rowTextAll = document.querySelector('.stat-people-table')?.innerText || '';
+      view.statStore = '__NO_STORE__';
+      render(true);
+      const filteredNames = [...document.querySelectorAll('.stat-people-table .person-chip')].map(b => b.textContent.trim());
+      view.statStore = '';
+      render(true);
+      return {
+        disp,
+        baseLabel: base.label,
+        baseHasNaN: Object.values(base.map || {}).some(v => !Number.isFinite(v)),
+        baseNote: base.note,
+        hasAllOpt,
+        showsNoStoreLabel: rowTextAll.includes('无门店 · 客服'),
+        filteredNames
+      };
+    });
+    assert(
+      noStoreCheck.disp === '无门店 · 客服' &&
+      noStoreCheck.showsNoStoreLabel &&
+      !noStoreCheck.baseHasNaN &&
+      (noStoreCheck.baseLabel === '同岗位均值（无固定门店）' || noStoreCheck.baseLabel === '目标标尺') &&
+      noStoreCheck.hasAllOpt &&
+      noStoreCheck.filteredNames.includes('林清'),
+      `V8-FUSION 无门店岗位兼容失败: ${JSON.stringify(noStoreCheck)}`
+    );
+
+    // 3. 双时间窗 + 全城标尺 ↔ 本店均值切换 + best/worst 双对照 + clips mm:ss + competitors/concerns + XSS 转义
+    const detailCheck = await page.evaluate(() => {
+      const origSignals = structuredClone(db.corpusSignals);
+      const sig0 = db.corpusSignals.find(s => s.id === 'CS-01');
+      if (sig0) {
+        sig0.competitors = [['<img src=x onerror=alert(1)>竞品X', 2]];
+        sig0.cases = {
+          best: { date: '2026-12-24', carModel: 'YU7 Pro', score: 88, summary: '标杆摘要', topGap: '无', nextAction: '沉淀', clips: [{ role: '顾问', start: '125000', end: 138000, text: '<script>window.__xss=1</script>你好' }] },
+          worst: { date: '2026-12-22', carModel: 'YU7', score: 52, summary: '待改摘要', topGap: '边界不清', nextAction: '陪练', clips: [{ role: '客户', start: 5000, end: 12000, text: '测试' }] }
+        };
+      }
+      view.personRadarBase = 'national';
+      openPersonModal(0);
+      const modalNat = document.querySelector('.modal')?.innerText || '';
+      const toggleBtn = document.querySelector('[data-a="personRadarBase"][data-v="0|store"]');
+      toggleBtn?.click();
+      const modalStore = document.querySelector('.modal')?.innerText || '';
+      const xssFlag = !!window.__xss;
+      const hasRawScript = (document.querySelector('.modal')?.innerHTML || '').includes('<img src=x onerror=');
+      const clipOk = modalStore.includes('02:05') && modalStore.includes('02:18') && modalStore.includes('00:05');
+      const winOk = modalStore.includes('近 9 天语料窗（示例）') && modalStore.includes('近 90 天业绩窗（示例）');
+      const bwOk = modalStore.includes('高分标杆') && modalStore.includes('低分待改');
+      const compOk = modalStore.includes('竞品X') && modalStore.includes('后排空间');
+      closeModal();
+      db.corpusSignals = origSignals;
+      view.personRadarBase = 'national';
+      return {
+        natHasBase: modalNat.includes('全城标尺'),
+        storeHasBase: modalStore.includes('本店均值') || modalStore.includes('目标标尺'),
+        clipOk, winOk, bwOk, compOk, xssFlag, hasRawScript
+      };
+    });
+    assert(
+      detailCheck.natHasBase && detailCheck.storeHasBase &&
+      detailCheck.clipOk && detailCheck.winOk && detailCheck.bwOk && detailCheck.compOk &&
+      !detailCheck.xssFlag && !detailCheck.hasRawScript,
+      `V8-FUSION 双基准/双时间窗/best-worst/XSS 校验失败: ${JSON.stringify(detailCheck)}`
+    );
+
+    // 4. V8 同构 JSON 导入 + orgId:null 无门店匹配 + excluded/非一线跳过 + 三层权限拦截
+    const importCheck = await page.evaluate(() => {
+      const origSignals = structuredClone(db.corpusSignals);
+      // 非总部三层拦截
+      switchActor('sales');
+      const sGuard = !guardAction('fillSampleCorpusJson') && !guardAction('runCorpusJsonImport');
+      const sBtn = document.querySelectorAll('[data-a="toggleCorpusIngest"]').length === 0;
+      const sFn = importExternalCorpusJson(SAMPLE_EXTERNAL_V8_JSON).ok === false;
+      switchActor('manager');
+      const mGuard = !guardAction('runCorpusJsonImport');
+      switchActor('hq');
+      nav('stats', { statSub: 'people' });
+      // 总部执行同构样例 JSON 导入
+      fillSampleCorpusJson();
+      const res = importExternalCorpusJson(view.corpusJsonDraft);
+      const resultText = document.querySelector('.corpus-import-result')?.innerText || '';
+      const hasNoStoreImported = db.corpusSignals.some(s => +s.personIdx === 5 && s.kp === 'KP-A01');
+      db.corpusSignals = origSignals;
+      view.corpusIngestOpen = false;
+      view.corpusJsonDraft = '';
+      view.corpusImportResult = null;
+      return { sGuard, sBtn, sFn, mGuard, res, resultText, hasNoStoreImported };
+    });
+    assert(
+      importCheck.sGuard && importCheck.sBtn && importCheck.sFn && importCheck.mGuard &&
+      importCheck.res.ok && importCheck.res.imported === 2 && importCheck.res.skipped === 2 && importCheck.res.unmatched === 1 &&
+      importCheck.resultText.includes('成功导入/更新 2 条') &&
+      importCheck.resultText.includes('跳过非一线/离职 2 人') &&
+      importCheck.resultText.includes('未匹配 1 人') &&
+      importCheck.hasNoStoreImported,
+      `V8-FUSION JSON 导入/权限/无门店匹配失败: ${JSON.stringify(importCheck)}`
+    );
+
+    // 5. 双榜排序切换 + 热力底色 + 四行白话卡 + 「暂无实战结果」单行不折行（1440px）
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const uiCheck = await page.evaluate(() => {
+      switchActor('hq');
+      view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
+      view.statProvince = ''; view.statStore = ''; view.statChannel = '全部'; view.statStoreType = '全部';
+      view.statPos = '全部岗位'; view.statPplQ = ''; view.statCorpusQuad = 'all';
+      view.statPplRank = 'mastery'; view.statSort = null;
+      nav('stats', { statSub: 'people', statCorpusDetailIdx: '0' });
+      const firstMastery = document.querySelector('.stat-people-table .person-chip')?.textContent?.trim() || '';
+      const fourLinesOk = (document.querySelector('.corpus-four-lines')?.innerText || '').includes('① 原始分子分母')
+        && (document.querySelector('.corpus-four-lines')?.innerText || '').includes('② 较基准对比')
+        && (document.querySelector('.corpus-four-lines')?.innerText || '').includes('③ 带教建议')
+        && (document.querySelector('.corpus-four-lines')?.innerText || '').includes('④ 口径与样本');
+      // 按当前真实数据计算是否存在 |Δ基准| >= 6；如前序测试改写过分数，仍校验热力 class 渲染逻辑与真实一致
+      let expectedHeat = 0;
+      const allP = statsPeopleRows({ actor: 'hq', range: 'all' });
+      const sMap = new Map();
+      allP.forEach(r => { if (r.assessAvg != null && !r.isNoStore && r.store) { const c = sMap.get(r.store) || { s: 0, n: 0 }; c.s += r.assessAvg; c.n++; sMap.set(r.store, c); } });
+      allP.forEach(r => { const ref = sMap.get(r.store); if (!r.isNoStore && ref && ref.n >= 2 && r.assessAvg != null && Math.abs(r.assessAvg - Math.round(ref.s / ref.n)) >= 6) expectedHeat++; });
+      const heatCnt = document.querySelectorAll('.stat-people-table .cell-heat-weak, .stat-people-table .cell-heat-strong').length;
+      const heatExact = heatCnt === expectedHeat;
+      const pendingBadges = [...document.querySelectorAll('.stat-people-table .tag, .stat-people-table .compliance-badge')]
+        .filter(el => el.textContent.trim().includes('暂无实战结果'));
+      const badgeWrapIssues = pendingBadges.map(el => ({
+        text: el.textContent.trim(),
+        h: el.getBoundingClientRect().height,
+        ws: getComputedStyle(el).whiteSpace
+      })).filter(b => b.h > 30 || b.ws !== 'nowrap');
+      document.querySelector('[data-a="statPplRank"][data-v="practice"]')?.click();
+      const firstPractice = document.querySelector('.stat-people-table .person-chip')?.textContent?.trim() || '';
+      const rankHintOk = (document.querySelector('.stat-rank-hint')?.textContent || '').includes('掌#');
+      view.statPplRank = 'mastery'; view.statCorpusDetailIdx = '';
+      render(true);
+      return { firstMastery, firstPractice, fourLinesOk, heatCnt, expectedHeat, heatExact, pendingCount: pendingBadges.length, badgeWrapIssues, rankHintOk };
+    });
+    assert(
+      uiCheck.fourLinesOk && uiCheck.rankHintOk && uiCheck.heatExact &&
+      uiCheck.pendingCount >= 1 && uiCheck.badgeWrapIssues.length === 0 &&
+      uiCheck.firstMastery && uiCheck.firstPractice,
+      `V8-FUSION 双榜/热力/四行卡/单行徽标失败: ${JSON.stringify(uiCheck)}`
+    );
+
+    // 6. 契约保护检查（schemaVersion/stores/kps/people/方舟零假分/零工程术语）
+    const contractCheck = await page.evaluate(() => {
+      const htmlTxt = document.body.innerText || '';
+      return {
+        schema: db.schemaVersion,
+        stores: DEFAULT_STORES.length,
+        kps: db.kps.length,
+        hasP03: db.kps.some(k => k.id === 'KP-P03'),
+        peopleLen: people.length,
+        projClassesArr: db.projects.every(p => Array.isArray(p.classes) && p.classes.every(c => typeof c === 'string')),
+        fzZero: !db.readiness?.[9]?.scores && !db.corpusSignals.some(s => +s.personIdx === 9),
+        noEngTerms: !/待接入语料|语料槽位|回调接入|回调模拟/.test(htmlTxt)
+      };
+    });
+    assert(
+      contractCheck.schema === 8 && contractCheck.stores === 7 && contractCheck.kps === 32 &&
+      !contractCheck.hasP03 && contractCheck.peopleLen === 12 && contractCheck.projClassesArr &&
+      contractCheck.fzZero && contractCheck.noEngTerms,
+      `V8-FUSION 契约保护检查失败: ${JSON.stringify(contractCheck)}`
+    );
+
+    // 7. 盲审回归 B1-B5
+    // B2: isNoStorePerson("无固定门店") === true
+    const b2Check = await page.evaluate(() => ({
+      flag: isNoStorePerson(['测试', '客服专员', '无固定门店', '全国', 100]),
+      disp: personStoreDisplay(['测试', '客服专员', '无固定门店', '全国', 100]),
+      matchNoStore: matchCorpusPersonByStoreAndId({ shortName: '无固定门店', orgId: null }, { mid: 'MI-10006', name: '林清' })
+    }));
+    assert(b2Check.flag === true && b2Check.disp === '无门店 · 客服' && b2Check.matchNoStore === 5, `B2 无固定门店识别失败: ${JSON.stringify(b2Check)}`);
+
+    // B3: 混合场景记录（场景样本不足 + 无场景红线 2/5=40%）不得吞没红线风险
+    const b3Check = await page.evaluate(() => {
+      const orig = structuredClone(db.corpusSignals);
+      db.corpusSignals = [
+        { id: 'CS-T1', personIdx: 9, kp: 'KP-B01', tdObjN: 2, tdFailN: 0, slObjN: 0, slSevN: 0, riskDenom: 2, redlineHits: 0, disputeStatus: '' },
+        { id: 'CS-T2', personIdx: 9, kp: 'KP-P01', tdObjN: 0, tdFailN: 0, slObjN: 0, slSevN: 0, riskDenom: 5, redlineHits: 2, disputeStatus: '' }
+      ];
+      const mixed = personComplianceOf(9);
+      const directMixed = complianceLightOf({ tdObjN: 2, tdFailN: 0, nonSceneRiskDenom: 5, nonSceneFailN: 2 });
+      db.corpusSignals = orig;
+      return { mixedLevel: mixed.level, mixedFailRate: mixed.failRate, directLevel: directMixed.level };
+    });
+    assert(b3Check.mixedLevel === 'red' && b3Check.directLevel === 'red', `B3 混合场景吞没红线风险: ${JSON.stringify(b3Check)}`);
+
+    // B5: 空门店/orgId 禁止仅凭姓名误绑固定门店员工；空对象与超大批次防护
+    const b5Check = await page.evaluate(() => {
+      const bareFixed = matchCorpusPersonByStoreAndId({ shortName: '', orgId: null }, { name: '陈晓' });
+      const bareNoStore = matchCorpusPersonByStoreAndId({ shortName: '', orgId: null }, { name: '林清' });
+      const bareByMid = matchCorpusPersonByStoreAndId({ shortName: '', orgId: null }, { mid: 'MI-10001' });
+      const emptyObj = importExternalCorpusJson({});
+      const tooMany = importExternalCorpusJson({ stores: [{ shortName: '无门店', orgId: null, advisors: Array.from({ length: 101 }, (_, i) => ({ name: '测试' + i, mid: 'MI-9' + String(i).padStart(4, '0'), kp: 'KP-P01', spRate: 70 })) }] });
+      view.corpusImportResult = null;
+      return { bareFixed, bareNoStore, bareByMid, emptyOk: emptyObj.ok, tooManyOk: tooMany.ok };
+    });
+    assert(
+      b5Check.bareFixed === -1 && b5Check.bareNoStore === 5 && b5Check.bareByMid === 0 &&
+      b5Check.emptyOk === false && b5Check.tooManyOk === false,
+      `B5 空门店误绑/空对象/超大数组防护失败: ${JSON.stringify(b5Check)}`
+    );
+
+    // B1 & B4: 三视口展开面板左右零裁切 + 1440px 表格一屏无横滑
+    for (const vp of [{ width: 1440, height: 900, label: '1440' }, { width: 1280, height: 800, label: '1280' }, { width: 390, height: 844, label: '390' }]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      const geom = await page.evaluate(() => {
+        switchActor('hq');
+        view.regScope = '全国'; view.statProvince = ''; view.statStore = ''; view.statPos = '全部岗位';
+        view.statPplQ = ''; view.statCorpusQuad = 'all'; view.statPplRank = 'mastery'; view.statSort = null;
+        nav('stats', { statSub: 'people', statCorpusDetailIdx: '0' });
+        const panel = document.querySelector('.corpus-row-panel');
+        const wrap = document.querySelector('.stat-people-table')?.closest('.table-wrap');
+        const tbl = document.querySelector('.stat-people-table');
+        const pr = panel?.getBoundingClientRect();
+        const wr = wrap?.getBoundingClientRect();
+        const insideTable = !!(panel && wrap && wrap.contains(panel));
+        return {
+          insideTable,
+          panelExists: !!panel,
+          leftClip: pr && wr ? pr.left < wr.left - 1 : true,
+          rightClip: pr && wr ? pr.right > wr.right + 1 : true,
+          tblOv: tbl && wrap ? tbl.scrollWidth - wrap.clientWidth : 999,
+          docOv: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+      assert(
+        !geom.insideTable && geom.panelExists && !geom.leftClip && !geom.rightClip && geom.docOv <= 1,
+        `B1 展开面板 @ ${vp.label} 裁切/溢出: ${JSON.stringify(geom)}`
+      );
+      if (vp.label === '1440') {
+        assert(geom.tblOv <= 0, `B4 1440px 表格仍横滑溢出: ${JSON.stringify(geom)}`);
+      }
+      if (vp.label === '390') {
+        const mobCases = await page.evaluate(() => {
+          const grid = document.querySelector('.corpus-cases-grid');
+          const cols = grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length : 0;
+          const clipOv = [...document.querySelectorAll('.corpus-clip-row, .corpus-case-card')].some(el => el.scrollWidth > el.clientWidth + 1);
+          return { hasGrid: !!grid, cols, clipOv };
+        });
+        assert(mobCases.hasGrid && mobCases.cols === 1 && !mobCases.clipOv, `390px best/worst 未单列堆叠或 clip 溢出: ${JSON.stringify(mobCases)}`);
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { view.statCorpusDetailIdx = ''; render(true); });
+
+    assert(errors.length === v8ErrBase, `V8-FUSION 期间出现报错: ${errors.slice(v8ErrBase).join(' | ')}`);
+    pass('V8-FUSION', 'Item 34 合规副轨独立灯号/无门店客服兼容/双基准双时间窗/best-worst+clips/V8 JSON导入/双榜热力四行卡/暂无实战结果不折行');
+  } catch (e) {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => { closeModal(); view.statStore = ''; view.statPplRank = 'mastery'; view.statCorpusDetailIdx = ''; view.corpusIngestOpen = false; view.personRadarBase = 'national'; switchActor('hq'); nav('home'); }).catch(() => {});
+    fail('V8-FUSION', 'Item 34 V8 双轨融合回归', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');

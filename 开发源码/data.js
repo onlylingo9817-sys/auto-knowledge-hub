@@ -2332,6 +2332,80 @@ function ensureCorpusSignals(d){
  if(!Array.isArray(d.corpusSignals))d.corpusSignals=structuredClone(DEFAULT_CORPUS_SIGNALS)
  d._corpusSignalsSeeded=true
 }
+const CORPUS_V8_ENRICH={
+ 'CS-01':{
+  validCount:14,invalidCount:2,riskDenom:10,tdObjN:4,tdFailN:1,slObjN:6,slSevN:1,
+  corpusWindow:'近 9 天语料窗（示例）',perfWindow:'近 90 天业绩窗（示例）',
+  competitors:[['极氪 7X',3],['特斯拉 Model Y',2]],
+  concerns:[['后排空间',4],['冬季续航',3],['交付周期',1]],
+  cases:{
+   best:{date:'2026-12-24',carModel:'YU7 Pro',score:88,summary:'主动结合家庭周末出行场景展示前备箱储物，并清晰说明四驱与后驱适用路况差异。',topGap:'可进一步补充冬季能耗影响因素',nextAction:'保持场景化探需，沉淀为门店早会示例',clips:[{role:'客户',start:18500,end:26000,text:'周末经常带娃和露营，后备箱够不够用？'},{role:'顾问',start:26500,end:42000,text:'您可以先看下前备箱和放倒后的纯平空间，我们按您平时路况对比后驱和四驱更合适。'}]},
+   worst:{date:'2026-12-22',carModel:'YU7 标准版',score:52,summary:'客户询问空间与四驱差异时回复过于笼统，未结合实车体验与雨雪场景对比。',topGap:'缺少场景化讲车与配置边界说明',nextAction:'优先完成 1 次 YU7 家庭空间情景陪练',clips:[{role:'客户',start:'45000',end:'52000',text:'标准版和四驱平时开起来差别大吗？'},{role:'顾问',start:'52500',end:'61000',text:'都差不多，随便选个标准版就行，日常代步完全够用。'}]}
+  }
+ },
+ 'CS-02':{
+  validCount:16,invalidCount:1,riskDenom:8,tdObjN:4,tdFailN:1,slObjN:4,slSevN:0,
+  corpusWindow:'近 9 天语料窗（示例）',perfWindow:'近 90 天业绩窗（示例）',
+  competitors:[['特斯拉 Model 3',2]],
+  concerns:[['CLTC 续航',5],['轮毂选装',3]],
+  cases:{
+   best:{date:'2026-12-25',carModel:'SU7 Pro',score:82,summary:'先确认客户是否选装 20 英寸轮毂，再按官方 CLTC 标称口径清晰拆分续航区间。',topGap:'收尾邀约试驾节奏偏慢',nextAction:'在报价收尾环节补充实测试驾邀约',clips:[{role:'顾问',start:12000,end:24000,text:'标称续航会随代际和轮毂尺寸变化，我先按您关注的 19 英寸标配口径说明。'}]},
+   worst:{date:'2026-12-21',carModel:'SU7 Max',score:48,summary:'口头笼统承诺续航数值，未区分代际与选装轮毂对 CLTC 标称值的影响。',topGap:'未先核对代际与轮毂条件即报续航',nextAction:'强化合规话术并复核试驾前口径抽听',clips:[{role:'顾问',start:31000,end:39500,text:'差不多都能跑八九百公里，平时市区不用担心。'}]}
+  }
+ },
+ 'CS-04':{
+  validCount:18,invalidCount:1,riskDenom:13,tdObjN:5,tdFailN:0,slObjN:8,slSevN:0,
+  corpusWindow:'近 9 天语料窗（示例）',perfWindow:'近 90 天业绩窗（示例）',
+  competitors:[['蔚来 ET5',1]],
+  concerns:[['随车附件',3],['交车时间',2]],
+  cases:{
+   best:{date:'2026-12-26',carModel:'SU7 Pro',score:94,summary:'发现附件缺件立即暂缓签收、拍照留痕并给出明确补齐时间窗，全程无异议升级。',topGap:'无明显短板',nextAction:'建议提炼为交付异常处置标杆案例',clips:[{role:'交付专员',start:8000,end:19000,text:'清点发现随车充电枪暂缺，我已为您拍照登记并暂缓签收，预计 24 小时内补齐后同步您。'}]},
+   worst:{date:'2026-12-20',carModel:'SU7 标准版',score:78,summary:'流程规范完整，但说明补件物流节点时语速略快，客户二次确认了一次。',topGap:'关键时间节点可复述确认',nextAction:'交付结尾增加一句复述确认',clips:[{role:'客户',start:65000,end:70000,text:'那我这边什么时候能收到确认短信？'}]}
+  }
+ },
+ 'CS-05':{
+  validCount:5,invalidCount:6,riskDenom:2,tdObjN:2,tdFailN:1,slObjN:3,slSevN:1,
+  corpusWindow:'近 9 天语料窗（示例）',perfWindow:'近 90 天业绩窗（示例）',
+  competitors:[],
+  concerns:[['备件 ETA',2],['维修周期',1]]
+ },
+ 'CS-06':{
+  validCount:15,invalidCount:1,riskDenom:14,tdObjN:8,tdFailN:1,slObjN:6,slSevN:0,
+  corpusWindow:'近 9 天语料窗（示例）',perfWindow:'近 90 天业绩窗（示例）',
+  competitors:[['理想 L7',2],['问界 M7',1]],
+  concerns:[['辅助驾驶边界',4],['试驾路线',2]],
+  cases:{
+   best:{date:'2026-12-25',carModel:'SU7 Max',score:86,summary:'试驾前完整核对驾照并清晰说明辅助驾驶责任边界，全程提示接管条件。',topGap:'可增加高速路段体验对比',nextAction:'保持试驾前安全宣导完整度',clips:[{role:'试驾专员',start:5000,end:16500,text:'出发前先和您同步，这是辅助驾驶功能，行驶中仍需双手轻扶方向盘并随时准备接管。'}]},
+   worst:{date:'2026-12-23',carModel:'YU7 Pro',score:61,summary:'客户简称「自动驾驶」时未及时纠正表述，安全边界说明偏简短。',topGap:'红线表述纠偏不及时',nextAction:'纳入本月试驾安全抽听复查',clips:[{role:'客户',start:22000,end:28000,text:'这段路是不是直接开自动驾驶就行？'},{role:'试驾专员',start:28500,end:34000,text:'对，打开之后跟着前车走基本没问题。'}]}
+  }
+ }
+}
+const CORPUS_V8_NOSTORE_DEMO={
+ id:'CS-07',personIdx:5,kp:'KP-A01',sampleCount:10,mustHitRate:86,redlineHits:0,outcomeHint:'up',
+ validCount:10,invalidCount:1,riskDenom:6,tdObjN:0,tdFailN:0,slObjN:6,slSevN:0,
+ excerpt:'客户线上咨询 OTA 推送时间时，准确说明分批灰度机制与适用版本号，不承诺具体推送日期并约定 48 小时跟进回访。',
+ period:'近 30 天抽检',corpusWindow:'近 9 天语料窗（示例）',perfWindow:'近 90 天业绩窗（示例）',
+ competitors:[],concerns:[['OTA 推送',4],['远程控车',2]],
+ sourceNote:'外部语料分析（示例）· 直接接收外部语料分析服务输出的结果数据',
+ isDemoSlot:true,disputed:false,disputeNote:'',disputeStatus:'',updatedAt:'2026-12-26'
+}
+function ensureCorpusV8DemoData(d){
+ if(!d||typeof d!=='object')return
+ if(d._corpusV8Seeded)return
+ if(Array.isArray(d.corpusSignals)&&d.corpusSignals.length>0){
+  d.corpusSignals.forEach(s=>{
+   const patch=CORPUS_V8_ENRICH[s.id]
+   if(!patch)return
+   Object.entries(patch).forEach(([k,v])=>{
+    if(s[k]===undefined||s[k]===null)s[k]=structuredClone(v)
+   })
+  })
+  if(!d.corpusSignals.some(s=>s.id===CORPUS_V8_NOSTORE_DEMO.id||(+s.personIdx===5&&s.kp==='KP-A01'))){
+   d.corpusSignals.push(structuredClone(CORPUS_V8_NOSTORE_DEMO))
+  }
+ }
+ d._corpusV8Seeded=true
+}
 function syncDictDefaults(d){
  d.dicts||=structuredClone(DEFAULT_DICTS)
  Object.entries(DEFAULT_DICTS).forEach(([k,v])=>{
@@ -2358,6 +2432,7 @@ function syncDictDefaults(d){
  seedItem23DemoData(d)
  ensureItem25DemoData(d)
  ensureCorpusSignals(d)
+ ensureCorpusV8DemoData(d)
 }
 
 function migrateWorkspace(d){
