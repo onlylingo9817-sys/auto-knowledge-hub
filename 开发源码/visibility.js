@@ -608,7 +608,7 @@ function guardAction(act,id,t,v){
  if(act==='exportStatsCsv'&&!(isHQ()||isManager()||isRegional()))return false
  // Item 25：ROI 对照 + 讲师库 / 排期资源 / 年度预算 双重硬校验
  if(['roiNewSlot','roiEditSlot','roiDelSlot','saveRoiSlot','planEditBudget','saveBudgetPlan'].includes(act)&&!isHQ())return false
- // Item 32：三层信号归因（AI 语料回调接入 / 误判复核 / 精准派单）双重硬校验
+ // Item 32：三层信号归因（导入语料结果 / 误判复核 / 精准派单）双重硬校验
  if(['toggleCorpusIngest','saveCorpusSignalIngest'].includes(act)&&!isHQ())return false
  if(['corpusDispatchDrill','corpusDispatchRemedial','corpusEscalateHq','corpusPromoteShowcase'].includes(act)){
   const pIdx=+String(v??id??'').split('|')[0]

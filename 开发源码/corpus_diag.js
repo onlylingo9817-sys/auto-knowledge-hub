@@ -6,7 +6,7 @@ const CORPUS_QUAD_META={
  non_ability:{label:'非能力因素',tone:'blue',order:3,desc:'认知与实战均达标但结果偏弱，转总部排查政策/竞品'},
  benchmark:{label:'标杆示范',tone:'teal',order:4,desc:'认知与实战双优且结果稳健，建议沉淀销冠话术'},
  reviewing:{label:'申诉复核中',tone:'purple',order:5,desc:'语料被标记误判待复核，暂不计入预警与误伤派单'},
- pending_corpus:{label:'待接入语料',tone:'gray',order:6,desc:'已有线上测评但尚无语料或演练信号'},
+ pending_corpus:{label:'暂无实战结果',tone:'gray',order:6,desc:'已有线上测评但尚无语料或演练信号'},
  untested:{label:'未测评',tone:'gray',order:7,desc:'尚无认知测评与实战语料数据'}
 }
 
@@ -72,7 +72,7 @@ function kpSignalDiagnosis(personIdx,kpId){
  const outcome=(corpus&&corpus.disputeStatus!=='accepted'&&corpus.outcomeHint)?corpus.outcomeHint:''
  const behText=behSource==='corpus'
   ?`语料抽检 ${corpus.sampleCount||0} 通 · 必说点命中 ${beh}% · 红线触发 ${corpus.redlineHits||0} 次`
-  :(behSource==='coaching'?`情景演练最高分 ${beh} 分`:'待接入语料 / 暂无演练分')
+  :(behSource==='coaching'?`情景演练最高分 ${beh} 分`:'暂无实战结果 / 暂无演练分')
  const evidenceText=`${cogSource} · ${behText}`
 
  let quad='untested',reason='',actionKind='diag',actionLabel='去摸底测'
@@ -151,7 +151,7 @@ function outcomeHintLabel(h){
 
 function quadBadgeHtml(diag,showSlot=false){
  if(!diag)return tag('未测评','gray')
- const slotTag=showSlot&&diag.isDemoSlot?`<span class="corpus-slot-chip">语料槽位（演示）</span>`:''
+ const slotTag=showSlot&&diag.isDemoSlot?`<span class="corpus-slot-chip">外部语料分析（示例）</span>`:''
  return `${tag(diag.label,diag.tone)}${slotTag}`
 }
 
@@ -268,7 +268,7 @@ function corpusPromoteShowcase(personIdx,kpId){
 }
 
 function saveCorpusSignalIngest(f){
- if(!isHQ())return toast('仅总部运营可模拟写入 AI 语料测评回调')
+ if(!isHQ())return toast('仅总部运营可导入外部语料分析结果')
  const idx=+f.personIdx
  const kpId=String(f.kp||'').trim()
  if(!people[idx])return toast('请选择有效的员工')
@@ -293,7 +293,7 @@ function saveCorpusSignalIngest(f){
   outcomeHint,
   excerpt,
   period:'近 30 天抽检',
-  sourceNote:'语料槽位（演示）· 生产态对接既有 AI 语料测评回调',
+  sourceNote:'外部语料分析（示例）· 直接接收外部语料分析服务输出的结果数据',
   isDemoSlot:true,
   disputed:false,
   disputeNote:'',
@@ -306,7 +306,7 @@ function saveCorpusSignalIngest(f){
   db.corpusSignals.unshift(rec)
  }
  view.corpusIngestOpen=false
- save();render(true);toast(`已写入 ${people[idx][0]} · ${kpId} AI 语料回调（演示槽位），雷达与诊断已即时刷新`)
+ save();render(true);toast(`已导入 ${people[idx][0]} · ${kpId} 外部语料分析结果（示例），雷达与诊断已即时刷新`)
 }
 
 function learnCorpusKpCardExtra(personIdx,kpId){
@@ -329,9 +329,9 @@ function learnCorpusKpCardExtra(personIdx,kpId){
  const evHtml=evOpen?`<div class="corpus-ev-box">
   <div class="corpus-ev-meta">
    <span><b>认知依据：</b>${diag.cog!=null?diag.cog+' 分':'未测评'}${(db.mistakes?.[personIdx]||[]).filter(m=>m.kp===kpId&&!m.fixed).length?`（未巩固错题 ${(db.mistakes[personIdx]||[]).filter(m=>m.kp===kpId&&!m.fixed).length} 道）`:''}</span>
-   ${sig?`<span><b>语料抽检：</b>${sig.sampleCount||0} 通 · 必说点命中 <b>${sig.mustHitRate}%</b> · 红线触发 <b>${sig.redlineHits||0}</b> 次</span><span><b>业务结果提示：</b>${esc(outcomeHintLabel(sig.outcomeHint))}（演示槽位）</span>`:'<span><b>语料信号：</b>待接入语料</span>'}
+   ${sig?`<span><b>语料抽检：</b>${sig.sampleCount||0} 通 · 必说点命中 <b>${sig.mustHitRate}%</b> · 红线触发 <b>${sig.redlineHits||0}</b> 次</span><span><b>业务结果提示：</b>${esc(outcomeHintLabel(sig.outcomeHint))}（示例）</span>`:'<span><b>语料信号：</b>暂无实战结果</span>'}
   </div>
-  ${sig?.excerpt?`<div class="corpus-excerpt"><small class="muted">脱敏原话摘录（${esc(sig.sourceNote||'语料槽位（演示）')}）</small><p>${esc(sig.excerpt)}</p></div>`:''}
+  ${sig?.excerpt?`<div class="corpus-excerpt"><small class="muted">脱敏原话摘录（${esc(sig.sourceNote||'外部语料分析（示例）')}）</small><p>${esc(sig.excerpt)}</p></div>`:''}
   <p class="corpus-reason"><b>诊断原因：</b>${esc(diag.reason)}</p>
   ${sig?.disputeStatus==='pending'?`<p class="corpus-reason" style="color:#6d28d9"><b>当前申诉：</b>${esc(sig.disputeNote||'待复核')}</p>`:sig?.disputeStatus==='accepted'?`<p class="corpus-reason" style="color:#0a9382"><b>复核结果：</b>已采纳误判并剔除该条语料</p>`:sig?.disputeStatus==='rejected'?`<p class="corpus-reason" style="color:#b45309"><b>复核结果：</b>已维持原判</p>`:''}
  </div>`:''
@@ -353,8 +353,8 @@ function statsCorpusIngestPanelHtml(){
  return `<div class="panel corpus-ingest-panel">
   <div class="between wrap" style="gap:8px;margin-bottom:10px">
    <div>
-    <h3 style="margin:0;font-size:15px">AI 语料回调接入模拟 <span class="corpus-slot-chip">语料槽位（演示）</span></h3>
-    <small class="muted">研发接口说明：生产态由现有 AI 语料测评按「工号 / KP / 必说点命中率 / 红线触发次数 / 脱敏摘录」定时或回调写入。</small>
+    <h3 style="margin:0;font-size:15px">语料分析结果导入（模拟） <span class="corpus-slot-chip">外部语料分析（示例）</span></h3>
+    <small class="muted">数据来源说明：直接接收外部语料分析服务输出的结果数据（工号 / KP / 必说点命中率 / 红线触发次数 / 脱敏摘录）。</small>
    </div>
    <button type="button" class="outline slim" data-a="toggleCorpusIngest">收起</button>
   </div>
@@ -365,11 +365,11 @@ function statsCorpusIngestPanelHtml(){
     <label>抽检通数 *<input type="number" name="sampleCount" min="1" max="999" value="12" required></label>
     <label>必说点命中率 (0-100) *<input type="number" name="mustHitRate" min="0" max="100" value="60" required></label>
     <label>红线触发次数<input type="number" name="redlineHits" min="0" max="99" value="0"></label>
-    <label>业务结果提示（演示槽位）<select name="outcomeHint"><option value="neutral">持平</option><option value="up">向好</option><option value="down">偏弱</option></select></label>
+    <label>业务结果提示（示例）<select name="outcomeHint"><option value="neutral">持平</option><option value="up">向好</option><option value="down">偏弱</option></select></label>
    </div>
    <label style="display:block;margin-top:10px">脱敏原话摘录 *<textarea name="excerpt" rows="2" placeholder="输入脱敏后的关键原话摘录（禁止包含客户手机号/车牌等 PII）" required></textarea></label>
    <div class="row wrap" style="gap:8px;margin-top:10px">
-    <button type="submit" class="primary slim">模拟回调写入并即时刷新</button>
+    <button type="submit" class="primary slim">导入结果并即时刷新</button>
     <button type="button" class="outline slim" data-a="toggleCorpusIngest">取消</button>
    </div>
   </form>

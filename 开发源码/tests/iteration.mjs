@@ -8026,11 +8026,11 @@ async function run() {
     });
     assert(mgrCheck.mainTabs === 4 && mgrCheck.gpOk && mgrCheck.drillOk && mgrCheck.escOk && mgrCheck.acceptOk, `CORPUS-QUAD 管理者筛选/派单/排查/复核失败: ${JSON.stringify(mgrCheck)}`);
 
-    // 4. HQ 回调模拟写入 + XSS 转义 + 权限硬隔离（sales/manager/regional 禁写入，跨范围禁复核，tech/support 零个人明细）
+    // 4. HQ 导入语料结果模拟 + XSS 转义 + 权限硬隔离（sales/manager/regional 禁写入，跨范围禁复核，tech/support 零个人明细）
     const secCheck = await page.evaluate(() => {
       const origSignals = structuredClone(db.corpusSignals);
 
-      // 非 HQ 禁止回调写入
+      // 非 HQ 禁止导入语料结果
       const blockIngest = {};
       for (const r of ['sales', 'manager', 'regional']) {
         switchActor(r);
@@ -8050,7 +8050,7 @@ async function run() {
         view.statSub = 'people';
         nav('stats');
         const txt = document.querySelector('main')?.innerText || '';
-        if (txt.includes('陈晓') || txt.includes('四象限诊断') || txt.includes('AI 语料回调接入')) techNoPeople = false;
+        if (txt.includes('陈晓') || txt.includes('四象限诊断') || txt.includes('导入语料结果')) techNoPeople = false;
       }
 
       // HQ 写入新语料含 XSS 负载，验证实时刷新且安全转义
@@ -8104,7 +8104,7 @@ async function run() {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { view.corpusEvKey = ''; view.corpusDisputeKey = ''; view.corpusIngestOpen = false; view.statCorpusDetailIdx = ''; view.statCorpusQuad = 'all'; switchActor('hq'); nav('home'); });
     assert(errors.length === cqErrBase, `CORPUS-QUAD 期间出现报错: ${errors.slice(cqErrBase).join(' | ')}`);
-    pass('CORPUS-QUAD', 'Item 32 三层信号归因/四象限诊断/误判申诉复核/精准派单与排查/HQ回调接入模拟/权限与XSS/三视口零溢出');
+    pass('CORPUS-QUAD', 'Item 32 三层信号归因/四象限诊断/误判申诉复核/精准派单与排查/HQ导入语料结果模拟/权限与XSS/三视口零溢出');
   } catch (e) {
     await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
     await page.evaluate(() => { view.corpusEvKey = ''; view.corpusDisputeKey = ''; view.corpusIngestOpen = false; view.statCorpusDetailIdx = ''; view.statCorpusQuad = 'all'; switchActor('hq'); nav('home'); }).catch(() => {});
