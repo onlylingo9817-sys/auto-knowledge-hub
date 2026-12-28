@@ -305,8 +305,8 @@ function handle(act,v){
  case 'compAddObj':{syncCompModalStateFromDom();if(compModalState){const pk=compModalState.activePairKey||'__default__';if(pk!=='__default__'){compModalState.pairLinks=compModalState.pairLinks||{};const pl=compModalState.pairLinks[pk]||{myAdvantages:[],cmpAdvantages:[],focusTip:'',objectionScripts:[]};pl.objectionScripts=pl.objectionScripts||[];pl.objectionScripts.push({q:'',a:''});compModalState.pairLinks[pk]=pl}else{compModalState.objections=compModalState.objections||[];compModalState.objections.push({q:'',a:''})}renderCompEditorModal()}return}
  case 'compDelObj':{syncCompModalStateFromDom();if(compModalState){const pk=compModalState.activePairKey||'__default__';if(pk!=='__default__'&&Array.isArray(compModalState.pairLinks?.[pk]?.objectionScripts)){compModalState.pairLinks[pk].objectionScripts.splice(+v,1)}else if(Array.isArray(compModalState.objections)){compModalState.objections.splice(+v,1)}renderCompEditorModal()}return}
  case 'compSwitchPair':{syncCompModalStateFromDom();if(compModalState){compModalState.activePairKey=v||'__default__';renderCompEditorModal()}return}
- case 'cmpBackToAdmin':compModalState=null;return nav('vehAdmin',{vehAdminTab:'comp'})
- case 'cmpBackToAdminOwn':view.tplEditKey='';view.tplAddingField='';return nav('vehAdmin',{vehAdminTab:'own'})
+ case 'cmpBackToAdmin':return backFromCompEditor()
+ case 'cmpBackToAdminOwn':view.tplEditKey='';view.tplAddingField='';view.fieldDictDelKey='';return nav('vehAdmin',{vehAdminTab:'own'})
  case 'compSaveDraft':return saveCompetitorFromModal('draft')
  case 'compSaveOnline':return saveCompetitorFromModal('online')
  case 'compToggleAddExtra':{if(!isOwner()||!compModalState)return;syncCompModalStateFromDom();compModalState.manualExtraOpen=!compModalState.manualExtraOpen;refreshCompDynamicFields();return}
@@ -320,7 +320,8 @@ function handle(act,v){
  case 'compTrimAnchor':return setCompTrimAnchor(v)
  case 'kpBizFilter':view.kpBizFilter=v||'all';break
  case 'compToggleStatus':return toggleCompetitorStatus(v)
- case 'compDelete':return deleteCompetitor(v)
+ case 'compDelete':return promptDeleteCompetitor(v)
+ case 'compDeleteConfirm':return confirmDeleteCompetitor(v)
  case 'compCopyScript':return copyText(v)
  case 'cmpViewMode':view.cmpViewMode=v==='public'?'public':'internal';break
  case 'cmpToggleMore':view.cmpShowMore=!view.cmpShowMore;break
@@ -328,17 +329,53 @@ function handle(act,v){
  case 'vehL1Restore':return restoreL1Master(v)
  case 'vehAdoptPending':return adoptL1PendingMaster(v)
  case 'vehSimMasterSync':return simulateL1MasterSync(v)
+ case 'vehSimNewTrim':return simulateCommodityNewTrim(v)
+ case 'vehToggleRowScope':return toggleVehicleRowScope(v)
  case 'vehL2EditModal':return openL2FieldModal(v)
  case 'vehAddL3FieldModal':return openAddL3FieldModal(v)
  case 'vehInlineClose':view.vehInlineEdit=null;break
  case 'vehL3Del':return delL3CustomField(v)
+ case 'vehL3RowEdit':case 'vehL3EditRow':return openL3RowEditModal(v)
+ case 'vehL3RowDel':case 'vehL3DelRow':return openL3RowDeleteModal(v)
+ case 'vehL3DelConfirm':return confirmDelL3Row(v)
+ case 'vehItemDelPrompt':case 'vehItemDel':return promptDeleteVehItem(v)
+ case 'vehItemDelConfirm':case 'vehFixedDelConfirm':return confirmDelVehItem(v)
+ case 'vehFixedDrawerDel':return promptDeleteVehItem(v)
+ case 'vehTextEdit':return openVehTextEditModal(v)
+ case 'vehRenameTrimModal':case 'vehRenameTrimOpen':case 'vehRenameTrim':return openVehTrimRenameModal(v)
+ case 'vehCompManage':return goVehCompAdminFromDetail(v)
+ case 'vehCompAddFor':return vehCompNewFromDetail(v)
+ case 'vehCompEditFor':return vehCompEditFromDetail(v)
+ case 'vehCompBackTab6':return backToVehCompTab6()
  case 'vehPromoteCustomField':return promoteCustomFieldToTemplate(v)
  case 'vehFieldTplMgr':return openFieldTplMgrModal(v)
  case 'vehFieldTplTab':view.tplGrpId=v||'';view.tplEditKey='';view.tplAddingField='';break
- case 'vehFieldTplToggleAdd':view.tplEditKey='';view.tplAddingField=view.tplAddingField===v?'':(v||'');break
- case 'vehFieldTplEditField':{const [gid,fkey]=String(v||'').split('|');view.tplGrpId=gid||'';view.tplAddingField='';view.tplEditKey=view.tplEditKey===fkey?'':fkey;break}
- case 'vehFieldTplCancelEdit':view.tplEditKey='';view.tplAddingField='';break
- case 'vehFieldTplDelField':return delFieldTplRow(v)
+ case 'vehFieldTplToggleAdd':case 'fieldDictAddToggle':view.tplEditKey='';view.fieldDictDelKey='';view.tplAddingField=view.tplAddingField?'':'dict';break
+ case 'vehFieldTplEditField':{const parts=String(v||'').split('|');const fkey=parts.length>1?parts.slice(1).join('|'):parts[0];const gid=parts.length>1?parts[0]:'';view.tplGrpId=gid||view.tplGrpId||'';view.tplAddingField='';view.fieldDictDelKey='';view.tplEditKey=view.tplEditKey===fkey?'':fkey;break}
+ case 'vehFieldTplCancelEdit':case 'fieldDictCancelForm':view.tplEditKey='';view.tplAddingField='';view.fieldDictDelKey='';break
+ case 'vehFieldTplDelField':{const parts=String(v||'').split('|');const k=parts[parts.length-1];if(view.fieldDictDelKey===k){view.fieldDictDelKey='';render(true);return}view.fieldDictDelKey=k;view.tplEditKey='';view.tplAddingField='';render(true);return}
+ case 'fieldDictConfirmDel':return deleteUnifiedVehicleField(v)
+ case 'fieldDictDelCancel':view.fieldDictDelKey='';render(true);return
+ case 'fieldDictToggleEnable':return toggleUnifiedVehicleFieldEnabled(v)
+ case 'fieldDictVtFilter':view.fieldDictVt=v||'all';view.fieldDictDelKey='';view.tplEditKey='';break
+ case 'fieldDictSrcFilter':view.fieldDictSrc=v||'all';view.fieldDictDelKey='';view.tplEditKey='';break
+ case 'fieldDictScopeFilter':view.fieldDictScope=v||'all';view.fieldDictDelKey='';view.tplEditKey='';break
+ case 'fieldDictFilterReset':view.fieldDictVt='all';view.fieldDictSrc='all';view.fieldDictScope='all';view.fieldDictQ='';view.fieldDictDelKey='';view.tplEditKey='';view.tplAddingField='';break
+ case 'fieldDictBack':{
+  const ctx=view._fieldDictBack
+  if(ctx&&ctx.modelId){
+   const extra={modelId:ctx.modelId,vehEditMode:!!ctx.vehEditMode,vehTab:ctx.vehTab||'spec',vehAdminTab:ctx.vehAdminTab||'own',vehMasterUnlocked:!!ctx.vehMasterUnlocked,vehDiffOnly:!!ctx.vehDiffOnly}
+   if(ctx.vehColdDismissed!==undefined)extra.vehColdDismissed=ctx.vehColdDismissed
+   if(ctx.vehSpecOpen)extra.vehSpecOpen=structuredClone(ctx.vehSpecOpen)
+   return nav(ctx.p==='models'?'models':'vehAdmin',extra)
+  }
+  view.tplEditKey='';view.tplAddingField='';view.fieldDictDelKey='';return nav('vehAdmin',{vehAdminTab:'own'})
+ }
+ case 'fieldDictGoFromTplSetting':{
+  const pt=String(v||'bev').trim()
+  closeModal()
+  return nav('vehTplMgr',{fieldDictVt:['bev','erev','ice','perf','suv_mpv'].includes(pt)?pt:'all',fieldDictSrc:'all',fieldDictScope:'all',fieldDictQ:'',tplEditKey:'',tplAddingField:'',fieldDictDelKey:''})
+ }
  case 'vehAnchorModal':return openVehAnchorModal(v)
  case 'compareWithComp':{
   const [mn,cid]=String(v||'').split('|')
@@ -355,7 +392,7 @@ function handle(act,v){
  case 'vehWizardPreset':return openVehicleWizardModal(v||'blank')
  case 'editVehSec':{const [mn,sk]=v.split('|');return openVehicleSectionModal(mn,sk)}
  case 'setVehStatus':{const [mn,st]=v.split('|');return setVehicleStatus(mn,st)}
- case 'vehTab':view.vehTab=v;break
+ case 'vehTab':if(modal)closeModal();view.vehTab=v;break
  case 'vehToggleDiffOnly':view.vehDiffOnly=!view.vehDiffOnly;break
  case 'vehOfflineModal':return openVehOfflineModal(v)
  case 'vehDelModal':return openVehDelModal(v)
@@ -467,7 +504,8 @@ function handle(act,v){
  case 'vehEditBase':return openVehBaseModal(v)
  case 'vehReadinessModal':{
   const vr=typeof vehRecordByName==='function'?vehRecordByName(v):null
-  const rd=vr?vehicleReadiness(vr):null
+  const rdTarget=vr?(view.vehEditMode&&typeof ensureVehDraft==='function'?ensureVehDraft(vr):vr):null
+  const rd=rdTarget?vehicleReadiness(rdTarget):null
   if(!rd)return toast('未找到车型档案')
   const items=(rd.items||[]).map(it=>`<div class="between wrap" style="padding:9px 11px;border:1px solid ${it.ok?'#bbf7d0':'#fecaca'};background:${it.ok?'#f0fdf4':'#fef2f2'};border-radius:9px;margin-bottom:7px"><div><b>${it.ok?'✓ ':'○ '}${esc(it.label)}</b><small class="muted" style="display:block">${esc(it.hint||'')}</small></div>${btn('vehTab','前往维护','arrow-right','outline slim',it.tab||'spec')}</div>`).join('')
   return openModal(`${esc(v)} · 档案完备度 ${rd.done}/${rd.total}`,`<p class="muted" style="margin-bottom:12px">点击下方任意项可直接跳转至对应 Tab 补齐。</p>${items}`)
@@ -1506,7 +1544,14 @@ function handle(act,v){
  case 'roiNewSlot':view.roiEditId='__NEW__';break
  case 'roiEditSlot':view.roiEditId=v;break
  case 'roiCancelEdit':view.roiEditId=null;break
- case 'roiDelSlot':return deleteRoiSlot(v)
+ case 'roiDelSlot':return promptDeleteRoiSlot(v)
+ case 'roiDelSlotConfirm':return confirmDeleteRoiSlot(v)
+ case 'lecDelete':return promptDeleteLecturer(v)
+ case 'lecDelConfirm':return confirmDeleteLecturer(v)
+ case 'resDelete':return promptDeleteResource(v)
+ case 'resDelConfirm':return confirmDeleteResource(v)
+ case 'planDelSchedule':return promptDeleteSchedule(v)
+ case 'planDelScheduleConfirm':return confirmDeleteSchedule(v)
  case 'exportRoiCsv':return exportRoiCsv()
  case 'resTab':view.resTab=v;break
  case 'planQuarter':view.planQuarter=v;break
@@ -1592,6 +1637,8 @@ function handle(act,v){
  case 'pickDocKpModal':return pickDocKpModal()
  case 'removeDocKp':{const cur=getDraft();cur.kps=(cur.kps||[]).filter(x=>x!=v);view.data=cur;dirty=true;break}
  case 'newKpModal':return newKpModal()
+ case 'delKpModal':case 'kpDelModal':case 'promptDeleteKp':return delKpModal(v)
+ case 'kpDelConfirm':return confirmDeleteKp(v)
  case 'newDiagQModal':return newDiagQModal(v)
  case 'projSub':{
   let raw=String(v||'').split('|')
@@ -2087,6 +2134,10 @@ document.addEventListener('click',event=>{
 document.addEventListener('submit',e=>{
  e.preventDefault()
  const f=e.target.dataset.f,x=Object.fromEntries(new FormData(e.target))
+ if(e.target.querySelectorAll?.('input[name="vehicleTypes"]').length){
+  x.vehicleTypes=[...e.target.querySelectorAll('input[name="vehicleTypes"]:checked')].map(el=>el.value)
+  if((f==='addFieldTplRow'||f==='editFieldTplRow')&&!x.vehicleTypes.length){toast('请至少选择 1 项适用车辆类型');return}
+ }
  if(f=='enrollment'){
   const result=enrollmentChange(x.id,x.action,x.value)
   return result
@@ -2177,7 +2228,7 @@ document.addEventListener('submit',e=>{
  if(f=='saveWeekReview')return saveWeekReview(x)
  if(f=='saveCoachSummary')return saveCoachSummary(x)
  if(f=='savePersonWeakNote')return savePersonWeakNote(x)
- if(f=='saveNewVehicle')return saveNewVehicle(x)
+ if(f=='saveNewVehicle'){x._fromForm='1';return saveNewVehicle(x)}
  if(f=='saveVehOffline')return confirmVehOffline(x)
  if(f=='confirmVehCommoditySync')return applyVehCommoditySync(x)
  if(f=='saveVehicleSection')return saveVehicleSection(x)
@@ -2188,11 +2239,14 @@ document.addEventListener('submit',e=>{
  if(f=='applyVehInherit')return applyVehInherit(x)
  if(f=='addVehTrim')return addVehTrim(x)
  if(f=='addCustomSpecRow')return addCustomSpecRow(x)
+ if(f=='confirmRowScopeToSeries')return confirmRowScopeToSeries(x)
  if(f=='applyExcelPaste')return applyExcelPaste(x)
  if(f=='parseVehConfigSheet')return submitVehConfigSheet(x)
  if(f=='assignReviewSave')return saveReviewAssign(x)
  if(f=='assignTicketSave')return saveTicketAssign(x)
  if(f=='saveVehFixedDrawer')return saveVehFixedDrawer(x)
+ if(f=='saveVehTextField')return saveVehTextField(x)
+ if(f=='saveVehTrimRename')return saveVehTrimRename(x)
  if(f=='submitVehPublish')return submitVehPublish(x)
  if(f=='vehQaSearch'){view.vehQaQuery=(x.q||'').trim();render(true);return}
  if(f=='modelSearch'){view.modelQuery=(x.q||'').trim();render(true);return}
@@ -2200,6 +2254,7 @@ document.addEventListener('submit',e=>{
 if(f=='saveL1Override')return saveL1Override(x)
 if(f=='saveL2FieldVal')return saveL2FieldVal(x)
 if(f=='saveL3CustomField')return saveL3CustomField(x)
+if(f=='saveL3RowEdit')return saveL3RowEdit(x)
 if(f=='addFieldTplRow')return addFieldTplRow(x)
 if(f=='editFieldTplRow')return editFieldTplRow(x)
 if(f=='saveVehAnchor')return saveVehAnchor(x)
@@ -2245,6 +2300,19 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
  }
 })
 document.addEventListener('input',e=>{
+ if(e.target.dataset.k==='fieldDictQ'){
+  if(e.isComposing||window.__imeComposing?.fieldDictQ)return
+  const pos=e.target.selectionStart
+  view.fieldDictQ=e.target.value
+  render(true)
+  const inp=document.querySelector('[data-k="fieldDictQ"]');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
+ if(e.target.dataset.k==='vehBaseBody'){
+  if(e.isComposing||window.__imeComposing?.vehBaseBody)return
+  if(typeof updateVehBaseMatchPreviewDom==='function')updateVehBaseMatchPreviewDom()
+  return
+ }
  if(e.target.dataset.aiDocQ==='1'&&typeof ensureKpAiGenState==='function'){
   if(e.isComposing)return
   const pos=e.target.selectionStart
@@ -2542,6 +2610,16 @@ function refreshCascadeTrigger(cid){
 }
 document.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,v=el.value
+ if(el.matches?.('input[name="vehicleTypes"]')){
+  const form=el.closest('form')
+  const boxes=form?[...form.querySelectorAll('input[name="vehicleTypes"]')]:[el]
+  const allBox=boxes.find(b=>b.value==='all')
+  if(el.value==='all'&&el.checked){boxes.forEach(b=>{if(b!==el)b.checked=false})}
+  else if(el.value!=='all'&&el.checked&&allBox){allBox.checked=false}
+  boxes.forEach(b=>b.closest('.fd-vt-chk')?.classList.toggle('is-on',b.checked))
+  return
+ }
+ if(k==='vehBasePt'){if(typeof updateVehBaseMatchPreviewDom==='function')updateVehBaseMatchPreviewDom();return}
  if(el.dataset.aiParam&&typeof ensureKpAiGenState==='function'){
   const st=ensureKpAiGenState()
   if(el.dataset.aiParam==='difficulty')st.difficulty=v
@@ -2645,6 +2723,7 @@ document.addEventListener('change',e=>{
   if(typeof refreshDocReadDrawer==='function')refreshDocReadDrawer()
   return
  }
+ if(k==='vehCopyFromTrim'){const src=el.value;if(src)copyTrimConfigFrom(el.dataset.car||view.modelId,el.dataset.trim||'',src);return}
  if(el.dataset.vehCell){const [mn,tn,key]=el.dataset.vehCell.split('|');updateVehSpecCell(mn,tn,key,el.value,false);return}
  if(el.dataset.vehSt){const [mn,tn,key]=el.dataset.vehSt.split('|');updateVehSpecCell(mn,tn,key,el.value,true);return}
  if(k==='wizPt'){
@@ -3002,11 +3081,24 @@ window.__imeComposing=window.__imeComposing||{}
 document.addEventListener('compositionstart',e=>{
  const k=e.target?.dataset?.k||''
  if(['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(k))window.__treeImeComposing=true
- if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k))window.__imeComposing[k]=true
+ if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','clsOvQ','clsMgrQ','lecQ','resQ','taskQ','fieldDictQ','vehBaseBody'].includes(k))window.__imeComposing[k]=true
  if(e.target?.id==='lkSearch')window.__imeComposing.lkSearch=true
 })
 document.addEventListener('compositionend',e=>{
  const k=e.target?.dataset?.k||''
+ if(k==='fieldDictQ'){
+  window.__imeComposing[k]=false
+  const pos=e.target.selectionStart,val=e.target.value
+  view.fieldDictQ=val
+  render(true)
+  const next=document.querySelector('[data-k="fieldDictQ"]');if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}
+  return
+ }
+ if(k==='vehBaseBody'){
+  window.__imeComposing[k]=false
+  if(typeof updateVehBaseMatchPreviewDom==='function')updateVehBaseMatchPreviewDom()
+  return
+ }
  if(k==='cmpPickerQ'&&view.cmpPicker){
   const pos=e.target.selectionStart
   view.cmpPicker.q=e.target.value

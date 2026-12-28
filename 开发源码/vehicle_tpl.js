@@ -259,7 +259,7 @@ function saveVehTpl(f,formEl){
   cols=(f.trimCols||'').split('\n').map(l=>l.trim()).filter(Boolean).map(line=>{
    const [key,label,req='0',ph='',rawScope='']=line.split('|').map(x=>x.trim())
    const scope=rawScope==='series'||rawScope==='trim'?rawScope:fieldScopeOf({key,label},'trim')
-   return {key:key||'col',label:label||key||'列',required:req==='1'||req==='true',ph,scope}
+   return {key:key||'col',label:vehicleParamLabel(key,label||key),required:req==='1'||req==='true',ph,scope}
   })
  }
  if(!cols.length)return toast('请至少配置 1 个版型矩阵列')

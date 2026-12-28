@@ -240,11 +240,19 @@ function nav(p,extra={},replace=false){
   if(kbMap[extra.cfgSub]){p='kbConfig';extra={...extra,kbCfgSub:kbMap[extra.cfgSub]};delete extra.cfgSub}
   else if(trMap[extra.cfgSub]){p='trainConfig';extra={...extra,trainCfgSub:trMap[extra.cfgSub]};delete extra.cfgSub}
  }
+ if(typeof vehCompReturnCtx!=='undefined'&&vehCompReturnCtx){
+  const keepCompCtx=(p==='vehAdmin'&&extra&&!extra.modelId&&extra.vehAdminTab==='comp')||p==='cmpEdit';
+  if(!keepCompCtx)vehCompReturnCtx=null;
+ }
  if(view.p==='edit'&&view.data?.id&&typeof releaseMyEditLock==='function')releaseMyEditLock(view.data.id)
  $('#toast').classList.remove('on');if(!replace&&view.p!='edit'){stack.push({...view,y:scrollY});if(stack.length>30)stack.shift()}
  // F4：跨页保留统一组织范围态，确保学情 / 入店辅导 / 学习项目口径一致
  const scopeState={}
  for(const k of ['regScope','scopeChannel','scopeStoreType'])if(view[k]!==undefined)scopeState[k]=view[k]
+ // Item 43：从单车详情进入全局参数字段主表时自动记录返回上下文（含维护态与 Tab），不触碰车辆草稿
+ if(p==='vehTplMgr'&&extra&&!Object.prototype.hasOwnProperty.call(extra,'_fieldDictBack')&&(view.p==='vehAdmin'||view.p==='models')&&view.modelId){
+  extra={...extra,_fieldDictBack:{p:view.p,modelId:view.modelId,vehEditMode:!!view.vehEditMode,vehTab:view.vehTab||'spec',vehAdminTab:view.vehAdminTab||'own',vehMasterUnlocked:!!view.vehMasterUnlocked,vehColdDismissed:!!view.vehColdDismissed,vehDiffOnly:!!view.vehDiffOnly,vehSpecOpen:view.vehSpecOpen?structuredClone(view.vehSpecOpen):undefined}}
+ }
  view={...scopeState,p,...extra};more=false;dirty=false;closeModal();render()
 }
 function back(){

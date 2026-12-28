@@ -6757,7 +6757,7 @@ async function run() {
       openCompAiImportModal();
       loadCompAiSample('p7p');
       const s1Text = document.querySelector('#compStep1UnionPreview')?.textContent || '';
-      const s1HasAll = s1Text.includes('后排屏幕尺寸') && s1Text.includes('电芯品牌') && s1Text.includes('公开权益') && s1Text.includes('L3');
+      const s1HasAll = s1Text.includes('后排屏幕尺寸') && s1Text.includes('电芯品牌') && s1Text.includes('公开权益') && s1Text.includes('本车专属');
       runCompAiExtract();
       // 断言第 2 步不存在重复的 priceRange / publicPromo 双写输入框
       const noDupPrice = !document.querySelector('[data-comp-f="priceRange"]');
@@ -10194,6 +10194,3039 @@ async function run() {
     }
     await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
     fail('PIM-PHASE2', 'Item 41 Phase 2 竞品版型子表与主数据单源收敛验证', e.message);
+  }
+
+  // MATRIX-UNIFIED: Item 42 车型详情「版型与参数」合二为一为 L1/L2/L3 分栏版型矩阵 + 中台新增版本补录闭环 + seatVent 穿帮清零
+  let muLsBackup = null, muKeyBackup = null;
+  try {
+    const muErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    muKeyBackup = await page.evaluate(() => key);
+    muLsBackup = await page.evaluate((k) => localStorage.getItem(k), muKeyBackup);
+
+    // 0. 确保 YU7 GT 存在且前台可见（幂等准备）
+    await page.evaluate(() => {
+      closeModal(); dirty = false; switchActor('hq');
+      ensureVehicles();
+      if (!vehRecordByName('YU7 GT')) {
+        saveNewVehicle({ spuCode: 'SPU-YU7GT-2027', status: '在售主力', inheritFrom: 'YU7', name: 'YU7 GT' });
+      }
+      const gt = vehRecordByName('YU7 GT');
+      if (gt) {
+        gt.status = '在售主力'; gt.draft = null; gt.catalogStatus = '预售';
+        (gt.trims || []).forEach(t => { if (!t.trimStatus) t.trimStatus = '预售'; });
+      }
+      syncVehicleRegistries(); save();
+    });
+
+    // 1. 阅读态：上部只展示 1 次「车系共性 · L1 中台主档」+ 下部唯一 L1/L2/L3 分栏矩阵，无纵向重复块、无 seatVent、scope 徽标不拉伸
+    for (const carName of ['YU7 GT', '新一代 SU7']) {
+      for (const pageKind of ['models', 'vehAdmin']) {
+        const readCheck = await page.evaluate(({ carName, pageKind }) => {
+          closeModal(); switchActor(pageKind === 'vehAdmin' ? 'hq' : 'sales');
+          view.vehDiffOnly = false; view.vehSpecOpen = {}; view.vehEditMode = false;
+          nav(pageKind, { modelId: carName, vehTab: 'spec', vehEditMode: false });
+          const main = document.querySelector('main');
+          const mainTxt = main?.innerText || '';
+          const seriesBands = [...document.querySelectorAll('.veh-series-band')];
+          const seriesBand = seriesBands[0];
+          const seriesTxt = seriesBand?.innerText || '';
+          const tables = [...document.querySelectorAll('main .vtm-table')];
+          const tbl = tables[0];
+          const groupBtns = [...document.querySelectorAll('.vtm-table .vtm-group-btn')].map(b => b.innerText.replace(/\s+/g, ' ').trim());
+          const rows = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)')];
+          const rowNames = rows.map(tr => (tr.querySelector('.vtm-row-name')?.textContent || '').trim());
+          const dupNames = rowNames.filter((n, i) => rowNames.indexOf(n) !== i);
+          const verticalLegacyCount = document.querySelectorAll('main .vf-layer-sec, main .vf-tpl-group-block, main .vf-layer-row').length;
+          const enKeys = ['seatVent','seat_vent_massage','hv_platform','fast_charge_10_80','cold_range_retention','aero_brake','aero_wing','trunk_vol_std','trunk_vol_folded','comfort_zero_gravity','comfort_fridge','comfort_opts','zero_to_100','top_speed','brake_100_0','optImpact','trimStatus'];
+          const thTexts = [...document.querySelectorAll('.vtm-table tbody th')].map(th => th.innerText || '');
+          const leaked = enKeys.filter(k => mainTxt.includes(k) || thTexts.some(t => t.includes(k)) || rowNames.some(t => t.includes(k)));
+          const scopeStyles = [...document.querySelectorAll('.veh-scope-tag, .vf-mbadge.is-scope')].slice(0, 30).map(el => {
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return { d: cs.display, ws: cs.whiteSpace, w: Math.round(r.width), h: Math.round(r.height) };
+          });
+          const seriesGridLabels = [...(seriesBand?.querySelectorAll('.veh-series-grid > span > small') || [])].map(s => s.textContent.trim());
+          const tip = document.querySelector('.vtm-tip')?.innerText || '';
+          return {
+            seriesBandCount: seriesBands.length, tableCount: tables.length, verticalLegacyCount,
+            seriesTxt, seriesGridLabels, groupBtns, rowNames, dupNames, leaked, scopeStyles, tip,
+            hasEditOnlyBtns: ['vehAddTrim','vehSimNewTrim','vehApplyTrimFieldAll'].some(a => !!document.querySelector(`main [data-a="${a}"]`)) || !!document.querySelector('main input[data-veh-cell]')
+          };
+        }, { carName, pageKind });
+        assert(readCheck.seriesBandCount === 1 && readCheck.tableCount === 1, `${carName}/${pageKind} 共性条或矩阵不是唯一一张: ${JSON.stringify({ b: readCheck.seriesBandCount, t: readCheck.tableCount })}`);
+        assert(readCheck.verticalLegacyCount === 0, `${carName}/${pageKind} 仍存在重复的纵向 L1/L2/L3 参数块: ${readCheck.verticalLegacyCount}`);
+        assert(readCheck.seriesTxt.includes('车系共性 · 中台同步') && readCheck.seriesTxt.includes('指导价区间'), `${carName}/${pageKind} 缺少车系共性 L1 中台主档或指导价区间`);
+        assert(['代际与年款','动力形式','车身形态','资料批次','一句话定位','适用人群'].every(l => readCheck.seriesGridLabels.some(x => x.includes(l))), `${carName}/${pageKind} 车系共性字段不齐: ${JSON.stringify(readCheck.seriesGridLabels)}`);
+        assert(readCheck.groupBtns.some(t => t.includes('中台同步')) && readCheck.groupBtns.some(t => t.includes('车型模板')) && readCheck.groupBtns.some(t => t.includes('本车专属')), `${carName}/${pageKind} 矩阵未按 L1/L2/L3 分栏: ${JSON.stringify(readCheck.groupBtns)}`);
+        assert(readCheck.dupNames.length === 0, `${carName}/${pageKind} 矩阵内参数重复出现: ${JSON.stringify(readCheck.dupNames)}`);
+        assert(readCheck.leaked.length === 0, `${carName}/${pageKind} 泄露英文键名: ${JSON.stringify(readCheck.leaked)}`);
+        assert(readCheck.tip === '阅读模式只看不改；如需按版本维护价格或中台同步/车型模板/本车专属参数，请切到「维护模式」。', `${carName}/${pageKind} 阅读态操作提示不符: ${readCheck.tip}`);
+        assert(!readCheck.hasEditOnlyBtns, `${carName}/${pageKind} 阅读态矩阵出现行内编辑或新增维护按钮`);
+        assert(readCheck.scopeStyles.length > 0 && readCheck.scopeStyles.every(s => s.d === 'inline-flex' && s.ws === 'nowrap' && s.w < 200), `${carName}/${pageKind} scope 徽标样式异常或被拉伸: ${JSON.stringify(readCheck.scopeStyles.filter(s => !(s.d === 'inline-flex' && s.ws === 'nowrap' && s.w < 200)).slice(0, 5))}`);
+      }
+    }
+
+    // 2. YU7 GT L2 性能差异参数直接出现在矩阵中，维护态逐版本改不同值 + 应用到全系 + 刷新不丢
+    await page.evaluate(() => { switchActor('hq'); nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: false, vehTab: 'spec' }); });
+    const yu7ReadRows = await page.evaluate(() => [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row) .vtm-row-name')].map(el => el.textContent.trim()));
+    for (const lbl of ['零百加速','最高车速','100-0 制动距离','空气动力学/刹车配置','固定式大尾翼','10%-80% 快充时长','低温续航保持率','座椅通风按摩']) {
+      assert(yu7ReadRows.filter(x => x === lbl).length === 1, `YU7 GT 矩阵行「${lbl}」应恰好出现 1 次（实际 ${yu7ReadRows.filter(x => x === lbl).length}）`);
+    }
+    const yu7ReadPerfVals = await page.evaluate(() => {
+      const vals = lbl => {
+        const tr = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)')].find(r => (r.querySelector('.vtm-row-name')?.textContent || '').trim() === lbl);
+        return tr ? [...tr.querySelectorAll('td')].map(td => td.innerText.trim()) : [];
+      };
+      return { zero: vals('零百加速'), top: vals('最高车速'), wing: vals('固定式大尾翼') };
+    });
+    assert(yu7ReadPerfVals.zero[0].includes('3.2') && yu7ReadPerfVals.zero[1].includes('2.6') && yu7ReadPerfVals.top[0].includes('240') && yu7ReadPerfVals.top[1].includes('280'), `YU7 GT 阅读态未直接展示 L2 分版本参数值: ${JSON.stringify(yu7ReadPerfVals)}`);
+
+    await page.evaluate(() => {
+      switchActor('hq'); view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+      const live = vehRecordByName('YU7 GT');
+      if (live) live.draft = null;
+      nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+    });
+    const editUiCheck = await page.evaluate(() => ({
+      tip: document.querySelector('.vtm-tip')?.innerText || '',
+      hasAddTrim: !!document.querySelector('[data-a="vehAddTrim"]'),
+      hasSimNew: !!document.querySelector('[data-a="vehSimNewTrim"]'),
+      applyCount: document.querySelectorAll('[data-a="vehApplyTrimFieldAll"]').length
+    }));
+    assert(editUiCheck.tip === '直接按「版本列 × 参数行」填写；同值项可点「应用到全系版型」，新增版型可从老版型一键复制配置。', `维护态提示语不符: ${editUiCheck.tip}`);
+    assert(editUiCheck.hasAddTrim && editUiCheck.hasSimNew && editUiCheck.applyCount > 0, `维护态缺少新增版型/模拟中台新增版型/应用到全系按钮: ${JSON.stringify(editUiCheck)}`);
+
+    const perTrimEdits = [
+      ['zero_to_100', '3.2 s', '2.6 s'],
+      ['top_speed', '240 km/h', '280 km/h'],
+      ['brake_100_0', '34.5 m', '32.1 m'],
+      ['aero_brake', '六活塞卡钳 + 划线盘', '碳陶制动盘 + 十活塞卡钳'],
+      ['aero_wing', '选装', '标配']
+    ];
+    for (const [key, proVal, gtVal] of perTrimEdits) {
+      for (const [trimName, val] of [['Pro 性能版', proVal], ['GT 旗舰版', gtVal]]) {
+        await page.evaluate(({ trimName, key, val }) => {
+          const inp = document.querySelector(`input[data-veh-cell="YU7 GT|${trimName}|${key}"]`);
+          if (!inp) throw new Error(`未找到行内输入框: ${trimName} ${key}`);
+          inp.value = val;
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+        }, { trimName, key, val });
+      }
+    }
+    // 应用到全系版型：对 fast_charge_10_80 填一个值并点应用到全系
+    await page.evaluate(() => {
+      const inp = document.querySelector('input[data-veh-cell="YU7 GT|Pro 性能版|top_speed"]');
+      inp.value = '250 km/h';
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('[data-a="vehApplyTrimFieldAll"][data-v="YU7 GT|Pro 性能版|top_speed"]')?.click();
+    });
+    const applyAllGt = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7 GT');
+      return (target?.trims || []).map(t => t.top_speed);
+    });
+    assert(applyAllGt.length >= 2 && applyAllGt.every(v => v === '250 km/h'), `应用到全系版型未同步 top_speed: ${JSON.stringify(applyAllGt)}`);
+    // 恢复 Pro / GT 各自差异值，并确保 cold_range_retention 全系默认、fast_charge_10_80 留空以便后续闭环验证
+    for (const [trimName, val] of [['Pro 性能版', '240 km/h'], ['GT 旗舰版', '280 km/h']]) {
+      await page.evaluate(({ trimName, val }) => {
+        const inp = document.querySelector(`input[data-veh-cell="YU7 GT|${trimName}|top_speed"]`);
+        inp.value = val;
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      }, { trimName, val });
+    }
+
+    // 3. L3「+ 添加本车专属参数」新增后立即作为 L3 矩阵行出现
+    await page.click('.vtm-group-row[data-layer="L3"] [data-a="vehAddCustomRow"]');
+    await page.fill('form[data-f="addCustomSpecRow"] input[name="label"]', '后轮主动转向角度');
+    await page.fill('form[data-f="addCustomSpecRow"] input[name="defaultVal"]', '±5°');
+    await page.click('form[data-f="addCustomSpecRow"] button.primary');
+    const l3AddRes = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)')];
+      const match = rows.filter(tr => (tr.querySelector('.vtm-row-name')?.textContent || '').trim() === '后轮主动转向角度');
+      const inputs = match.length ? match[0].querySelectorAll('input[data-veh-cell*="custom:"]').length : 0;
+      const csr = (vehWorkObj('YU7 GT').target?.customSpecRows || []).find(r => r.label === '后轮主动转向角度');
+      return { count: match.length, inputs, inL3: match[0]?.dataset.layer === 'L3', vals: csr ? Object.values(csr.vals) : [] };
+    });
+    assert(l3AddRes.count === 1 && l3AddRes.inL3 && l3AddRes.inputs >= 2 && l3AddRes.vals.every(v => v === '±5°'), `L3 新增专属参数未立即出现在 L3 矩阵分栏: ${JSON.stringify(l3AddRes)}`);
+
+    // 刷新页面验证持久化（localStorage 草稿不丢）
+    await page.evaluate(() => { dirty = false; save(); });
+    await page.reload();
+    await page.waitForSelector('header');
+    await page.evaluate(() => { switchActor('hq'); view.vehMasterUnlocked = true; nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' }); });
+    const afterReload = await page.evaluate(() => {
+      const val = (tn, k) => document.querySelector(`input[data-veh-cell="YU7 GT|${tn}|${k}"]`)?.value || '';
+      return {
+        pro0_100: val('Pro 性能版', 'zero_to_100'), gt0_100: val('GT 旗舰版', 'zero_to_100'),
+        proBrake: val('Pro 性能版', 'brake_100_0'), gtBrake: val('GT 旗舰版', 'brake_100_0'),
+        proWing: val('Pro 性能版', 'aero_wing'), gtWing: val('GT 旗舰版', 'aero_wing'),
+        l3Kept: [...document.querySelectorAll('.vtm-row-name')].filter(e => e.textContent.trim() === '后轮主动转向角度').length === 1
+      };
+    });
+    assert(afterReload.pro0_100 === '3.2 s' && afterReload.gt0_100 === '2.6 s'
+      && afterReload.proBrake === '34.5 m' && afterReload.gtBrake === '32.1 m'
+      && afterReload.proWing === '选装' && afterReload.gtWing === '标配'
+      && afterReload.l3Kept, `刷新后逐版型差异值或 L3 参数丢失: ${JSON.stringify(afterReload)}`);
+
+    // 4. 模拟中台新增版型 → 待补录微标 + 全系默认继承 → 复制配置不改价/名 → 补齐后微标消退 + 二次点击防重 + RBAC
+    const demoFlow = await page.evaluate(() => {
+      if (db.actor !== 'hq') switchActor('hq');
+      nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+      const { target } = vehWorkObj('YU7 GT');
+      ensureVehicleLayerFields(target);
+      // 预设一个 L2 全系默认值，验证新合入版本自动继承默认且不重复计入待补录
+      target.tplFieldValues.cold_range_retention = { value: '72%', unit: '%', caliber: '-7℃ CLTC', visibility: 'public', ttlDays: 90, source: 'manual', updatedAt: today(), scope: 'trim' };
+      delete target.tplFieldValues.fast_charge_10_80;
+      (target.trims || []).forEach(t => { delete t.fast_charge_10_80; });
+      const live = vehRecordByName('YU7 GT');
+      (live.trims || []).forEach(t => { delete t.fast_charge_10_80; });
+      live.tplFieldValues.cold_range_retention = structuredClone(target.tplFieldValues.cold_range_retention);
+      delete live.tplFieldValues.fast_charge_10_80;
+      save(); nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+      return { beforeTrims: (live.trims || []).length };
+    });
+    await page.click('[data-a="vehSimNewTrim"]');
+    const afterSim1 = await page.evaluate(() => {
+      const live = vehRecordByName('YU7 GT');
+      const { target } = vehWorkObj('YU7 GT');
+      const t = (target?.trims || []).find(x => x.trim === '中台新增示例版');
+      const lt = (live?.trims || []).find(x => x.trim === '中台新增示例版');
+      const th = document.querySelector('.vtm-head-col[data-trim="中台新增示例版"]');
+      const badge = th?.querySelector('.vtm-pending-badge');
+      const pendItems = t ? trimPendingFillItems(target, t) : [];
+      return {
+        liveFound: !!lt, draftFound: !!t, catalogAddedAt: t?.catalogAddedAt || '', pendingFill: t?.pendingFill,
+        coldInherited: t?.cold_range_retention || '', price: t?.price || '',
+        badgeTxt: badge?.innerText || '', badgeN: +(badge?.dataset.pendingCount || 0),
+        pendCount: pendItems.length, headTxt: th?.innerText || '',
+        toast: document.getElementById('toast')?.textContent || ''
+      };
+    });
+    assert(afterSim1.liveFound && afterSim1.draftFound && afterSim1.catalogAddedAt && afterSim1.pendingFill === true, `模拟中台新增版型未落库或未打标记: ${JSON.stringify(afterSim1)}`);
+    assert(afterSim1.coldInherited.includes('72%'), `新同步版型未继承全系默认值: ${JSON.stringify(afterSim1.coldInherited)}`);
+    assert(afterSim1.badgeN > 0 && afterSim1.badgeN === afterSim1.pendCount && afterSim1.badgeTxt === `新同步 · 待补录 ${afterSim1.badgeN} 项` && afterSim1.headTxt.includes('新同步 · 待补录'), `新同步版型表头待补录微标异常: ${JSON.stringify(afterSim1)}`);
+    assert(afterSim1.toast.includes('已新增 1 个版型「中台新增示例版」') && afterSim1.toast.includes('请在下方矩阵补录车型模板与本车专属差异参数'), `模拟新增 toast 提示不符: ${afterSim1.toast}`);
+
+    // 二次点击防重复
+    await page.click('[data-a="vehSimNewTrim"]');
+    const dupCnt = await page.evaluate(() => {
+      const live = (vehRecordByName('YU7 GT')?.trims || []).filter(t => t.trim === '中台新增示例版').length;
+      const draft = (vehWorkObj('YU7 GT').target?.trims || []).filter(t => t.trim === '中台新增示例版').length;
+      return { live, draft };
+    });
+    assert(dupCnt.live === 1 && dupCnt.draft === 1, `二次点击模拟中台新增版型发生重复创建: ${JSON.stringify(dupCnt)}`);
+
+    // UI 下拉「从其他版型复制配置」：不覆盖新价格/版型名/销售状态，拷入 L2/L3 差异
+    await page.selectOption('select[data-k="vehCopyFromTrim"][data-trim="中台新增示例版"]', 'Pro 性能版');
+    const afterCopy = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7 GT');
+      const t = (target.trims || []).find(x => x.trim === '中台新增示例版');
+      const th = document.querySelector('.vtm-head-col[data-trim="中台新增示例版"]');
+      const badge = th?.querySelector('.vtm-pending-badge');
+      return {
+        price: t?.price || '', trim: t?.trim || '', status: t?.trimStatus || '',
+        zero: t?.zero_to_100 || '', brake: t?.brake_100_0 || '', brakeCfg: t?.aero_brake || '', wing: t?.aero_wing || '', top: t?.top_speed || '',
+        l3Copied: t ? (target.customSpecRows || []).find(r => r.label === '后轮主动转向角度')?.vals?.[t.trim] : '',
+        badgeN: badge ? +(badge.dataset.pendingCount || 0) : 0,
+        badgeTxt: badge?.innerText || '',
+        pendNow: t ? trimPendingFillItems(target, t).length : -1
+      };
+    });
+    assert(afterCopy.price && afterCopy.price !== '35.99 万' && afterCopy.trim === '中台新增示例版' && afterCopy.status === '预售', `复制配置覆盖了新价格/版型名/销售状态: ${JSON.stringify(afterCopy)}`);
+    assert(afterCopy.zero === '3.2 s' && afterCopy.brake === '34.5 m' && afterCopy.brakeCfg === '六活塞卡钳 + 划线盘' && afterCopy.wing === '选装' && afterCopy.top === '240 km/h' && afterCopy.l3Copied === '±5°', `复制配置未拷入 L2/L3 差异值: ${JSON.stringify(afterCopy)}`);
+    assert(afterCopy.pendNow >= 1 && afterCopy.pendNow < afterSim1.pendCount && afterCopy.badgeN === afterCopy.pendNow, `复制后待补录计数未实时重算: ${JSON.stringify({ afterCopy, beforeN: afterSim1.pendCount })}`);
+
+    // 通过矩阵行内 input 补齐剩余待补录项 → N=0 微标自动消退
+    const remainingKeys = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7 GT');
+      const t = target.trims.find(x => x.trim === '中台新增示例版');
+      return trimPendingFillItems(target, t).map(i => i.key);
+    });
+    assert(remainingKeys.length >= 1, '复制后预期仍有少量待补录项以验证手动补齐');
+    for (const rk of remainingKeys) {
+      await page.evaluate((rk) => {
+        const inp = document.querySelector(`input[data-veh-cell="YU7 GT|中台新增示例版|${rk}"]`);
+        if (inp) { inp.value = '已补录标准值'; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+      }, rk);
+    }
+    const afterFillAll = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7 GT');
+      const t = target.trims.find(x => x.trim === '中台新增示例版');
+      const th = document.querySelector('.vtm-head-col[data-trim="中台新增示例版"]');
+      return {
+        pendNow: trimPendingFillItems(target, t).length,
+        hasBadge: !!th?.querySelector('.vtm-pending-badge'),
+        hasPendingText: (th?.innerText || '').includes('待补录')
+      };
+    });
+    assert(afterFillAll.pendNow === 0 && !afterFillAll.hasBadge && !afterFillAll.hasPendingText, `全部补齐后「待补录」微标未自动消退: ${JSON.stringify(afterFillAll)}`);
+
+    // 5. applyVehCommoditySync 增量合入中台新版本：老版型 L2/L3 不丢 + 新版本标记 + toast 文案
+    const syncAdded = await page.evaluate(() => {
+      const cat = ensureCommodityCatalog();
+      const spu = cat.find(x => x.spuCode === 'SPU-YU7GT-2027' || x.name === 'YU7 GT');
+      if (!spu) return { noSpu: true };
+      spu.trims = (spu.trims || []).filter(t => t.trim !== 'GT 中台同步测试版');
+      spu.trims.push({ trim: 'GT 中台同步测试版', price: '49.99 万', trimStatus: '预售', cltc: '605 km', drive: '三电机四驱', battery: '101 kWh 赛道电池', voltage: '800V 碳化硅高压平台' });
+      const proBefore = structuredClone((vehRecordByName('YU7 GT').trims || []).find(t => t.trim === 'Pro 性能版'));
+      const ok = applyVehCommoditySync({ carName: 'YU7 GT' });
+      const live = vehRecordByName('YU7 GT');
+      const nt = (live.trims || []).find(t => t.trim === 'GT 中台同步测试版');
+      const proAfter = (live.trims || []).find(t => t.trim === 'Pro 性能版');
+      return {
+        ok, found: !!nt, catAt: nt?.catalogAddedAt || '', pf: nt?.pendingFill,
+        priceKept: nt?.price === '49.99 万', oldL2Kept: proAfter?.zero_to_100 === proBefore?.zero_to_100 && proAfter?.brake_100_0 === proBefore?.brake_100_0,
+        toast: document.getElementById('toast')?.textContent || '',
+        inDraft: !!(live.draft && live.draft.trims.some(t => t.trim === 'GT 中台同步测试版'))
+      };
+    });
+    assert(syncAdded.ok && syncAdded.found && syncAdded.catAt && syncAdded.pf === true && syncAdded.priceKept && syncAdded.oldL2Kept && syncAdded.inDraft, `applyVehCommoditySync 增量合入异常: ${JSON.stringify(syncAdded)}`);
+    assert(syncAdded.toast === '已新增 1 个版型「GT 中台同步测试版」，请在下方矩阵补录车型模板与本车专属差异参数', `applyVehCommoditySync 新增版型 toast 文案不符: ${syncAdded.toast}`);
+
+    // 6. 非 isOwner() 硬拦截（函数级 + guardAction + UI 按钮不可见）
+    const rbacRes = await page.evaluate(() => {
+      const beforeSu7 = JSON.stringify((vehRecordByName('新一代 SU7')?.trims || []));
+      const r = {};
+      ['sales', 'manager', 'regional', 'delivery', 'service'].forEach(role => {
+        switchActor(role);
+        r[role + '_sim'] = simulateCommodityNewTrim('新一代 SU7');
+        r[role + '_copy'] = copyTrimConfigFrom('新一代 SU7', 'Pro', '标准版');
+        r[role + '_addL3'] = addCustomSpecRow({ carName: '新一代 SU7', label: '越权专属参数', defaultVal: 'x' });
+        r[role + '_cell'] = updateVehSpecCell('新一代 SU7', 'Pro', 'zero_to_100', '99.9 s');
+        r[role + '_guard'] = guardAction('vehSimNewTrim', '', null, '新一代 SU7');
+      });
+      switchActor('sales');
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+      const uiBtnsAsSales = document.querySelectorAll('main [data-a="vehSimNewTrim"], main input[data-veh-cell]').length;
+      const afterSu7 = JSON.stringify((vehRecordByName('新一代 SU7')?.trims || []));
+      switchActor('hq');
+      return { r, uiBtnsAsSales, unchanged: beforeSu7 === afterSu7 };
+    });
+    assert(rbacRes.unchanged && rbacRes.uiBtnsAsSales === 0 && Object.values(rbacRes.r).every(v => v === false || v === null), `非 isOwner() 写入未被硬拦截: ${JSON.stringify(rbacRes)}`);
+
+    // 7. 全站所有车系矩阵行 / 对比页 / 编辑弹窗零英文键名泄露（含脏 label 防御测试）
+    const leakScan = await page.evaluate(() => {
+      const enKeys = ['seatVent','seat_vent_massage','hv_platform','fast_charge_10_80','cold_range_retention','aero_brake','aero_wing','trunk_vol_std','trunk_vol_folded','comfort_zero_gravity','comfort_fridge','zero_to_100','top_speed','brake_100_0'];
+      const bad = [];
+      closeModal(); switchActor('hq');
+      const names = (db.vehicles || []).map(v => v.name);
+      for (const name of names) {
+        for (const editFlag of [false, true]) {
+          nav('vehAdmin', { modelId: name, vehEditMode: editFlag, vehTab: 'spec' });
+          const rowNames = [...document.querySelectorAll('.vtm-table tbody .vtm-row-name')].map(el => el.textContent || '');
+          const rowThs = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row) th')].map(th => th.innerText || '');
+          const leaked = enKeys.filter(k => rowNames.some(x => x.includes(k)) || rowThs.some(x => x.includes(k)));
+          const snakeLeaked = rowNames.filter(x => /[a-z]+_[a-z]+/i.test(x));
+          if (leaked.length || snakeLeaked.length) bad.push({ name, editFlag, leaked, snakeLeaked });
+        }
+      }
+      // 故意塞入英文 key 作为 label 的脏数据，验证 label 映射兜底也不穿帮
+      const probeVeh = {
+        name: '键名防穿帮探针车', status: '在售主力', powertrain: 'bev', bodyType: '纯电轿车', gen: '2026 款', batch: '2026 年 12 月', templateId: 'tpl-bev',
+        trims: [{ trim: '标准版', price: '20.00 万', trimStatus: '在售', seatVent: '前排标配' }],
+        customFields: [{ id: 'cf-probe-en', key: 'seatVent', label: 'seatVent', value: '前排标配' }, { id: 'cf-probe-hv', key: 'hv_platform', label: 'hv_platform', value: '800V' }],
+        customSpecRows: [], tplFieldValues: {}, fieldOverrides: {}, fieldMeta: {}
+      };
+      db.vehicles.push(probeVeh);
+      syncVehicleRegistries();
+      nav('vehAdmin', { modelId: '键名防穿帮探针车', vehEditMode: false, vehTab: 'spec' });
+      const probeRows = [...document.querySelectorAll('.vtm-table tbody .vtm-row-name')].map(el => el.textContent.trim());
+      const probeOk = probeRows.includes('座椅通风按摩') && probeRows.filter(x => x === '座椅通风按摩').length === 1 && probeRows.includes('高压平台架构') && !probeRows.some(x => enKeys.some(k => x.includes(k)));
+      db.vehicles = db.vehicles.filter(v => v.name !== '键名防穿帮探针车');
+      syncVehicleRegistries();
+
+      // 编辑弹窗（新增版型）标签无英文键名
+      openAddTrimModal('新一代 SU7');
+      const modalTxt = document.querySelector('.modal')?.innerText || '';
+      const modalLeak = enKeys.filter(k => modalTxt.includes(k));
+      closeModal();
+
+      // 对比页标签无英文键名
+      const gtIdx = variants.findIndex(v => v[0] === 'YU7 GT');
+      const su7Idx = variants.findIndex(v => v[0] === '新一代 SU7');
+      nav('compare', { cmpCols: [gtIdx >= 0 ? gtIdx : 0, su7Idx >= 0 ? su7Idx : 0], diff: false, hideEmpty: false, cmpShowMore: true });
+      const cmpLbls = [...document.querySelectorAll('.cmp-row .cmp-lbl')].map(el => el.innerText || '');
+      const cmpLeak = enKeys.filter(k => cmpLbls.some(l => l.includes(k)));
+      return { bad, probeOk, probeRows: probeRows.filter(x => x.includes('座椅') || x.includes('高压')), modalLeak, cmpLeak };
+    });
+    assert(leakScan.bad.length === 0, `车系矩阵行存在英文键名泄露: ${JSON.stringify(leakScan.bad)}`);
+    assert(leakScan.probeOk, `英文键名 label 兜底中文映射失败: ${JSON.stringify(leakScan.probeRows)}`);
+    assert(leakScan.modalLeak.length === 0 && leakScan.cmpLeak.length === 0, `编辑弹窗或对比页存在英文键名泄露: ${JSON.stringify({ modal: leakScan.modalLeak, cmp: leakScan.cmpLeak })}`);
+
+    // 8. XSS 严格转义探针（L3 参数名 + 矩阵行内值）
+    const xssRes = await page.evaluate(() => {
+      switchActor('hq');
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+      view.vehMasterUnlocked = true;
+      window.__item42Xss = 0;
+      const l3Label = '<img src=x onerror="window.__item42Xss=1">';
+      const okAdd = addCustomSpecRow({ carName: '新一代 SU7', label: l3Label, defaultVal: '<script>window.__item42Xss=2</script>' });
+      const okCell = updateVehSpecCell('新一代 SU7', 'Pro', 'zero_to_100', '<img src=x onerror="window.__item42Xss=3">');
+      const table = document.querySelector('.vtm-table');
+      return {
+        okAdd, okCell, xss: window.__item42Xss,
+        imgsInTable: table?.querySelectorAll('img').length || 0,
+        scriptsInTable: table?.querySelectorAll('script').length || 0,
+        textKeptLiteral: (table?.innerText || '').includes('<img src=x')
+      };
+    });
+    assert(xssRes.okAdd && xssRes.okCell && xssRes.xss === 0 && xssRes.imgsInTable === 0 && xssRes.scriptsInTable === 0 && xssRes.textKeptLiteral, `XSS 探针未被安全转义: ${JSON.stringify(xssRes)}`);
+
+    // 9. 1440×900 / 1280×800 / 390×844 全零页面水平溢出 + 390px 首列吸底固定与输入框可读
+    for (const vp of [{ w: 1440, h: 900 }, { w: 1280, h: 800 }, { w: 390, h: 844 }]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const ovRes = await page.evaluate(({ carList }) => {
+        const out = [];
+        for (const name of carList) {
+          closeModal(); view.vehSpecOpen = {}; view.vehDiffOnly = false;
+          switchActor('hq'); view.vehMasterUnlocked = true;
+          nav('vehAdmin', { modelId: name, vehEditMode: false, vehTab: 'spec' });
+          const r1 = { docW: document.documentElement.scrollWidth, winW: window.innerWidth };
+          nav('vehAdmin', { modelId: name, vehEditMode: true, vehTab: 'spec' });
+          const r2 = { docW: document.documentElement.scrollWidth, winW: window.innerWidth };
+          switchActor('sales');
+          nav('models', { modelId: name, vehEditMode: false, vehTab: 'spec' });
+          const r3 = { docW: document.documentElement.scrollWidth, winW: window.innerWidth };
+          const stickyPos = getComputedStyle(document.querySelector('.vtm-table .vtm-sticky-col') || document.body).position;
+          const firstInp = document.querySelector('input.vtm-inline-inp');
+          const inpFont = firstInp ? parseFloat(getComputedStyle(firstInp).fontSize) : 13;
+          out.push({ name, r1, r2, r3, stickyPos, inpFont });
+        }
+        switchActor('hq');
+        return out;
+      }, { carList: ['YU7 GT', '新一代 SU7'] });
+      for (const item of ovRes) {
+        for (const [k, g] of [['vehAdmin_read', item.r1], ['vehAdmin_edit', item.r2], ['models_read', item.r3]]) {
+          assert(g.docW <= g.winW, `MATRIX-UNIFIED ${item.name} ${vp.w}px ${k} 页面横向溢出: docW=${g.docW} > winW=${g.winW}`);
+        }
+        if (vp.w === 390) {
+          assert(item.stickyPos === 'sticky' && item.inpFont >= 12, `390px 首列未固定或字号过小: ${JSON.stringify({ sticky: item.stickyPos, font: item.inpFont })}`);
+        }
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 10. 受保护契约哨兵检查
+    const contract = await page.evaluate(() => {
+      switchActor('hq'); nav('stats', { statSub: 'kp' });
+      return {
+        trainItems: (TOP_MODULES.find(m => m.id === 'train')?.items || []).length,
+        schemaV: db.schemaVersion,
+        kps: db.kps.length, hasKpP03: db.kps.some(k => k.id === 'KP-P03'),
+        people: people.length,
+        stores: DEFAULT_STORES.length,
+        statTabs: document.querySelectorAll('.stat-tab-bar [data-a], .stat-tab-bar button').length,
+        statBarCount: document.querySelectorAll('.stat-tab-bar').length,
+        projClassesOk: db.projects.every(p => Array.isArray(p.classes) && p.classes.every(c => typeof c === 'string'))
+      };
+    });
+    assert(contract.trainItems === 6 && contract.schemaV === 8 && contract.kps === 32 && !contract.hasKpP03 && contract.people === 12 && contract.stores === 7 && contract.projClassesOk, `受保护契约被破坏: ${JSON.stringify(contract)}`);
+
+    // 11. R2 盲审修复回归：P1 按钮重复加号消除、P2 seriesScope 合并单列输入+无冗余按钮+applyTrimFieldToAll 防空写、P3 L1 未覆写按钮中性色
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      closeModal();
+      if (db.actor !== 'hq') switchActor('hq');
+      const gt = vehRecordByName('YU7 GT'); if (gt) gt.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+    });
+    const p1p2Dom = await page.evaluate(() => {
+      const l3Btn = document.querySelector('.vtm-group-row[data-layer="L3"] [data-a="vehAddCustomRow"]');
+      const trimCnt = (vehWorkObj('YU7 GT').target?.trims || []).length;
+      const rows = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)')];
+      const seatTr = rows.find(r => (r.querySelector('.vtm-row-name')?.textContent || '').trim() === '二/三排空间');
+      const tds = seatTr ? [...seatTr.querySelectorAll('td')] : [];
+      const inp = tds[0]?.querySelector('input[data-veh-cell]');
+      return {
+        l3Text: l3Btn?.innerText.trim() || '', l3Svgs: l3Btn?.querySelectorAll('svg').length || 0,
+        doublePlusAnywhere: document.body.innerText.includes('+ + 添加本车专属参数'),
+        trimCnt, seatTdCount: tds.length, seatColSpan: tds[0]?.colSpan || 0,
+        seatInpCount: seatTr?.querySelectorAll('input[data-veh-cell]').length || 0,
+        seatPlaceholder: inp?.placeholder || '', seatApplyAll: seatTr?.querySelectorAll('[data-a="vehApplyTrimFieldAll"]').length ?? -1
+      };
+    });
+    assert(p1p2Dom.l3Text === '添加本车专属参数' && p1p2Dom.l3Svgs === 1 && !p1p2Dom.doublePlusAnywhere, `P1 按钮仍存在重复加号: ${JSON.stringify(p1p2Dom)}`);
+    assert(p1p2Dom.seatTdCount === 1 && p1p2Dom.seatColSpan === p1p2Dom.trimCnt && p1p2Dom.seatInpCount === 1
+      && p1p2Dom.seatPlaceholder === '全系共用，填一次同步全部版型' && p1p2Dom.seatApplyAll === 0, `P2 车系共性行未合并为单个输入框或仍有多余应用到全系按钮: ${JSON.stringify(p1p2Dom)}`);
+
+    await page.evaluate(() => {
+      const inp = document.querySelector('.vtm-series-shared-box input[data-veh-cell]');
+      inp.value = '大五座旗舰布局';
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const p2Sync = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7 GT');
+      const editVal = document.querySelector('.vtm-series-shared-box input[data-veh-cell]')?.value || '';
+      const vs = (target?.trims || []).map(t => [target.name, t.trim]);
+      const grps = buildTransposedSpecGroups(target, vs, { adminMode: true });
+      const row = grps.flatMap(g => g.rows).find(r => r.key === 'row23_space');
+      const readCells = row ? row.vals.map(c => c.v) : [];
+      return { savedVal: target?.tplFieldValues?.row23_space?.value || '', editVal, readCells };
+    });
+    assert(p2Sync.savedVal === '大五座旗舰布局' && p2Sync.editVal === '大五座旗舰布局' && p2Sync.readCells.length >= 2 && p2Sync.readCells.every(v => v === '大五座旗舰布局'), `合并输入后未同步到全部版型: ${JSON.stringify(p2Sync)}`);
+
+    const p2ApplyAll = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7 GT');
+      delete target.tplFieldValues.row23_space;
+      const rEmpty = applyTrimFieldToAll('YU7 GT|Pro 性能版|row23_space');
+      const stillUninit = !target.tplFieldValues.row23_space;
+      const toastEmpty = document.getElementById('toast')?.textContent || '';
+      // 未初始化但有可取值（旧 trunk_vol 拆分行）→ 安全初始化对象并写入
+      target.tplFieldValues.trunk_vol = { value: '640/1580', unit: 'L' };
+      delete target.tplFieldValues.trunk_vol_std;
+      const rInit = applyTrimFieldToAll('YU7 GT|Pro 性能版|trunk_vol_std');
+      const initObj = target.tplFieldValues.trunk_vol_std;
+      const initOk = !!initObj && typeof initObj === 'object' && initObj.value === '640' && initObj.scope === 'series';
+      return { rEmpty, stillUninit, toastEmpty, rInit, initOk };
+    });
+    assert(p2ApplyAll.rEmpty === false && p2ApplyAll.stillUninit && p2ApplyAll.toastEmpty.includes('暂无可应用'), `P2 未初始化空态 applyTrimFieldToAll 仍静默空写: ${JSON.stringify(p2ApplyAll)}`);
+    assert(p2ApplyAll.rInit === true && p2ApplyAll.initOk, `P2 未初始化对象安全初始化写入失败: ${JSON.stringify(p2ApplyAll)}`);
+
+    const p3Before = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7 GT');
+      delete target.fieldOverrides.gen;
+      const live = vehRecordByName('YU7 GT');
+      if (live) delete live.fieldOverrides.gen;
+      render(true);
+      const btn = [...document.querySelectorAll('.veh-series-band [data-a="vehL1OverrideModal"]')].find(b => b.innerText.trim() === '覆写');
+      return { found: !!btn, cls: btn?.className || '', color: btn ? getComputedStyle(btn).color : '' };
+    });
+    const p3BtnHandle = await page.evaluateHandle(() => [...document.querySelectorAll('.veh-series-band [data-a="vehL1OverrideModal"]')].find(b => b.innerText.trim() === '覆写'));
+    assert(p3BtnHandle && (await p3BtnHandle.evaluate(el => !!el)), 'P3 未找到未覆写态「覆写」按钮进行悬停测试');
+    await p3BtnHandle.asElement().hover();
+    const p3HoverColor = await p3BtnHandle.evaluate(el => getComputedStyle(el).color);
+    assert(p3Before.found && !p3Before.cls.includes('blueText') && p3Before.cls.includes('veh-l1-ov-link') && p3Before.color === 'rgb(100, 116, 139)' && p3HoverColor === 'rgb(100, 116, 139)', `P3 未覆写按钮仍为橙色或悬停变橙: ${JSON.stringify({ ...p3Before, p3HoverColor })}`);
+
+    const p3After = await page.evaluate(() => {
+      saveL1Override({ carName: 'YU7 GT', fieldKey: 'gen', value: '2027 款 GT 覆写测试', caliber: '测试口径', ttlDays: '30' });
+      const btn = [...document.querySelectorAll('.veh-series-band [data-a="vehL1OverrideModal"]')].find(b => b.innerText.trim() === '编辑覆写');
+      return { found: !!btn, cls: btn?.className || '', hasFlag: (document.querySelector('.veh-series-band')?.innerText || '').includes('已覆写') };
+    });
+    assert(p3After.found && p3After.cls.includes('outline') && p3After.hasFlag, `P3 已覆写状态高亮「编辑覆写」或「已覆写」标记异常: ${JSON.stringify(p3After)}`);
+
+    assert(errors.length === muErrBase, `MATRIX-UNIFIED 期间出现控制台/页面报错: ${errors.slice(muErrBase).join(' | ')}`);
+    pass('MATRIX-UNIFIED', 'Item 42 统一 L1/L2/L3 分栏版型矩阵 + 中台新增版本补录闭环 + seatVent 清零 + XSS/RBAC/三视口验证通过', 'yu7gt+su7, pending=0-auto-hide, vp=1440/1280/390');
+  } catch (e) {
+    fail('MATRIX-UNIFIED', 'Item 42 统一版型矩阵与中台新增版本补录闭环验证', e.message);
+  } finally {
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { dirty = false; }).catch(() => {});
+      if (muKeyBackup && muLsBackup !== null) {
+        await page.evaluate(({ k, v }) => { localStorage.setItem(k, v); }, { k: muKeyBackup, v: muLsBackup });
+      }
+      await page.reload();
+      await page.waitForSelector('header');
+      await page.evaluate(() => { closeModal(); dirty = false; switchActor('hq'); nav('home'); });
+    } catch (restoreErr) {
+      console.error('MATRIX-UNIFIED restore error:', restoreErr.message);
+    }
+  }
+
+  // ITEM42-R3: Item 42 R3 深修 scope 判定默认值 + 僵尸行清理 + 行内层级切换 + 维护条吸顶 + 全车型地毯式扫雷
+  let r3KeyBackup = null, r3LsBackup = null;
+  try {
+    const r3ErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    r3KeyBackup = await page.evaluate(() => key);
+    r3LsBackup = await page.evaluate((k) => localStorage.getItem(k), r3KeyBackup);
+
+    // 1. scope 默认值/别名/模板默认与旧 localStorage 幂等纠正（不覆盖用户显式 scopeManual）
+    const scopeDataCheck = await page.evaluate(() => {
+      switchActor('hq'); closeModal(); dirty = false; ensureVehicles();
+      for (const code of ['SPU-YU7GT-2027', 'SPU-SU7L-2027', 'SPU-MPV-2027']) {
+        const spu = ensureCommodityCatalog().find(s => s.spuCode === code);
+        if (spu && !vehRecordByName(spu.name)) saveNewVehicle({ spuCode: code, status: '在售主力' });
+      }
+      closeModal();
+      const grps = ensureVehicleFieldTemplates(db);
+      const gf = (gid, key) => grps.find(g => g.id === gid)?.fields.find(f => f.key === key);
+      const familyLayout = gf('grp-family', 'seat_layout')?.scope;
+      const seriesKept = ['row23_space','trunk_vol_std','trunk_vol_folded'].every(k => gf('grp-family', k)?.scope === 'series');
+
+      // 旧工作区错误标为 series 的字段幂等纠正
+      const oldTplDb = {
+        vehicleFieldTemplates: [{
+          id: 'grp-test-old', name: '旧测试组', match: { keywords: ['__不命中__'] },
+          fields: [
+            { key: 'cf_seat_promoted', label: '座椅通风按摩', scope: 'series' },
+            { key: 'seat_vent_massage', label: '座椅通风', scope: 'trim' },
+            { key: 'cf_layout_dup', label: '座椅布局', scope: 'series' },
+            { key: 'seat_layout', label: '座椅布局', scope: 'series' },
+            { key: 'row23_space', label: '二/三排空间', scope: 'series' },
+            { key: 'custom_keep_s', label: '手工指定共性字段', scope: 'series', scopeManual: true },
+            { key: 'new_no_scope_cfg', label: '后排按摩模式', scope: '' }
+          ]
+        }]
+      };
+      const normTpls = ensureVehicleFieldTemplates(oldTplDb).find(g => g.id === 'grp-test-old').fields;
+      const nf = k => normTpls.find(f => f.key === k);
+
+      // 沉淀默认 trim + 新建 L2 默认 trim
+      const su7 = vehRecordByName('新一代 SU7'), yu7 = vehRecordByName('YU7');
+      su7.customFields.push({ id: 'cf-r3-t1', key: 'cf_r3_t1', label: 'R3沉淀测试遮阳帘', value: '电动遮阳帘' });
+      yu7.customFields.push({ id: 'cf-r3-t2', key: 'cf_r3_t2', label: 'R3沉淀测试遮阳帘', value: '手动遮阳帘' });
+      promoteCustomFieldToTemplate('grp-bev|R3沉淀测试遮阳帘');
+      const promotedFd = ensureVehicleFieldTemplates(db).find(g => g.id === 'grp-bev').fields.find(f => f.label === 'R3沉淀测试遮阳帘');
+      const promoteScope = promotedFd?.scope || '';
+      const promoteValKept = (vehRecordByName('新一代 SU7').tplFieldValues[promotedFd?.key] || {}).value === '电动遮阳帘';
+      addFieldTplRow({ groupId: 'grp-bev', label: 'R3新建默认字段' });
+      const addedScope = ensureVehicleFieldTemplates(db).find(g => g.id === 'grp-bev').fields.find(f => f.label === 'R3新建默认字段')?.scope;
+      saveL3CustomField({ carName: '新一代 SU7', label: 'R3L3转模板字段', value: '标配', scope: 'grp-bev' });
+      const l3ToL2Scope = ensureVehicleFieldTemplates(db).find(g => g.id === 'grp-bev').fields.find(f => f.label === 'R3L3转模板字段')?.scope;
+
+      return {
+        seatAliasScope: fieldScopeOf({ key: 'seat_vent_massage' }), seatVentScope: fieldScopeOf({ key: 'seatVent' }),
+        aliasMap: TRIM_FIELD_ALIASES.seat_vent_massage, familyLayout, seriesKept,
+        legacyFix: {
+          cfPromoted: nf('cf_seat_promoted')?.scope, layoutManual: nf('cf_layout_dup')?.scope,
+          seatLayoutDupCount: normTpls.filter(f => String(f.label) === '座椅布局').length,
+          row23: nf('row23_space')?.scope, manualKept: nf('custom_keep_s')?.scope, noScopeCfg: nf('new_no_scope_cfg')?.scope
+        },
+        promoteScope, promoteValKept, addedScope, l3ToL2Scope
+      };
+    });
+    assert(scopeDataCheck.seatAliasScope === 'trim' && scopeDataCheck.seatVentScope === 'trim' && scopeDataCheck.aliasMap === 'seatVent', `seat_vent_massage 别名/scope 错误: ${JSON.stringify(scopeDataCheck)}`);
+    assert(scopeDataCheck.familyLayout === 'trim' && scopeDataCheck.seriesKept, `座椅布局默认 scope 未改为 trim 或保留项误改: ${JSON.stringify(scopeDataCheck)}`);
+    assert(scopeDataCheck.legacyFix.cfPromoted === 'trim' && scopeDataCheck.legacyFix.manualKept === 'series' && scopeDataCheck.legacyFix.noScopeCfg === 'trim' && scopeDataCheck.legacyFix.seatLayoutDupCount === 1, `旧错误 scope 幂等迁移异常: ${JSON.stringify(scopeDataCheck.legacyFix)}`);
+    assert(scopeDataCheck.promoteScope === 'trim' && scopeDataCheck.promoteValKept && scopeDataCheck.addedScope === 'trim' && scopeDataCheck.l3ToL2Scope === 'trim', `沉淀/新建 L2 scope 默认未为 trim: ${JSON.stringify(scopeDataCheck)}`);
+
+    // 2. 僵尸行 trunk_vol / comfort_opts / 别名双胞胎 迁移与数据零丢失
+    const zombieMig = await page.evaluate(() => {
+      const oldWs = {
+        schemaVersion: 8,
+        vehicleFieldTemplates: [{
+          id: 'grp-family', name: '家庭测试组', match: { keywords: ['SUV'] },
+          fields: [
+            { key: 'trunk_vol', label: '后备厢容积', scope: 'series' },
+            { key: 'trunk_vol_std', label: '后备厢常规容积', scope: 'series' },
+            { key: 'trunk_vol_folded', label: '后备厢放倒容积', scope: 'series' },
+            { key: 'comfort_opts', label: '舒适配置包', scope: 'trim' },
+            { key: 'comfort_zero_gravity', label: '零重力座椅', scope: 'trim' },
+            { key: 'comfort_fridge', label: '车载冷暖箱', scope: 'trim' }
+          ]
+        }],
+        vehicles: [{
+          name: '僵尸清理测试 SUV', powertrain: 'bev', bodyType: 'SUV', templateId: 'tpl-bev',
+          trims: [{ trim: 'A', hv_platform: '800V 高压', seat_vent_massage: '前排标配' }, { trim: 'B', price: '20 万' }],
+          tplFieldValues: {
+            trunk_vol: { value: '480/1420', unit: 'L' },
+            trunk_vol_std: { value: '490' },
+            comfort_opts: { value: '零重力座椅 / 车载冷暖箱' }
+          }
+        }, {
+          name: '非斜杠僵尸 SUV', powertrain: 'bev', bodyType: 'SUV', templateId: 'tpl-bev',
+          trims: [{ trim: 'A', price: '21 万' }],
+          tplFieldValues: { trunk_vol: { value: '约 680 L 备注容积', unit: '' } }
+        }],
+        docs: [], kps: [], classes: [], dicts: {}
+      };
+      migrateItem42R3Data(oldWs);
+      const grps = ensureVehicleFieldTemplates(oldWs);
+      const famKeys = grps.find(g => g.id === 'grp-family').fields.map(f => f.key);
+      const v1 = oldWs.vehicles[0], v2 = oldWs.vehicles[1];
+      const t0 = v1.trims[0];
+      return {
+        noTrunkZombieInTpl: !famKeys.includes('trunk_vol'), noComfortZombieInTpl: !famKeys.includes('comfort_opts'),
+        trunkDeleted1: !('trunk_vol' in v1.tplFieldValues), stdKept: v1.tplFieldValues.trunk_vol_std.value === '490', foldSplit: v1.tplFieldValues.trunk_vol_folded?.value,
+        v2StdPreserved: v2.tplFieldValues.trunk_vol_std?.value === '约 680 L 备注容积' && !('trunk_vol' in v2.tplFieldValues),
+        t0Voltage: t0.voltage, noOldHv: !('hv_platform' in t0), t0Seat: t0.seatVent, noOldSeat: !('seat_vent_massage' in t0)
+      };
+    });
+    assert(zombieMig.noTrunkZombieInTpl && zombieMig.noComfortZombieInTpl && zombieMig.trunkDeleted1 && zombieMig.stdKept && zombieMig.foldSplit === '1420', `trunk_vol/comfort_opts 僵尸迁移或去重失败: ${JSON.stringify(zombieMig)}`);
+    assert(zombieMig.v2StdPreserved && zombieMig.t0Voltage === '800V 高压' && zombieMig.noOldHv && zombieMig.t0Seat === '前排标配' && zombieMig.noOldSeat, `非斜杠数据保留或 trim 别名清理失败: ${JSON.stringify(zombieMig)}`);
+
+    // 3. 维护态行内切换 车系共性 ↔ 按版型配置（UI 点击 + 不同值确认弹窗 + 原值备份恢复 + RBAC）
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq');
+      const yu7 = vehRecordByName('YU7'); yu7.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: 'YU7', vehEditMode: true, vehTab: 'spec' });
+    });
+    const btnSetup = await page.evaluate(() => {
+      const l2l3Btns = [...document.querySelectorAll('.vtm-scope-btn[data-a="vehToggleRowScope"]')];
+      const l1Btns = [...document.querySelectorAll('tr[data-layer="L1"] .vtm-scope-btn')];
+      return { l2l3Count: l2l3Btns.length, l1Count: l1Btns.length };
+    });
+    assert(btnSetup.l2l3Count > 0 && btnSetup.l1Count === 0, `维护态 scope 切换控件渲染异常: ${JSON.stringify(btnSetup)}`);
+
+    // series -> trim：先给车系共性值，点击行内徽标切换后自动带入各版本起步
+    await page.evaluate(() => {
+      const row23Inp = document.querySelector('tr[data-param-key="row23_space"] input[data-veh-cell]');
+      row23Inp.value = '二排一拳起步'; row23Inp.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('[data-a="vehToggleRowScope"][data-v="YU7|row23_space"]')?.click();
+    });
+    const s2tRes = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7');
+      const row = document.querySelector('tr[data-param-key="row23_space"]');
+      const inps = [...row.querySelectorAll('input[data-veh-cell]')].map(i => i.value);
+      return { scope: rowScopeOf(target, 'row23_space'), inps, tdCount: row.querySelectorAll('td').length };
+    });
+    assert(s2tRes.scope === 'trim' && s2tRes.tdCount >= 3 && s2tRes.inps.length >= 3 && s2tRes.inps.every(v => v === '二排一拳起步'), `车系共性→按版型未带入起步值并展开: ${JSON.stringify(s2tRes)}`);
+
+    // 制造不同值 → 切换为车系共性必须弹页内选择框（非原生 confirm）→ 选择某版本合并 → 切回恢复原值
+    await page.evaluate(() => {
+      const rows = (vehWorkObj('YU7').target?.trims || []).map(t => t.trim);
+      const first = rows[0], second = rows[1] || rows[0];
+      updateVehSpecCell('YU7', first, 'row23_space', '五座专属值甲');
+      updateVehSpecCell('YU7', second, 'row23_space', '行政四座值乙');
+      // 第三个（若有）设为与乙相同值以减少变量，但仍与甲不同 → distinct >= 2
+      document.querySelector('[data-a="vehToggleRowScope"][data-v="YU7|row23_space"]')?.click();
+    });
+    const modalCheck = await page.evaluate(() => {
+      const m = document.querySelector('.modal');
+      const form = document.querySelector('form[data-f="confirmRowScopeToSeries"]');
+      const radios = [...document.querySelectorAll('form[data-f="confirmRowScopeToSeries"] input[name="sourceTrim"]')].map(r => ({ v: r.value, c: r.checked }));
+      return { open: !!m, hasForm: !!form, txt: m?.innerText || '', radios, hasNativeHint: m ? !/confirm\(/.test(m.innerHTML) : false };
+    });
+    assert(modalCheck.open && modalCheck.hasForm && modalCheck.txt.includes('五座专属值甲') && modalCheck.txt.includes('行政四座值乙') && modalCheck.radios.length >= 2, `不同值合并未弹页内选择弹窗或展示不全: ${JSON.stringify(modalCheck)}`);
+
+    const targetRadioVal = modalCheck.radios[modalCheck.radios.length - 1].v;
+    await page.check(`form[data-f="confirmRowScopeToSeries"] input[name="sourceTrim"][value="${targetRadioVal}"]`);
+    await page.click('form[data-f="confirmRowScopeToSeries"] button[type="submit"]');
+    const afterMerge = await page.evaluate((targetRadioVal) => {
+      const { target } = vehWorkObj('YU7');
+      const row = document.querySelector('tr[data-param-key="row23_space"]');
+      const mergedInp = row?.querySelector('.vtm-series-shared-box input[data-veh-cell]');
+      return { scope: rowScopeOf(target, 'row23_space'), modalClosed: !document.querySelector('.modal'), mergedVal: mergedInp?.value || '', expectedFromTrim: target.trims.find(t => t.trim === targetRadioVal)?.row23_space, tdCount: row?.querySelectorAll('td').length || 0 };
+    }, targetRadioVal);
+    assert(afterMerge.scope === 'series' && afterMerge.modalClosed && afterMerge.tdCount === 1 && afterMerge.mergedVal, `选择后未合并为单个通栏值: ${JSON.stringify(afterMerge)}`);
+
+    await page.evaluate(() => { document.querySelector('[data-a="vehToggleRowScope"][data-v="YU7|row23_space"]')?.click(); });
+    const afterBack = await page.evaluate(() => {
+      const { target } = vehWorkObj('YU7');
+      const vals = (target.trims || []).map(t => t.row23_space || '');
+      const inps = [...document.querySelectorAll('tr[data-param-key="row23_space"] input[data-veh-cell]')].map(i => i.value);
+      return { scope: rowScopeOf(target, 'row23_space'), hasJia: vals.includes('五座专属值甲'), hasYi: vals.includes('行政四座值乙'), inps };
+    });
+    assert(afterBack.scope === 'trim' && afterBack.hasJia && afterBack.hasYi, `切回按版型配置后原各版本差异值未恢复（丢数据！）: ${JSON.stringify(afterBack)}`);
+
+    // RBAC：非 isOwner() 拦截切换
+    const scopeRbac = await page.evaluate(() => {
+      switchActor('sales');
+      const r1 = toggleVehicleRowScope('YU7|row23_space');
+      const r2 = confirmRowScopeToSeries({ carName: 'YU7', rowKey: 'row23_space', sourceTrim: 'Pro' });
+      const g = guardAction('vehToggleRowScope', '', null, 'YU7|row23_space');
+      switchActor('hq');
+      return { r1, r2, g };
+    });
+    assert(scopeRbac.r1 === false && scopeRbac.r2 === false && !scopeRbac.g, `非 isOwner() 未拦截归属层级切换: ${JSON.stringify(scopeRbac)}`);
+
+    // 4. 维护条吸顶（1440 滚动 500px）+ 零遮挡零透字 + 390px 紧凑不挡半屏零溢出
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq');
+      const gt = vehRecordByName('YU7 GT'); gt.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+      updateVehSpecCell('YU7 GT', 'Pro 性能版', 'zero_to_100', '3.05 s');
+      window.scrollTo(0, 0);
+    });
+    const sTop0 = await page.evaluate(() => document.querySelector('.veh-maint-banner').getBoundingClientRect().top);
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await page.waitForTimeout(80);
+    const sticky1440 = await page.evaluate(() => {
+      const b = document.querySelector('.veh-maint-banner');
+      const r = b.getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect();
+      const cs = getComputedStyle(b);
+      const hitEl = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + 12));
+      return {
+        pos: cs.position, top: r.top, headerBottom: h.bottom, h: r.height, bg: cs.backgroundColor, z: +cs.zIndex || 0,
+        hitInsideBanner: !!hitEl && !!hitEl.closest('.veh-maint-banner'),
+        txt: b.innerText, docW: document.documentElement.scrollWidth, winW: window.innerWidth
+      };
+    });
+    assert(sTop0 > 100 && sticky1440.pos === 'sticky' && Math.abs(sticky1440.top - sticky1440.headerBottom) <= 1 && sticky1440.bg === 'rgb(255, 247, 237)' && sticky1440.hitInsideBanner, `1440 维护条吸顶失效/重叠/透字: ${JSON.stringify({ sTop0, sticky1440 })}`);
+    assert(sticky1440.txt.includes('查看 Diff') && sticky1440.txt.includes('处未发布改动') && sticky1440.txt.includes('提交审核') && sticky1440.docW === sticky1440.winW, `1440 吸顶维护条缺少核心操作: ${JSON.stringify(sticky1440)}`);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { window.scrollTo(0, 0); window.scrollTo(0, 500); });
+    await page.waitForTimeout(60);
+    const sticky390 = await page.evaluate(() => {
+      const b = document.querySelector('.veh-maint-banner');
+      const r = b.getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect();
+      return { pos: getComputedStyle(b).position, top: r.top, h: r.height, headerBottom: h.bottom, docW: document.documentElement.scrollWidth, winW: window.innerWidth };
+    });
+    assert(sticky390.docW === sticky390.winW && sticky390.top >= sticky390.headerBottom - 1 && sticky390.h <= 130, `390 维护条过高/挡半屏/溢出: ${JSON.stringify(sticky390)}`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 5. 「查看 Diff」准确性与计数实时同步（改 1 个 L2 按版型字段 + 1 个车系共性字段）
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq');
+      const su7 = vehRecordByName('新一代 SU7'); su7.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+    });
+    const diffStep1 = await page.evaluate(() => {
+      const inp = document.querySelector('input[data-veh-cell="新一代 SU7|Pro|fast_charge_10_80"]');
+      const oldV = inp.value;
+      inp.value = '18 分钟测试'; inp.dispatchEvent(new Event('change', { bubbles: true }));
+      const txt = document.querySelector('.veh-maint-banner')?.innerText || '';
+      const live = vehRecordByName('新一代 SU7');
+      const d = computeVehDiffs(live, live.draft);
+      return { oldV, txt, diffLen: d.diffs.length };
+    });
+    assert(diffStep1.diffLen >= 1 && diffStep1.txt.includes(`已有 ${diffStep1.diffLen} 处未发布改动`), `L2 修改后改动计数未实时同步: ${JSON.stringify(diffStep1)}`);
+    await page.evaluate(() => {
+      saveL1Override({ carName: '新一代 SU7', fieldKey: 'batch', value: '2026 年 4 月 Diff批次', caliber: '测试口径', ttlDays: '30' });
+    });
+    await page.click('[data-a="vehOpenDiff"]');
+    const diffModalTxt = await page.evaluate(() => document.querySelector('.modal')?.innerText || '');
+    assert(diffModalTxt.includes('10%-80% 快充时长') && diffModalTxt.includes('18 分钟测试') && diffModalTxt.includes(diffStep1.oldV)
+      && diffModalTxt.includes('资料批次') && diffModalTxt.includes('2026 年 4 月 Diff批次'), `查看 Diff 未准确展示 L2 与车系共性改前→改后: ${diffModalTxt.slice(0, 600)}`);
+    const diffCntSync = await page.evaluate(() => {
+      closeModal();
+      const txt = document.querySelector('.veh-maint-banner')?.innerText || '';
+      const live = vehRecordByName('新一代 SU7');
+      const n = computeVehDiffs(live, live.draft).diffs.length;
+      return { txt, n, ok: n >= 2 && txt.includes(`已有 ${n} 处未发布改动`) };
+    });
+    assert(diffCntSync.ok, `修改车系共性后 Diff 计数未同步: ${JSON.stringify(diffCntSync)}`);
+
+    // 6. 档案完备度：矩阵 L1/L2 与关联文档/全车系 KP 计入；横幅数字与真实计算一致
+    const rdCheck = await page.evaluate(() => {
+      const out = {};
+      for (const n of ['YU7 GT', 'SU7 L 行政加长版', '大型增程 MPV']) {
+        const v = vehRecordByName(n);
+        const rd = vehicleReadiness(v);
+        out[n] = { done: rd.done, total: rd.total, items: Object.fromEntries(rd.items.map(i => [i.k, i.ok])) };
+      }
+      nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+      const live = vehRecordByName('YU7 GT'); if (live) live.draft = null;
+      nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+      const rdNow = vehicleReadiness(vehWorkObj('YU7 GT').target);
+      const bannerTxt = document.querySelector('.veh-maint-banner')?.innerText || '';
+      out.bannerOk = bannerTxt.includes(`档案完备度 ${rdNow.done}/${rdNow.total}`);
+      return out;
+    });
+    for (const n of ['YU7 GT', 'SU7 L 行政加长版', '大型增程 MPV']) {
+      const r = rdCheck[n];
+      assert(r.total === 7 && r.done >= 4 && r.items.trims && r.items.power && r.items.smart && r.items.kb && r.done > 1, `${n} 档案完备度仍偏低或矩阵/关联未计入: ${JSON.stringify(r)}`);
+    }
+    assert(rdCheck.bannerOk, `维护条上档案完备度显示与真实计算不一致: ${JSON.stringify(rdCheck.bannerOk)}`);
+
+    // 7. 全车型地毯式自查（全部 db.vehicles，阅读态 + 维护态 + 行内 Diff 一致性），结果落盘 all_vehicles_audit.json
+    const carpet = await page.evaluate(() => {
+      const enKeys = ['seatVent','seat_vent_massage','hv_platform','fast_charge_10_80','cold_range_retention','aero_brake','aero_wing','trunk_vol_std','trunk_vol_folded','trunk_vol','comfort_zero_gravity','comfort_fridge','comfort_opts','zero_to_100','top_speed','brake_100_0','optImpact','trimStatus','seat_layout'];
+      const trimScopeLabelRe = /(座椅通风|按摩|座椅布局|零重力|加速|最高车速|制动|快充|低温|电压|高压平台|续航|亏电油耗|WLTC.*油耗|驱动形式|智驾|底盘|悬架|电池包|官方指导价|销售状态|尾翼)/;
+      const dirtyPatterns = ['800V（Max）', '400V / 准高压平台', '前排标配 / 后排选配', '碳陶瓷制动盘 / 固定式大尾翼', '678 / 1758', '520 / 1890', '5.8 L/100km', '待公布（参考', '已停售（保有维护）'];
+      closeModal(); switchActor('hq');
+      const carNames = (db.vehicles || []).map(v => v.name);
+      const reports = [];
+      for (const name of carNames) {
+        const vObj = vehRecordByName(name);
+        vObj.draft = null;
+        const rd = vehicleReadiness(vObj);
+        const modes = [
+          { label: 'vehAdmin_read', p: 'vehAdmin', edit: false },
+          { label: 'vehAdmin_edit', p: 'vehAdmin', edit: true }
+        ];
+        if (typeof vehIsVisibleToFrontline === 'function' && vehIsVisibleToFrontline(vObj)) modes.push({ label: 'models_read', p: 'models', edit: false });
+        const modeResults = [];
+        for (const m of modes) {
+          closeModal(); view.vehColdDismissed = true; view.vehMasterUnlocked = true; view.vehSpecOpen = {}; view.vehDiffOnly = false;
+          nav(m.p, { modelId: name, vehEditMode: m.edit, vehTab: 'spec' });
+          const main = document.querySelector('main');
+          const rows = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row)')];
+          const labels = rows.map(r => (r.querySelector('.vtm-row-name')?.textContent || '').trim());
+          const dupLabels = [...new Set(labels.filter((l, i) => labels.indexOf(l) !== i))];
+          const keys = rows.map(r => r.dataset.paramKey || '');
+          const zombieRows = labels.filter(l => l === '后备厢容积' || l === '舒适选装包' || l === '舒适配置包') ;
+          const wrongSeriesScope = rows.map(r => ({
+            label: (r.querySelector('.vtm-row-name')?.textContent || '').trim(),
+            scope: (r.querySelector('.vf-mbadge.is-scope')?.innerText || '').replace(/[⇄\s]/g, '')
+          })).filter(x => x.scope === '车系共性' && trimScopeLabelRe.test(x.label)).map(x => x.label);
+          const thTexts = [...document.querySelectorAll('.vtm-table tbody tr:not(.vtm-group-row) th')].map(th => th.innerText || '');
+          const enKeyLeaks = [...new Set(enKeys.filter(k => labels.some(l => l.includes(k)) || thTexts.some(t => t.includes(k)) || (main?.innerText || '').includes(k)))];
+          const dupSymbolBtns = [...main.querySelectorAll('button')].map(b => (b.innerText || '').trim()).filter(t => /(\+\s*\+|←\s*←|↗\s*↗|✎\s*✎|＋\s*＋)/.test(t));
+          const dirtyText = dirtyPatterns.filter(p => (main?.innerText || '').includes(p) || JSON.stringify(vObj.tplFieldValues || {}).includes(p));
+          const seatVentCount = labels.filter(l => l === '座椅通风按摩').length;
+          const seatLayRow = rows.find(r => (r.querySelector('.vtm-row-name')?.textContent || '').trim() === '座椅布局');
+          const seatLayoutScope = seatLayRow ? (seatLayRow.querySelector('.vf-mbadge.is-scope')?.innerText || '').replace(/[⇄\s]/g, '') : null;
+          const hasTrunkNew = labels.includes('后备厢常规容积') || labels.includes('后备厢放倒容积');
+          const trunkZombieWithNew = hasTrunkNew && labels.includes('后备厢容积');
+          const docW = document.documentElement.scrollWidth, winW = window.innerWidth;
+          // 维护态额外测：修改 1 个 trim 级参数后 Diff 计数与内容一致（随后清空草稿不影响线上）
+          let diffLiveCheck = null;
+          if (m.edit) {
+            const { target } = vehWorkObj(name);
+            const l2TrimRow = rows.find(r => r.dataset.layer === 'L2' && (r.querySelector('.vf-mbadge.is-scope')?.innerText || '').includes('按版型配置'));
+            if (l2TrimRow && target.trims?.length) {
+              const k = l2TrimRow.dataset.paramKey;
+              const tn = target.trims[0].trim || target.trims[0].name;
+              const beforeTxt = document.querySelector('.veh-maint-banner')?.innerText || '';
+              updateVehSpecCell(name, tn, k, '自查临时值123');
+              const live = vehRecordByName(name);
+              const d = computeVehDiffs(live, live.draft || target);
+              const bTxt = document.querySelector('.veh-maint-banner')?.innerText || '';
+              const hitRow = d.diffs.some(x => String(x.newVal).includes('自查临时值123'));
+              const cntOk = d.diffs.length > 0 && bTxt.includes(`已有 ${d.diffs.length} 处未发布改动`);
+              diffLiveCheck = { rowKey: k, hasNewValInDiff: hitRow, cntOk, beforeCount0: beforeTxt.includes('暂未产生改动') };
+              live.draft = null; render(true);
+            }
+          }
+          modeResults.push({
+            mode: m.label, rowCount: rows.length, dupLabels, keysCount: new Set(keys).size,
+            zombieRows, trunkZombieWithNew, wrongSeriesScope, enKeyLeaks, dupSymbolBtns, dirtyText,
+            seatVentCount, seatLayoutScope, overflowPx: Math.max(0, docW - winW), diffLiveCheck
+          });
+        }
+        reports.push({
+          vehicle: name, rd: { done: rd.done, total: rd.total }, modes: modeResults,
+          defectCount: modeResults.reduce((acc, r) => acc + r.dupLabels.length + r.zombieRows.length + (r.trunkZombieWithNew ? 1 : 0)
+            + r.wrongSeriesScope.length + r.enKeyLeaks.length + r.dupSymbolBtns.length + r.dirtyText.length
+            + (r.rowCount > 0 && r.seatVentCount !== 1 ? 1 : 0) + (r.seatLayoutScope !== null && r.seatLayoutScope !== '按版型配置' ? 1 : 0)
+            + (r.overflowPx > 0 ? 1 : 0)
+            + (r.diffLiveCheck ? ((r.diffLiveCheck.hasNewValInDiff && r.diffLiveCheck.cntOk) ? 0 : 1) : 0), 0)
+        });
+      }
+      closeModal(); switchActor('hq'); nav('home');
+      return {
+        generatedAt: new Date().toISOString(),
+        totalVehicles: reports.length,
+        checkedVehicles: ['新一代 SU7','YU7','SU7 Ultra','第一代 SU7','大型增程 SUV（示范）','YU7 GT','SU7 L 行政加长版','大型增程 MPV'].filter(n => carNames.includes(n)),
+        totalDefects: reports.reduce((s, r) => s + r.defectCount, 0),
+        vehicles: reports
+      };
+    });
+    fs.mkdirSync('/tmp/fix_item42_r3', { recursive: true });
+    fs.writeFileSync('/tmp/fix_item42_r3/all_vehicles_audit.json', JSON.stringify(carpet, null, 2));
+    assert(carpet.totalVehicles >= 8 && carpet.checkedVehicles.length === 8, `地毯式自查覆盖车型数不足: ${JSON.stringify(carpet.checkedVehicles)}`);
+    assert(carpet.vehicles.filter(v => carpet.checkedVehicles.includes(v.vehicle)).every(v => v.modes.every(m => m.rowCount >= 8 && m.seatVentCount === 1)), `8 款目标车型存在空矩阵或缺座椅行`);
+    assert(carpet.totalDefects === 0, `全车型地毯式自查发现缺陷（共 ${carpet.totalDefects}）: ${JSON.stringify(carpet.vehicles.filter(v => v.defectCount > 0).slice(0, 3))}`);
+
+    // 8. 受保护契约哨兵 + 全程零报错
+    const contractR3 = await page.evaluate(() => ({
+      trainItems: (TOP_MODULES.find(m => m.id === 'train')?.items || []).length,
+      schemaV: db.schemaVersion, stores: DEFAULT_STORES.length,
+      kps: db.kps.length, hasKpP03: db.kps.some(k => k.id === 'KP-P03'), people: people.length
+    }));
+    assert(contractR3.trainItems === 6 && contractR3.schemaV === 8 && contractR3.stores === 7 && contractR3.kps === 32 && !contractR3.hasKpP03 && contractR3.people === 12, `R3 受保护契约异常: ${JSON.stringify(contractR3)}`);
+    // ITEM42-R4: Kimi 盲审 6 处确定 Bug 回归（只追加不删改旧断言）
+    // R4-Bug 1：普通 cf_* 错标 series 在无 scopeManual 时纠正为 trim，scopeManual:true 保留 series
+    const r4b1 = await page.evaluate(() => {
+      const tdb = { vehicleFieldTemplates: [{ id: 'grp-cf-test', name: 'CF测试组', match: { keywords: ['__none__'] }, fields: [
+        { key: 'cf_zhongdeng', label: '后排遮阳帘', scope: 'series' },
+        { key: 'cf_manual_series', label: '手动指定共性参数', scope: 'series', scopeManual: true }
+      ] }] };
+      const fsArr = ensureVehicleFieldTemplates(tdb)[0].fields;
+      return { wrong: fsArr.find(f => f.key === 'cf_zhongdeng')?.scope, manual: fsArr.find(f => f.key === 'cf_manual_series')?.scope };
+    });
+    assert(r4b1.wrong === 'trim' && r4b1.manual === 'series', `Bug1 cf_* 错标 series 迁移未纠正: ${JSON.stringify(r4b1)}`);
+
+    // R4-Bug 2：含空串 '' 的版型行合并→切回完整恢复空串；l3cf trimVals 显式空串不回退 cf.value
+    await page.evaluate(() => {
+      closeModal(); if (db.actor !== 'hq') switchActor('hq');
+      const su7 = vehRecordByName('新一代 SU7'); su7.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehEditMode: true, vehTab: 'spec' });
+      const { target } = vehWorkObj('新一代 SU7');
+      const tns = (target.trims || []).map(t => t.trim || t.name);
+      target.customSpecRows = target.customSpecRows || [];
+      target.customSpecRows.push({ id: 'csr_bug2_r3', label: 'R3含空串专属行', vals: { [tns[0]]: '甲版值', [tns[1]]: '', [tns[2]]: '丙版值' }, states: {} });
+      target.customFields.push({ id: 'cf_bug2_l3', key: 'cf_bug2_l3', label: 'R3L3空串行', value: 'L3默认共用值', trimVals: { [tns[1]]: '' }, unit: '', caliber: '' });
+      render(true);
+    });
+    await page.evaluate(() => { document.querySelector('[data-a="vehToggleRowScope"][data-v="新一代 SU7|custom:csr_bug2_r3"]')?.click(); });
+    await page.evaluate(() => {
+      const firstTrim = (vehWorkObj('新一代 SU7').target?.trims || [])[0]?.trim;
+      const r = document.querySelector(`form[data-f="confirmRowScopeToSeries"] input[name="sourceTrim"][value="${firstTrim}"]`);
+      if (r) r.checked = true;
+    });
+    await page.click('form[data-f="confirmRowScopeToSeries"] button[type="submit"]');
+    await page.evaluate(() => { document.querySelector('[data-a="vehToggleRowScope"][data-v="新一代 SU7|custom:csr_bug2_r3"]')?.click(); });
+    const r4b2 = await page.evaluate(() => {
+      const { target } = vehWorkObj('新一代 SU7');
+      const tns = target.trims.map(t => t.trim);
+      const cr = target.customSpecRows.find(r => r.id === 'csr_bug2_r3');
+      const vals = tns.map(tn => cr.vals[tn]);
+      const inps = [...document.querySelectorAll('tr[data-param-key="custom:csr_bug2_r3"] input[data-veh-cell]')].map(i => i.value);
+      const l3def = findUnifiedRowDef(target, 'l3cf:cf_bug2_l3');
+      const l3ProRaw = readUnifiedRowCell(target, l3def, target.trims.find(t => t.trim === tns[1])).raw;
+      return { t0: vals[0], t1: vals[1], t2: vals[2], inps, l3ProRaw };
+    });
+    assert(r4b2.t0 === '甲版值' && r4b2.t1 === '' && r4b2.t2 === '丙版值' && r4b2.inps.length === 3 && r4b2.inps[1] === '' && r4b2.l3ProRaw === '', `Bug2 空串备份被共用值覆盖或 l3cf 空串回退: ${JSON.stringify(r4b2)}`);
+
+    // R4-Bug 3：非 isOwner() 直调 applyExcelPaste / saveVehicleBase 及补充守卫写函数全部拦截且零写库
+    const r4b3 = await page.evaluate(() => {
+      closeModal();
+      const su7Before = JSON.stringify(vehRecordByName('新一代 SU7')?.trims || []);
+      const namesBefore = db.vehicles.map(v => v.name).join('|');
+      const results = {};
+      ['sales', 'manager'].forEach(role => {
+        switchActor(role);
+        results[role + '_excel'] = applyExcelPaste({ carName: '新一代 SU7', raw: 'HACK版型\t99万' });
+        results[role + '_base'] = saveVehicleBase({ origName: '新一代 SU7', name: 'HACK车名_' + role });
+      });
+      switchActor('sales');
+      results.submitPub = submitVehPublish({ carName: '新一代 SU7', note: 'x' });
+      results.inherit = applyVehInherit({ carName: '新一代 SU7', srcName: 'YU7' });
+      results.rollback = rollbackVehVersion('新一代 SU7', '1.0');
+      results.sched = applyVehScheduledNow('新一代 SU7');
+      results.anchor = saveVehAnchor({ carName: '新一代 SU7', anchorTrim: 'Pro' });
+      switchActor('hq');
+      const su7After = JSON.stringify(vehRecordByName('新一代 SU7')?.trims || []);
+      const namesAfter = db.vehicles.map(v => v.name).join('|');
+      return { results, unchanged: su7Before === su7After && namesBefore === namesAfter, noHack: !vehRecordByName('HACK车名_sales') && !vehRecordByName('HACK车名_manager') };
+    });
+    assert(Object.values(r4b3.results).every(v => v === false) && r4b3.unchanged && r4b3.noHack, `Bug3 isOwner 漏网或发生写库: ${JSON.stringify(r4b3)}`);
+
+    // R4-Bug 4：saveVehAnchor 走草稿 + anchorTrim 纳入 Diff 与计数 + 放弃草稿完整回滚；saveL2FieldVal / saveL3CustomField 草稿隔离
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq');
+      const yu7 = vehRecordByName('YU7'); yu7.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: 'YU7', vehEditMode: true, vehTab: 'spec' });
+    });
+    await page.click('[data-a="vehAnchorModal"]');
+    const yu7AnchorSetup = await page.evaluate(() => {
+      const live = vehRecordByName('YU7');
+      const alt = (live.trims || []).map(t => t.trim).find(n => n && n !== live.anchorTrim);
+      return { orig: live.anchorTrim, alt, hasForm: !!document.querySelector('form[data-f="saveVehAnchor"]') };
+    });
+    assert(yu7AnchorSetup.hasForm && !!yu7AnchorSetup.alt, `Bug4 主力对标版型内联表单未出现: ${JSON.stringify(yu7AnchorSetup)}`);
+    await page.fill('form[data-f="saveVehAnchor"] input[name="anchorTrim"]', yu7AnchorSetup.alt);
+    await page.click('form[data-f="saveVehAnchor"] button[type="submit"]');
+    const r4b4 = await page.evaluate(({ alt, orig }) => {
+      const live = vehRecordByName('YU7');
+      const liveKept = live.anchorTrim === orig;
+      const draftHasNew = live.draft?.anchorTrim === alt;
+      const d = computeVehDiffs(live, live.draft);
+      const bannerTxt = document.querySelector('.veh-maint-banner')?.innerText || '';
+      openVehDiffModal('YU7');
+      const modalTxt = document.querySelector('.modal')?.innerText || '';
+      closeModal();
+      saveL2FieldVal({ carName: 'YU7', fieldKey: 'fast_charge_10_80', value: '草稿L2独占值XYZ', applyAll: '1' });
+      const l2DraftOk = live.draft.trims.every(t => t.fast_charge_10_80 === '草稿L2独占值XYZ') && !live.trims.every(t => t.fast_charge_10_80 === '草稿L2独占值XYZ');
+      saveL3CustomField({ carName: 'YU7', label: 'R3草稿隔离L3字段', value: '草稿专属值777', scope: 'car' });
+      const l3DraftOk = live.draft.customFields.some(c => c.label === 'R3草稿隔离L3字段' && c.value === '草稿专属值777') && !live.customFields.some(c => c.label === 'R3草稿隔离L3字段');
+      return {
+        liveKept, draftHasNew, cntOk: d.diffs.length > 0 && bannerTxt.includes(`已有 ${d.diffs.length} 处未发布改动`),
+        modalHasAnchor: modalTxt.includes('主力对标版型') && modalTxt.includes(alt) && modalTxt.includes(orig), l2DraftOk, l3DraftOk
+      };
+    }, yu7AnchorSetup);
+    assert(r4b4.liveKept && r4b4.draftHasNew && r4b4.cntOk && r4b4.modalHasAnchor, `Bug4 锚点未走草稿或 Diff 漏报: ${JSON.stringify(r4b4)}`);
+    assert(r4b4.l2DraftOk && r4b4.l3DraftOk, `Bug4 saveL2FieldVal/saveL3CustomField 未写草稿隔离: ${JSON.stringify(r4b4)}`);
+    const r4b4Discard = await page.evaluate(() => {
+      vehDiscardDraft('YU7');
+      const live = vehRecordByName('YU7');
+      return { draftCleared: !live.draft, anchorRestored: live.anchorTrim === (live.versions?.[0]?.snapshot?.anchorTrim || live.anchorTrim), noL3OnLive: !live.customFields.some(c => c.label === 'R3草稿隔离L3字段'), origAnchor: JSON.parse(JSON.stringify(live.anchorTrim)) };
+    });
+    assert(r4b4Discard.draftCleared && r4b4Discard.origAnchor === yu7AnchorSetup.orig && r4b4Discard.noL3OnLive, `Bug4 放弃草稿未完整回滚锚点或 L3 隔离: ${JSON.stringify({ r4b4Discard, orig: yu7AnchorSetup.orig })}`);
+
+    // R4-Bug 5：维护态一键沉淀——当前车写草稿、线上 live 不动、联动车 draft/live 不分裂、逐字段 Diff、放弃草稿无脏改动
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq');
+      const yu7 = vehRecordByName('YU7'), gt = vehRecordByName('YU7 GT');
+      yu7.customFields.push({ id: 'cf_r4_pr_a', key: 'cf_r4_pr_a', label: 'R4天幕遮阳帘联名测', value: '电动标配遮阳帘' });
+      gt.customFields.push({ id: 'cf_r4_pr_b', key: 'cf_r4_pr_b', label: 'R4天幕遮阳帘联名测', value: '手动选装遮阳帘' });
+      yu7.draft = null; gt.draft = null;
+      save();
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: 'YU7', vehEditMode: true, vehTab: 'spec' });
+    });
+    const bannerPresent = await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.vf-promote-banner')].find(x => x.innerText.includes('R4天幕遮阳帘联名测'));
+      if (b) b.querySelector('[data-a="vehPromoteCustomField"]')?.click();
+      return !!b;
+    });
+    assert(bannerPresent, 'Bug5 未找到 R4 沉淀提示横幅按钮');
+    const r4b5 = await page.evaluate(() => {
+      const yu7Live = vehRecordByName('YU7'), gtLive = vehRecordByName('YU7 GT');
+      const fd = ensureVehicleFieldTemplates(db).flatMap(g => g.fields || []).find(f => f.label === 'R4天幕遮阳帘联名测');
+      const d = computeVehDiffs(yu7Live, yu7Live.draft);
+      const concreteOkVal = d.diffs.some(x => String(x.field).includes('R4天幕遮阳帘联名测') && String(x.oldVal).includes('电动标配遮阳帘'));
+      const genericDiff = d.diffs.some(x => x.field === 'L3 自定义参数更新');
+      const liveHas = yu7Live.customFields.some(c => c.label === 'R4天幕遮阳帘联名测');
+      const draftMoved = !yu7Live.draft?.customFields.some(c => c.label === 'R4天幕遮阳帘联名测') && yu7Live.draft?.tplFieldValues?.[fd?.key]?.value === '电动标配遮阳帘';
+      const liveTfvClean = yu7Live.tplFieldValues?.[fd?.key] === undefined;
+      const gtSynced = !gtLive.customFields.some(c => c.label === 'R4天幕遮阳帘联名测') && gtLive.tplFieldValues?.[fd?.key]?.value === '手动选装遮阳帘'
+        && (!gtLive.draft || (!gtLive.draft.customFields.some(c => c.label === 'R4天幕遮阳帘联名测') && gtLive.draft.tplFieldValues?.[fd?.key]?.value === '手动选装遮阳帘'));
+      const toast = document.getElementById('toast')?.textContent || '';
+      // 放弃草稿后当前车线上完全恢复干净
+      vehDiscardDraft('YU7');
+      const afterDiscardClean = !yu7Live.draft && yu7Live.customFields.some(c => c.label === 'R4天幕遮阳帘联名测' && c.value === '电动标配遮阳帘') && yu7Live.tplFieldValues?.[fd?.key] === undefined;
+      return { liveHas, draftMoved, liveTfvClean, gtSynced, toast, concreteOk: concreteOkVal, genericDiff, afterDiscardClean };
+    });
+    assert(r4b5.liveHas && r4b5.draftMoved && r4b5.liveTfvClean && r4b5.gtSynced, `Bug5 沉淀草稿隔离或联动车不同步异常: ${JSON.stringify(r4b5)}`);
+    assert(r4b5.toast.includes('草稿') && r4b5.toast.includes('同步迁移') && r4b5.concreteOk && !r4b5.genericDiff && r4b5.afterDiscardClean, `Bug5 toast 提示或逐字段 Diff 或放弃草稿回滚异常: ${JSON.stringify(r4b5)}`);
+
+    // R4-Bug 6：完备度弹窗内点「前往维护」关闭弹窗并切 Tab，弹窗与吸顶条统一用草稿口径
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq');
+      const gt = vehRecordByName('YU7 GT'); gt.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: 'YU7 GT', vehEditMode: true, vehTab: 'spec' });
+      const { target } = vehWorkObj('YU7 GT');
+      target.tagline = ''; // 仅改草稿定位为空，使草稿完备度与线上不同
+      render(true);
+    });
+    const r4b6Before = await page.evaluate(() => {
+      const live = vehRecordByName('YU7 GT');
+      const draftRd = vehicleReadiness(ensureVehDraft(live));
+      const liveRd = vehicleReadiness(live);
+      document.querySelector('.veh-maint-banner [data-a="vehReadinessModal"]')?.click();
+      const modalTitle = document.querySelector('.modal .modal-hd, .modal')?.innerText || '';
+      const bannerTxt = document.querySelector('.veh-maint-banner')?.innerText || '';
+      return {
+        draftDone: draftRd.done, liveDone: liveRd.done, total: draftRd.total,
+        modalShowsDraft: (document.querySelector('.modal')?.innerText || '').includes(`档案完备度 ${draftRd.done}/${draftRd.total}`),
+        bannerMatchesDraft: bannerTxt.includes(`档案完备度 ${draftRd.done}/${draftRd.total}`),
+        goBtnExists: !!document.querySelector('.modal [data-a="vehTab"]')
+      };
+    });
+    await page.click('.modal [data-a="vehTab"]');
+    const r4b6After = await page.evaluate(() => ({
+      modalClosed: !document.querySelector('.modal') && !(document.querySelector('#overlay')?.innerHTML || '').trim(),
+      tabChanged: view.vehTab && document.querySelector('.veh-tab-btn.active')?.dataset.v === view.vehTab
+    }));
+    assert(r4b6Before.goBtnExists && r4b6Before.modalShowsDraft && r4b6Before.bannerMatchesDraft && r4b6After.modalClosed && r4b6After.tabChanged, `Bug6 完备度弹窗未关或口径不一致: ${JSON.stringify({ r4b6Before, r4b6After })}`);
+
+    assert(errors.length === r3ErrBase, `ITEM42-R3 期间出现控制台/页面报错: ${errors.slice(r3ErrBase).join(' | ')}`);
+    pass('ITEM42-R3', 'Item 42 R3 scope 默认值与沉淀 trim + 僵尸行清理 + 行内层级切换不丢数据 + 维护条吸顶 + Diff/完备度准确 + 全车型零缺陷地毯式自查', `vehicles=${carpet.totalVehicles}, defects=${carpet.totalDefects}`);
+  } catch (e) {
+    fail('ITEM42-R3', 'Item 42 R3 深修与全车型地毯式自查回归', e.message);
+  } finally {
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { dirty = false; }).catch(() => {});
+      if (r3KeyBackup && r3LsBackup !== null) {
+        await page.evaluate(({ k, v }) => { localStorage.setItem(k, v); }, { k: r3KeyBackup, v: r3LsBackup });
+      }
+      await page.reload();
+      await page.waitForSelector('header');
+      await page.evaluate(() => { closeModal(); dirty = false; switchActor('hq'); nav('home'); });
+    } catch (restoreErr) {
+      console.error('ITEM42-R3 restore error:', restoreErr.message);
+    }
+  }
+
+  // FIELD-DICT: Item 43 单一参数字段主表 + 适用车辆类型多选与筛选 + 三处同源 + 新增/编辑全同步 + 返回上下文保留 + 去黑话
+  let fdBackup = null;
+  try {
+    const fdErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    fdBackup = await page.evaluate(() => ({
+      vehicles: JSON.parse(JSON.stringify(db.vehicles || [])),
+      templates: JSON.parse(JSON.stringify(db.vehicleFieldTemplates || [])),
+      l1Fields: JSON.parse(JSON.stringify(db.vehicleL1Fields || [])),
+      delKeys: JSON.parse(JSON.stringify(db._deletedVehicleFieldKeys || [])),
+      commodity: JSON.parse(JSON.stringify(db.commodityCatalog || []))
+    }));
+    await page.evaluate(() => {
+      window.__fdNativeDialogs = [];
+      window.__fdOrigDialogs = { alert: window.alert, confirm: window.confirm, prompt: window.prompt };
+      window.alert = (...a) => { window.__fdNativeDialogs.push(['alert', ...a]); return undefined; };
+      window.confirm = (...a) => { window.__fdNativeDialogs.push(['confirm', ...a]); return false; };
+      window.prompt = (...a) => { window.__fdNativeDialogs.push(['prompt', ...a]); return null; };
+      switchActor('hq'); closeModal(); dirty = false;
+    });
+
+    // 1. 默认「全部」列出全站中台同步+车型模板字段，按车辆类型/来源/归属/搜索精确筛选，IME 守卫与重置
+    await page.evaluate(() => { nav('vehTplMgr'); });
+    const defaultDict = await page.evaluate(() => {
+      const all = listUnifiedVehicleFields();
+      const rows = [...document.querySelectorAll('.field-dict-row')];
+      const chipAll = document.querySelector('.field-dict-vt-chip[data-v="all"]');
+      return {
+        allCount: all.length,
+        l1Cnt: all.filter(f => f.layer === 'L1').length,
+        l2Cnt: all.filter(f => f.layer === 'L2').length,
+        domRows: rows.length,
+        domL1: rows.filter(r => r.dataset.layer === 'L1').length,
+        domL2: rows.filter(r => r.dataset.layer === 'L2').length,
+        chipSelected: chipAll?.classList.contains('selected') || false,
+        chipText: chipAll?.textContent.trim() || '',
+        dictJargon: /\bL[123]\b/.test(document.querySelector('main')?.innerText || ''),
+        legacyConstsGone: typeof SPEC_ROW_DEFS_BEV === 'undefined' && typeof SPEC_ROW_DEFS_EREV === 'undefined' && typeof SPEC_ROW_DEFS_ICE === 'undefined'
+      };
+    });
+    assert(defaultDict.allCount > 20 && defaultDict.l1Cnt > 0 && defaultDict.l2Cnt > 0, `[FIELD-DICT] 主表字段来源覆盖不足: ${JSON.stringify(defaultDict)}`);
+    assert(defaultDict.domRows === defaultDict.allCount && defaultDict.domL1 === defaultDict.l1Cnt && defaultDict.domL2 === defaultDict.l2Cnt, `[FIELD-DICT] 默认「全部」未完整列出全部中台同步+车型模板字段: ${JSON.stringify(defaultDict)}`);
+    assert(defaultDict.chipSelected && defaultDict.chipText === `全部 (${defaultDict.allCount})`, `[FIELD-DICT] 默认车辆类型芯片未选中「全部」或计数不符: ${defaultDict.chipText}`);
+    assert(!defaultDict.dictJargon && defaultDict.legacyConstsGone, `[FIELD-DICT] 主表仍残留 L1/L2/L3 来源黑话或写死 SPEC_ROW_DEFS 常量`);
+
+    const vtChipIds = ['bev', 'erev', 'ice', 'perf', 'suv_mpv', 'universal'];
+    for (const cid of vtChipIds) {
+      await page.click(`.field-dict-vt-chip[data-v="${cid}"]`);
+      const chk = await page.evaluate((cid) => {
+        const all = listUnifiedVehicleFields();
+        const exp = all.filter(f => cid === 'universal' ? f.vehicleTypes.includes('all') : f.vehicleTypes.includes(cid));
+        const expKeys = new Set(exp.map(f => f.key));
+        const domKeys = [...document.querySelectorAll('.field-dict-row')].map(r => r.dataset.fieldKey);
+        const selChip = document.querySelector(`.field-dict-vt-chip[data-v="${cid}"]`)?.classList.contains('selected');
+        return { expN: exp.length, domN: domKeys.length, exact: domKeys.length === expKeys.size && domKeys.every(k => expKeys.has(k)), selChip };
+      }, cid);
+      assert(chk.expN > 0 && chk.exact && chk.selChip && chk.domN === chk.expN, `[FIELD-DICT] 车辆类型筛选 ${cid} 不精确: ${JSON.stringify(chk)}`);
+    }
+    await page.click('.field-dict-vt-chip[data-v="all"]');
+    for (const [srcV, expLayer] of [['L1', 'L1'], ['L2', 'L2']]) {
+      await page.click(`.field-dict-src-chip[data-v="${srcV}"]`);
+      const sChk = await page.evaluate((expLayer) => {
+        const exp = listUnifiedVehicleFields().filter(f => f.layer === expLayer).map(f => f.key);
+        const dom = [...document.querySelectorAll('.field-dict-row')].map(r => r.dataset.fieldKey);
+        return { ok: exp.length > 0 && dom.length === exp.length && dom.every(k => exp.includes(k)) };
+      }, expLayer);
+      assert(sChk.ok, `[FIELD-DICT] 来源筛选 ${srcV} 不精确`);
+    }
+    await page.click('.field-dict-src-chip[data-v="all"]');
+    for (const [scV, scTxt] of [['series', '车系共性'], ['trim', '按版型配置']]) {
+      await page.click(`.field-dict-scope-chip[data-v="${scV}"]`);
+      const scChk = await page.evaluate(({ scV, scTxt }) => {
+        const exp = listUnifiedVehicleFields().filter(f => f.scope === scV).map(f => f.key);
+        const rows = [...document.querySelectorAll('.field-dict-row')];
+        const dom = rows.map(r => r.dataset.fieldKey);
+        const badgesOk = rows.every(r => (r.querySelector('td[data-label="归属"]')?.innerText || '').includes(scTxt));
+        return { expN: exp.length, ok: exp.length > 0 && dom.length === exp.length && dom.every(k => exp.includes(k)) && badgesOk };
+      }, { scV, scTxt });
+      assert(scChk.ok, `[FIELD-DICT] 归属筛选 ${scV} 不精确: ${JSON.stringify(scChk)}`);
+    }
+    await page.click('.field-dict-scope-chip[data-v="all"]');
+
+    for (const q of ['快充', 'km/h', 'CLTC']) {
+      await page.fill('[data-k="fieldDictQ"]', q);
+      await page.dispatchEvent('[data-k="fieldDictQ"]', 'input');
+      const qChk = await page.evaluate((q) => {
+        const exp = listUnifiedVehicleFields().filter(f => `${f.label} ${f.unit || ''} ${f.caliber || ''}`.toLowerCase().includes(q.toLowerCase())).map(f => f.key);
+        const dom = [...document.querySelectorAll('.field-dict-row')].map(r => r.dataset.fieldKey);
+        return { expN: exp.length, ok: dom.length === exp.length && dom.every(k => exp.includes(k)) };
+      }, q);
+      assert(qChk.expN > 0 && qChk.ok, `[FIELD-DICT] 关键词「${q}」搜索不精确: ${JSON.stringify(qChk)}`);
+    }
+    await page.click('[data-a="fieldDictFilterReset"]');
+    const imeChk = await page.evaluate(() => {
+      const inp = document.querySelector('[data-k="fieldDictQ"]');
+      inp.focus();
+      inp.value = '';
+      inp.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+      inp.value = 'kuai';
+      inp.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: 'kuai' }));
+      const duringComp = view.fieldDictQ;
+      inp.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+      const stillEmpty = view.fieldDictQ;
+      inp.value = '快充';
+      inp.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '快充' }));
+      return { duringComp, stillEmpty, afterEnd: view.fieldDictQ };
+    });
+    assert(imeChk.duringComp === '' && imeChk.stillEmpty === '' && imeChk.afterEnd === '快充', `[FIELD-DICT] 中文输入法 isComposing 守卫失效: ${JSON.stringify(imeChk)}`);
+    await page.click('[data-a="fieldDictFilterReset"]');
+
+    // 2. 通过真实「新增字段」表单多选 纯电 BEV + 增程 EREV → 主表、参数补录映射弹窗、详情矩阵、compare 三处同源去重
+    await page.click('.field-dict-add-btn');
+    await page.waitForSelector('#fieldDictAddForm');
+    const addInit = await page.evaluate(() => ({
+      scopeDef: document.querySelector('#fieldDictAddForm select[name="scope"]')?.value || '',
+      allChecked: !!document.querySelector('#fieldDictAddForm input[name="vehicleTypes"][value="all"]')?.checked,
+      hasModal: !!document.querySelector('.modal')
+    }));
+    assert(addInit.scopeDef === 'trim' && addInit.allChecked && !addInit.hasModal, `[FIELD-DICT] 新增表单默认值或嵌套弹窗异常: ${JSON.stringify(addInit)}`);
+    await page.fill('#fieldDictAddForm input[name="label"]', '测试快充协议');
+    await page.check('#fieldDictAddForm input[name="vehicleTypes"][value="bev"]');
+    assert(!(await page.isChecked('#fieldDictAddForm input[name="vehicleTypes"][value="all"]')), '[FIELD-DICT] 勾选具体类型未自动互斥「全部通用」');
+    await page.check('#fieldDictAddForm input[name="vehicleTypes"][value="erev"]');
+    await page.fill('#fieldDictAddForm input[name="unit"]', 'kW');
+    await page.fill('#fieldDictAddForm input[name="caliber"]', '官方标称');
+    await page.fill('#fieldDictAddForm input[name="ph"]', '例：峰值 480 kW');
+    await page.click('#fieldDictAddForm button[type="submit"]');
+
+    const addedMeta = await page.evaluate(() => {
+      const all = listUnifiedVehicleFields().filter(f => f.label === '测试快充协议');
+      const rawFd = ensureVehicleFieldTemplates(db).flatMap(g => g.fields || []).find(f => f.label === '测试快充协议');
+      return { count: all.length, key: all[0]?.key || '', vt: rawFd?.vehicleTypes || [], rawVt: all[0]?.vehicleTypes || [] };
+    });
+    assert(addedMeta.count === 1 && addedMeta.key && JSON.stringify(addedMeta.vt) === JSON.stringify(['bev', 'erev']), `[FIELD-DICT] 新增字段未按多选 vehicleTypes 落库: ${JSON.stringify(addedMeta)}`);
+    const fdKey = addedMeta.key;
+
+    const threeCheck1 = await page.evaluate(({ fdKey }) => {
+      const res = {};
+      const rowByLabel = (sel, lbl) => [...document.querySelectorAll(sel)].filter(el => (el.textContent || '').trim() === lbl);
+      // 主表（当前默认全部）
+      res.dictRows = document.querySelectorAll(`tr.field-dict-row[data-field-key="${fdKey}"]`).length;
+      // 参数补录与中台映射弹窗：纯电、增程各 1 行，燃油 0 行
+      const cntInModal = (pt) => {
+        openVehTplSettingModal(pt);
+        const title = document.querySelector('.modal .modal-hd h3')?.textContent || '';
+        const n = [...document.querySelectorAll('.fd-tpl-field-row:not(.is-head)')].filter(r => (r.querySelector('.fd-tpl-cell b')?.textContent || '') === '测试快充协议').length;
+        const txt = document.querySelector('.modal .modal-body')?.innerText || '';
+        closeModal();
+        return { n, title, noOldHard: !txt.includes('核心三电与续航') && !txt.includes('双续航与动力（核心决策）') };
+      };
+      const mb = cntInModal('bev'), me = cntInModal('erev'), mi = cntInModal('ice');
+      res.modalBev = mb.n; res.modalErev = me.n; res.modalIce = mi.n;
+      res.modalTitleBev = mb.title;
+      res.modalClean = mb.noOldHard && me.noOldHard && mi.noOldHard;
+      // 单车详情矩阵：SU7 / YU7 / 增程示范车（阅读态与维护态均去重 1 行）
+      const erevName = (vehRecordByName('大型增程 SUV（示范）') || db.vehicles.find(v => v.powertrain === 'erev'))?.name;
+      res.erevName = erevName;
+      res.matrixCounts = [];
+      for (const mn of ['新一代 SU7', 'YU7', erevName]) {
+        for (const edit of [false, true]) {
+          nav('vehAdmin', { modelId: mn, vehTab: 'spec', vehEditMode: edit });
+          res.matrixCounts.push({ mn, edit, n: rowByLabel('.vtm-table .vtm-row-name', '测试快充协议').length });
+        }
+      }
+      // compare 对比页同步
+      const i1 = variants.findIndex(v => v[0] === '新一代 SU7'), i2 = variants.findIndex(v => v[0] === erevName);
+      nav('compare', { cmpCols: [i1 >= 0 ? i1 : 0, i2 >= 0 ? i2 : 1], diff: false, hideEmpty: false, cmpShowMore: true, cmpViewMode: 'internal' });
+      res.cmpRows = [...document.querySelectorAll('.cmp-row .cmp-lbl')].filter(el => (el.innerText || '').includes('测试快充协议')).length;
+      return res;
+    }, { fdKey });
+    assert(threeCheck1.dictRows === 1 && threeCheck1.modalBev === 1 && threeCheck1.modalErev === 1 && threeCheck1.modalIce === 0, `[FIELD-DICT] 新增字段三处同步（主表/弹窗）异常: ${JSON.stringify(threeCheck1)}`);
+    assert(threeCheck1.modalTitleBev === '参数补录与中台映射（纯电）' && threeCheck1.modalClean, `[FIELD-DICT] openVehTplSettingModal 标题或旧写死清单清理异常: ${threeCheck1.modalTitleBev}`);
+    assert(threeCheck1.matrixCounts.length === 6 && threeCheck1.matrixCounts.every(x => x.n === 1) && threeCheck1.cmpRows === 1, `[FIELD-DICT] 新增字段在 SU7/YU7/增程详情矩阵或 compare 未唯一出现: ${JSON.stringify(threeCheck1)}`);
+
+    // 「前往字段主表维护」直达并预置当前动力筛选
+    {
+      await page.evaluate(() => openVehTplSettingModal('erev'));
+      await page.click('.modal [data-a="fieldDictGoFromTplSetting"]');
+      const jumpChk = await page.evaluate(() => ({ p: view.p, vt: view.fieldDictVt, sel: document.querySelector('.field-dict-vt-chip[data-v="erev"]')?.classList.contains('selected'), modalOpen: !!document.querySelector('.modal') }));
+      assert(jumpChk.p === 'vehTplMgr' && jumpChk.vt === 'erev' && jumpChk.sel && !jumpChk.modalOpen, `[FIELD-DICT] 参数补录弹窗「前往字段主表维护」跳转或预置筛选失败: ${JSON.stringify(jumpChk)}`);
+    }
+    await page.click('.field-dict-vt-chip[data-v="all"]');
+
+    // 3. 通过页内「编辑字段」表单移除 纯电 BEV、改名、改 scope=series（车系共性）→ 三处实时同步
+    await page.click(`tr.field-dict-row[data-field-key="${fdKey}"] [data-a="vehFieldTplEditField"]`);
+    await page.waitForSelector('#fieldDictEditForm');
+    const editInit = await page.evaluate(() => ({
+      lbl: document.querySelector('#fieldDictEditForm input[name="label"]')?.value || '',
+      bev: !!document.querySelector('#fieldDictEditForm input[name="vehicleTypes"][value="bev"]')?.checked,
+      erev: !!document.querySelector('#fieldDictEditForm input[name="vehicleTypes"][value="erev"]')?.checked,
+      noModal: !document.querySelector('.modal')
+    }));
+    assert(editInit.lbl === '测试快充协议' && editInit.bev && editInit.erev && editInit.noModal, `[FIELD-DICT] 编辑表单回填异常: ${JSON.stringify(editInit)}`);
+    await page.uncheck('#fieldDictEditForm input[name="vehicleTypes"][value="bev"]');
+    await page.fill('#fieldDictEditForm input[name="label"]', '超充协议EREV专属');
+    await page.selectOption('#fieldDictEditForm select[name="scope"]', 'series');
+    await page.fill('#fieldDictEditForm input[name="unit"]', 'L');
+    await page.click('#fieldDictEditForm button[type="submit"]');
+
+    const threeCheck2 = await page.evaluate(({ fdKey }) => {
+      const res = {};
+      const m = listUnifiedVehicleFields().find(f => f.key === fdKey);
+      res.meta = m ? { label: m.label, vt: m.vehicleTypes, scope: m.scope, unit: m.unit } : null;
+      res.oldLabelRows = [...document.querySelectorAll('.field-dict-row .fd-label-text')].filter(el => el.textContent === '测试快充协议').length;
+      const dictRow = document.querySelector(`tr.field-dict-row[data-field-key="${fdKey}"]`);
+      res.dictRowTxt = dictRow?.innerText || '';
+      res.dictVtCell = dictRow?.querySelector('td[data-label="适用车辆类型"]')?.innerText || '';
+      res.dictScopeCell = dictRow?.querySelector('td[data-label="归属"]')?.innerText || '';
+      openVehTplSettingModal('bev');
+      const mbTxt = document.querySelector('.modal .modal-body')?.innerText || '';
+      res.modalBevHasOld = mbTxt.includes('测试快充协议') || mbTxt.includes('超充协议EREV专属');
+      closeModal();
+      openVehTplSettingModal('erev');
+      const meRows = [...document.querySelectorAll('.fd-tpl-field-row:not(.is-head)')].filter(r => (r.querySelector('.fd-tpl-cell b')?.textContent || '') === '超充协议EREV专属');
+      res.modalErevN = meRows.length;
+      res.modalErevScope = meRows[0]?.innerText || '';
+      closeModal();
+      const erevName = (vehRecordByName('大型增程 SUV（示范）') || db.vehicles.find(v => v.powertrain === 'erev'))?.name;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'spec', vehEditMode: true });
+      res.su7HasAny = document.querySelector('.vf-layers-card')?.textContent.includes('快充协议') || false;
+      nav('vehAdmin', { modelId: erevName, vehTab: 'spec', vehEditMode: false });
+      const eRow = document.querySelector(`.vtm-table tbody tr[data-param-key="${fdKey}"]`);
+      res.erevRowN = [...document.querySelectorAll('.vtm-table .vtm-row-name')].filter(el => el.textContent === '超充协议EREV专属').length;
+      res.erevRowScope = eRow?.querySelector('.vf-mbadge.is-scope')?.innerText?.replace(/\s/g, '') || '';
+      const i1 = variants.findIndex(v => v[0] === '新一代 SU7'), i2 = variants.findIndex(v => v[0] === erevName);
+      nav('compare', { cmpCols: [i1 >= 0 ? i1 : 0, i2 >= 0 ? i2 : 1], diff: false, hideEmpty: false, cmpShowMore: true, cmpViewMode: 'internal' });
+      res.cmpNewN = [...document.querySelectorAll('.cmp-row .cmp-lbl')].filter(el => (el.innerText || '').includes('超充协议EREV专属')).length;
+      res.cmpOldN = [...document.querySelectorAll('.cmp-row .cmp-lbl')].filter(el => (el.innerText || '').includes('测试快充协议')).length;
+      return res;
+    }, { fdKey });
+    assert(threeCheck2.meta && threeCheck2.meta.label === '超充协议EREV专属' && JSON.stringify(threeCheck2.meta.vt) === JSON.stringify(['erev']) && threeCheck2.meta.scope === 'series' && threeCheck2.meta.unit === 'L', `[FIELD-DICT] 编辑字段落库不符: ${JSON.stringify(threeCheck2.meta)}`);
+    assert(threeCheck2.oldLabelRows === 0 && threeCheck2.dictVtCell.includes('增程 EREV') && !threeCheck2.dictVtCell.includes('纯电 BEV') && threeCheck2.dictScopeCell.includes('车系共性'), `[FIELD-DICT] 编辑后主表行未实时更新: ${threeCheck2.dictRowTxt}`);
+    assert(!threeCheck2.modalBevHasOld && threeCheck2.modalErevN === 1 && threeCheck2.modalErevScope.includes('车系共性'), `[FIELD-DICT] 编辑后映射弹窗未同步: ${JSON.stringify(threeCheck2)}`);
+    assert(!threeCheck2.su7HasAny && threeCheck2.erevRowN === 1 && threeCheck2.erevRowScope.includes('车系共性') && threeCheck2.cmpNewN === 1 && threeCheck2.cmpOldN === 0, `[FIELD-DICT] 编辑后详情矩阵或 compare 未同步: ${JSON.stringify(threeCheck2)}`);
+
+    // 4. 新增/编辑主表字段对「新增版型」「新建车型向导」「编辑车型主档」入口实时生效与匹配统计
+    const trimSyncFd = await page.evaluate(() => {
+      saveUnifiedVehicleField({ label: '新增版型主表同步字段', vehicleTypes: ['bev'], scope: 'trim', unit: '°', caliber: '官方标称', visibility: 'public', ph: '例：5°' });
+      const m = listUnifiedVehicleFields().find(f => f.label === '新增版型主表同步字段');
+      view.vehEditMode = false;
+      openAddTrimModal('新一代 SU7');
+      return { key: m?.key || '', hasInput: !!document.querySelector(`form[data-f="addVehTrim"] input[name="col_${m?.key}"]`) };
+    });
+    assert(trimSyncFd.key && trimSyncFd.hasInput, `[FIELD-DICT] openAddTrimModal 未动态纳入字段主表 trim 字段: ${JSON.stringify(trimSyncFd)}`);
+    await page.fill('form[data-f="addVehTrim"] input[name="trim"]', '字段主表测试版型FD');
+    await page.fill(`form[data-f="addVehTrim"] input[name="col_${trimSyncFd.key}"]`, '12°');
+    await page.click('form[data-f="addVehTrim"] button[type="submit"]');
+    const addTrimFdCheck = await page.evaluate((fdKey) => {
+      const v = vehRecordByName('新一代 SU7');
+      const t = (v?.trims || []).find(x => x.trim === '字段主表测试版型FD');
+      nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'spec', vehEditMode: false });
+      const row = document.querySelector(`.vtm-table tbody tr[data-param-key="${fdKey}"]`);
+      const cellTxt = row ? row.innerText : '';
+      return { savedVal: t ? readTrimFieldValue(t, fdKey) : '', inMatrix: cellTxt.includes('12°') };
+    }, trimSyncFd.key);
+    assert(addTrimFdCheck.savedVal === '12°' && addTrimFdCheck.inMatrix, `[FIELD-DICT] openAddTrimModal 新增字段值未写入并显示到矩阵: ${JSON.stringify(addTrimFdCheck)}`);
+    await page.evaluate(({ fdKey }) => { deleteUnifiedVehicleField(fdKey); }, trimSyncFd.key);
+
+    // 新建车型向导：切换动力/SPU 实时显示匹配字段统计
+    const spuPair = await page.evaluate(() => {
+      const cat = ensureCommodityCatalog();
+      const extra = [
+        { spuCode: 'SPU-FD-VERIFY-BEV', name: '字段匹配验收纯电轿车FD', powertrain: 'bev', bodyType: '纯电轿车', gen: '2027 款（测试）', catalogStatus: '预售', priceRange: '20万-25万', syncedAt: '2026-12-28 09:00', trims: [{ trim: '标准版', price: '20万', cltc: '600 km' }] },
+        { spuCode: 'SPU-FD-VERIFY-EREV', name: '字段匹配验收增程SUV FD', powertrain: 'erev', bodyType: '增程 SUV', gen: '2027 款（测试）', catalogStatus: '预售', priceRange: '28万-35万', syncedAt: '2026-12-28 09:00', trims: [{ trim: '标准版', price: '28万', cltc: '240 km' }] }
+      ];
+      extra.forEach(s => { if (!cat.some(x => x.spuCode === s.spuCode)) cat.push(s); });
+      view._wizSpu = 'SPU-FD-VERIFY-BEV';
+      openVehicleWizardModal();
+      return extra.map(s => ({ spuCode: s.spuCode, ...fieldMatchSummaryFor(s) }));
+    });
+    const wizTxt1 = await page.textContent('.modal #commodityPreviewBox [data-field-match-summary] .veh-fms-title');
+    const wizMeta1 = await page.evaluate(() => { const el = document.querySelector('.modal #commodityPreviewBox [data-field-match-summary]'); return { t: +el.dataset.matchTotal, l1: +el.dataset.matchL1, l2: +el.dataset.matchL2 }; });
+    assert(wizTxt1.includes(spuPair[0].text) && wizMeta1.t === spuPair[0].total && wizMeta1.l1 === spuPair[0].l1 && wizMeta1.l2 === spuPair[0].l2 && !/\bL[123]\b/.test(wizTxt1), `[FIELD-DICT] 新建向导初始匹配统计不准确: ${wizTxt1}`);
+    await page.selectOption('#commoditySpuSelect', 'SPU-FD-VERIFY-EREV');
+    const wizTxt2 = await page.textContent('.modal #commodityPreviewBox [data-field-match-summary] .veh-fms-title');
+    const wizMeta2 = await page.evaluate(() => { const el = document.querySelector('.modal #commodityPreviewBox [data-field-match-summary]'); return { t: +el.dataset.matchTotal, l1: +el.dataset.matchL1, l2: +el.dataset.matchL2 }; });
+    assert(wizTxt2.includes(spuPair[1].text) && wizMeta2.t === spuPair[1].total && wizMeta2.l1 === spuPair[1].l1 && wizMeta2.l2 === spuPair[1].l2, `[FIELD-DICT] 新建向导切换 SPU 后匹配统计未更新: ${wizTxt2}`);
+    await page.evaluate(() => { closeModal(); openVehBaseModal('新一代 SU7'); });
+    const baseTxt0 = await page.textContent('#vehBaseFieldMatchWrap .veh-fms-title');
+    await page.selectOption('.modal select[name="powertrain"]', 'erev');
+    const baseTxtErev = await page.textContent('#vehBaseFieldMatchWrap .veh-fms-title');
+    await page.fill('.modal input[name="bodyType"]', '增程 MPV');
+    const baseMeta2 = await page.evaluate(() => {
+      const el = document.querySelector('#vehBaseFieldMatchWrap [data-field-match-summary]');
+      const exp = fieldMatchSummaryFor({ powertrain: 'erev', bodyType: '增程 MPV', name: document.querySelector('.modal input[name="name"]').value });
+      return { txt: el.querySelector('.veh-fms-title').textContent, ok: +el.dataset.matchTotal === exp.total && +el.dataset.matchL1 === exp.l1 && +el.dataset.matchL2 === exp.l2, expTxt: exp.text, l1Old: +el.dataset.matchL1 };
+    });
+    assert(baseTxt0.includes('已匹配') && baseTxt0.includes('中台同步') && baseTxt0.includes('车型模板') && !/\bL[123]\b/.test(baseTxt0), `[FIELD-DICT] 编辑车型主档初始匹配统计缺失或含黑话: ${baseTxt0}`);
+    assert(baseTxtErev !== baseTxt0 && baseTxtErev.includes('中台同步 8 项'), `[FIELD-DICT] 编辑车型主档切换动力后未实时更新中台同步统计: ${baseTxtErev}`);
+    assert(baseMeta2.ok && baseMeta2.txt === baseMeta2.expTxt, `[FIELD-DICT] 编辑车型主档修改车身形式后匹配统计不准确: ${JSON.stringify(baseMeta2)}`);
+    await page.evaluate(() => { closeModal(); });
+
+    // 5. RBAC 非 isOwner() 全拦截零写库、至少选 1 项车辆类型双校验、XSS 安全转义、启停与删除二次确认
+    const rbacFd = await page.evaluate(() => {
+      switchActor('hq');
+      const before = JSON.stringify({ t: db.vehicleFieldTemplates, l1: db.vehicleL1Fields });
+      const writeActs = ['vehFieldTplMgr', 'vehFieldTplDelField', 'fieldDictConfirmDel', 'fieldDictToggleEnable', 'fieldDictAddToggle', 'fieldDictGoFromTplSetting', 'vehFieldTplToggleAdd'];
+      const bad = [];
+      const myFdKey = listUnifiedVehicleFields().find(f => f.label === '超充协议EREV专属')?.key || '';
+      const fdBefore = JSON.stringify(listUnifiedVehicleFields().find(f => f.key === myFdKey));
+      ['sales', 'manager', 'regional', 'delivery', 'service'].forEach(r => {
+        switchActor(r);
+        writeActs.forEach(a => { if (guardAction(a, '', null, myFdKey)) bad.push(`${r}:${a}:guard`); });
+        if (saveUnifiedVehicleField({ label: '越权新增字段', vehicleTypes: ['bev'] }) !== false) bad.push(`${r}:saveU`);
+        if (addFieldTplRow({ groupId: 'grp-bev', label: '越权新增2' }) !== false) bad.push(`${r}:addR`);
+        if (editFieldTplRow({ groupId: 'grp-bev', fieldKey: myFdKey, label: '越权改名' }) !== false) bad.push(`${r}:editR`);
+        if (deleteUnifiedVehicleField(myFdKey) !== false) bad.push(`${r}:delU`);
+        if (delFieldTplRow(`grp-erev|${myFdKey}`) !== false) bad.push(`${r}:delLegacy`);
+        if (toggleUnifiedVehicleFieldEnabled(myFdKey) !== false) bad.push(`${r}:toggle`);
+        handle('fieldDictConfirmDel', myFdKey);
+        handle('vehFieldTplDelField', myFdKey);
+        handle('fieldDictToggleEnable', myFdKey);
+        openVehTplSettingModal('bev');
+        if (document.querySelector('.modal')) bad.push(`${r}:modal`);
+        if (maySeePage('vehTplMgr')) bad.push(`${r}:page`);
+        nav('vehTplMgr');
+        if (view.p !== 'home') bad.push(`${r}:nav`);
+        if (JSON.stringify(listUnifiedVehicleFields().find(f => f.key === myFdKey)) !== fdBefore) bad.push(`${r}:mutatedRow`);
+      });
+      switchActor('hq');
+      const after = JSON.stringify({ t: db.vehicleFieldTemplates, l1: db.vehicleL1Fields });
+      closeModal();
+      return { bad, unchanged: before === after };
+    });
+    assert(rbacFd.bad.length === 0 && rbacFd.unchanged, `[FIELD-DICT] RBAC 非 isOwner() 硬拦截失败: ${JSON.stringify(rbacFd)}`);
+
+    // 至少选 1 项车辆类型（函数层 + 真实表单层）与「全部通用」互斥切换
+    const zeroVtFn = await page.evaluate(() => {
+      const r1 = saveUnifiedVehicleField({ label: '零类型函数测试A', vehicleTypes: [] });
+      const r2 = saveUnifiedVehicleField({ label: '非法类型函数测试B', vehicleTypes: ['unknown_xx'] });
+      const exists = listUnifiedVehicleFields().some(f => f.label.startsWith('零类型函数测试') || f.label.startsWith('非法类型函数测试'));
+      nav('vehTplMgr');
+      return { r1, r2, exists };
+    });
+    assert(zeroVtFn.r1 === false && zeroVtFn.r2 === false && !zeroVtFn.exists, `[FIELD-DICT] 函数层至少选 1 项车辆类型校验失效: ${JSON.stringify(zeroVtFn)}`);
+    await page.click('.field-dict-add-btn');
+    await page.fill('#fieldDictAddForm input[name="label"]', 'UI零类型字段测试');
+    await page.evaluate(() => { document.querySelectorAll('#fieldDictAddForm input[name="vehicleTypes"]:checked').forEach(el => el.click()); });
+    const allUnchecked = await page.evaluate(() => document.querySelectorAll('#fieldDictAddForm input[name="vehicleTypes"]:checked').length === 0);
+    assert(allUnchecked, '[FIELD-DICT] 无法取消全部车辆类型选项以测试空选校验');
+    await page.click('#fieldDictAddForm button[type="submit"]');
+    const uiZeroVt = await page.evaluate(() => ({
+      exists: listUnifiedVehicleFields().some(f => f.label === 'UI零类型字段测试'),
+      formStillOpen: !!document.querySelector('#fieldDictAddForm'),
+      toast: document.getElementById('toast')?.textContent || ''
+    }));
+    assert(!uiZeroVt.exists && uiZeroVt.formStillOpen && uiZeroVt.toast.includes('至少选择 1 项'), `[FIELD-DICT] 表单层至少选 1 项校验未拦截或未提示: ${JSON.stringify(uiZeroVt)}`);
+    // 互斥正向验证：勾选 性能版 后勾「全部通用」覆盖，再勾「性能版」取消全部通用
+    await page.check('#fieldDictAddForm input[name="vehicleTypes"][value="perf"]');
+    await page.check('#fieldDictAddForm input[name="vehicleTypes"][value="all"]');
+    assert(!(await page.isChecked('#fieldDictAddForm input[name="vehicleTypes"][value="perf"]')) && (await page.isChecked('#fieldDictAddForm input[name="vehicleTypes"][value="all"]')), '[FIELD-DICT] 勾选全部通用未覆盖其他类型');
+    await page.check('#fieldDictAddForm input[name="vehicleTypes"][value="perf"]');
+    assert(!(await page.isChecked('#fieldDictAddForm input[name="vehicleTypes"][value="all"]')), '[FIELD-DICT] 勾选具体类型未取消全部通用');
+    await page.click('#fieldDictAddForm [data-a="vehFieldTplCancelEdit"]');
+
+    // XSS 转义（主表、映射弹窗、详情矩阵三处均不解析 HTML、不触发脚本）
+    const xssLabel = '<img src=x onerror="window.__fdXss=1">XSS测试字段';
+    const xssKey = await page.evaluate((xssLabel) => {
+      const ok = saveUnifiedVehicleField({ label: xssLabel, vehicleTypes: ['bev'], unit: '"><script>window.__fdXss=2</script>', caliber: '<svg onload=window.__fdXss=3>', ph: '<b>bold</b>' });
+      if (!ok) return '';
+      nav('vehTplMgr');
+      return listUnifiedVehicleFields().find(f => f.label === xssLabel)?.key || '';
+    }, xssLabel);
+    assert(!!xssKey, '[FIELD-DICT] XSS 测试字段创建失败');
+    const xssCheck = await page.evaluate(({ xssKey, xssLabel }) => {
+      const r = document.querySelector(`tr.field-dict-row[data-field-key="${xssKey}"]`);
+      const dictClean = !!r && !r.querySelector('img, svg, script') && (r.querySelector('.fd-label-text')?.textContent || '') === xssLabel;
+      openVehTplSettingModal('bev');
+      const modalClean = !document.querySelector('.modal img[src="x"]') && !document.querySelector('.modal svg[onload]') && (document.querySelector('.modal .modal-body')?.textContent || '').includes('<img src=x');
+      closeModal();
+      nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'spec', vehEditMode: false });
+      const mRow = document.querySelector(`.vtm-table tbody tr[data-param-key="${xssKey}"]`);
+      const matClean = !!mRow && !mRow.querySelector('img') && (mRow.querySelector('.vtm-row-name')?.textContent || '') === xssLabel;
+      return { dictClean, modalClean, matClean, xssVal: window.__fdXss || 0 };
+    }, { xssKey, xssLabel });
+    assert(xssCheck.dictClean && xssCheck.modalClean && xssCheck.matClean && !xssCheck.xssVal, `[FIELD-DICT] XSS 安全转义失败: ${JSON.stringify(xssCheck)}`);
+    await page.evaluate(({ xssKey }) => deleteUnifiedVehicleField(xssKey), { xssKey });
+
+    // 启停开关与 L1 锁定保护
+    const toggleChk = await page.evaluate(({ fdKey }) => {
+      nav('vehTplMgr');
+      const erevName = (vehRecordByName('大型增程 SUV（示范）') || db.vehicles.find(v => v.powertrain === 'erev'))?.name;
+      const statusOf = () => document.querySelector(`tr.field-dict-row[data-field-key="${fdKey}"] td[data-label="状态"]`)?.innerText.trim() || '';
+      const beforeStatus = statusOf();
+      toggleUnifiedVehicleFieldEnabled(fdKey);
+      const afterStopStatus = statusOf();
+      const stillInMaster = !!document.querySelector(`tr.field-dict-row[data-field-key="${fdKey}"]`);
+      openVehTplSettingModal('erev');
+      const modalHiddenWhenOff = !(document.querySelector('.modal .modal-body')?.innerText || '').includes('超充协议EREV专属');
+      closeModal();
+      nav('vehAdmin', { modelId: erevName, vehTab: 'spec', vehEditMode: false });
+      const matrixHiddenWhenOff = [...document.querySelectorAll('.vtm-table .vtm-row-name')].filter(e => e.textContent === '超充协议EREV专属').length === 0;
+      toggleUnifiedVehicleFieldEnabled(fdKey);
+      nav('vehAdmin', { modelId: erevName, vehTab: 'spec', vehEditMode: false });
+      const matrixBackWhenOn = [...document.querySelectorAll('.vtm-table .vtm-row-name')].filter(e => e.textContent === '超充协议EREV专属').length === 1;
+      const priceNoDel = !document.querySelector('tr.field-dict-row[data-field-key="price"] [data-a="vehFieldTplDelField"]');
+      const l1DelFalse = deleteUnifiedVehicleField('price') === false;
+      const coreToggleFalse = toggleUnifiedVehicleFieldEnabled('price') === false;
+      return { beforeStatus, afterStopStatus, stillInMaster, modalHiddenWhenOff, matrixHiddenWhenOff, matrixBackWhenOn, priceNoDel, l1DelFalse, coreToggleFalse };
+    }, { fdKey });
+    assert(toggleChk.beforeStatus === '启用' && toggleChk.afterStopStatus === '停用' && toggleChk.stillInMaster && toggleChk.modalHiddenWhenOff && toggleChk.matrixHiddenWhenOff && toggleChk.matrixBackWhenOn, `[FIELD-DICT] 字段启停闭环异常: ${JSON.stringify(toggleChk)}`);
+    assert(toggleChk.priceNoDel && toggleChk.l1DelFalse && toggleChk.coreToggleFalse, `[FIELD-DICT] 中台同步锁定字段保护失效: ${JSON.stringify(toggleChk)}`);
+
+    // 删除页内二次确认（第一次点「删除」不真删、可取消、确认后才删且三处同步消失；内置默认字段删除不被幂等迁移复活）
+    await page.evaluate(({ fdKey }) => { nav('vehTplMgr'); }, { fdKey });
+    await page.click(`tr.field-dict-row[data-field-key="${fdKey}"] [data-a="vehFieldTplDelField"]`);
+    const confirmState1 = await page.evaluate(({ fdKey }) => ({
+      stillExists: listUnifiedVehicleFields().some(f => f.key === fdKey),
+      bannerShown: !!document.querySelector(`.field-dict-del-confirm-row[data-del-key="${fdKey}"]`),
+      noModal: !document.querySelector('.modal'),
+      nativeCalls: window.__fdNativeDialogs.length
+    }), { fdKey });
+    assert(confirmState1.stillExists && confirmState1.bannerShown && confirmState1.noModal && confirmState1.nativeCalls === 0, `[FIELD-DICT] 删除二次确认第一步异常（未确认即删或用了原生弹窗）: ${JSON.stringify(confirmState1)}`);
+    await page.click('[data-a="fieldDictDelCancel"]');
+    assert(await page.evaluate(({ fdKey }) => listUnifiedVehicleFields().some(f => f.key === fdKey), { fdKey }), '[FIELD-DICT] 取消删除后字段丢失');
+    await page.click(`tr.field-dict-row[data-field-key="${fdKey}"] [data-a="vehFieldTplDelField"]`);
+    await page.click(`[data-a="fieldDictConfirmDel"][data-v="${fdKey}"]`);
+    const afterDelChk = await page.evaluate(({ fdKey }) => {
+      const inMaster = listUnifiedVehicleFields().some(f => f.key === fdKey) || !!document.querySelector(`tr.field-dict-row[data-field-key="${fdKey}"]`);
+      const erevName = (vehRecordByName('大型增程 SUV（示范）') || db.vehicles.find(v => v.powertrain === 'erev'))?.name;
+      openVehTplSettingModal('erev');
+      const inModal = (document.querySelector('.modal .modal-body')?.innerText || '').includes('超充协议EREV专属');
+      closeModal();
+      nav('vehAdmin', { modelId: erevName, vehTab: 'spec', vehEditMode: false });
+      const inMatrix = [...document.querySelectorAll('.vtm-table .vtm-row-name')].some(e => e.textContent.includes('超充协议EREV专属'));
+      // 内置默认字段删除不被 ensureVehicleFieldTemplates 复活
+      const defDelOk = deleteUnifiedVehicleField('cold_range_retention');
+      ensureVehicleFieldTemplates(db); ensureVehicleFieldTemplates(db);
+      const revived = ensureVehicleFieldTemplates(db).some(g => (g.fields || []).some(f => f.key === 'cold_range_retention')) || listUnifiedVehicleFields().some(f => f.key === 'cold_range_retention');
+      return { inMaster, inModal, inMatrix, defDelOk, revived, nativeCalls: window.__fdNativeDialogs.length };
+    }, { fdKey });
+    assert(!afterDelChk.inMaster && !afterDelChk.inModal && !afterDelChk.inMatrix, `[FIELD-DICT] 确认删除后三处未同步消失: ${JSON.stringify(afterDelChk)}`);
+    assert(afterDelChk.defDelOk && !afterDelChk.revived && afterDelChk.nativeCalls === 0, `[FIELD-DICT] 内置默认字段删除后被迁移逻辑复活或出现原生弹窗: ${JSON.stringify(afterDelChk)}`);
+
+    // 6. 从单车维护态点入「全局参数字段」→ 标注全局影响与「返回 <车型名>」→ 精准回到原车型与原维护态且草稿零丢失
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq');
+      const v = vehRecordByName('新一代 SU7'); v.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'spec', vehEditMode: true });
+    });
+    const draftCellSel = 'tr[data-layer="L2"] input[data-veh-cell]:not([type="hidden"])';
+    await page.locator(draftCellSel).first().fill('草稿保留专属值QX99');
+    await page.locator(draftCellSel).first().dispatchEvent('change');
+    const draftBeforeCtx = await page.evaluate(() => {
+      const v = vehRecordByName('新一代 SU7');
+      const btn = document.querySelector('main [data-a="vehFieldTplMgr"]');
+      return { draftJson: JSON.stringify(v?.draft || null), btnTxt: btn?.innerText.trim() || '', btnTitle: btn?.getAttribute('title') || '' };
+    });
+    assert(draftBeforeCtx.btnTxt === '全局参数字段' && draftBeforeCtx.btnTitle === '修改会影响同类全部车型；返回时回到本车' && draftBeforeCtx.draftJson.includes('草稿保留专属值QX99'), `[FIELD-DICT] 单车「全局参数字段」按钮文案/tooltip 或草稿写入不符: ${JSON.stringify(draftBeforeCtx)}`);
+    await page.click('main [data-a="vehFieldTplMgr"]');
+    await page.click('.field-dict-vt-chip[data-v="bev"]');
+    const inMgrCtx = await page.evaluate(() => ({
+      p: view.p,
+      bannerTxt: document.querySelector('.field-dict-global-banner')?.textContent || '',
+      backTxt: document.querySelector('.field-dict-back-btn')?.innerText.trim() || ''
+    }));
+    assert(inMgrCtx.p === 'vehTplMgr' && inMgrCtx.bannerTxt.includes('全局参数字段主表 · 修改会影响全部同类车型（当前来自：新一代 SU7）') && inMgrCtx.backTxt === '返回 新一代 SU7', `[FIELD-DICT] 单车进入主表的全局提示或返回按钮文案不符: ${JSON.stringify(inMgrCtx)}`);
+    await page.click('.field-dict-back-btn');
+    const backRes = await page.evaluate(() => {
+      const v = vehRecordByName('新一代 SU7');
+      const banner = document.querySelector('.veh-maint-banner');
+      const stickyPos = banner ? getComputedStyle(banner).position : '';
+      const hasDraftInDom = [...document.querySelectorAll('input[data-veh-cell]')].some(el => el.value === '草稿保留专属值QX99');
+      return {
+        p: view.p, modelId: view.modelId, editMode: view.vehEditMode, tab: view.vehTab,
+        draftKept: !!v?.draft && JSON.stringify(v.draft).includes('草稿保留专属值QX99'),
+        hasDraftInDom, stickyPos,
+        bannerIncludesDraftCount: (banner?.innerText || '').includes('未发布改动')
+      };
+    });
+    assert(backRes.p === 'vehAdmin' && backRes.modelId === '新一代 SU7' && backRes.editMode === true && backRes.tab === 'spec' && backRes.draftKept && backRes.hasDraftInDom, `[FIELD-DICT] 返回未精准回到原车型维护态或草稿丢失: ${JSON.stringify(backRes)}`);
+    assert(backRes.stickyPos === 'sticky' && backRes.bannerIncludesDraftCount, `[FIELD-DICT] Item 42 维护条吸顶或改动计数回退: ${JSON.stringify(backRes)}`);
+    await page.evaluate(() => { vehDiscardDraft('新一代 SU7'); const v = vehRecordByName('新一代 SU7'); if (v) v.draft = null; });
+
+    // 从列表页顶部进入：返回按钮为「返回车型与竞品」，返回车型列表
+    await page.evaluate(() => { view.vehEditMode = false; nav('vehAdmin', { modelId: '', vehAdminTab: 'own' }); });
+    await page.click('main .pagehead [data-a="vehFieldTplMgr"]');
+    const listMgrChk = await page.evaluate(() => ({ p: view.p, hasBanner: !!document.querySelector('.field-dict-global-banner'), backTxt: document.querySelector('.field-dict-back-btn')?.innerText.trim() || '' }));
+    assert(listMgrChk.p === 'vehTplMgr' && !listMgrChk.hasBanner && listMgrChk.backTxt.includes('返回车型与竞品') && !listMgrChk.backTxt.includes('←'), `[FIELD-DICT] 列表进入主表的返回按钮不符: ${JSON.stringify(listMgrChk)}`);
+    await page.click('.field-dict-back-btn');
+    assert(await page.evaluate(() => view.p === 'vehAdmin' && view.vehAdminTab === 'own'), '[FIELD-DICT] 列表来源点击返回未回到车型与竞品列表');
+
+    // 7. 详情矩阵与 cmpEdit 页去 L1/L2/L3 来源黑话检查
+    const deJargonCheck = await page.evaluate(() => {
+      nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'spec', vehEditMode: false });
+      const matTxt = (document.querySelector('.vf-layers-card')?.innerText || '') + ' ' + (document.querySelector('.veh-series-band')?.innerText || '');
+      const jRe = /\bL[123]\b/;
+      openCompEditModal('CMP-01');
+      const cmpTxt = document.querySelector('#compDynamicFieldsWrap')?.innerText || '';
+      closeModal();
+      return { matHas: jRe.test(matTxt), cmpHas: jRe.test(cmpTxt) };
+    });
+    assert(!deJargonCheck.matHas && !deJargonCheck.cmpHas, `[FIELD-DICT] 详情矩阵或竞品编辑页仍含 L1/L2/L3 来源黑话: ${JSON.stringify(deJargonCheck)}`);
+
+    // 8. 三视口（1440×900、1280×800、390×844）主表/新增表单/编辑表单/参数补录弹窗全部 0px 水平溢出
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.evaluate(() => {
+        closeModal(); splitPhone = false; document.body.classList.remove('split-open');
+        switchActor('hq');
+        view.vehEditMode = false;
+        nav('vehTplMgr');
+      });
+      const ov1 = await page.evaluate(() => {
+        const docOv = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+        const wrap = document.querySelector('.fd-table-wrap');
+        const wrapOv = wrap ? Math.max(0, wrap.scrollWidth - wrap.clientWidth) : 0;
+        return { docOv, wrapOv };
+      });
+      assert(ov1.docOv === 0 && ov1.wrapOv <= 1, `[FIELD-DICT] ${vp.width}px 主表水平溢出: ${JSON.stringify(ov1)}`);
+      await page.click('.field-dict-add-btn');
+      const ov2 = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
+      assert(ov2 === 0, `[FIELD-DICT] ${vp.width}px 新增字段表单水平溢出 ${ov2}px`);
+      await page.click('#fieldDictAddForm [data-a="vehFieldTplCancelEdit"]');
+      const firstEditKey = await page.evaluate(() => document.querySelector('.field-dict-row')?.dataset.fieldKey || '');
+      await page.click(`tr.field-dict-row[data-field-key="${firstEditKey}"] [data-a="vehFieldTplEditField"]`);
+      const ov3 = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
+      assert(ov3 === 0, `[FIELD-DICT] ${vp.width}px 编辑字段表单水平溢出 ${ov3}px`);
+      await page.evaluate(() => { view.tplEditKey = ''; render(true); openVehTplSettingModal('bev'); });
+      const ov4 = await page.evaluate(() => {
+        const docOv = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+        const m = document.querySelector('.modal');
+        const mb = document.querySelector('.modal-body');
+        const mOv = m ? Math.max(0, m.scrollWidth - m.clientWidth) : 0;
+        const mbOv = mb ? Math.max(0, mb.scrollWidth - mb.clientWidth) : 0;
+        return { docOv, mOv, mbOv };
+      });
+      assert(ov4.docOv === 0 && ov4.mOv <= 1 && ov4.mbOv <= 1, `[FIELD-DICT] ${vp.width}px 参数补录映射弹窗水平溢出: ${JSON.stringify(ov4)}`);
+      await page.evaluate(() => closeModal());
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 受保护契约哨兵（train 6 项、stat-tab-bar 4 tab、schemaVersion 8、stores 7、kps 32、people 12、classes 字符串数组、方舟零假分）
+    await page.evaluate(() => { switchActor('hq'); nav('stats', { statSub: 'province' }); });
+    const contractFd = await page.evaluate(() => ({
+      trainItems: (TOP_MODULES.find(m => m.id === 'train')?.items || []).length,
+      statTabs: document.querySelectorAll('.stat-tab-bar button').length,
+      schemaV: db.schemaVersion,
+      stores: DEFAULT_STORES.length,
+      kps: db.kps.length,
+      noP03: !db.kps.some(k => k.id === 'KP-P03'),
+      people: people.length,
+      projClasses: db.projects.every(p => Array.isArray(p.classes) && p.classes.every(c => typeof c === 'string')),
+      fzZero: !db.readiness?.[9]?.scores && !db.corpusSignals.some(s => +s.personIdx === 9)
+    }));
+    assert(contractFd.trainItems === 6 && contractFd.statTabs === 4 && contractFd.schemaV === 8 && contractFd.stores === 7 && contractFd.kps === 32 && contractFd.noP03 && contractFd.people === 12 && contractFd.projClasses && contractFd.fzZero, `[FIELD-DICT] 受保护契约异常: ${JSON.stringify(contractFd)}`);
+
+    // 9. Kimi 盲审回归（纯追加）：内置 L2 字段删除后墓碑不被 tplCols 复活（含 reload），停用/改类型/改归属后新增版型弹窗同步收敛
+    const rehookFdDialogs = async () => {
+      await page.evaluate(() => {
+        window.__fdNativeDialogs = [];
+        window.__fdOrigDialogs = { alert: window.alert, confirm: window.confirm, prompt: window.prompt };
+        window.alert = (...a) => { window.__fdNativeDialogs.push(['alert', ...a]); return undefined; };
+        window.confirm = (...a) => { window.__fdNativeDialogs.push(['confirm', ...a]); return false; };
+        window.prompt = (...a) => { window.__fdNativeDialogs.push(['prompt', ...a]); return null; };
+        switchActor('hq'); closeModal(); dirty = false; view.vehEditMode = false;
+      });
+    };
+    await page.evaluate((bk) => {
+      db.vehicles = JSON.parse(JSON.stringify(bk.vehicles));
+      db.vehicleFieldTemplates = JSON.parse(JSON.stringify(bk.templates));
+      db.vehicleL1Fields = JSON.parse(JSON.stringify(bk.l1Fields));
+      db._deletedVehicleFieldKeys = [...bk.delKeys];
+      syncVehicleRegistries(); save();
+      switchActor('hq'); view.vehEditMode = false; closeModal();
+    }, fdBackup);
+
+    await page.evaluate(() => { deleteUnifiedVehicleField('fast_charge_10_80'); save(); });
+    await page.reload();
+    await page.waitForSelector('header');
+    await rehookFdDialogs();
+    const fastDelReload = await page.evaluate(() => {
+      nav('vehTplMgr');
+      const mgrKeyRows = document.querySelectorAll('tr.field-dict-row[data-field-key="fast_charge_10_80"]').length;
+      const mgrLblRows = [...document.querySelectorAll('.field-dict-row .fd-label-text')].filter(e => e.textContent === '10%-80% 快充时长').length;
+      openVehTplSettingModal('bev');
+      const modalKeyRows = document.querySelectorAll('.fd-tpl-field-row[data-field-key="fast_charge_10_80"]').length;
+      const modalLblRows = [...document.querySelectorAll('.fd-tpl-field-row:not(.is-head)')].filter(r => (r.querySelector('.fd-tpl-cell b')?.textContent || '') === '10%-80% 快充时长').length;
+      closeModal();
+      nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'spec', vehEditMode: false });
+      const su7ReadKey = document.querySelectorAll('.vtm-table tr[data-param-key="fast_charge_10_80"]').length;
+      const su7ReadLbl = [...document.querySelectorAll('.vtm-table .vtm-row-name')].filter(e => e.textContent.trim() === '10%-80% 快充时长').length;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'spec', vehEditMode: true });
+      const su7EditKey = document.querySelectorAll('.vtm-table tr[data-param-key="fast_charge_10_80"]').length;
+      const erevName = (vehRecordByName('大型增程 SUV（示范）') || db.vehicles.find(v => v.powertrain === 'erev'))?.name;
+      nav('vehAdmin', { modelId: erevName, vehTab: 'spec', vehEditMode: false });
+      const erevLeakKey = document.querySelectorAll('.vtm-table tr[data-param-key="fast_charge_10_80"]').length;
+      const erevLeakLbl = [...document.querySelectorAll('.vtm-table .vtm-row-name')].filter(e => e.textContent.trim() === '10%-80% 快充时长').length;
+      openAddTrimModal('新一代 SU7');
+      const trimColCnt = document.querySelectorAll('form[data-f="addVehTrim"] input[name="col_fast_charge_10_80"]').length;
+      closeModal();
+      return { mgrKeyRows, mgrLblRows, modalKeyRows, modalLblRows, su7ReadKey, su7ReadLbl, su7EditKey, erevLeakKey, erevLeakLbl, trimColCnt, inUni: listUnifiedVehicleFields().some(f => f.key === 'fast_charge_10_80') };
+    });
+    assert(!fastDelReload.inUni && fastDelReload.mgrKeyRows === 0 && fastDelReload.mgrLblRows === 0 && fastDelReload.modalKeyRows === 0 && fastDelReload.modalLblRows === 0
+      && fastDelReload.su7ReadKey === 0 && fastDelReload.su7ReadLbl === 0 && fastDelReload.su7EditKey === 0
+      && fastDelReload.erevLeakKey === 0 && fastDelReload.erevLeakLbl === 0 && fastDelReload.trimColCnt === 0,
+      `[FIELD-DICT] 删除 fast_charge_10_80 并 reload 后仍残留或跨动力漏出: ${JSON.stringify(fastDelReload)}`);
+
+    await page.evaluate(() => { deleteUnifiedVehicleField('cold_range_retention'); save(); });
+    await page.reload();
+    await page.waitForSelector('header');
+    await rehookFdDialogs();
+    const coldDelReload = await page.evaluate(() => {
+      const erevName = (vehRecordByName('大型增程 SUV（示范）') || db.vehicles.find(v => v.powertrain === 'erev'))?.name;
+      nav('vehAdmin', { modelId: erevName, vehTab: 'spec', vehEditMode: false });
+      const erevKeyRows = document.querySelectorAll('.vtm-table tr[data-param-key="cold_range_retention"]').length;
+      const erevLblRows = [...document.querySelectorAll('.vtm-table .vtm-row-name')].filter(e => e.textContent.trim() === '低温续航保持率').length;
+      nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'spec', vehEditMode: false });
+      const su7KeyRows = document.querySelectorAll('.vtm-table tr[data-param-key="cold_range_retention"]').length;
+      openAddTrimModal('新一代 SU7');
+      const su7TrimCol = document.querySelectorAll('form[data-f="addVehTrim"] input[name="col_cold_range_retention"]').length;
+      closeModal();
+      openAddTrimModal(erevName);
+      const erevTrimCol = document.querySelectorAll('form[data-f="addVehTrim"] input[name="col_cold_range_retention"]').length;
+      closeModal();
+      return { erevKeyRows, erevLblRows, su7KeyRows, su7TrimCol, erevTrimCol };
+    });
+    assert(coldDelReload.erevKeyRows === 0 && coldDelReload.erevLblRows === 0 && coldDelReload.su7KeyRows === 0 && coldDelReload.su7TrimCol === 0 && coldDelReload.erevTrimCol === 0,
+      `[FIELD-DICT] 删除 cold_range_retention 后矩阵或新增版型仍残留: ${JSON.stringify(coldDelReload)}`);
+
+    // 停用 / 改适用车辆类型 / 改归属层级 后 openAddTrimModal 列数同步收敛（先恢复干净基线，与上文删除用例隔离）
+    await page.evaluate((bk) => {
+      closeModal(); view.vehEditMode = false;
+      db.vehicles = JSON.parse(JSON.stringify(bk.vehicles));
+      db.vehicleFieldTemplates = JSON.parse(JSON.stringify(bk.templates));
+      db.vehicleL1Fields = JSON.parse(JSON.stringify(bk.l1Fields));
+      db._deletedVehicleFieldKeys = [...bk.delKeys];
+      syncVehicleRegistries(); save();
+      switchActor('hq');
+    }, fdBackup);
+    const trimToggleCheck = await page.evaluate(() => {
+      toggleUnifiedVehicleFieldEnabled('cold_range_retention');
+      openAddTrimModal('新一代 SU7');
+      const offCnt = document.querySelectorAll('form[data-f="addVehTrim"] input[name="col_cold_range_retention"]').length;
+      closeModal();
+      toggleUnifiedVehicleFieldEnabled('cold_range_retention');
+      openAddTrimModal('新一代 SU7');
+      const onCnt = document.querySelectorAll('form[data-f="addVehTrim"] input[name="col_cold_range_retention"]').length;
+      closeModal();
+      return { offCnt, onCnt };
+    });
+    assert(trimToggleCheck.offCnt === 0 && trimToggleCheck.onCnt === 1, `[FIELD-DICT] 停用/启用内置字段后新增版型弹窗未同步: ${JSON.stringify(trimToggleCheck)}`);
+
+    const trimVtEditCheck = await page.evaluate(() => {
+      saveUnifiedVehicleField({ key: 'cold_range_retention', label: '低温续航保持率', vehicleTypes: ['erev'], scope: 'trim' });
+      const erevName = (vehRecordByName('大型增程 SUV（示范）') || db.vehicles.find(v => v.powertrain === 'erev'))?.name;
+      openAddTrimModal('新一代 SU7');
+      const su7Col = document.querySelectorAll('form[data-f="addVehTrim"] input[name="col_cold_range_retention"]').length;
+      closeModal();
+      openAddTrimModal(erevName);
+      const erevCol = document.querySelectorAll('form[data-f="addVehTrim"] input[name="col_cold_range_retention"]').length;
+      closeModal();
+      saveUnifiedVehicleField({ key: 'cold_range_retention', scope: 'series', vehicleTypes: ['erev'] });
+      openAddTrimModal(erevName);
+      const erevSeriesScopeCol = document.querySelectorAll('form[data-f="addVehTrim"] input[name="col_cold_range_retention"]').length;
+      closeModal();
+      return { su7Col, erevCol, erevSeriesScopeCol };
+    });
+    assert(trimVtEditCheck.su7Col === 0 && trimVtEditCheck.erevCol === 1 && trimVtEditCheck.erevSeriesScopeCol === 0,
+      `[FIELD-DICT] 改适用车辆类型/改车系共性后新增版型弹窗未同步: ${JSON.stringify(trimVtEditCheck)}`);
+
+    // P3 小灰字去英文 trim/series 且旧 scope 选项兼容
+    await page.evaluate(() => { nav('vehTplMgr'); });
+    await page.click('.field-dict-add-btn');
+    const hintChk = await page.evaluate(() => {
+      const hint = document.querySelector('#fieldDictAddForm .fd-scope-hint')?.textContent.trim() || '';
+      const sel = document.querySelector('#fieldDictAddForm select[name="scope"]');
+      return { hint, hasTrimEn: /trim|series/i.test(hint), scopeVal: sel?.value || '' };
+    });
+    assert(hintChk.hint === '按版型配置（逐版本填写）/ 车系共性（全系共用）' && !hintChk.hasTrimEn && hintChk.scopeVal === 'trim', `[FIELD-DICT] P3 表单小灰字未去英文: ${JSON.stringify(hintChk)}`);
+    await page.click('#fieldDictAddForm [data-a="vehFieldTplCancelEdit"]');
+
+    const nativeDlgTotal = await page.evaluate(() => window.__fdNativeDialogs.length);
+    assert(nativeDlgTotal === 0, `[FIELD-DICT] 全流程出现了原生 alert/confirm/prompt 调用（${nativeDlgTotal} 次）`);
+    assert(errors.length === fdErrBase, `[FIELD-DICT] 期间出现控制台/页面报错: ${errors.slice(fdErrBase).join(' | ')}`);
+    pass('FIELD-DICT', 'Item 43 参数字段主表 + 车辆类型多选筛选 + 三处同源 + 新增/编辑同步 + RBAC/XSS/二次确认 + 返回上下文保留 + 去黑话与三视口零溢出');
+  } catch (e) {
+    fail('FIELD-DICT', 'Item 43 参数字段主表与全链路同源验收', e.message);
+  } finally {
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate((bk) => {
+      try {
+        if (window.__fdOrigDialogs) {
+          window.alert = window.__fdOrigDialogs.alert;
+          window.confirm = window.__fdOrigDialogs.confirm;
+          window.prompt = window.__fdOrigDialogs.prompt;
+        }
+        closeModal(); dirty = false; splitPhone = false; document.body.classList.remove('split-open');
+        if (bk) {
+          db.vehicles = bk.vehicles;
+          db.vehicleFieldTemplates = bk.templates;
+          db.vehicleL1Fields = bk.l1Fields;
+          db._deletedVehicleFieldKeys = bk.delKeys;
+          db.commodityCatalog = bk.commodity;
+          syncVehicleRegistries(); save();
+        }
+        switchActor('hq'); view.vehEditMode = false; nav('home');
+      } catch (e) {}
+    }, fdBackup);
+  }
+
+  // L3-EDIT-DEL: 统一矩阵「本车专属补充」l3cf:/custom: 两类行编辑/删除按钮、草稿隔离、完整 Diff、放弃草稿恢复、RBAC/XSS/三视口
+  let l3BackupVehicles = null;
+  try {
+    const l3ErrBase = errors.length;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    l3BackupVehicles = await page.evaluate(() => JSON.parse(JSON.stringify(db.vehicles || [])));
+    await page.evaluate(() => {
+      window.__l3NativeDialogs = [];
+      window.__l3OrigDialogs = { alert: window.alert, confirm: window.confirm, prompt: window.prompt };
+      window.alert = (...a) => { window.__l3NativeDialogs.push(['alert', ...a]); return undefined; };
+      window.confirm = (...a) => { window.__l3NativeDialogs.push(['confirm', ...a]); return false; };
+      window.prompt = (...a) => { window.__l3NativeDialogs.push(['prompt', ...a]); return null; };
+      closeModal(); dirty = false; splitPhone = false; document.body.classList.remove('split-open');
+      switchActor('hq');
+    });
+
+    // 1. 准备线上基线 l3cf / custom 行并验证维护态按钮渲染覆盖两类行、阅读态隐藏
+    const seedIds = await page.evaluate(() => {
+      const yu7 = vehRecordByName('YU7');
+      yu7.draft = null;
+      view.vehColdDismissed = true; view.vehMasterUnlocked = true; view.vehEditMode = false;
+      saveL3CustomField({ carName: 'YU7', label: '测试专属备注甲', value: '公开参考值100', unit: '', caliber: '内部口径', visibility: 'public', scope: 'car' });
+      addCustomSpecRow({ carName: 'YU7', label: '测试专属桌板乙', defaultVal: '标配' });
+      const cfSeed = yu7.customFields.find(f => f.label === '测试专属备注甲');
+      const csrSeed = (yu7.customSpecRows || []).find(r => r.label === '测试专属桌板乙');
+      return { cfId: cfSeed?.id || '', csrId: csrSeed?.id || '', liveSnap: JSON.stringify({ cf: yu7.customFields, csr: yu7.customSpecRows || [] }) };
+    });
+    assert(seedIds.cfId && seedIds.csrId, `[L3-EDIT-DEL] 测试基线字段创建失败: ${JSON.stringify(seedIds)}`);
+
+    await page.evaluate(() => { nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true }); });
+    const btnDomCheck = await page.evaluate(({ cfId, csrId }) => {
+      const actsOf = (key) => {
+        const tr = document.querySelector(`tr[data-param-key="${key}"]`);
+        return tr ? [...tr.querySelectorAll('.vtm-l3-acts button')].map(b => b.innerText.trim()) : null;
+      };
+      view.vehEditMode = false; render(true);
+      const readActsCnt = document.querySelectorAll('.vtm-l3-acts').length;
+      view.vehEditMode = true; render(true);
+      const allBtns = [...document.querySelectorAll('.vtm-l3-acts button')].map(b => b.innerText.trim());
+      const stickyW = Math.round(document.querySelector('tr[data-param-key="l3cf:cf-yu7-int"] .vtm-sticky-col')?.getBoundingClientRect().width || 0);
+      return {
+        seedCfBtns: actsOf('l3cf:cf-yu7-int'),
+        cfBtns: actsOf('l3cf:' + cfId),
+        csrBtns: actsOf('custom:' + csrId),
+        l2Acts: document.querySelectorAll('tr[data-layer="L2"] .vtm-l3-acts').length,
+        seatActs: document.querySelector('tr[data-param-key="seatVent"] .vtm-l3-acts')?.querySelectorAll('button').length || 0,
+        readActsCnt, allBtns,
+        anyDouble: document.querySelector('main')?.innerText.includes('+ +') || document.querySelector('main')?.innerText.includes('← ←'),
+        docOv: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+        stickyW
+      };
+    }, seedIds);
+    assert(JSON.stringify(btnDomCheck.seedCfBtns) === JSON.stringify(['编辑', '删除']) && JSON.stringify(btnDomCheck.cfBtns) === JSON.stringify(['编辑', '删除']) && JSON.stringify(btnDomCheck.csrBtns) === JSON.stringify(['编辑', '删除']), `[L3-EDIT-DEL] l3cf:/custom: 两类行未完整渲染编辑/删除按钮: ${JSON.stringify(btnDomCheck)}`);
+    assert(btnDomCheck.l2Acts === 0 && btnDomCheck.seatActs === 0 && btnDomCheck.readActsCnt === 0 && !btnDomCheck.anyDouble && btnDomCheck.docOv === 0 && btnDomCheck.stickyW <= 200, `[L3-EDIT-DEL] 非维护态/非L3行误显按钮或左列被撑破: ${JSON.stringify(btnDomCheck)}`);
+
+    // 2. UI 编辑 l3cf: 行（改名 + 仅内部→可对客 + 单位/口径）草稿隔离与矩阵徽标同步
+    await page.click('tr[data-param-key="l3cf:cf-yu7-int"] [data-a="vehL3RowEdit"]');
+    await page.waitForSelector('form[data-f="saveL3RowEdit"]');
+    await page.fill('form[data-f="saveL3RowEdit"] input[name="label"]', '公开权益说明改名后');
+    await page.selectOption('form[data-f="saveL3RowEdit"] select[name="visibility"]', 'public');
+    await page.fill('form[data-f="saveL3RowEdit"] input[name="unit"]', '万元');
+    await page.fill('form[data-f="saveL3RowEdit"] input[name="caliber"]', '公开权益口径');
+    await page.click('form[data-f="saveL3RowEdit"] button[type="submit"]');
+    const afterCfEdit = await page.evaluate(() => {
+      const yu7 = vehRecordByName('YU7');
+      const draftCf = yu7.draft?.customFields?.find(f => f.id === 'cf-yu7-int');
+      const liveCf = yu7.customFields?.find(f => f.id === 'cf-yu7-int');
+      const tr = document.querySelector('tr[data-param-key="l3cf:cf-yu7-int"]');
+      const d = computeVehDiffs(yu7, yu7.draft);
+      return {
+        draft: draftCf ? { label: draftCf.label, vis: draftCf.visibility, unit: draftCf.unit, cal: draftCf.caliber } : null,
+        liveVis: liveCf?.visibility, liveLabel: liveCf?.label,
+        rowTxt: tr?.innerText || '',
+        renameDiff: d.diffs.some(x => x.oldVal === '内部暗降预警备注' && x.newVal === '公开权益说明改名后'),
+        visDiff: d.diffs.some(x => x.field.includes('公开权益说明改名后') && x.oldVal === '仅内部' && x.newVal === '可对客')
+      };
+    });
+    assert(afterCfEdit.draft?.label === '公开权益说明改名后' && afterCfEdit.draft?.vis === 'public' && afterCfEdit.draft?.unit === '万元' && afterCfEdit.draft?.cal === '公开权益口径', `[L3-EDIT-DEL] l3cf 编辑未写入草稿: ${JSON.stringify(afterCfEdit)}`);
+    assert(afterCfEdit.liveVis === 'internal' && afterCfEdit.liveLabel === '内部暗降预警备注', `[L3-EDIT-DEL] l3cf 编辑泄漏到线上 live: ${JSON.stringify(afterCfEdit)}`);
+    assert(afterCfEdit.rowTxt.includes('公开权益说明改名后') && !afterCfEdit.rowTxt.includes('仅内部') && afterCfEdit.renameDiff && afterCfEdit.visDiff, `[L3-EDIT-DEL] l3cf 编辑后行徽标或 Diff 未同步: ${JSON.stringify(afterCfEdit)}`);
+
+    // 反向验证 可对客 → 仅内部（徽标出现）与 XSS 转义
+    const cfToggleAndXss = await page.evaluate(({ cfId }) => {
+      saveL3RowEdit({ carName: 'YU7', rowKey: 'l3cf:' + cfId, label: '测试专属备注甲', visibility: 'internal', unit: '', caliber: '内部口径' });
+      const tr1 = document.querySelector(`tr[data-param-key="l3cf:${cfId}"]`);
+      const internalBadgeOn = (tr1?.innerText || '').includes('仅内部');
+      const d1 = computeVehDiffs(vehRecordByName('YU7'), vehRecordByName('YU7').draft);
+      const visDiffInternal = d1.diffs.some(x => x.field.includes('测试专属备注甲') && x.oldVal === '可对客' && x.newVal === '仅内部');
+      // 分版型改值（l3cf trimVals）也要进入 Diff
+      updateVehSpecCell('YU7', 'Pro', 'l3cf:' + cfId, '仅Pro草稿价888');
+      const dVal = computeVehDiffs(vehRecordByName('YU7'), vehRecordByName('YU7').draft);
+      const trimValDiff = dVal.diffs.some(x => x.field.includes('测试专属备注甲') && x.field.includes('Pro') && String(x.newVal).includes('888'));
+      // XSS 探针
+      saveL3RowEdit({ carName: 'YU7', rowKey: 'l3cf:' + cfId, label: '<img src=x onerror="window.__l3Xss=1">XSS行', visibility: 'public' });
+      const tr2 = document.querySelector(`tr[data-param-key="l3cf:${cfId}"]`);
+      const xssSafe = !!tr2 && !tr2.querySelector('img') && (tr2.querySelector('.vtm-row-name')?.textContent || '') === '<img src=x onerror="window.__l3Xss=1">XSS行' && !window.__l3Xss;
+      return { internalBadgeOn, visDiffInternal, trimValDiff, xssSafe };
+    }, seedIds);
+    assert(cfToggleAndXss.internalBadgeOn && cfToggleAndXss.visDiffInternal && cfToggleAndXss.trimValDiff && cfToggleAndXss.xssSafe, `[L3-EDIT-DEL] 改仅内部徽标/Diff/分版型值 Diff/XSS 转义失败: ${JSON.stringify(cfToggleAndXss)}`);
+
+    // 3. UI 编辑 custom: 行（改名 + 可对客→仅内部）+ 改值，再测试两类行删除二次确认与草稿隔离
+    await page.click(`tr[data-param-key="custom:${seedIds.csrId}"] [data-a="vehL3RowEdit"]`);
+    await page.fill('form[data-f="saveL3RowEdit"] input[name="label"]', '后排电动桌板改名后');
+    await page.selectOption('form[data-f="saveL3RowEdit"] select[name="visibility"]', 'internal');
+    await page.click('form[data-f="saveL3RowEdit"] button[type="submit"]');
+    const afterCsrEdit = await page.evaluate(({ csrId }) => {
+      const yu7 = vehRecordByName('YU7');
+      const draftCr = yu7.draft?.customSpecRows?.find(r => r.id === csrId);
+      const liveCr = (yu7.customSpecRows || []).find(r => r.id === csrId);
+      updateVehSpecCell('YU7', '标准版', 'custom:' + csrId, '草稿专属桌板值888');
+      const tr = document.querySelector(`tr[data-param-key="custom:${csrId}"]`);
+      const d = computeVehDiffs(yu7, yu7.draft);
+      return {
+        draftLbl: draftCr?.label, draftVis: draftCr?.visibility,
+        liveLbl: liveCr?.label,
+        rowHasBadgeAndName: (tr?.innerText || '').includes('后排电动桌板改名后') && (tr?.innerText || '').includes('仅内部'),
+        hasRenameDiff: d.diffs.some(x => x.oldVal === '测试专属桌板乙' && x.newVal === '后排电动桌板改名后'),
+        hasVisDiff: d.diffs.some(x => x.field.includes('后排电动桌板改名后') && x.oldVal === '可对客' && x.newVal === '仅内部'),
+        hasValDiff: d.diffs.some(x => String(x.field).includes('后排电动桌板改名后') && String(x.newVal).includes('草稿专属桌板值888'))
+      };
+    }, seedIds);
+    assert(afterCsrEdit.draftLbl === '后排电动桌板改名后' && afterCsrEdit.draftVis === 'internal' && afterCsrEdit.liveLbl === '测试专属桌板乙' && afterCsrEdit.rowHasBadgeAndName, `[L3-EDIT-DEL] custom: 行编辑草稿隔离或徽标失败: ${JSON.stringify(afterCsrEdit)}`);
+    assert(afterCsrEdit.hasRenameDiff && afterCsrEdit.hasVisDiff && afterCsrEdit.hasValDiff, `[L3-EDIT-DEL] custom: 改名/可见性/改值 Diff 未检出: ${JSON.stringify(afterCsrEdit)}`);
+
+    // 删除 l3cf: 第一次点删除不真删（二次确认弹窗），取消后仍在；再确认后仅从草稿移除、live 不动
+    await page.click(`tr[data-param-key="l3cf:${seedIds.cfId}"] [data-a="vehL3RowDel"]`);
+    const delStep1 = await page.evaluate(({ cfId }) => ({
+      modalShown: !!document.querySelector('.l3-del-confirm-box'),
+      stillInDraft: (vehRecordByName('YU7').draft?.customFields || []).some(f => f.id === cfId),
+      stillRowInDom: !!document.querySelector(`tr[data-param-key="l3cf:${cfId}"]`)
+    }), seedIds);
+    assert(delStep1.modalShown && delStep1.stillInDraft && delStep1.stillRowInDom, `[L3-EDIT-DEL] 点删除未先二次确认即删除: ${JSON.stringify(delStep1)}`);
+    await page.click('.l3-del-confirm-box [data-a="close"]');
+    assert(await page.evaluate(({ cfId }) => (vehRecordByName('YU7').draft?.customFields || []).some(f => f.id === cfId), seedIds), '[L3-EDIT-DEL] 取消删除后草稿字段丢失');
+    await page.click(`tr[data-param-key="l3cf:${seedIds.cfId}"] [data-a="vehL3RowDel"]`);
+    await page.click('[data-a="vehL3DelConfirm"]');
+    const afterDelCf = await page.evaluate(({ cfId }) => ({
+      inDraft: (vehRecordByName('YU7').draft?.customFields || []).some(f => f.id === cfId),
+      inLive: (vehRecordByName('YU7').customFields || []).some(f => f.id === cfId),
+      inDom: !!document.querySelector(`tr[data-param-key="l3cf:${cfId}"]`),
+      modalClosed: !document.querySelector('.modal')
+    }), seedIds);
+    assert(!afterDelCf.inDraft && afterDelCf.inLive && !afterDelCf.inDom && afterDelCf.modalClosed, `[L3-EDIT-DEL] l3cf 确认删除未仅作用于草稿: ${JSON.stringify(afterDelCf)}`);
+
+    // 删除 custom: 行 + 新增草稿专属行 + 删除种子 l3cf，验证 delCustomSpecRow 对称函数与完整 Diff
+    const diffFullCheck = await page.evaluate(({ csrId }) => {
+      const delRet = delCustomSpecRow('YU7|' + csrId);
+      const delSeedRet = delL3CustomField('YU7|cf-yu7-int');
+      addCustomSpecRow({ carName: 'YU7', label: '草稿新增专属行丙', defaultVal: '草稿新增值丙' });
+      const yu7 = vehRecordByName('YU7');
+      const { diffs } = computeVehDiffs(yu7, yu7.draft);
+      const bannerCnt = +(document.querySelector('.veh-mb-diff-cnt')?.textContent || -1);
+      const bannerTxt = document.querySelector('.veh-maint-banner')?.innerText || '';
+      return {
+        delRet, delSeedRet,
+        csrGoneDraft: !(yu7.draft.customSpecRows || []).some(r => r.id === csrId),
+        csrKeptLive: (yu7.customSpecRows || []).some(r => r.id === csrId),
+        diffLen: diffs.length, bannerCnt,
+        bannerCntTxtOk: bannerTxt.includes(`已有 ${diffs.length} 处未发布改动`),
+        hasCsrDelDiff: diffs.some(x => x.field.includes('测试专属桌板乙') && x.newVal === '已删除' && String(x.oldVal).includes('标配')),
+        hasL3DelDiff: diffs.some(x => x.field.includes('测试专属备注甲') && x.newVal === '已删除') && diffs.some(x => x.field.includes('内部暗降预警备注') && x.newVal === '已删除'),
+        hasAddDiff: diffs.some(x => x.field.includes('草稿新增专属行丙') && x.oldVal === '（新增）')
+      };
+    }, seedIds);
+    assert(diffFullCheck.delRet === true && diffFullCheck.delSeedRet === true && diffFullCheck.csrGoneDraft && diffFullCheck.csrKeptLive, `[L3-EDIT-DEL] delCustomSpecRow 草稿隔离失败: ${JSON.stringify(diffFullCheck)}`);
+    assert(diffFullCheck.hasCsrDelDiff && diffFullCheck.hasL3DelDiff && diffFullCheck.hasAddDiff, `[L3-EDIT-DEL] computeVehDiffs 未完整检测新增/改名/改值/改可见性/删除: ${JSON.stringify(diffFullCheck)}`);
+    assert(diffFullCheck.bannerCnt === diffFullCheck.diffLen && diffFullCheck.bannerCntTxtOk, `[L3-EDIT-DEL] 吸顶维护条计数与 computeVehDiffs 不一致: ${JSON.stringify(diffFullCheck)}`);
+
+    await page.click('.veh-maint-banner [data-a="vehOpenDiff"]');
+    const modalDiffCheck = await page.evaluate(() => {
+      const rows = document.querySelectorAll('.veh-diff-tbl tbody tr').length;
+      const txt = document.querySelector('.modal')?.innerText || '';
+      const { diffs } = computeVehDiffs(vehRecordByName('YU7'), vehRecordByName('YU7').draft);
+      return { rows, diffLen: diffs.length, cntTxtOk: txt.includes(`共 ${diffs.length} 处改动`), hasFields: txt.includes('测试专属备注甲') && txt.includes('测试专属桌板乙'), hasDel: txt.includes('已删除'), hasVal: txt.includes('草稿新增值丙') };
+    });
+    assert(modalDiffCheck.rows === modalDiffCheck.diffLen && modalDiffCheck.cntTxtOk && modalDiffCheck.hasFields && modalDiffCheck.hasDel && modalDiffCheck.hasVal, `[L3-EDIT-DEL] 查看 Diff 弹窗与 computeVehDiffs 不一致: ${JSON.stringify(modalDiffCheck)}`);
+    await page.click('.modal [data-a="close"]');
+
+    // 点击「放弃草稿」后完整恢复线上 L3 行与标签/可见性
+    await page.click('.veh-maint-banner [data-a="vehDiscardDraft"]');
+    const afterDiscard = await page.evaluate(({ cfId, csrId, liveSnap }) => {
+      const yu7 = vehRecordByName('YU7');
+      const mainTxt = document.querySelector('main')?.innerText || '';
+      const afterSnap = JSON.stringify({ cf: yu7.customFields, csr: yu7.customSpecRows || [] });
+      const draftWasNullRightAfterClick = !yu7.draft;
+      // 再进维护态确认 L3 行与按钮仍在且为线上原值
+      nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+      const editDomTxt = document.querySelector('.vtm-table')?.innerText || '';
+      return {
+        draftNull: draftWasNullRightAfterClick && computeVehDiffs(yu7, yu7.draft).diffs.length === 0,
+        liveRestored: afterSnap === liveSnap,
+        readHasLabels: mainTxt.includes('内部暗降预警备注') && mainTxt.includes('测试专属备注甲') && mainTxt.includes('测试专属桌板乙') && !mainTxt.includes('后排电动桌板改名后') && !mainTxt.includes('草稿新增专属行丙'),
+        editHasRows: editDomTxt.includes('内部暗降预警备注') && !!document.querySelector(`tr[data-param-key="custom:${csrId}"]`) && !!document.querySelector(`tr[data-param-key="l3cf:${cfId}"]`),
+        editBtnsBack: document.querySelectorAll('tr[data-layer="L3"] .vtm-l3-acts').length >= 3
+      };
+    }, { ...seedIds, liveSnap: seedIds.liveSnap });
+    assert(afterDiscard.draftNull && afterDiscard.liveRestored && afterDiscard.readHasLabels && afterDiscard.editHasRows && afterDiscard.editBtnsBack, `[L3-EDIT-DEL] 放弃草稿未完整恢复 L3 行: ${JSON.stringify(afterDiscard)}`);
+
+    // 4. 非 isOwner() RBAC 硬拦截（函数直调 + guardAction + handle 全拦截零写库）
+    const l3Rbac = await page.evaluate(({ csrId }) => {
+      const yu7 = vehRecordByName('YU7'); yu7.draft = null; save();
+      view.vehEditMode = true; nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+      const before = JSON.stringify({ cf: yu7.customFields, csr: yu7.customSpecRows || [], draft: yu7.draft });
+      const bad = [];
+      ['sales', 'manager', 'regional', 'delivery', 'service'].forEach(r => {
+        switchActor(r);
+        ['vehL3RowEdit', 'vehL3RowDel', 'vehL3DelConfirm', 'vehL3Del'].forEach(a => { if (guardAction(a, '', null, `YU7|custom:${csrId}`)) bad.push(`${r}:${a}`); });
+        if (saveL3RowEdit({ carName: 'YU7', rowKey: 'custom:' + csrId, label: '越权改名' }) !== false) bad.push(`${r}:save`);
+        if (delCustomSpecRow(`YU7|${csrId}`) !== false) bad.push(`${r}:delCsr`);
+        if (delL3CustomField('YU7|cf-yu7-int') !== false) bad.push(`${r}:delCf`);
+        if (openL3RowEditModal('YU7|l3cf:cf-yu7-int') !== false) bad.push(`${r}:openEdit`);
+        if (openL3RowDeleteModal(`YU7|custom:${csrId}`) !== false) bad.push(`${r}:openDel`);
+        if (confirmDelL3Row('YU7|l3cf:cf-yu7-int') !== false) bad.push(`${r}:confirmDel`);
+        handle('vehL3DelConfirm', `YU7|custom:${csrId}`);
+        if (document.querySelector('.modal')) bad.push(`${r}:modal`);
+        if (JSON.stringify({ cf: yu7.customFields, csr: yu7.customSpecRows || [], draft: yu7.draft }) !== before) bad.push(`${r}:mutated`);
+      });
+      switchActor('hq');
+      return { bad };
+    }, seedIds);
+    assert(l3Rbac.bad.length === 0, `[L3-EDIT-DEL] 非 isOwner() 越权操作未硬拦截: ${JSON.stringify(l3Rbac.bad)}`);
+
+    // 5. 三视口（1440/1280/390）维护态 L3 行按钮与编辑/确认弹窗全部 0px 水平溢出
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.evaluate(() => {
+        closeModal(); dirty = false; switchActor('hq');
+        view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+      });
+      const ovMain = await page.evaluate(({ cfId, csrId }) => {
+        const r1 = document.querySelector(`tr[data-param-key="l3cf:${cfId}"] .vtm-l3-acts`);
+        const r2 = document.querySelector(`tr[data-param-key="custom:${csrId}"] .vtm-l3-acts`);
+        const btnsOk = r1?.querySelectorAll('button').length === 2 && r2?.querySelectorAll('button').length === 2;
+        return { docOv: Math.max(0, document.documentElement.scrollWidth - window.innerWidth), btnsOk };
+      }, seedIds);
+      assert(ovMain.docOv === 0 && ovMain.btnsOk, `[L3-EDIT-DEL] ${vp.width}px 维护态矩阵溢出或按钮缺失: ${JSON.stringify(ovMain)}`);
+      await page.click(`tr[data-param-key="l3cf:${seedIds.cfId}"] [data-a="vehL3RowEdit"]`);
+      const ovEdit = await page.evaluate(() => {
+        const m = document.querySelector('.modal');
+        return { docOv: Math.max(0, document.documentElement.scrollWidth - window.innerWidth), mOv: m ? Math.max(0, m.scrollWidth - m.clientWidth) : 99 };
+      });
+      assert(ovEdit.docOv === 0 && ovEdit.mOv <= 1, `[L3-EDIT-DEL] ${vp.width}px 编辑弹窗溢出: ${JSON.stringify(ovEdit)}`);
+      await page.evaluate(() => closeModal());
+      await page.click(`tr[data-param-key="custom:${seedIds.csrId}"] [data-a="vehL3RowDel"]`);
+      const ovDel = await page.evaluate(() => {
+        const m = document.querySelector('.modal');
+        return { docOv: Math.max(0, document.documentElement.scrollWidth - window.innerWidth), mOv: m ? Math.max(0, m.scrollWidth - m.clientWidth) : 99 };
+      });
+      assert(ovDel.docOv === 0 && ovDel.mOv <= 1, `[L3-EDIT-DEL] ${vp.width}px 删除确认弹窗溢出: ${JSON.stringify(ovDel)}`);
+      await page.evaluate(() => closeModal());
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const nativeL3Cnt = await page.evaluate(() => window.__l3NativeDialogs.length);
+    assert(nativeL3Cnt === 0, `[L3-EDIT-DEL] 出现原生 alert/confirm/prompt 调用（${nativeL3Cnt} 次）`);
+    const l3Contract = await page.evaluate(() => ({ sv: db.schemaVersion, kps: db.kps.length, stores: DEFAULT_STORES.length, people: people.length, train: (TOP_MODULES.find(m => m.id === 'train')?.items || []).length }));
+    assert(l3Contract.sv === 8 && l3Contract.kps === 32 && l3Contract.stores === 7 && l3Contract.people === 12 && l3Contract.train === 6, `[L3-EDIT-DEL] 受保护契约异常: ${JSON.stringify(l3Contract)}`);
+    assert(errors.length === l3ErrBase, `[L3-EDIT-DEL] 期间出现控制台/页面报错: ${errors.slice(l3ErrBase).join(' | ')}`);
+    pass('L3-EDIT-DEL', '统一矩阵本车专属补充 l3cf:/custom: 编辑/删除按钮、草稿隔离、完整 Diff 与放弃草稿恢复、RBAC/XSS/三视口零溢出');
+  } catch (e) {
+    fail('L3-EDIT-DEL', '统一矩阵 L3 行编辑/删除闭环验收', e.message);
+  } finally {
+    try { await page.setViewportSize({ width: 1440, height: 900 }); } catch {}
+    await page.evaluate((bk) => {
+      try {
+        if (window.__l3OrigDialogs) {
+          window.alert = window.__l3OrigDialogs.alert;
+          window.confirm = window.__l3OrigDialogs.confirm;
+          window.prompt = window.__l3OrigDialogs.prompt;
+        }
+        closeModal(); dirty = false; splitPhone = false; document.body.classList.remove('split-open');
+        if (bk) { db.vehicles = bk; syncVehicleRegistries(); save(); }
+        switchActor('hq'); view.vehEditMode = false; nav('home');
+      } catch (e) {}
+    }, l3BackupVehicles);
+  }
+
+  // [ITEM44-CRUD] Item 44 车型详情与后台高频配置全链路 CRUD 验收（纯追加，不改旧断言）
+  let item44LsSnapshot = '';
+  let item44WsKey = '';
+  let item44NativeCnt = 0;
+  const item44OnDialog = async d => { item44NativeCnt++; try { await d.dismiss(); } catch {} };
+  try {
+    fs.mkdirSync('/tmp/fix_item44', { recursive: true });
+    await page.evaluate(() => { save(); });
+    const bak = await page.evaluate(() => {
+      const wsKey = typeof primaryKey !== 'undefined' ? primaryKey : 'mi.auto.fusion.202612.v8';
+      return { wsKey, ls: localStorage.getItem(wsKey) };
+    });
+    item44WsKey = bak.wsKey; item44LsSnapshot = bak.ls || '';
+    page.on('dialog', item44OnDialog);
+    await page.evaluate(() => {
+      window.__xss = undefined;
+      window.__item44OrigDialogs = { alert: window.alert, confirm: window.confirm, prompt: window.prompt };
+      window.alert = (...a) => { window.__item44NativeCalls = (window.__item44NativeCalls || 0) + 1; };
+      window.confirm = (...a) => { window.__item44NativeCalls = (window.__item44NativeCalls || 0) + 1; return false; };
+      window.prompt = (...a) => { window.__item44NativeCalls = (window.__item44NativeCalls || 0) + 1; return null; };
+    });
+    const installDialogs = async () => page.evaluate(() => {
+      window.alert = () => { window.__item44NativeCalls = (window.__item44NativeCalls || 0) + 1; };
+      window.confirm = () => { window.__item44NativeCalls = (window.__item44NativeCalls || 0) + 1; return false; };
+      window.prompt = () => { window.__item44NativeCalls = (window.__item44NativeCalls || 0) + 1; return null; };
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const item44ErrBase = errors.length;
+    const shot = async name => { await page.evaluate(() => document.getElementById('toast')?.classList.remove('on')); await page.waitForTimeout(120); await page.screenshot({ path: '/tmp/fix_item44/' + name }); };
+    const noJargon = s => !/演示槽位|语料槽位|待接入语料|excluded|JSON|\bL[12]\b|\bL3\b|\btrim\b|\bseries\b/i.test(String(s || ''));
+
+    // 1. P0-1 选装规则 or- 前缀 / 历史 item-* reload 后可改删 / 内置 opt-base/opt-erev / 空态
+    try {
+      await page.evaluate(() => {
+        closeModal(); switchActor('hq');
+        const yu7 = vehRecordByName('YU7'); yu7.draft = null;
+        yu7.optionRules = (yu7.optionRules || []).filter(x => x.id !== 'item-legacy44a');
+        yu7.optionRules.push({ id: 'item-legacy44a', option: '历史手动选装项44', impact: '历史选装续航影响口径', mutex: '与基础轮毂互斥' });
+        const erev = db.vehicles.find(v => isErevVeh(v));
+        if (erev) erev.draft = null;
+        save();
+        view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'delivery', vehEditMode: false });
+      });
+      await page.click('[data-a="vehToggleEditMode"]');
+      await page.waitForSelector('.veh-maint-banner');
+      const baseBtns = await page.evaluate(() => {
+        const row = document.querySelector('.vf-kv-opt[data-item-id="opt-base"]');
+        return { row: !!row, edit: !!row?.querySelector('[data-a="vehFixedDrawer"]'), del: !!row?.querySelector('[data-a="vehItemDelPrompt"]') };
+      });
+      assert(baseBtns.row && baseBtns.edit && baseBtns.del, `[ITEM44-CRUD] opt-base 缺少编辑/删除按钮: ${JSON.stringify(baseBtns)}`);
+
+      await page.click('[data-a="vehFixedDrawer"][data-v="YU7|option_rule|"]');
+      await page.waitForSelector('#vehFixedForm');
+      await page.fill('#vehFixedForm input[name="option"]', '21 英寸锻造轮毂选装');
+      await page.fill('#vehFixedForm textarea[name="impact"]', 'CLTC 标称续航减少约 38 km');
+      await page.fill('#vehFixedForm input[name="mutex"]', '与 19 英寸长续航胎不可同装');
+      await page.click('button[form="vehFixedForm"][type="submit"]');
+      await page.evaluate(() => document.querySelector('.vf-kv-opt')?.scrollIntoView({ block: 'start' }));
+      await shot('opt_rules_edit_del_1440.png');
+      const afterAdd = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        const rec = (yu7.draft.optionRules || []).find(x => x.option === '21 英寸锻造轮毂选装');
+        return { id: rec?.id, inDraft: !!rec, inLive: (yu7.optionRules || []).some(x => x.option === '21 英寸锻造轮毂选装') };
+      });
+      assert(afterAdd.inDraft && !afterAdd.inLive && afterAdd.id.startsWith('or-'), `[ITEM44-CRUD] 新增选装规则未生成 or- 前缀或未隔离草稿: ${JSON.stringify(afterAdd)}`);
+      await page.click(`.vf-kv-opt[data-item-id="${afterAdd.id}"] .veh-edit-btn`);
+      await page.waitForSelector('#vehFixedForm');
+      await shot('opt_rule_drawer_del_1440.png');
+      await page.click('.veh-drawer-foot [data-a="vehCloseDrawer"]');
+
+      // localStorage 持久化 + reload 后 item-* 仍有编辑/删除按钮
+      await page.evaluate(() => { save(); });
+      await page.reload();
+      await page.waitForSelector('header');
+      await installDialogs();
+      const legacyUi = await page.evaluate(() => {
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'delivery', vehEditMode: true });
+        const row = document.querySelector('.vf-kv-opt[data-item-id="item-legacy44a"]');
+        return { row: !!row, edit: !!row?.querySelector('.veh-edit-btn'), del: !!row?.querySelector('.veh-del-btn') };
+      });
+      assert(legacyUi.row && legacyUi.edit && legacyUi.del, `[ITEM44-CRUD] 历史 item-* 选装规则 reload 后缺少操作按钮: ${JSON.stringify(legacyUi)}`);
+      await page.click('.vf-kv-opt[data-item-id="item-legacy44a"] .veh-edit-btn');
+      await page.waitForSelector('#vehFixedForm');
+      await page.fill('#vehFixedForm input[name="option"]', '历史手动选装项44-已改');
+      await page.click('button[form="vehFixedForm"][type="submit"]');
+      const legacyEdited = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        return yu7.draft.optionRules.some(x => x.id === 'item-legacy44a' && x.option === '历史手动选装项44-已改') && yu7.optionRules.some(x => x.id === 'item-legacy44a' && x.option === '历史手动选装项44');
+      });
+      assert(legacyEdited, '[ITEM44-CRUD] 历史 item-* 编辑未写入草稿或污染线上');
+
+      // 内置 opt-base 编辑 + 删除，含二次确认取消与确认
+      await page.click('.vf-kv-opt[data-item-id="opt-base"] .veh-edit-btn');
+      await page.waitForSelector('#vehFixedForm');
+      await page.fill('#vehFixedForm textarea[name="impact"]', '内置选装影响已覆写44');
+      await page.click('button[form="vehFixedForm"][type="submit"]');
+      const baseEdited = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        return buildOptionRules(yu7.draft).find(x => x.id === 'opt-base')?.impact === '内置选装影响已覆写44' && buildOptionRules(yu7).find(x => x.id === 'opt-base')?.impact !== '内置选装影响已覆写44';
+      });
+      assert(baseEdited, '[ITEM44-CRUD] 内置 opt-base 编辑未走草稿覆写');
+      await page.click('.vf-kv-opt[data-item-id="opt-base"] .veh-del-btn');
+      await page.waitForSelector('.veh-item-del-confirm');
+      await page.click('.veh-item-del-confirm [data-a="close"]');
+      const afterCancelDel = await page.evaluate(() => buildOptionRules(vehRecordByName('YU7').draft).some(x => x.id === 'opt-base'));
+      assert(afterCancelDel, '[ITEM44-CRUD] 取消删除弹窗后 opt-base 不应被删除');
+      await page.click('.vf-kv-opt[data-item-id="opt-base"] .veh-del-btn');
+      await page.click('.veh-item-del-confirm [data-a="vehItemDelConfirm"]');
+      const baseDelDiff = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        const d = computeVehDiffs(yu7, yu7.draft);
+        return { goneDraft: !buildOptionRules(yu7.draft).some(x => x.id === 'opt-base'), keptLive: buildOptionRules(yu7).some(x => x.id === 'opt-base'), delDiff: d.diffs.some(x => x.field.includes('删除选装规则') && x.field.includes('大尺寸轮毂') && x.newVal === '已删除'), diffLen: d.diffs.length };
+      });
+      assert(baseDelDiff.goneDraft && baseDelDiff.keptLive && baseDelDiff.delDiff, `[ITEM44-CRUD] opt-base 草稿删除/逆向 Diff 异常: ${JSON.stringify(baseDelDiff)}`);
+
+      // EREV 车型 opt-erev 内置可编辑/删除
+      const erevCheck = await page.evaluate(() => {
+        const erev = db.vehicles.find(v => isErevVeh(v));
+        if (!erev) return { skip: true };
+        view.vehEditMode = true;
+        nav('vehAdmin', { modelId: erev.name, vehTab: 'delivery', vehEditMode: true });
+        const row = document.querySelector('.vf-kv-opt[data-item-id="opt-erev"]');
+        const hasBtns = !!row?.querySelector('.veh-edit-btn') && !!row?.querySelector('.veh-del-btn');
+        openVehFixedDrawer(erev.name, 'option_rule', 'opt-erev');
+        const sv = saveVehFixedDrawer({ option: '增程车顶平台改', impact: '风阻影响微调44', mutex: '同步告知', locked: '0' });
+        const editedOk = buildOptionRules(erev.draft).some(x => x.id === 'opt-erev' && x.option === '增程车顶平台改') && buildOptionRules(erev).some(x => x.id === 'opt-erev' && x.option !== '增程车顶平台改');
+        const delOk = promptDeleteVehItem(erev.name + '|option_rule|opt-erev') && confirmDelVehItem(erev.name + '|option_rule|opt-erev') && !buildOptionRules(erev.draft).some(x => x.id === 'opt-erev');
+        vehDiscardDraft(erev.name);
+        return { skip: false, hasBtns, sv, editedOk, delOk };
+      });
+      assert(erevCheck.skip || (erevCheck.hasBtns && erevCheck.sv && erevCheck.editedOk && erevCheck.delOk), `[ITEM44-CRUD] 内置 opt-erev 改/删异常: ${JSON.stringify(erevCheck)}`);
+
+      // 清空选装规则 -> 空态文案且不存在空 .vf-kv
+      await page.evaluate(() => {
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'delivery', vehEditMode: true });
+        const yu7 = vehRecordByName('YU7');
+        buildOptionRules(yu7.draft).slice().forEach(r => deleteVehListItem('YU7', 'option_rule', r.id));
+        render(true);
+      });
+      const emptyState = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        const emptyBox = document.querySelector('.veh-opt-empty');
+        const emptyKv = [...document.querySelectorAll('.vf-kv')].some(el => !(el.innerText || '').trim());
+        return { count: buildOptionRules(yu7.draft).length, txt: emptyBox?.innerText || '', emptyKv, liveKept: buildOptionRules(yu7).length > 0 };
+      });
+      assert(emptyState.count === 0 && emptyState.txt.includes('暂无选装影响规则') && emptyState.txt.includes('新增选装规则') && !emptyState.emptyKv && emptyState.liveKept, `[ITEM44-CRUD] 选装规则空态异常: ${JSON.stringify(emptyState)}`);
+      await shot('opt_rules_empty_1440.png');
+      pass('ITEM44-CRUD-OPT', '选装规则 or- 前缀、历史 item-* reload 改删、opt-base/opt-erev 内置覆写删除与空态提示');
+    } catch (e) {
+      fail('ITEM44-CRUD-OPT', '选装规则 CRUD 与空态', e.message);
+    } finally {
+      try { await page.evaluate(() => { closeModal(); const yu7 = vehRecordByName('YU7'); yu7.draft = null; yu7.optionRules = (yu7.optionRules || []).filter(x => x.id !== 'item-legacy44a'); save(); switchActor('hq'); }); } catch {}
+    }
+
+    // 2. P0-2 / P0-3 四类列表增改删、抽屉删除、Diff 精确与放弃恢复
+    try {
+      const kinds = [
+        { kind: 'talk_track', tab: 'sell', builtId: 'obj-bi-0', arr: 'extraTalkTracks', newF: { cat: '核心卖点', q: '新增话术问题44', a: '新增话术口径44', trim: '全系' }, editF: { cat: '核心卖点', q: '新增话术问题44改', a: '新增话术口径44改', trim: '全系' }, biF: { cat: '竞品与选型', q: '内置话术改44', a: '内置话术回答改44', trim: '全系' }, biLbl: 'obj-bi-0' },
+        { kind: 'option_rule', tab: 'delivery', builtId: 'opt-base', arr: 'optionRules', newF: { option: '选装测试件44', impact: '影响 15km', mutex: '无' }, editF: { option: '选装测试件44改', impact: '影响 18km', mutex: '互斥X' }, biF: { option: '内置轮毂规则改44', impact: '内置影响改44', mutex: '' } },
+        { kind: 'service_guide', tab: 'service', builtId: 'svc-maint', arr: 'extraServiceGuides', newF: { k: '新增维保条目44', v: '维保内容44', st: '标配' }, editF: { k: '新增维保条目44改', v: '维保内容44改', st: '交付即用' }, biF: { k: '首保周期改44', v: '首保说明改44', st: '标配' } },
+        { kind: 'redline', tab: 'delivery', builtId: 'rl-core', arr: 'extraRedlines', newF: { scene: '自定义红线44', text: '红线内容44', locked: '1' }, editF: { scene: '自定义红线44改', text: '红线内容44改', locked: '1' }, biF: { scene: '核心总红线改44', text: '总红线内容改44', locked: '1' } }
+      ];
+      for (const k of kinds) {
+        const res = await page.evaluate((k) => {
+          closeModal(); switchActor('hq');
+          const yu7 = vehRecordByName('YU7'); yu7.draft = null;
+          view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+          nav('vehAdmin', { modelId: 'YU7', vehTab: k.tab, vehEditMode: true });
+          const liveBefore = JSON.stringify(cloneVehPayload(yu7));
+          const metaArr = () => Array.isArray(yu7.draft[k.arr]) ? yu7.draft[k.arr] : [];
+          // 新增自定义项（走抽屉打开+保存）
+          openVehFixedDrawer('YU7', k.kind, '');
+          const addOk = saveVehFixedDrawer(k.newF);
+          const added = metaArr().find(x => x.q === k.newF.q || x.option === k.newF.option || x.k === k.newF.k || x.scene === k.newF.scene);
+          const newVisible = findVehListItem(yu7.draft, k.kind, added.id);
+          // 改自定义项
+          openVehFixedDrawer('YU7', k.kind, added.id);
+          const custEditOk = saveVehFixedDrawer(k.editF);
+          const custEditedVisible = findVehListItem(yu7.draft, k.kind, added.id);
+          // 改内置/默认项
+          openVehFixedDrawer('YU7', k.kind, k.builtId);
+          const biOpenOk = view.vehDrawer?.itemId === k.builtId;
+          const biEditOk = saveVehFixedDrawer(k.biF);
+          const biEditedVisible = findVehListItem(yu7.draft, k.kind, k.builtId);
+          return { addOk, addedId: added.id, newInDraft: !!newVisible, newInLiveArr: (yu7[k.arr] || []).some(x => x.id === added.id), custEditOk, custEditedVisible: vehListItemTitle(k.kind, custEditedVisible), biOpenOk, biEditOk, biEditedVisible: vehListItemTitle(k.kind, biEditedVisible), liveKept: JSON.stringify(cloneVehPayload(yu7)) === liveBefore };
+        }, k);
+        assert(res.addOk && res.newInDraft && !res.newInLiveArr && res.custEditOk && res.biOpenOk && res.biEditOk && res.biEditedVisible && res.liveKept, `[ITEM44-CRUD] ${k.kind} 增改草稿隔离失败: ${JSON.stringify(res)}`);
+
+        // 页面渲染中自定义项有编辑+删除按钮（非仅 id 前缀项）
+        if (k.kind !== 'redline') {
+          await page.click(`.veh-tab-btn[data-v="${k.tab}"]`);
+          const uiBtns = await page.evaluate((id) => {
+            const el = document.querySelector(`[data-item-id="${String(id)}"] .veh-del-btn`);
+            return !!el;
+          }, res.addedId);
+          assert(uiBtns, `[ITEM44-CRUD] ${k.kind} 自定义项 DOM 缺少删除按钮`);
+        }
+
+        // 删除自定义项（用抽屉内「删除」按钮 -> 同一二次确认弹窗）
+        await page.evaluate((arg) => { openVehFixedDrawer(arg.car, arg.kind, arg.id); }, { car: 'YU7', kind: k.kind, id: res.addedId });
+        await page.waitForSelector('.veh-drawer-foot [data-a="vehFixedDrawerDel"]');
+        await page.click('.veh-drawer-foot [data-a="vehFixedDrawerDel"]');
+        await page.waitForSelector('.veh-item-del-confirm');
+        const drawerClosedBehindModal = await page.evaluate(() => !document.querySelector('.veh-drawer'));
+        await page.click('.veh-item-del-confirm [data-a="vehItemDelConfirm"]');
+        const custGone = await page.evaluate((arg) => {
+          const yu7 = vehRecordByName('YU7');
+          return !findVehListItem(yu7.draft, arg.kind, arg.id) && yu7.draft[arg.arr].every(x => x.id !== arg.id);
+        }, { kind: k.kind, arr: k.arr, id: res.addedId });
+        assert(drawerClosedBehindModal && custGone, `[ITEM44-CRUD] ${k.kind} 抽屉删除按钮/二次确认失败`);
+
+        // 删除内置项（页内确认），检查逆向 Diff
+        const delRes = await page.evaluate((arg) => {
+          promptDeleteVehItem(arg.car + '|' + arg.kind + '|' + arg.builtId);
+          const modalOk = !!document.querySelector('.veh-item-del-confirm');
+          const cOk = confirmDelVehItem(arg.car + '|' + arg.kind + '|' + arg.builtId);
+          const yu7 = vehRecordByName('YU7');
+          const diff = computeVehDiffs(yu7, yu7.draft).diffs;
+          return { modalOk, cOk, draftMissing: !findVehListItem(yu7.draft, arg.kind, arg.builtId), liveStillThere: !!findVehListItem(yu7, arg.kind, arg.builtId), delDiff: diff.filter(x => x.newVal === '已删除'), diffTotal: diff.length, bannerTxt: document.querySelector('.veh-maint-banner')?.innerText || '' };
+        }, { car: 'YU7', kind: k.kind, builtId: k.builtId });
+        assert(delRes.modalOk && delRes.cOk && delRes.draftMissing && delRes.liveStillThere && delRes.delDiff.length >= 1 && delRes.delDiff.every(x => x.newVal === '已删除' && String(x.oldVal).length > 0), `[ITEM44-CRUD] ${k.kind} 内置删除或逆向 Diff 失败: ${JSON.stringify(delRes)}`);
+        assert(delRes.bannerTxt.includes(`已有 ${delRes.diffTotal} 处未发布改动`), `[ITEM44-CRUD] ${k.kind} 吸顶 Diff 计数不一致: ${delRes.bannerTxt} vs ${delRes.diffTotal}`);
+
+        if (k.kind === 'redline') {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await shot('redline_edit_del_1440.png');
+        }
+
+        // 查看 Diff 弹窗明细与行数一致
+        await page.click('.veh-maint-banner [data-a="vehOpenDiff"]');
+        const modalDiff = await page.evaluate((n) => ({ rows: document.querySelectorAll('.modal .veh-diff-tbl tbody tr').length, hasDel: (document.querySelector('.modal')?.innerText || '').includes('已删除') }), delRes.diffTotal);
+        assert(modalDiff.rows === delRes.diffTotal && modalDiff.hasDel, `[ITEM44-CRUD] ${k.kind} Diff 弹窗行数/删除标记不符: ${JSON.stringify(modalDiff)} vs ${delRes.diffTotal}`);
+        await page.click('.modal [data-a="close"]');
+
+        // 放弃草稿 -> 重新进维护态 Diff===0 且全部默认恢复
+        await page.click('.veh-maint-banner [data-a="vehDiscardDraft"]');
+        const afterDiscard = await page.evaluate((arg) => {
+          const yu7 = vehRecordByName('YU7');
+          const draftNull = yu7.draft === null;
+          const restored = !!findVehListItem(yu7, arg.kind, arg.builtId);
+          nav('vehAdmin', { modelId: 'YU7', vehTab: arg.tab, vehEditMode: true });
+          return { draftNull, restored, reDiff: computeVehDiffs(yu7, yu7.draft).diffs.length };
+        }, { kind: k.kind, builtId: k.builtId, tab: k.tab });
+        assert(afterDiscard.draftNull && afterDiscard.restored && afterDiscard.reDiff === 0, `[ITEM44-CRUD] ${k.kind} 放弃草稿恢复失败: ${JSON.stringify(afterDiscard)}`);
+        await page.evaluate(() => { const yu7 = vehRecordByName('YU7'); yu7.draft = null; view.vehEditMode = false; save(); });
+      }
+
+      // 补充话术/维保维护态按钮截图（含右栏只读态无按钮校验）
+      await page.evaluate(() => {
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'sell', vehEditMode: true });
+      });
+      await page.locator('.vf-qa-acc').first().scrollIntoViewIfNeeded();
+      await shot('talk_service_edit_del_1440.png');
+      await page.click('.veh-tab-btn[data-v="service"]');
+      await page.locator('.veh-svc-list').first().scrollIntoViewIfNeeded();
+      await shot('service_edit_del_1440.png');
+
+      // 阅读态与非运营角色不渲染操作按钮；+新增按钮在维护态原有显示规则不被破坏
+      const readNoOps = await page.evaluate(() => {
+        view.vehEditMode = false;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'sell', vehEditMode: false });
+        const readSell = document.querySelectorAll('.veh-edit-btn,.veh-del-btn,.veh-text-edit-btn').length;
+        switchActor('sales');
+        view.vehEditMode = true;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'delivery', vehEditMode: true });
+        const nonOwnerDelivery = document.querySelectorAll('.veh-edit-btn,.veh-del-btn,.veh-text-edit-btn').length;
+        switchActor('hq');
+        return { readSell, nonOwnerDelivery };
+      });
+      assert(readNoOps.readSell === 0 && readNoOps.nonOwnerDelivery === 0, `[ITEM44-CRUD] 阅读态/非运营渲染了编辑删除按钮: ${JSON.stringify(readNoOps)}`);
+      pass('ITEM44-CRUD-LISTS', '话术/选装/维保/红线 4 类列表（含内置项）增改删、抽屉删除、正逆向 Diff 与放弃恢复');
+    } catch (e) {
+      fail('ITEM44-CRUD-LISTS', '四类列表 CRUD 与 Diff', e.message);
+    } finally {
+      try { await page.evaluate(() => { closeModal(); switchActor('hq'); const yu7 = vehRecordByName('YU7'); yu7.draft = null; view.vehEditMode = false; save(); }); } catch {}
+    }
+
+    // 3. P0-4 3 个只读块编辑/清空/Diff/放弃恢复
+    try {
+      await page.evaluate(() => {
+        closeModal(); switchActor('hq');
+        const yu7 = vehRecordByName('YU7'); yu7.draft = null; save();
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'delivery', vehEditMode: true });
+      });
+      await page.click('.veh-td-list [data-field="redline"] [data-a="vehTextEdit"]');
+      await page.waitForSelector('form[data-f="saveVehTextField"]');
+      await page.fill('form[data-f="saveVehTextField"] textarea[name="text"]', '试驾红线维护态新口径44');
+      await page.click('form[data-f="saveVehTextField"] button[type="submit"]');
+      await page.click('.veh-td-list [data-field="routeTips"] [data-a="vehTextEdit"]');
+      await page.fill('form[data-f="saveVehTextField"] textarea[name="text"]', '');
+      await page.click('form[data-f="saveVehTextField"] button[type="submit"]');
+      await page.click('.veh-policy-strip [data-a="vehTextEdit"]');
+      await page.fill('form[data-f="saveVehTextField"] textarea[name="text"]', '当期商政权益提示44版');
+      await page.click('form[data-f="saveVehTextField"] button[type="submit"]');
+      const tdRes = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        const d = computeVehDiffs(yu7, yu7.draft).diffs;
+        return {
+          redlineOk: yu7.draft.testdrive.redline === '试驾红线维护态新口径44' && yu7.testdrive.redline !== '试驾红线维护态新口径44',
+          routeEmptyDraft: yu7.draft.testdrive.routeTips === '',
+          routeEmptyUi: document.querySelector('.veh-td-list [data-field="routeTips"] .vf-kv-v')?.innerText === '待补充',
+          policyUi: document.querySelector('.veh-policy-strip')?.innerText.includes('当期商政权益提示44版'),
+          policyLive: yu7.sales.policyHint !== '当期商政权益提示44版',
+          diffsOk: d.some(x => x.field === '试驾安全合规红线' && x.newVal === '试驾红线维护态新口径44') && d.some(x => x.field === '推荐试驾路线提示') && d.some(x => x.field === '当期商政提示' && x.newVal === '当期商政权益提示44版')
+        };
+      });
+      assert(tdRes.redlineOk && tdRes.routeEmptyDraft && tdRes.routeEmptyUi && tdRes.policyUi && tdRes.policyLive && tdRes.diffsOk, `[ITEM44-CRUD] 试驾/商政编辑清空 Diff 异常: ${JSON.stringify(tdRes)}`);
+      await page.evaluate(() => { document.querySelector('.veh-td-list')?.scrollIntoView({ block: 'center' }); window.scrollBy(0, -180); });
+      await shot('testdrive_policy_edit_1440.png');
+
+      // policyHint 清空为 暂无当期商政提示 + highlights 编辑/清空
+      await page.click('.veh-policy-strip [data-a="vehTextEdit"]');
+      await page.fill('form[data-f="saveVehTextField"] textarea[name="text"]', '');
+      await page.click('form[data-f="saveVehTextField"] button[type="submit"]');
+      await page.click('.veh-tab-btn[data-v="sell"]');
+      await page.click('.veh-highlights-box [data-a="vehTextEdit"]');
+      await page.fill('form[data-f="saveVehTextField"] textarea[name="text"]', '主口径新文案44');
+      await page.click('form[data-f="saveVehTextField"] button[type="submit"]');
+      const hlOk1 = await page.evaluate(() => document.querySelector('.veh-highlights-box')?.innerText.includes('主口径新文案44') && vehRecordByName('YU7').sales.highlights !== '主口径新文案44');
+      await page.click('.veh-highlights-box [data-a="vehTextEdit"]');
+      await page.fill('form[data-f="saveVehTextField"] textarea[name="text"]', '');
+      await page.click('form[data-f="saveVehTextField"] button[type="submit"]');
+      const clearRes = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        const policyTxt = document.querySelector('.veh-policy-strip')?.innerText || '';
+        const hlTxt = document.querySelector('.veh-highlights-box')?.innerText || '';
+        const diffs = computeVehDiffs(yu7, yu7.draft).diffs;
+        return { policyEmptyTxt: policyTxt.includes('暂无当期商政提示'), hlEmptyTxt: hlTxt.includes('待补充'), hasPolicyDiff: diffs.some(x => x.field === '当期商政提示' && x.newVal === '（空）'), hasHlDiff: diffs.some(x => x.field === '核心卖点主口径' && x.newVal === '（空）') };
+      });
+      assert(hlOk1 && clearRes.policyEmptyTxt && clearRes.hlEmptyTxt && clearRes.hasPolicyDiff && clearRes.hasHlDiff, `[ITEM44-CRUD] 商政/主口径清空与 Diff 异常: ${JSON.stringify(clearRes)}`);
+      await page.evaluate(() => { view.vehTab = 'sell'; render(true); });
+      await page.click('.veh-maint-banner [data-a="vehDiscardDraft"]');
+      const textRestored = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        view.vehEditMode = true;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'delivery', vehEditMode: true });
+        return yu7.draft.testdrive.redline !== '试驾红线维护态新口径44' && computeVehDiffs(yu7, yu7.draft).diffs.length === 0;
+      });
+      assert(textRestored, '[ITEM44-CRUD] 3 个文本块放弃草稿未恢复');
+      await page.evaluate(() => { view.vehEditMode = false; save(); });
+      pass('ITEM44-CRUD-TEXT', '试驾合规 3 字段、当期商政、核心卖点主口径维护编辑/清空/空态/Diff/放弃恢复');
+    } catch (e) {
+      fail('ITEM44-CRUD-TEXT', '只读块维护编辑', e.message);
+    } finally {
+      try { await page.evaluate(() => { closeModal(); switchActor('hq'); const yu7 = vehRecordByName('YU7'); yu7.draft = null; view.vehEditMode = false; save(); }); } catch {}
+    }
+
+    // 4. P1-2 版型重命名 + P1-3 Tab 6 管理入口与返回
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => {
+        closeModal(); switchActor('hq');
+        const yu7 = vehRecordByName('YU7'); yu7.draft = null; save();
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+      });
+      const pre = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7'), d = yu7.draft;
+        const t0 = d.trims[0].trim, t1 = d.trims[1].trim;
+        d.anchorTrim = t0;
+        d.customSpecRows.push({ id: 'csr_item44_ren', label: '改名迁移测试行', vals: { [t0]: '专属值甲' }, states: { [t0]: '标配' } });
+        d.customFields.push({ id: 'cf_item44_ren', key: 'cf_item44_ren', label: '改名迁移测试字段', value: '默', trimVals: { [t0]: '版型值乙' }, trimValsSt: { [t0]: '选装' } });
+        d.fieldScopeSavedVals = { ...(d.fieldScopeSavedVals || {}), rowTest: { [t0]: '备份丙' } };
+        d.reviewFlags['trim:' + t0] = 'ai';
+        const rejEmpty = vehRenameTrim('YU7', t0, '   ') === false;
+        const rejDup = vehRenameTrim('YU7', t0, t1) === false;
+        const unchanged = d.trims[0].trim === t0;
+        return { t0, t1, rejEmpty, rejDup, unchanged };
+      });
+      assert(pre.rejEmpty && pre.rejDup && pre.unchanged, `[ITEM44-CRUD] 版型改名非空/重名校验失败: ${JSON.stringify(pre)}`);
+      const newTrimName = pre.t0 + '·焕新44';
+      await page.click(`th.vtm-head-col[data-trim="${String(pre.t0)}"] [data-a="vehRenameTrimModal"]`);
+      await page.waitForSelector('form[data-f="saveVehTrimRename"]');
+      await page.fill('form[data-f="saveVehTrimRename"] input[name="newName"]', newTrimName);
+      await shot('trim_rename_modal_1440.png');
+      await page.click('form[data-f="saveVehTrimRename"] button[type="submit"]');
+      const renCheck = await page.evaluate((arg) => {
+        const yu7 = vehRecordByName('YU7'), d = yu7.draft;
+        const csr = d.customSpecRows.find(r => r.id === 'csr_item44_ren'), cf = d.customFields.find(c => c.id === 'cf_item44_ren');
+        const migrated = d.trims.some(t => t.trim === arg.newName) && !d.trims.some(t => t.trim === arg.t0)
+          && d.anchorTrim === arg.newName && csr.vals[arg.newName] === '专属值甲' && csr.vals[arg.t0] === undefined && csr.states[arg.newName] === '标配'
+          && cf.trimVals[arg.newName] === '版型值乙' && cf.trimVals[arg.t0] === undefined && cf.trimValsSt[arg.newName] === '选装'
+          && d.fieldScopeSavedVals.rowTest[arg.newName] === '备份丙' && d.reviewFlags['trim:' + arg.newName] === 'ai' && !d.reviewFlags['trim:' + arg.t0];
+        // 连续二次改名，确认 _trimRenamePairs 归并
+        vehRenameTrim('YU7', arg.newName, arg.newName + 'B');
+        const finalName = arg.newName + 'B';
+        const diff = computeVehDiffs(yu7, d).diffs;
+        const renDiffs = diff.filter(x => String(x.field).includes('版型重命名'));
+        const noSpuriousDel = !diff.some(x => String(x.field).startsWith('删除版型 · ') || String(x.field).startsWith('新增版型 · '));
+        view.cmpBar = [{ model: 'YU7', trim: arg.t0 }];
+        commitVehRelease(yu7, { targetV: '8.44', level: 'minor', note: '改名测试发布', diffs: diff });
+        const cmpSynced = view.cmpBar.some(it => it.model === 'YU7' && it.trim === finalName);
+        return { migrated, finalTrimInLive: yu7.trims.some(t => t.trim === finalName), renDiffCount: renDiffs.length, renOldNew: renDiffs.map(x => [x.oldVal, x.newVal]), noSpuriousDel, cmpSynced };
+      }, { t0: pre.t0, newName: newTrimName });
+      assert(renCheck.migrated && renCheck.renDiffCount === 1 && renCheck.renOldNew[0][0] === pre.t0 && renCheck.noSpuriousDel && renCheck.cmpSynced && renCheck.finalTrimInLive, `[ITEM44-CRUD] 版型改名迁移/Diff/发布 cmpBar 同步异常: ${JSON.stringify(renCheck)}`);
+      // 恢复 YU7 live 原名（从 localStorage 备份中还原该车型）后继续测放弃草稿恢复
+      const trimDiscard = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        yu7.draft = null;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+        const d = yu7.draft, orig = d.trims[0].trim;
+        d.customSpecRows.push({ id: 'csr_item44_disc', label: '放弃恢复行', vals: { [orig]: '原值保留44' }, states: {} });
+        vehRenameTrim('YU7', orig, '临时改名应回滚44');
+        view.vehEditMode = true; render(true);
+        vehDiscardDraft('YU7');
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+        return { nameBack: yu7.draft.trims[0].trim === orig, origLive: yu7.trims[0].trim === orig, rowClean: !yu7.draft.customSpecRows.some(r => r.id === 'csr_item44_disc'), diffZero: computeVehDiffs(yu7, yu7.draft).diffs.length === 0 };
+      });
+      assert(trimDiscard.nameBack && trimDiscard.origLive && trimDiscard.rowClean && trimDiscard.diffZero, `[ITEM44-CRUD] 改名放弃草稿未恢复: ${JSON.stringify(trimDiscard)}`);
+      await page.evaluate(() => { const yu7 = vehRecordByName('YU7'); yu7.draft = null; view.vehEditMode = false; view.cmpBar = []; save(); });
+
+      // Tab 6 管理入口（有竞品仍显示）+ 返回原车 Tab 6
+      await page.evaluate(() => { nav('vehAdmin', { modelId: 'YU7', vehTab: 'comp', vehEditMode: false }); });
+      const tab6Entry = await page.evaluate(() => {
+        const bar = document.querySelector('.veh-tab6-mgr-bar');
+        return { bar: !!bar, manage: !!bar?.querySelector('[data-a="vehCompManage"]'), add: !!bar?.querySelector('[data-a="vehCompAddFor"]') };
+      });
+      assert(tab6Entry.bar && tab6Entry.manage && tab6Entry.add, `[ITEM44-CRUD] Tab 6 已有竞品时缺少管理入口: ${JSON.stringify(tab6Entry)}`);
+      await shot('tab6_entry_1440.png');
+      await page.click('.veh-tab6-mgr-bar [data-a="vehCompManage"]');
+      const inCmpAdmin = await page.evaluate(() => ({ p: view.p, tab: view.vehAdminTab, mid: view.modelId, backBtn: !!document.querySelector('[data-a="vehCompBackTab6"]') }));
+      assert(inCmpAdmin.p === 'vehAdmin' && inCmpAdmin.tab === 'comp' && !inCmpAdmin.mid && inCmpAdmin.backBtn, `[ITEM44-CRUD] Tab 6 跳转竞品后台未保留上下文: ${JSON.stringify(inCmpAdmin)}`);
+      await shot('tab6_cmp_manage_1440.png');
+      await page.click('[data-a="vehCompBackTab6"]');
+      const backTab6 = await page.evaluate(() => ({ p: view.p, mid: view.modelId, tab: view.vehTab, active: document.querySelector('.veh-tab-btn.active')?.dataset.v }));
+      assert(backTab6.p === 'vehAdmin' && backTab6.mid === 'YU7' && backTab6.tab === 'comp' && backTab6.active === 'comp', `[ITEM44-CRUD] 竞品后台返回未回到原车 Tab 6: ${JSON.stringify(backTab6)}`);
+      await page.click('.veh-tab6-mgr-bar [data-a="vehCompAddFor"]');
+      const inCmpEdit = await page.evaluate(() => ({ p: view.p, targets: compModalState?.targetVehicles }));
+      assert(inCmpEdit.p === 'cmpEdit' && inCmpEdit.targets?.includes('YU7'), `[ITEM44-CRUD] 从 Tab 6 新增竞品未预填来源车型: ${JSON.stringify(inCmpEdit)}`);
+      await page.click('.cmp-page-back [data-a="cmpBackToAdmin"]');
+      const backFromEdit = await page.evaluate(() => ({ p: view.p, mid: view.modelId, tab: view.vehTab }));
+      assert(backFromEdit.p === 'vehAdmin' && backFromEdit.mid === 'YU7' && backFromEdit.tab === 'comp', `[ITEM44-CRUD] 竞品编辑页返回未回到原车 Tab 6: ${JSON.stringify(backFromEdit)}`);
+      pass('ITEM44-CRUD-TRIM-TAB6', '版型改名全量 trim 键迁移/Diff/cmpBar/放弃恢复 + Tab 6 常驻管理入口与上下文往返');
+    } catch (e) {
+      fail('ITEM44-CRUD-TRIM-TAB6', '版型改名与 Tab 6 入口', e.message);
+    } finally {
+      try { await page.evaluate(() => { closeModal(); compModalState = null; switchActor('hq'); view.vehEditMode = false; }); } catch {}
+    }
+
+    // 5. P1-1 竞品/ROI UI 二次确认 + P1-4 讲师/资源/已取消排期/KP 删除 + P1-5 L3 防撞名
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // 竞品 cmpAdmin 删除按钮弹窗
+      await page.evaluate(() => { closeModal(); switchActor('hq'); nav('vehAdmin', { vehAdminTab: 'comp', modelId: '' }); });
+      const compTargetId = await page.evaluate(() => allCompetitors()[0]?.id);
+      await page.click(`[data-a="compDelete"][data-v="${String(compTargetId)}"]`);
+      await page.waitForSelector('.modal .comp-del-confirm');
+      const compPrev = await page.evaluate(() => document.querySelector('.comp-del-confirm')?.innerText || '');
+      assert(compPrev.includes('引用') && compPrev.includes('影响'), '[ITEM44-CRUD] 竞品删除确认缺少影响说明');
+      await shot('comp_del_confirm_1440.png');
+      await page.click('.comp-del-confirm [data-a="close"]');
+      const compKeptAfterCancel = await page.evaluate((id) => allCompetitors().some(c => c.id === id), compTargetId);
+      assert(compKeptAfterCancel, '[ITEM44-CRUD] 竞品取消删除后仍被删除');
+      await page.click(`[data-a="compDelete"][data-v="${String(compTargetId)}"]`);
+      await page.click('.comp-del-confirm [data-a="compDeleteConfirm"]');
+      const compGoneAfterOk = await page.evaluate((id) => !allCompetitors().some(c => c.id === id), compTargetId);
+      assert(compGoneAfterOk, '[ITEM44-CRUD] 竞品确认删除未生效');
+
+      // ROI 示例指标删除按钮弹窗
+      await page.evaluate(() => { closeModal(); switchActor('hq'); nav('stats', { statSub: 'roi', roiTab: 'slots' }); });
+      const slotId = await page.evaluate(() => db.roiSlots[0]?.id);
+      await page.click(`[data-a="roiDelSlot"][data-v="${String(slotId)}"]`);
+      await page.waitForSelector('.modal .roi-slot-del-confirm');
+      await page.click('.roi-slot-del-confirm [data-a="close"]');
+      const slotKept = await page.evaluate((id) => db.roiSlots.some(s => s.id === id), slotId);
+      assert(slotKept, '[ITEM44-CRUD] ROI 取消删除后仍被删除');
+      await page.click(`[data-a="roiDelSlot"][data-v="${String(slotId)}"]`);
+      await page.click('.roi-slot-del-confirm [data-a="roiDelSlotConfirm"]');
+      const slotGone = await page.evaluate((id) => !db.roiSlots.some(s => s.id === id), slotId);
+      assert(slotGone, '[ITEM44-CRUD] ROI 确认删除未生效');
+
+      // 讲师 / 资源 / 已取消排期（含误建）安全删除
+      await page.evaluate(() => {
+        closeModal(); switchActor('hq');
+        nav('projects', { sub: 'resources', resTab: 'lecturers', lecRegion: '全部', lecStatus: '全部', lecQ: '' });
+      });
+      const ids44 = await page.evaluate(() => {
+        saveLecturer({ id: '', name: 'Item44测试讲师', level: '大区认证内训师', region: '华东', store: '上海静安体验店', courses: '测试课', kps: [] }, null);
+        const lec = db.lecturers.find(l => l.name === 'Item44测试讲师');
+        saveResource({ id: '', name: 'Item44测试教室', kind: 'classroom', plateOrCode: 'T44', capacity: '20人', region: '华东', store: '上海静安体验店', status: '可用' });
+        const res = db.resources.find(r => r.name === 'Item44测试教室');
+        saveSchedule({ id: '', title: 'Item44关联测试排期', startDate: '2026-12-20', endDate: '2026-12-21', lecturerId: lec.id, resourceIds: [res.id], store: '上海静安体验店', region: '华东', status: '计划中' }, null);
+        const sch = db.trainingSchedules.find(s => s.title === 'Item44关联测试排期');
+        // 再建一个误建排期用于软取消后物理删除
+        saveSchedule({ id: '', title: 'Item44误建排期', startDate: '2026-12-22', endDate: '2026-12-23', lecturerId: lec.id, resourceIds: [res.id], store: '上海静安体验店', region: '华东', status: '计划中' }, null);
+        const sch2 = db.trainingSchedules.find(s => s.title === 'Item44误建排期');
+        cancelSchedule(sch2.id);
+        return { lecId: lec.id, resId: res.id, schId: sch.id, sch2Id: sch2.id };
+      });
+      await page.evaluate((id) => {
+        nav('projects', { sub: 'resources', resTab: 'lecturers', lecRegion: '全部', lecStatus: '全部', lecQ: '' });
+      }, ids44.lecId);
+      await page.click(`[data-a="lecDelete"][data-v="${String(ids44.lecId)}"]`);
+      await page.waitForSelector('.modal .lec-del-confirm');
+      const lecPrevTxt = await page.evaluate(() => document.querySelector('.lec-del-confirm')?.innerText || '');
+      assert(lecPrevTxt.includes('Item44关联测试排期') && lecPrevTxt.includes('未取消'), '[ITEM44-CRUD] 讲师删除确认未展示关联排期影响');
+      await shot('admin_del_confirm_1440.png');
+      await page.click('.lec-del-confirm [data-a="close"]');
+      const lecKeptCancel = await page.evaluate((id) => db.lecturers.some(l => l.id === id), ids44.lecId);
+      assert(lecKeptCancel, '[ITEM44-CRUD] 讲师取消删除未保留');
+      await page.click(`[data-a="lecDelete"][data-v="${String(ids44.lecId)}"]`);
+      await page.click('.lec-del-confirm [data-a="lecDelConfirm"]');
+      const lecAfter = await page.evaluate((arg) => {
+        const sch = db.trainingSchedules.find(s => s.id === arg.schId);
+        return { lecGone: !db.lecturers.some(l => l.id === arg.lecId), schAutoCancelled: sch?.status === '已取消' && sch?.lecturerId === '' };
+      }, ids44);
+      assert(lecAfter.lecGone && lecAfter.schAutoCancelled, `[ITEM44-CRUD] 讲师删除后引用未安全处理: ${JSON.stringify(lecAfter)}`);
+
+      await page.click('[data-a="resTab"][data-v="resources"]');
+      await page.click(`[data-a="resDelete"][data-v="${String(ids44.resId)}"]`);
+      await page.waitForSelector('.modal .res-del-confirm');
+      await page.click('.res-del-confirm [data-a="resDelConfirm"]');
+      const resAfter = await page.evaluate((arg) => {
+        const sch = db.trainingSchedules.find(s => s.id === arg.schId);
+        return { resGone: !db.resources.some(r => r.id === arg.resId), refsClean: !(sch.resourceIds || []).includes(arg.resId) };
+      }, ids44);
+      assert(resAfter.resGone && resAfter.refsClean, `[ITEM44-CRUD] 资源删除后引用未清理: ${JSON.stringify(resAfter)}`);
+
+      await page.click('[data-a="resTab"][data-v="plan"]');
+      await page.evaluate(() => { view.planRegion = '全部'; view.planStatus = '全部'; view.planQ = ''; render(true); });
+      await page.click(`[data-a="planDelSchedule"][data-v="${String(ids44.sch2Id)}"]`);
+      await page.waitForSelector('.modal .sch-del-confirm');
+      await page.click('.sch-del-confirm [data-a="planDelScheduleConfirm"]');
+      const sch2Gone = await page.evaluate((id) => !db.trainingSchedules.some(s => s.id === id), ids44.sch2Id);
+      assert(sch2Gone, '[ITEM44-CRUD] 已取消排期物理删除失败');
+      // 剩余关联排期 schId 也已自动取消 -> 也有物理删除按钮；软取消按钮仍在非取消排期上
+      const softCancelKept = await page.evaluate(() => db.trainingSchedules.some(s => s.status !== '已取消'));
+      assert(softCancelKept, '[ITEM44-CRUD] 非取消排期仍存在，软取消流转应保留');
+
+      // KP 删除：新建临时 KP 并挂载多类引用，弹窗预览明细，确认后清理零悬挂
+      await page.evaluate(() => {
+        closeModal(); switchActor('hq');
+        addKp({ name: 'Item44临时测试KP', domain: '产品与人车家生态', owner: '产品营销部', passScore: 80, subPoints: '' });
+        const k = db.kps.find(x => x.name === 'Item44临时测试KP');
+        window.__item44TempKpId = k.id;
+        db.docs[0].kps = [...new Set([...(db.docs[0].kps || []), k.id])];
+        const q = db.diagQuestions[0]; if (q) { q.kps = [...new Set([...(q.kps || []), k.id])]; }
+        const prj = db.projects[0]; if (prj) prj.kps = [...new Set([...(prj.kps || []), k.id])];
+        const lec = db.lecturers[0]; if (lec) lec.kps = [...new Set([...(lec.kps || []), k.id])];
+        save();
+        nav('kp', { kpId: k.id });
+      });
+      await page.click(`[data-a="delKpModal"][data-v="${String(await page.evaluate(() => window.__item44TempKpId))}"]`);
+      await page.waitForSelector('.modal .kp-del-confirm');
+      const kpPrevTxt = await page.evaluate(() => document.querySelector('.kp-del-confirm')?.innerText || '');
+      assert(kpPrevTxt.includes('知识文档') && kpPrevTxt.includes('学习项目'), `[ITEM44-CRUD] KP 删除确认缺少引用明细: ${kpPrevTxt.slice(0, 200)}`);
+      await shot('kp_del_confirm_1440.png');
+      await page.click('.kp-del-confirm [data-a="close"]');
+      const kpKeptCancel = await page.evaluate(() => db.kps.some(k => k.id === window.__item44TempKpId));
+      assert(kpKeptCancel, '[ITEM44-CRUD] KP 取消删除后仍存在');
+      await page.click(`[data-a="delKpModal"][data-v="${String(await page.evaluate(() => window.__item44TempKpId))}"]`);
+      await page.click('.kp-del-confirm [data-a="kpDelConfirm"]');
+      const kpAfter = await page.evaluate(() => {
+        const kid = window.__item44TempKpId;
+        const qRef = db.diagQuestions.some(q => q.kp === kid || (q.kps || []).includes(kid));
+        return {
+          gone: !db.kps.some(k => k.id === kid),
+          noDocRef: !db.docs.some(a => (a.kps || []).includes(kid) || a.kp === kid),
+          noQRef: !qRef,
+          noProjRef: !db.projects.some(p => (p.kps || []).includes(kid)),
+          noLecRef: !db.lecturers.some(l => (l.kps || []).includes(kid))
+        };
+      });
+      assert(kpAfter.gone && kpAfter.noDocRef && kpAfter.noQRef && kpAfter.noProjRef && kpAfter.noLecRef, `[ITEM44-CRUD] KP 删除或引用清理失败: ${JSON.stringify(kpAfter)}`);
+
+      // L3 改名与可见「中台同步 / 车型模板」同名拦截（含 saveL3RowMeta 别名）
+      const l3Col = await page.evaluate(() => {
+        switchActor('hq');
+        const yu7 = vehRecordByName('YU7'); yu7.draft = null;
+        view.vehEditMode = true; view.vehColdDismissed = true;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+        const d = yu7.draft;
+        const l3 = (d.customFields || [])[0] || (d.customSpecRows || [])[0];
+        const rowKey = d.customFields?.length ? 'l3cf:' + d.customFields[0].id : 'custom:' + d.customSpecRows[0].id;
+        const defs = collectUnifiedVehicleRowDefs(d);
+        const l1Name = defs.l1[0].label || defs.l1[0].k;
+        const l2Name = defs.l2[0].label || defs.l2[0].k;
+        const before = JSON.stringify(d.customFields) + JSON.stringify(d.customSpecRows);
+        const r1 = saveL3RowEdit({ carName: 'YU7', rowKey, label: l1Name });
+        const toast1 = document.getElementById('toast')?.textContent || '';
+        const r2 = saveL3RowMeta({ carName: 'YU7', rowKey, label: l2Name });
+        const toast2 = document.getElementById('toast')?.textContent || '';
+        const after = JSON.stringify(d.customFields) + JSON.stringify(d.customSpecRows);
+        const uniqueOk = saveL3RowEdit({ carName: 'YU7', rowKey, label: '本车专属防撞测试名44' });
+        vehDiscardDraft('YU7');
+        return { r1, r2, toast1, toast2, noMutate: before === after, uniqueOk };
+      });
+      assert(l3Col.r1 === false && l3Col.r2 === false && l3Col.toast1.includes('已存在同名参数') && l3Col.toast2.includes('已存在同名参数') && l3Col.noMutate && l3Col.uniqueOk, `[ITEM44-CRUD] L3 防撞名校验失败: ${JSON.stringify(l3Col)}`);
+
+      // 全新加载初始种子契约校验（独立无缓存 context，不动主页面状态）
+      const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const fp = await fresh.newPage();
+      await fp.goto('file://' + path.resolve(__dirname, '../../知擎汽车知识库.html'));
+      await fp.waitForSelector('header');
+      const freshSeed = await fp.evaluate(() => ({ kps: db.kps.length, p03: db.kps.some(k => k.id === 'KP-P03'), sv: db.schemaVersion, stores: DEFAULT_STORES.length, people: people.length, train: TOP_MODULES.find(m => m.id === 'train')?.items.length, classesStr: db.projects.every(p => Array.isArray(p.classes) && p.classes.every(c => typeof c === 'string')) }));
+      await fresh.close();
+      assert(freshSeed.kps === 32 && !freshSeed.p03 && freshSeed.sv === 8 && freshSeed.stores === 7 && freshSeed.people === 12 && freshSeed.train === 6 && freshSeed.classesStr, `[ITEM44-CRUD] 全新加载初始种子/受保护契约异常: ${JSON.stringify(freshSeed)}`);
+      pass('ITEM44-CRUD-ADMINDEL', '竞品/ROI 二次确认 + 讲师/资源/排期/KP 影响预览安全删除 + L3 防撞名 + 种子契约');
+    } catch (e) {
+      fail('ITEM44-CRUD-ADMINDEL', '后台删除与防撞名', e.message);
+    } finally {
+      try { await page.evaluate(() => { closeModal(); switchActor('hq'); }); } catch {}
+    }
+
+    // 6. RBAC 直调 + XSS + 去黑话 + Item 42 吸顶回归 + 三视口零溢出零报错
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // RBAC 直调全部新增/修改写函数 false 且零写库
+      const rbac = await page.evaluate(() => {
+        closeModal(); switchActor('hq');
+        const yu7 = vehRecordByName('YU7'); yu7.draft = null; save();
+        const compId = allCompetitors()[0].id, roiId = db.roiSlots[0].id;
+        const lec = db.lecturers.find(l => l.region !== '华东') || db.lecturers[0];
+        const res = db.resources.find(r => r.region !== '华东') || db.resources[0];
+        const sch = db.trainingSchedules.find(s => s.region !== '华东') || db.trainingSchedules[0];
+        const rolesToTest = ['sales', 'manager', 'regional', 'delivery', 'parts'];
+        const bad = [];
+        for (const r of rolesToTest) {
+          switchActor(r);
+          view.vehEditMode = true;
+          const snap = JSON.stringify(db.vehicles);
+          const snapKps = db.kps.length;
+          view.vehDrawer = { mode: 'fixed', carName: 'YU7', kind: 'option_rule', itemId: '' };
+          const calls = [
+            ['saveVehFixedDrawer', () => saveVehFixedDrawer({ option: 'hack', impact: 'x' })],
+            ['openVehFixedDrawer', () => openVehFixedDrawer('YU7', 'option_rule', '')],
+            ['deleteVehListItem', () => deleteVehListItem('YU7', 'option_rule', 'opt-base')],
+            ['promptDeleteVehItem', () => promptDeleteVehItem('YU7|option_rule|opt-base')],
+            ['confirmDelVehItem', () => confirmDelVehItem('YU7|option_rule|opt-base')],
+            ['openVehTextEditModal', () => openVehTextEditModal('YU7|sales|highlights')],
+            ['saveVehTextField', () => saveVehTextField({ carName: 'YU7', group: 'sales', field: 'highlights', text: 'hack' })],
+            ['vehRenameTrim', () => vehRenameTrim('YU7', yu7.trims[0].trim, 'hackTrim44')],
+            ['saveVehTrimRename', () => saveVehTrimRename({ carName: 'YU7', oldName: yu7.trims[0].trim, newName: 'hackTrim44' })],
+            ['saveL3RowEdit', () => saveL3RowEdit({ carName: 'YU7', rowKey: 'custom:nonexistent', label: 'hack' })],
+            ['saveL3RowMeta', () => saveL3RowMeta({ carName: 'YU7', rowKey: 'custom:nonexistent', label: 'hack' })],
+            ['deleteCompetitor', () => deleteCompetitor(compId)],
+            ['promptDeleteCompetitor', () => promptDeleteCompetitor(compId)],
+            ['confirmDeleteCompetitor', () => confirmDeleteCompetitor(compId)],
+            ['deleteRoiSlot', () => deleteRoiSlot(roiId)],
+            ['promptDeleteRoiSlot', () => promptDeleteRoiSlot(roiId)],
+            ['confirmDeleteRoiSlot', () => confirmDeleteRoiSlot(roiId)],
+            ['deleteKp', () => deleteKp('KP-P01')],
+            ['delKpModal', () => delKpModal('KP-P01')],
+            ['confirmDeleteKp', () => confirmDeleteKp('KP-P01')]
+          ];
+          if (r !== 'regional') {
+            calls.push(['deleteLecturer', () => deleteLecturer(db.lecturers[0].id)], ['deleteResource', () => deleteResource(db.resources[0].id)], ['deleteSchedule', () => deleteSchedule(db.trainingSchedules[0].id)], ['promptDeleteLecturer', () => promptDeleteLecturer(db.lecturers[0].id)]);
+          } else {
+            if (lec && lec.region !== '华东') calls.push(['regCrossLec', () => deleteLecturer(lec.id)], ['regCrossLecPrompt', () => promptDeleteLecturer(lec.id)]);
+            if (res && res.region !== '华东') calls.push(['regCrossRes', () => deleteResource(res.id)]);
+            if (sch && sch.region !== '华东') calls.push(['regCrossSch', () => deleteSchedule(sch.id)]);
+          }
+          for (const [name, fn] of calls) { try { if (fn() !== false) bad.push(`${r}:${name}`); } catch (err) { bad.push(`${r}:${name}:throw:${err.message}`); } }
+          if (JSON.stringify(db.vehicles) !== snap || db.kps.length !== snapKps || document.querySelector('.modal')) bad.push(`${r}:mutatedOrModal`);
+          view.vehDrawer = null; closeModal();
+          // UI 按钮隐藏检查
+          for (const tb of ['sell', 'delivery', 'service', 'comp']) {
+            view.vehEditMode = true;
+            nav('vehAdmin', { modelId: 'YU7', vehTab: tb, vehEditMode: true });
+            if (document.querySelectorAll('.veh-edit-btn,.veh-del-btn,.veh-text-edit-btn,.veh-tab6-mgr-bar').length) bad.push(`${r}:uiBtnVisible:${tb}`);
+          }
+        }
+        // 未知内部角色字符串 trainer 同样直调 false
+        switchActor('hq'); db.actor = 'trainer';
+        if (saveVehTextField({ carName: 'YU7', group: 'sales', field: 'highlights', text: 'x' }) !== false || deleteKp('KP-P01') !== false || deleteLecturer(db.lecturers[0].id) !== false || deleteRoiSlot(roiId) !== false) bad.push('trainer:notBlocked');
+        db.actor = 'hq'; switchActor('hq');
+        return { bad };
+      });
+      assert(rbac.bad.length === 0, `[ITEM44-CRUD] RBAC 直调/UI 拦截失败: ${JSON.stringify(rbac.bad)}`);
+
+      // XSS：注入各编辑字段、确认弹窗、Diff、改名、抽屉、KP/竞品预览
+      const xssPayload = '<img src=x onerror=window.__xss=1>';
+      const xssCheck = await page.evaluate((xss) => {
+        switchActor('hq'); closeModal();
+        const yu7 = vehRecordByName('YU7'); yu7.draft = null;
+        view.vehEditMode = true;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'delivery', vehEditMode: true });
+        openVehFixedDrawer('YU7', 'option_rule', '');
+        saveVehFixedDrawer({ option: xss, impact: xss, mutex: xss, locked: '0' });
+        openVehFixedDrawer('YU7', 'talk_track', '');
+        saveVehFixedDrawer({ q: xss, a: xss, cat: '核心卖点', trim: '全系' });
+        openVehFixedDrawer('YU7', 'redline', '');
+        saveVehFixedDrawer({ scene: xss, text: xss, locked: '1' });
+        openVehFixedDrawer('YU7', 'service_guide', '');
+        saveVehFixedDrawer({ k: xss, v: xss, st: '标配' });
+        saveVehTextField({ carName: 'YU7', group: 'testdrive', field: 'redline', text: xss });
+        saveVehTextField({ carName: 'YU7', group: 'sales', field: 'policyHint', text: xss });
+        saveVehTextField({ carName: 'YU7', group: 'sales', field: 'highlights', text: xss });
+        const xId = yu7.draft.optionRules.find(r => r.option === xss).id;
+        // 编辑抽屉回填
+        openVehFixedDrawer('YU7', 'option_rule', xId);
+        const drawerImgs = document.querySelectorAll('.veh-drawer img[src="x"]').length;
+        // 抽屉内删除确认预览
+        promptDeleteVehItem('YU7', 'option_rule', xId);
+        const confirmImgs = document.querySelectorAll('.modal img[src="x"]').length;
+        const confirmTxtHasRaw = (document.querySelector('.modal')?.innerText || '').includes('<img src=x');
+        closeModal();
+        // 文本编辑弹窗回填
+        openVehTextEditModal('YU7|sales|highlights');
+        const textModalImgs = document.querySelectorAll('.modal img[src="x"]').length;
+        closeModal();
+        // Diff 弹窗与 Diff 表
+        openVehDiffModal('YU7');
+        const diffImgs = document.querySelectorAll('.modal img[src="x"]').length;
+        const diffHasRaw = (document.querySelector('.modal')?.innerText || '').includes('<img src=x');
+        closeModal();
+        // 选装列表/试驾/右栏/卖点渲染后 DOM 无注入 img
+        const bodyImgs = document.querySelectorAll('main img[src="x"], main img[onerror]').length;
+        // 版型改名为 XSS 字符串 -> 表头与 Diff 转义
+        const t0 = yu7.draft.trims[0].trim;
+        vehRenameTrim('YU7', t0, xss);
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+        const thImgs = document.querySelectorAll('.vtm-table thead img[src="x"]').length;
+        openVehDiffModal('YU7');
+        const renDiffImgs = document.querySelectorAll('.modal img[src="x"]').length;
+        closeModal();
+        // KP 名 XSS 确认弹窗
+        addKp({ name: xss, domain: '产品与人车家生态', owner: '产品营销部', passScore: 80, subPoints: '' });
+        const kpX = db.kps.find(k => k.name === xss);
+        delKpModal(kpX.id);
+        const kpModalImgs = document.querySelectorAll('.kp-del-confirm img[src="x"]').length;
+        const kpTxtRaw = (document.querySelector('.kp-del-confirm')?.innerText || '').includes('<img');
+        confirmDeleteKp(kpX.id);
+        return { drawerImgs, confirmImgs, confirmTxtHasRaw, textModalImgs, diffImgs, diffHasRaw, bodyImgs, thImgs, renDiffImgs, kpModalImgs, kpTxtRaw, xssFlag: window.__xss, liveClean: !JSON.stringify(yu7.sales).includes(xss) && !yu7.optionRules.some(r => r.option === xss) };
+      }, xssPayload);
+      assert(Object.entries(xssCheck).every(([k, v]) => (k === 'confirmTxtHasRaw' || k === 'diffHasRaw' || k === 'kpTxtRaw' || k === 'liveClean') ? v === true : v === (k === 'xssFlag' ? undefined : 0)), `[ITEM44-CRUD] XSS 转义失败: ${JSON.stringify(xssCheck)}`);
+      await page.evaluate(() => { vehDiscardDraft('YU7'); view.vehEditMode = false; save(); });
+
+      // 去工程黑话（仅检查本次新增/修改的维护控件、抽屉和弹窗文案）
+      const jargonOk = await page.evaluate(() => {
+        switchActor('hq');
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'delivery', vehEditMode: true });
+        const sels = ['.veh-td-list', '.veh-highlights-box', '.veh-policy-strip', '.veh-rl-ops', '.veh-opt-empty'];
+        let txt = sels.map(s => document.querySelector(s)?.innerText || '').join(' ');
+        openVehFixedDrawer('YU7', 'option_rule', '');
+        txt += ' ' + (document.querySelector('.veh-drawer')?.innerText || '');
+        closeModal();
+        promptDeleteVehItem('YU7', 'option_rule', 'opt-base');
+        txt += ' ' + (document.querySelector('.modal')?.innerText || '');
+        closeModal();
+        openVehTextEditModal('YU7|sales|policyHint');
+        txt += ' ' + (document.querySelector('.modal')?.innerText || '');
+        closeModal();
+        return txt;
+      });
+      assert(noJargon(jargonOk), `[ITEM44-CRUD] 维护界面文案含工程黑话: ${jargonOk.slice(0, 300)}`);
+
+      // Item 42 吸顶条回归（1440/1280/390 gap=0、不透明）+ 3 视口维护页零横向溢出 + 390 截图
+      const vpOverflow = [];
+      for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(vp);
+        await page.evaluate(() => {
+          closeModal(); switchActor('hq');
+          const yu7 = vehRecordByName('YU7'); yu7.draft = null;
+          view.vehColdDismissed = true; view.vehMasterUnlocked = true; view.vehEditMode = true;
+          nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+          saveVehTextField({ carName: 'YU7', group: 'testdrive', field: 'demoFocus', text: '吸顶 Diff 演示值44' });
+          window.scrollTo(0, 0); window.scrollTo(0, 500);
+        });
+        await page.waitForTimeout(80);
+        const st = await page.evaluate(() => {
+          const b = document.querySelector('.veh-maint-banner'), h = document.querySelector('header');
+          if (!b || !h) return { missing: true };
+          const r = b.getBoundingClientRect(), hr = h.getBoundingClientRect(), cs = getComputedStyle(b);
+          const hit = document.elementFromPoint(Math.round(r.left + Math.min(r.width - 10, r.width / 2)), Math.round(r.top + Math.min(r.height - 2, 12)));
+          return { pos: cs.position, gap: Math.abs(r.top - hr.bottom), bg: cs.backgroundColor, hitInside: !!hit && !!hit.closest('.veh-maint-banner'), docW: document.documentElement.scrollWidth, winW: window.innerWidth };
+        });
+        if (st.missing || st.pos !== 'sticky' || st.gap > 1 || st.bg !== 'rgb(255, 247, 237)' || !st.hitInside || st.docW !== st.winW) vpOverflow.push(`sticky:${vp.width}:${JSON.stringify(st)}`);
+
+        for (const tb of ['spec', 'sell', 'delivery', 'service', 'comp']) {
+          await page.evaluate((t) => { window.scrollTo(0, 0); view.vehTab = t; render(true); }, tb);
+          const ov = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          if (ov !== 0) vpOverflow.push(`ov:${vp.width}:${tb}:${ov}`);
+          if (vp.width === 390 && tb === 'delivery') {
+            await page.evaluate(() => { document.querySelector('.veh-tab-bar')?.scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); });
+            await shot('veh_tabs_390.png');
+          }
+        }
+        // 弹窗在移动端/窄屏溢出检查
+        await page.evaluate(() => { openVehTextEditModal('YU7|testdrive|routeTips'); });
+        const mOv1 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth - window.innerWidth, m: Math.max(0, (document.querySelector('.modal')?.scrollWidth || 0) - (document.querySelector('.modal')?.clientWidth || 0)) }));
+        await page.evaluate(() => { closeModal(); promptDeleteVehItem('YU7|option_rule|opt-base'); });
+        const mOv2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth - window.innerWidth, m: Math.max(0, (document.querySelector('.modal')?.scrollWidth || 0) - (document.querySelector('.modal')?.clientWidth || 0)) }));
+        await page.evaluate(() => closeModal());
+        if (mOv1.doc !== 0 || mOv1.m > 1 || mOv2.doc !== 0 || mOv2.m > 1) vpOverflow.push(`modalOv:${vp.width}:${JSON.stringify(mOv1)}:${JSON.stringify(mOv2)}`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      assert(vpOverflow.length === 0, `[ITEM44-CRUD] 吸顶/三视口溢出失败: ${JSON.stringify(vpOverflow)}`);
+
+      const nativeCalls = await page.evaluate(() => window.__item44NativeCalls || 0);
+      assert(nativeCalls === 0 && item44NativeCnt === 0, `[ITEM44-CRUD] 出现原生弹窗调用: inPage=${nativeCalls}, pw=${item44NativeCnt}`);
+      assert(errors.length === item44ErrBase, `[ITEM44-CRUD] 出现 console.error / pageerror: ${errors.slice(item44ErrBase).join(' | ')}`);
+      pass('ITEM44-CRUD-SAFE', 'RBAC 直调/UI 双重拦截、全链路 XSS 转义、去黑话、Item 42 吸顶与三视口零溢出零原生弹窗');
+    } catch (e) {
+      fail('ITEM44-CRUD-SAFE', 'RBAC/XSS/视口安全验收', e.message);
+    } finally {
+      try {
+        page.removeListener('dialog', item44OnDialog);
+        await page.evaluate(({ wsKey, ls }) => {
+          try {
+            if (window.__item44OrigDialogs) { window.alert = window.__item44OrigDialogs.alert; window.confirm = window.__item44OrigDialogs.confirm; window.prompt = window.__item44OrigDialogs.prompt; }
+            closeModal(); view.vehDrawer = null; dirty = false;
+            if (wsKey) { if (ls) localStorage.setItem(wsKey, ls); else localStorage.removeItem(wsKey); }
+          } catch (e) {}
+        }, { wsKey: item44WsKey, ls: item44LsSnapshot });
+        await page.reload();
+        await page.waitForSelector('header');
+        await page.evaluate(() => { switchActor('hq'); closeModal(); view.vehEditMode = false; nav('home'); });
+      } catch {}
+    }
+
+
+
+    // [ITEM44-CRUD] 盲审 3 项缺陷修复回归（纯追加，不删改旧断言）
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // R-BLIND-1: addCustomSpecRow 新建撞 L1/L2 名拦截、弹窗保持打开、长度不变
+      await page.evaluate(() => {
+        closeModal(); switchActor('hq');
+        const yu7 = vehRecordByName('YU7'); yu7.draft = null; save();
+        view.vehColdDismissed = true; view.vehMasterUnlocked = true;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+      });
+      for (const badLabel of ['电池包', '高压平台架构']) {
+        await page.locator('[data-a="vehAddCustomRow"]').first().click();
+        await page.waitForSelector('form[data-f="addCustomSpecRow"]');
+        await page.fill('form[data-f="addCustomSpecRow"] input[name="label"]', badLabel);
+        await page.fill('form[data-f="addCustomSpecRow"] input[name="defaultVal"]', '测试值');
+        const beforeLens = await page.evaluate(() => {
+          const yu7 = vehRecordByName('YU7');
+          return { d: yu7.draft.customSpecRows.length, l: yu7.customSpecRows.length };
+        });
+        await page.click('form[data-f="addCustomSpecRow"] button[type="submit"]');
+        const afterTry = await page.evaluate((lbl) => {
+          const yu7 = vehRecordByName('YU7');
+          return {
+            formStillOpen: !!document.querySelector('form[data-f="addCustomSpecRow"]'),
+            toast: document.getElementById('toast')?.textContent || '',
+            d: yu7.draft.customSpecRows.length,
+            l: yu7.customSpecRows.length,
+            notStored: !yu7.draft.customSpecRows.some(r => r.label === lbl) && !yu7.customSpecRows.some(r => r.label === lbl),
+            directRet: addCustomSpecRow({ carName: 'YU7', label: lbl, defaultVal: 'x' })
+          };
+        }, badLabel);
+        assert(afterTry.formStillOpen && afterTry.toast.includes(`已存在同名参数「${badLabel}」`) && afterTry.toast.includes('请换一个名称') && afterTry.d === beforeLens.d && afterTry.l === beforeLens.l && afterTry.notStored && afterTry.directRet === false, `[ITEM44-CRUD] addCustomSpecRow 撞名未拦截: ${JSON.stringify(afterTry)}`);
+        await page.click('form[data-f="addCustomSpecRow"] [data-a="close"]');
+      }
+      const l3UniqueAdd = await page.evaluate(() => {
+        const yu7 = vehRecordByName('YU7');
+        const direct1 = addCustomSpecRow({ carName: 'YU7', label: '官方指导价', defaultVal: '1' });
+        const direct2 = addCustomSpecRow({ carName: 'YU7', label: '10%-80% 快充时长', defaultVal: '1' });
+        const okNew = addCustomSpecRow({ carName: 'YU7', label: '本车专属正常新建回归45', defaultVal: '标配' });
+        const visibleInL3 = collectUnifiedVehicleRowDefs(yu7.draft).l3.some(r => (r.label || r.k) === '本车专属正常新建回归45');
+        vehDiscardDraft('YU7');
+        return { direct1, direct2, okNew, visibleInL3 };
+      });
+      assert(l3UniqueAdd.direct1 === false && l3UniqueAdd.direct2 === false && l3UniqueAdd.okNew === true && l3UniqueAdd.visibleInL3, `[ITEM44-CRUD] addCustomSpecRow 其他 L1/L2 撞名或正常新建异常: ${JSON.stringify(l3UniqueAdd)}`);
+
+      // R-BLIND-2: 版型改名发布后 _trimRenamePairs 清空，同名版型再现时无伪 major Diff 且不误改 cmpBar
+      const renLifecycle = await page.evaluate(() => {
+        closeModal(); switchActor('hq');
+        const yu7 = vehRecordByName('YU7'); yu7.draft = null; save();
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+        const d = yu7.draft, t0 = d.trims[0].trim, targetName = '盲审迁移测试版B44';
+        vehRenameTrim('YU7', t0, targetName);
+        view.cmpBar = [{ model: 'YU7', trim: t0 }];
+        const d0 = computeVehDiffs(yu7, yu7.draft);
+        commitVehRelease(yu7, { targetV: '9.44', level: 'major', note: '改名发布测试', diffs: d0.diffs });
+        const clearedAfterPublish = Object.keys(yu7._trimRenamePairs || {}).length === 0 && Object.keys(yu7.versions[0].snapshot._trimRenamePairs || {}).length === 0;
+        const cmpMappedOnce = view.cmpBar.some(it => it.model === 'YU7' && it.trim === targetName);
+        // 模拟历史同名版型再次出现（线上新增回原名版型）
+        const srcT = yu7.trims.find(x => x.trim === targetName);
+        const backT = structuredClone(srcT); backT.trim = t0; if ('name' in backT) backT.name = t0;
+        yu7.trims.push(backT);
+        syncVehicleRegistries(); save();
+        yu7.draft = null; view.vehEditMode = true;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'sell', vehEditMode: true });
+        view.cmpBar = [{ model: 'YU7', trim: t0 }];
+        saveVehTextField({ carName: 'YU7', group: 'sales', field: 'highlights', text: '仅改卖点文案不碰版型44' });
+        const d2 = computeVehDiffs(yu7, yu7.draft);
+        const noFakeRenameDiff = !d2.diffs.some(x => String(x.field).includes('版型重命名')) && d2.level === 'minor';
+        const pubOk = submitVehPublish({ carName: 'YU7', note: '仅文案免审直发' });
+        const afterPubCmp = view.cmpBar.find(it => it.model === 'YU7')?.trim;
+        const directPublishNotReview = yu7.draft === null && (!yu7.reviewMeta || yu7.reviewMeta.status !== '待审核');
+        const cmpUntouched = afterPubCmp === t0;
+        // 定时分支：草稿改名进入 scheduledRelease 后线上 _trimRenamePairs 清空，手动立即生效同步 cmpBar 并销毁
+        view.vehEditMode = true; yu7.draft = null;
+        nav('vehAdmin', { modelId: 'YU7', vehTab: 'spec', vehEditMode: true });
+        const curT0 = yu7.draft.trims[0].trim, schNew = '定时改名版44';
+        vehRenameTrim('YU7', curT0, schNew);
+        const srDiff = computeVehDiffs(yu7, yu7.draft).diffs;
+        commitVehRelease(yu7, { targetV: '9.45', level: 'major', note: '定时改名', effectiveMode: 'scheduled', scheduledAt: '2099-01-01', diffs: srDiff });
+        const livePairsClearOnSched = Object.keys(yu7._trimRenamePairs || {}).length === 0 && yu7.draft === null;
+        view.cmpBar = [{ model: 'YU7', trim: curT0 }];
+        const schedNowOk = applyVehScheduledNow('YU7') === true;
+        const afterSchedPairsClear = Object.keys(yu7._trimRenamePairs || {}).length === 0 && yu7.scheduledRelease === null;
+        const schedCmpOk = view.cmpBar.some(it => it.model === 'YU7' && it.trim === schNew);
+        // ensureVehVersionMeta 到期自动生效分支
+        yu7.draft = null;
+        const fakeDraftPayload = cloneVehPayload(yu7);
+        fakeDraftPayload._trimRenamePairs = { [schNew]: curT0 };
+        yu7.scheduledRelease = { v: '9.46', scheduledAt: '2020-01-01', level: 'major', note: '自动到期', payload: fakeDraftPayload, diffs: [] };
+        view.cmpBar = [{ model: 'YU7', trim: schNew }];
+        ensureVehVersionMeta(yu7);
+        const autoMetaClear = Object.keys(yu7._trimRenamePairs || {}).length === 0 && yu7.scheduledRelease === null && view.cmpBar.some(it => it.model === 'YU7' && it.trim === curT0);
+        view.cmpBar = []; view.vehEditMode = false; save();
+        return { clearedAfterPublish, cmpMappedOnce, noFakeRenameDiff, cmpUntouched, directPublishNotReview, livePairsClearOnSched, schedNowOk, afterSchedPairsClear, schedCmpOk, autoMetaClear };
+      });
+      assert(Object.values(renLifecycle).every(Boolean), `[ITEM44-CRUD] _trimRenamePairs 发布后/定时生效清理与 cmpBar 回归失败: ${JSON.stringify(renLifecycle)}`);
+
+      // R-BLIND-3: Tab 6 新增竞品 -> 侧栏离开 -> 通用竞品后台新增竞品不串回旧车 Tab 6（真实 UI 点击）
+      await page.evaluate(() => { closeModal(); switchActor('hq'); nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'comp', vehEditMode: false }); });
+      await page.click('.veh-tab6-mgr-bar [data-a="vehCompAddFor"]');
+      await page.waitForSelector('.cmp-page-back [data-a="cmpBackToAdmin"]');
+      const tab6BackLabel = await page.evaluate(() => document.querySelector('.cmp-page-back [data-a="cmpBackToAdmin"]')?.innerText.trim());
+      await page.click('aside [data-a="go"][data-v="vehAdmin"]');
+      await page.click('[data-a="setVehAdminTab"][data-v="comp"]');
+      const genericAdminState = await page.evaluate(() => ({ p: view.p, mid: view.modelId || '', tab: view.vehAdminTab, bars: document.querySelectorAll('.veh-comp-ctx-bar').length }));
+      assert(tab6BackLabel === '← 返回 新一代 SU7 竞品对标' && genericAdminState.p === 'vehAdmin' && !genericAdminState.mid && genericAdminState.tab === 'comp' && genericAdminState.bars === 0, `[ITEM44-CRUD] 侧栏离开后通用竞品后台残留旧车横幅: ${JSON.stringify({ tab6BackLabel, genericAdminState })}`);
+      await page.click('[data-a="compNew"]');
+      await page.waitForSelector('.cmp-page-back [data-a="cmpBackToAdmin"]');
+      const genericNewBackLabel = await page.evaluate(() => document.querySelector('.cmp-page-back [data-a="cmpBackToAdmin"]')?.innerText.trim());
+      assert(genericNewBackLabel === '← 返回车型与竞品', `[ITEM44-CRUD] 通用新增竞品返回按钮未恢复通用文案: ${genericNewBackLabel}`);
+      await page.click('.cmp-page-back [data-a="cmpBackToAdmin"]');
+      const backAfterGeneric = await page.evaluate(() => ({ p: view.p, mid: view.modelId || '', tab: view.vehTab || '' }));
+      assert(backAfterGeneric.p === 'vehAdmin' && !backAfterGeneric.mid, `[ITEM44-CRUD] 通用新增竞品返回误跳旧车 Tab 6: ${JSON.stringify(backAfterGeneric)}`);
+      // 正向 Tab 6 管理入口路径不受 nav 清理影响
+      await page.evaluate(() => { nav('vehAdmin', { modelId: 'YU7', vehTab: 'comp', vehEditMode: false }); });
+      await page.click('.veh-tab6-mgr-bar [data-a="vehCompManage"]');
+      await page.waitForSelector('[data-a="vehCompBackTab6"]');
+      await page.click('[data-a="vehCompBackTab6"]');
+      const posBackTab6 = await page.evaluate(() => ({ p: view.p, mid: view.modelId, tab: view.vehTab, active: document.querySelector('.veh-tab-btn.active')?.dataset.v }));
+      assert(posBackTab6.p === 'vehAdmin' && posBackTab6.mid === 'YU7' && posBackTab6.tab === 'comp' && posBackTab6.active === 'comp', `[ITEM44-CRUD] Tab 6 管理竞品正向返回路径被破坏: ${JSON.stringify(posBackTab6)}`);
+
+      assert(item44NativeCnt === 0, `[ITEM44-CRUD] 盲审回归出现原生弹窗: ${item44NativeCnt}`);
+      assert(errors.length === item44ErrBase, `[ITEM44-CRUD] 盲审回归出现控制台/页面报错: ${errors.slice(item44ErrBase).join(' | ')}`);
+      pass('ITEM44-CRUD-BLIND-FIX', '盲审 DEFECT-1/2/3 回归：addCustomSpecRow 防撞名、改名映射发布后销毁（含定时路径）、竞品返回上下文不串车');
+    } catch (e) {
+      fail('ITEM44-CRUD-BLIND-FIX', '盲审 3 项缺陷回归', e.message);
+    } finally {
+      try { await page.evaluate(() => { closeModal(); view.cmpBar = []; switchActor('hq'); view.vehEditMode = false; nav('home'); }); } catch {}
+    }
+
+  } catch (e) {
+    fail('ITEM44-CRUD', 'Item 44 总块执行异常', e.message);
   }
 
   // I18: 零控制台报错

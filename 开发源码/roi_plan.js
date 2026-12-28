@@ -455,7 +455,7 @@ function statsRoiViewHtml(actor,vm){
       <td>${sl.beforeVal}${esc(sl.unit)} → <b>${sl.afterVal}${esc(sl.unit)}</b></td>
       <td>${tag(d.label,d.dirCls)}</td>
       <td><div style="font-size:12px">${esc(sl.period||'')}</div><small class="muted">${esc(sl.sourceNote||'')}</small></td>
-      ${canEdit?`<td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('roiEditSlot','编辑','pencil-line','outline slim',sl.id)}${btn('roiDelSlot','删除','trash-2','outline slim',sl.id)}</div></td>`:''}
+      ${canEdit?`<td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('roiEditSlot','编辑','pencil-line','outline slim',sl.id)}${btn('roiDelSlot','删除','trash-2','danger slim',sl.id)}</div></td>`:''}
      </tr>`
     }).join('')}</tbody>
    </table></div>`:empty('暂无示例指标','点击上方按钮新增外部业务参考（示例）数据。')))
@@ -702,7 +702,7 @@ function planSubHtml(actor,scopedSch,allLec,allRes,conf){
     <th>门店 / 大区</th>
     <th>预算 / 实际</th>
     <th>状态 / 冲突</th>
-    ${canWrite?'<th style="width:140px;text-align:right">操作</th>':''}
+    ${canWrite?'<th style="width:215px;text-align:right">操作</th>':''}
    </tr></thead>
    <tbody>${list.map(s=>{
     const cs=conf.byScheduleId[s.id]||[]
@@ -717,7 +717,7 @@ function planSubHtml(actor,scopedSch,allLec,allRes,conf){
      <td>${esc(s.store)}<div class="muted" style="font-size:11.5px">${esc(s.region)}</div></td>
      <td><div>${fmtYuan(s.budget)}</div><small class="muted">实 ${fmtYuan(s.actualCost)}</small></td>
      <td>${tag(s.status,s.status==='已完成'?'teal':s.status==='进行中'?'blue':s.status==='已取消'?'gray':'orange')}${cs.length?`<div style="margin-top:4px">${cs.map(c=>`<div class="conf-inline-tip">⚠ ${esc(c.msg)}</div>`).join('')}</div>`:''}</td>
-     ${canWrite?`<td style="text-align:right">${canRowEdit?`<div class="row" style="justify-content:flex-end;gap:4px">${btn('planEditSchedule','编辑','pencil-line','outline slim',s.id)}${s.status!=='已取消'?btn('planCancelSchedule','取消','x','outline slim',s.id):''}</div>`:'<span class="muted">跨区只读</span>'}</td>`:''}
+     ${canWrite?`<td style="text-align:right">${canRowEdit?`<div class="row" style="justify-content:flex-end;gap:4px;flex-wrap:wrap">${btn('planEditSchedule','编辑','pencil-line','outline slim',s.id)}${s.status!=='已取消'?btn('planCancelSchedule','取消','x','outline slim',s.id):''}${(s.status==='已取消'||s.status==='计划中')?btn('planDelSchedule','删除','trash-2','danger slim',s.id):''}</div>`:'<span class="muted">跨区只读</span>'}</td>`:''}
     </tr>`
    }).join('')}</tbody>
   </table></div>`:empty('暂无匹配排期','请调整筛选条件或新增排期。')))
@@ -829,7 +829,7 @@ function lecturersSubHtml(actor,scopedLec,allSch,conf){
     <th>可授课程</th>
     <th>评分 / 场次</th>
     <th>排期 / 状态</th>
-    <th style="width:170px;text-align:right">操作</th>
+    <th style="width:245px;text-align:right">操作</th>
    </tr></thead>
    <tbody>${list.map(l=>{
     const lSch=allSch.filter(s=>s.status!=='已取消'&&s.lecturerId===l.id)
@@ -842,7 +842,7 @@ function lecturersSubHtml(actor,scopedLec,allSch,conf){
      <td>${(l.courses||[]).map(c=>`<div style="font-size:12px">${esc(c)}</div>`).join('')||'<span class="muted">—</span>'}</td>
      <td><b>★ ${Number(l.rating||4.8).toFixed(1)}</b><div class="muted" style="font-size:11.5px">累计 ${l.sessions||0} 场</div></td>
      <td>${tag(l.status,l.status==='可排期'?'teal':'red')}<div class="muted" style="font-size:11.5px;margin-top:3px">${lSch.length} 场在排${lConf?` · <span style="color:#d94342"><b>${lConf} 冲突</b></span>`:''}</div></td>
-     <td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('lecViewSchedule','看档期','calendar-days','link blueText',l.id)}${canRow?btn('lecEdit','编辑','pencil-line','outline slim',l.id):''}${canRow?btn('lecToggleStatus',l.status==='可排期'?'暂停':'启用','','outline slim',l.id):''}</div></td>
+     <td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('lecViewSchedule','看档期','calendar-days','link blueText',l.id)}${canRow?btn('lecEdit','编辑','pencil-line','outline slim',l.id):''}${canRow?btn('lecToggleStatus',l.status==='可排期'?'暂停':'启用','','outline slim',l.id):''}${canRow?btn('lecDelete','删除','trash-2','danger slim',l.id):''}</div></td>
     </tr>`
    }).join('')}</tbody>
   </table></div>`:empty('暂无匹配讲师','请调整筛选条件或新增讲师。')))
@@ -915,7 +915,7 @@ function resourcesSubHtml(actor,scopedRes,allSch,conf){
     <th>容量 / 型号规格</th>
     <th>大区 / 门店</th>
     <th>状态 / 占用</th>
-    <th style="width:170px;text-align:right">操作</th>
+    <th style="width:245px;text-align:right">操作</th>
    </tr></thead>
    <tbody>${list.map(r=>{
     const rSch=allSch.filter(s=>s.status!=='已取消'&&(s.resourceIds||[]).includes(r.id))
@@ -927,7 +927,7 @@ function resourcesSubHtml(actor,scopedRes,allSch,conf){
      <td>${esc(r.capacity||'—')}</td>
      <td>${esc(r.region)}<div class="muted" style="font-size:11.5px">${esc(r.store)}</div></td>
      <td>${tag(r.status,r.status==='可用'?'teal':r.status==='维修保养'?'orange':'red')}<div class="muted" style="font-size:11.5px;margin-top:3px">${rSch.length} 场占用${rConf?` · <span style="color:#d94342"><b>${rConf} 异常</b></span>`:''}</div></td>
-     <td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('resViewSchedule','看占用','calendar-days','link blueText',r.id)}${canRow?btn('resEdit','编辑','pencil-line','outline slim',r.id):''}${canRow?btn('resCycleStatus','切状态','','outline slim',r.id):''}</div></td>
+     <td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('resViewSchedule','看占用','calendar-days','link blueText',r.id)}${canRow?btn('resEdit','编辑','pencil-line','outline slim',r.id):''}${canRow?btn('resCycleStatus','切状态','','outline slim',r.id):''}${canRow?btn('resDelete','删除','trash-2','danger slim',r.id):''}</div></td>
     </tr>`
    }).join('')}</tbody>
   </table></div>`:empty('暂无匹配资源','请调整筛选条件或新增资源。')))
@@ -992,10 +992,30 @@ function saveRoiSlot(f){
  return true
 }
 function deleteRoiSlot(id){
- if(!canEditRoiSlots())return toast('仅总部可删除示例指标')
+ if(!canEditRoiSlots()){toast('仅总部可删除示例指标');return false}
+ if(!(db.roiSlots||[]).some(x=>x.id===id))return false
  db.roiSlots=(db.roiSlots||[]).filter(x=>x.id!==id)
  save();render(true);toast('已删除示例指标')
  return true
+}
+function promptDeleteRoiSlot(id){
+ if(!canEditRoiSlots()){toast('仅总部可删除示例指标');return false}
+ const sl=(db.roiSlots||[]).find(x=>x.id===id)
+ if(!sl){toast('未找到该指标记录');return false}
+ openModal(`删除示例指标确认 · ${sl.metric||sl.topic||sl.id}`,`
+  <div class="roi-slot-del-confirm" data-slot-id="${esc(sl.id)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定删除「<b>${esc(sl.topic||'')}</b>」下的指标「<b>${esc(sl.metric||'')}</b>」吗？</p>
+   <p class="muted" style="font-size:12.5px">归属门店：${esc(sl.store||'—')}（${esc(sl.region||'—')}）· 统计周期：${esc(sl.period||'—')}<br>删除后该条训战结果对照指标将从 ROI 列表与汇总中移除，不影响系统真实计算的学情数据。</p>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="roiDelSlotConfirm" data-v="${esc(sl.id)}">${ic('trash-2',14)}确认删除</button></div>
+  </div>`)
+ return true
+}
+function promptDelRoiSlot(id){return promptDeleteRoiSlot(id)}
+function confirmDeleteRoiSlot(id){
+ if(!canEditRoiSlots()){toast('仅总部可删除示例指标');return false}
+ const ok=deleteRoiSlot(id)
+ if(ok){closeModal();render(true)}
+ return ok
 }
 function exportRoiCsv(){
  const actor=whoAmI()
@@ -1019,11 +1039,11 @@ function exportRoiCsv(){
 function saveSchedule(f,formEl){
  const actor=whoAmI()
  const targetReg=(f.region||'').trim()||(typeof myRegion==='function'?myRegion():'华东')
- if(!canManageScheduleScope(targetReg,actor))return toast('无权跨大区新增或修改排期')
+ if(!canManageScheduleScope(targetReg,actor)){toast('无权跨大区新增或修改排期');return false}
  const id=(f.id||'').trim()
  if(id){
   const old=(db.trainingSchedules||[]).find(x=>x.id===id)
-  if(old&&!canManageScheduleScope(old.region,actor))return toast('无权跨大区修改排期')
+  if(old&&!canManageScheduleScope(old.region,actor)){toast('无权跨大区修改排期');return false}
  }
  const title=(f.title||'').trim()
  const startDate=(f.startDate||'').trim()
@@ -1059,7 +1079,7 @@ function cancelSchedule(id){
  const actor=whoAmI()
  const item=(db.trainingSchedules||[]).find(x=>x.id===id)
  if(!item)return false
- if(!canManageScheduleScope(item.region,actor))return toast('无权跨大区取消排期')
+ if(!canManageScheduleScope(item.region,actor)){toast('无权跨大区取消排期');return false}
  item.status='已取消'
  save();render(true);toast('已取消该排期并释放冲突占用')
  return true
@@ -1092,7 +1112,7 @@ function exportScheduleCsv(){
 function saveLecturer(f,formEl){
  const actor=whoAmI()
  const targetReg=(f.region||'').trim()||(typeof myRegion==='function'?myRegion():'华东')
- if(!canManageScheduleScope(targetReg,actor))return toast('无权跨大区维护讲师')
+ if(!canManageScheduleScope(targetReg,actor)){toast('无权跨大区维护讲师');return false}
  const id=(f.id||'').trim()
  if(id){
   const old=(db.lecturers||[]).find(x=>x.id===id)
@@ -1136,7 +1156,7 @@ function toggleLecturerStatus(id){
  const actor=whoAmI()
  const l=(db.lecturers||[]).find(x=>x.id===id)
  if(!l)return false
- if(!canManageScheduleScope(l.region,actor))return toast('无权跨大区切换讲师状态')
+ if(!canManageScheduleScope(l.region,actor)){toast('无权跨大区切换讲师状态');return false}
  l.status=l.status==='可排期'?'暂停排期':'可排期'
  const affected=l.status==='暂停排期'?affectedScheduleCount('lecturer',l.id):0
  const hint=affected>0?`（影响 ${affected} 场在途排期，请前往排期表处理）`:''
@@ -1147,7 +1167,7 @@ function toggleLecturerStatus(id){
 function saveResource(f){
  const actor=whoAmI()
  const targetReg=(f.region||'').trim()||(typeof myRegion==='function'?myRegion():'华东')
- if(!canManageScheduleScope(targetReg,actor))return toast('无权跨大区维护资源')
+ if(!canManageScheduleScope(targetReg,actor)){toast('无权跨大区维护资源');return false}
  const id=(f.id||'').trim()
  if(id){
   const old=(db.resources||[]).find(x=>x.id===id)
@@ -1180,7 +1200,7 @@ function cycleResourceStatus(id){
  const actor=whoAmI()
  const r=(db.resources||[]).find(x=>x.id===id)
  if(!r)return false
- if(!canManageScheduleScope(r.region,actor))return toast('无权跨大区切换资源状态')
+ if(!canManageScheduleScope(r.region,actor)){toast('无权跨大区切换资源状态');return false}
  const order=['可用','维修保养','停用']
  const next=order[(order.indexOf(r.status)+1)%order.length]
  r.status=next
@@ -1188,4 +1208,131 @@ function cycleResourceStatus(id){
  const hint=affected>0?`（影响 ${affected} 场在途排期，请前往排期表处理）`:''
  save();render(true);toast(`已将「${r.name}」设为${next}${hint}`)
  return true
+}
+
+
+function canDeleteScheduleItem(item,actor=whoAmI()){
+ if(!item||!['hq','regional'].includes(actor))return false
+ return canManageScheduleScope(item.region,actor)
+}
+function lecturerLinkedSchedules(id){
+ return (db.trainingSchedules||[]).filter(s=>s.lecturerId===id)
+}
+function resourceLinkedSchedules(id){
+ return (db.trainingSchedules||[]).filter(s=>(s.resourceIds||[]).includes(id))
+}
+function scheduleRefListHtml(refs){
+ if(!refs.length)return '<p class="muted" style="font-size:12.5px;margin:6px 0 0">当前无关联排期，可直接安全删除。</p>'
+ const show=refs.slice(0,8)
+ return `<ul style="margin:6px 0 0;padding-left:18px;font-size:12px;max-height:180px;overflow:auto">${show.map(s=>`<li>${esc(s.title||s.id)} <span class="muted">（${esc(s.status||'')} · ${esc(s.startDate||'')}）</span></li>`).join('')}${refs.length>show.length?`<li>其余 ${refs.length-show.length} 场略</li>`:''}</ul>`
+}
+function deleteLecturer(id){
+ const actor=whoAmI()
+ const l=(db.lecturers||[]).find(x=>x.id===id)
+ if(!l||!canDeleteScheduleItem(l,actor)){if(l)toast('无权删除其他大区的讲师');else toast('未找到该讲师');return false}
+ const refs=lecturerLinkedSchedules(id)
+ refs.forEach(s=>{
+  if(!['已取消','已完成'].includes(s.status))s.status='已取消'
+  s.lecturerId=''
+ })
+ db.lecturers=db.lecturers.filter(x=>x.id!==id)
+ if(view.lecEditId===id)view.lecEditId=null
+ save()
+ return true
+}
+function promptDeleteLecturer(id){
+ const actor=whoAmI()
+ const l=(db.lecturers||[]).find(x=>x.id===id)
+ if(!l||!canDeleteScheduleItem(l,actor)){toast('无权删除该讲师');return false}
+ const refs=lecturerLinkedSchedules(id)
+ const active=refs.filter(s=>s.status!=='已取消')
+ openModal(`删除讲师确认 · ${l.name}`,`
+  <div class="lec-del-confirm" data-lec-id="${esc(l.id)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定从讲师库中删除「<b>${esc(l.name)}</b>」（${esc(l.region||'—')} · ${esc(l.store||'—')}）吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px">
+    <b style="font-size:12.5px">关联培训排期影响预览（共 ${refs.length} 场，未取消 ${active.length} 场）</b>
+    ${scheduleRefListHtml(refs)}
+    ${active.length?`<div class="warn" style="margin:8px 0 0;padding:7px 10px;font-size:12px"><b>安全处理说明：</b>其中未取消/未完成的排期将在确认后自动转为「已取消」，所有排期中的讲师绑定同步解除，不会留下失效引用。</div>`:`<p class="muted" style="font-size:12px;margin:6px 0 0">删除后会同步解除历史记录中的讲师绑定，不留下失效引用。</p>`}
+   </div>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="lecDelConfirm" data-v="${esc(l.id)}">${ic('trash-2',14)}确认删除讲师</button></div>
+  </div>`)
+ return true
+}
+function confirmDeleteLecturer(id){
+ const l=(db.lecturers||[]).find(x=>x.id===id)
+ if(!l||!canDeleteScheduleItem(l)){toast('无权删除该讲师');return false}
+ const ok=deleteLecturer(id)
+ if(ok){closeModal();render(true);toast('已删除讲师并同步处理关联排期引用')}
+ return ok
+}
+
+function deleteResource(id){
+ const actor=whoAmI()
+ const r=(db.resources||[]).find(x=>x.id===id)
+ if(!r||!canDeleteScheduleItem(r,actor)){if(r)toast('无权删除其他大区的资源');else toast('未找到该资源');return false}
+ resourceLinkedSchedules(id).forEach(s=>{
+  s.resourceIds=(s.resourceIds||[]).filter(rid=>rid!==id)
+ })
+ db.resources=db.resources.filter(x=>x.id!==id)
+ if(view.resEditId===id)view.resEditId=null
+ save()
+ return true
+}
+function promptDeleteResource(id){
+ const actor=whoAmI()
+ const r=(db.resources||[]).find(x=>x.id===id)
+ if(!r||!canDeleteScheduleItem(r,actor)){toast('无权删除该资源');return false}
+ const refs=resourceLinkedSchedules(id)
+ const active=refs.filter(s=>s.status!=='已取消')
+ openModal(`删除资源确认 · ${r.name}`,`
+  <div class="res-del-confirm" data-res-id="${esc(r.id)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定删除${r.kind==='vehicle'?'试驾车资源':'教室/工位资源'}「<b>${esc(r.name)}</b>」（${esc(r.region||'—')} · ${esc(r.plateOrCode||'—')}）吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px">
+    <b style="font-size:12.5px">关联培训排期影响预览（共 ${refs.length} 场，未取消 ${active.length} 场）</b>
+    ${scheduleRefListHtml(refs)}
+    ${refs.length?`<div class="warn" style="margin:8px 0 0;padding:7px 10px;font-size:12px"><b>安全处理说明：</b>确认删除后将从所有关联排期的资源列表中移除该项资源（排期本身保留，状态不变），不会留下失效资源引用。</div>`:''}
+   </div>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="resDelConfirm" data-v="${esc(r.id)}">${ic('trash-2',14)}确认删除资源</button></div>
+  </div>`)
+ return true
+}
+function confirmDeleteResource(id){
+ const r=(db.resources||[]).find(x=>x.id===id)
+ if(!r||!canDeleteScheduleItem(r)){toast('无权删除该资源');return false}
+ const ok=deleteResource(id)
+ if(ok){closeModal();render(true);toast('已删除资源并清理关联排期引用')}
+ return ok
+}
+
+function deleteSchedule(id){
+ const item=(db.trainingSchedules||[]).find(x=>x.id===id)
+ if(!item||!canDeleteScheduleItem(item)){if(item)toast('无权删除其他大区的排期');return false}
+ db.trainingSchedules=db.trainingSchedules.filter(x=>x.id!==id)
+ if(view.planEditId===id)view.planEditId=null
+ save()
+ return true
+}
+function promptDeleteSchedule(id){
+ const item=(db.trainingSchedules||[]).find(x=>x.id===id)
+ if(!item||!canDeleteScheduleItem(item)){toast('无权删除该排期');return false}
+ const lec=(db.lecturers||[]).find(l=>l.id===item.lecturerId)
+ const rNames=(item.resourceIds||[]).map(rid=>(db.resources||[]).find(r=>r.id===rid)?.name||rid)
+ openModal(`删除排期确认 · ${item.title||item.id}`,`
+  <div class="sch-del-confirm" data-sch-id="${esc(item.id)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定彻底删除排期「<b>${esc(item.title||item.id)}</b>」吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px;font-size:12.5px">
+    <p style="margin:0">状态：${esc(item.status||'—')} · 日期：${esc(item.startDate||'—')} ~ ${esc(item.endDate||'—')}</p>
+    <p style="margin:4px 0 0">讲师：${esc(lec?.name||'未指定')} · 资源：${rNames.length?rNames.map(n=>esc(n)).join('、'):'无'}</p>
+    <p class="warn" style="margin:8px 0 0;padding:6px 9px;font-size:12px">物理删除后该条排期记录将从列表与统计中移除（一般进行中业务建议优先使用「取消」软取消留痕；本入口适用于已取消或误建的排期）。</p>
+   </div>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="planDelScheduleConfirm" data-v="${esc(item.id)}">${ic('trash-2',14)}确认彻底删除</button></div>
+  </div>`)
+ return true
+}
+function confirmDeleteSchedule(id){
+ const item=(db.trainingSchedules||[]).find(x=>x.id===id)
+ if(!item||!canDeleteScheduleItem(item)){toast('无权删除该排期');return false}
+ const ok=deleteSchedule(id)
+ if(ok){closeModal();render(true);toast('已彻底删除该排期记录')}
+ return ok
 }

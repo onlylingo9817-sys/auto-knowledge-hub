@@ -4,7 +4,10 @@
   "description": "小米汽车知识库交互演示",
   "scripts": {
     "build": "node build.mjs",
-    "test": "npm run build && node --test tests/*.mjs"
+    "test": "npm run build && node --test tests/*.mjs",
+    "graph:build": "node scripts/build-impact-graph.mjs",
+    "graph:impact": "node scripts/impact.mjs",
+    "graph:check": "node scripts/check-impact-graph.mjs"
   },
   "keywords": [],
   "author": "",

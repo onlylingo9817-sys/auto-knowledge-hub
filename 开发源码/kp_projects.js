@@ -280,7 +280,7 @@ function kpPage(){
      ${kpScopeHtml}
      <p class="muted kp-hero-meta">车型：${esc((kp.cars||['全车系']).join(' / '))} · 岗位：${esc((kp.positions||[]).join('、'))}${kpStoreLabel?` · 门店：${esc(kpStoreLabel)}`:''} · 达标线：${kp.passScore||80} 分 · 归口：${esc(kp.owner||'')}</p>
     </div>
-    <div class="row kp-hero-acts">${isOwner()?btn('editKpModal','编辑知识点','pencil-line','outline slim',kp.id):''}${btn('openDiag','本点诊断测','gauge','primary slim',kp.id)}${availableCase(st.drills[0])?btn('startCoach','体验演练','messages-square','light slim',st.drills[0].id):''}</div>
+    <div class="row kp-hero-acts">${isOwner()?btn('editKpModal','编辑知识点','pencil-line','outline slim',kp.id):''}${isOwner()?btn('delKpModal','删除知识点','trash-2','danger slim',kp.id):''}${btn('openDiag','本点诊断测','gauge','primary slim',kp.id)}${availableCase(st.drills[0])?btn('startCoach','体验演练','messages-square','light slim',st.drills[0].id):''}</div>
    </div>
    ${kpPrepHtml}
    <div class="kp-health-row" role="tablist" aria-label="四维备料快捷定位">${healthSteps.map(([k,lbl,cnt])=>{
@@ -554,19 +554,21 @@ function kpBizChecksHtml(selected=[]){
  return `<div class="row wrap kp-biz-check-row" style="gap:10px">${KP_BIZ_LINES.map(b=>`<label class="cmp-fchk"><input type="checkbox" name="bizLine_${b}" value="${b}" ${sel.has(b)?'checked':''}><span>${esc(b)} · ${esc(KP_BIZ_LINE_LABELS[b]||b)}</span></label>`).join('')}</div>`
 }
 function newKpModal(){
- if(!isHQ())return toast('仅总部运营可新增知识点')
+ if(!isHQ()){toast('仅总部运营可新增知识点');return false}
  const domOpts=[...new Set([...(typeof KP_DOMAINS!=='undefined'?KP_DOMAINS:BASE_CATALOG.map(g=>g.name))])]
  openModal('新增知识点',`<form data-f="addKp">${field('知识点名称 *',input('name','','例如：冬季用车续航与热泵保养口径'))}<div class="twocol">${field('所属能力域',select('domain',domOpts,domOpts[0]))}${field('归口部门',select('owner',teams,'产品营销部'))}</div>${field('业务线（可多选）',kpBizChecksHtml(['通']))}${field('达标分数线',input('passScore',String(db.cfg?.passScore||80),'','number'))}${field('高频易错细项（每行一条，用于入店辅导精准定位，选填）',area('subPoints','','例如：\n一代/新一代配置混淆\n20寸轮毂续航衰减口径\n冬季低温续航异议应对',4))}<div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button class="primary">创建知识点</button></div></form>`)
 }
 function addKp(f){
- if(!isHQ())return toast('仅总部运营可新增知识点')
- if(!f.name.trim())return toast('请填写知识点名称')
- const id='KP-X'+String(db.kps.length+1).padStart(2,'0')
+ if(!isHQ()){toast('仅总部运营可新增知识点');return false}
+ if(!f.name.trim()){toast('请填写知识点名称');return false}
+ let seq=db.kps.length+1,id='KP-X'+String(seq).padStart(2,'0')
+ while(db.kps.some(k=>k.id===id)){seq++;id='KP-X'+String(seq).padStart(2,'0')}
  const subPoints=String(f.subPoints||'').split('\n').map(s=>s.trim()).filter(Boolean)
  const bizLines=kpBizLinesFromForm(f)
  const finalBizLines=bizLines.length?bizLines:['通']
  db.kps.push({id,status:'active',name:f.name.trim(),domain:f.domain,bizLine:finalBizLines.join('/'),bizLines:finalBizLines,scope:'',cars:['全车系'],positions:['零售顾问'],storeTypes:['experience','integrated'],channelScope:'all',owner:f.owner,passScore:+f.passScore||80,level:'core',prepPriority:'',subPoints})
  save();closeModal();nav('kp',{kpId:id},true);toast('已创建知识点 '+id)
+ return true
 }
 function editKpModal(kpId,focusSub=false){
  if(!isOwner())return toast('当前身份不能维护知识点')
@@ -582,9 +584,9 @@ function editKpModal(kpId,focusSub=false){
  }
 }
 function saveEditKp(f){
- if(!isOwner())return toast('当前身份不能维护知识点')
+ if(!isOwner()){toast('当前身份不能维护知识点');return false}
  const kp=(db.kps||[]).find(k=>k.id===f.id)
- if(!kp)return
+ if(!kp)return false
  if(!f.name.trim())return toast('请填写知识点名称')
  kp.name=f.name.trim()
  kp.domain=f.domain||kp.domain
@@ -602,6 +604,7 @@ function saveEditKp(f){
  kp.passScore=+f.passScore||kp.passScore||80
  kp.subPoints=String(f.subPoints||'').split('\n').map(s=>s.trim()).filter(Boolean)
  save();closeModal();render(true);toast('已更新知识点 '+kp.id)
+ return true
 }
 
 function newDiagQModal(kpId,qid=''){
@@ -1945,4 +1948,89 @@ function statsPage(){
  tabBar+
  (sub==='kbops'?`<div class="panel" style="padding:10px 16px">${btn('statSub','返回项目效果走势','arrow-left','outline slim','effect')}</div>`:sub==='kp'?`<div class="panel" style="padding:10px 16px">${btn('statSub','返回学情排行','arrow-left','outline slim',actor==='manager'?'people':'province')}</div>`:sub==='roi'?`<div class="panel" style="padding:10px 16px">${btn('statSub','返回学情看板','arrow-left','outline slim',actor==='manager'?'people':'effect')}</div>`:'')+
  rangeBar+body
+}
+
+function scanKpReferences(kpId){
+ const hasArr=(arr,k)=>Array.isArray(arr)&&arr.includes(k)
+ const docs=(db.docs||[]).filter(a=>hasArr(a.kps,kpId)||a.kp===kpId)
+ const qs=(db.diagQuestions||[]).filter(q=>q.kp===kpId||hasArr(q.kps,kpId))
+ const courses=(db.classes||[]).filter(c=>c.kp===kpId||hasArr(c.kps,kpId))
+ const drills=(db.drills||[]).filter(d=>d.kp===kpId||hasArr(d.kps,kpId))
+ const projects=(db.projects||[]).filter(p=>p.kp===kpId||hasArr(p.kps,kpId))
+ const topics=(db.topicsPool||[]).filter(tp=>tp.kp===kpId||hasArr(tp.kps,kpId))
+ const remedials=(db.remedials||[]).filter(r=>r.kp===kpId)
+ const lecturers=(db.lecturers||[]).filter(l=>hasArr(l.kps,kpId))
+ const vehicles=(db.vehicles||[]).filter(v=>hasArr(v.kps,kpId))
+ const tasks=(db.tasks||[]).filter(t=>(t.objectType==='kp'&&(t.objectId===kpId||t.targetId===kpId))||t.kp===kpId||hasArr(t.kps,kpId))
+ const cases=(db.storeCases||[]).filter(c=>c.kp===kpId||(c.pdcas||[]).some(pd=>pd.kp===kpId))
+ const items=[
+  {key:'docs',label:'知识文档',count:docs.length,names:docs.slice(0,4).map(d=>d.title)},
+  {key:'qs',label:'题库 / 诊断考题',count:qs.length,names:qs.slice(0,4).map(q=>q.q)},
+  {key:'courses',label:'课程与场景课',count:courses.length,names:courses.slice(0,4).map(c=>c.title)},
+  {key:'drills',label:'情景对练脚本',count:drills.length,names:drills.slice(0,4).map(d=>d.title)},
+  {key:'projects',label:'学习项目',count:projects.length,names:projects.slice(0,4).map(p=>p.name)},
+  {key:'topics',label:'培训课题池',count:topics.length,names:topics.slice(0,4).map(tp=>tp.title)},
+  {key:'remedials',label:'关联补训任务',count:remedials.length,names:remedials.slice(0,4).map(r=>r.reason||r.id)},
+  {key:'lecturers',label:'讲师可授配置',count:lecturers.length,names:lecturers.slice(0,4).map(l=>l.name)},
+  {key:'vehicles',label:'车型挂载配置',count:vehicles.length,names:vehicles.slice(0,4).map(v=>v.name)},
+  {key:'tasks',label:'关联待办任务',count:tasks.length,names:tasks.slice(0,4).map(t=>t.title||t.id)},
+  {key:'cases',label:'门店辅导与改进项',count:cases.length,names:cases.slice(0,4).map(c=>c.id)}
+ ].filter(x=>x.count>0)
+ const total=items.reduce((s,x)=>s+x.count,0)
+ return {total,items}
+}
+function delKpModal(kpId){
+ if(!isOwner()){toast('当前身份不能删除知识点');return false}
+ const kp=(db.kps||[]).find(k=>k.id===kpId)
+ if(!kp){toast('未找到该知识点');return false}
+ const refs=scanKpReferences(kpId)
+ const detailHtml=refs.items.length?refs.items.map(it=>`<div style="padding:6px 0;border-bottom:1px dashed #eef2f7;font-size:12.5px"><b>${esc(it.label)}：${it.count} 项</b><div class="muted" style="margin-top:2px;overflow-wrap:anywhere">${it.names.map(n=>esc(String(n||''))).join('、')}${it.count>it.names.length?' 等':''}</div></div>`).join(''):'<p class="muted" style="font-size:12.5px;margin:4px 0 0">当前全站无其他对象引用该知识点。</p>'
+ openModal(`删除知识点确认 · ${kp.id}`,`
+  <div class="kp-del-confirm" data-kp-id="${esc(kp.id)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定删除知识点「<b>${esc(kp.name)}</b>」（<b>${esc(kp.id)}</b>）吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px;max-height:260px;overflow:auto">
+    <div class="between"><b style="font-size:12.5px">全站引用扫描明细</b>${tag('共 '+refs.total+' 处引用','orange')}</div>
+    ${detailHtml}
+   </div>
+   <p class="muted" style="margin:0 0 12px;font-size:12.5px">确认删除后将同步解除上述文档、题库、课程、对练、学习项目与讲师配置中的知识点挂载，并清理关联补训/待办引用，不会留下悬挂引用。</p>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="kpDelConfirm" data-v="${esc(kp.id)}">${ic('trash-2',14)}确认删除知识点</button></div>
+  </div>`,true)
+ return true
+}
+function promptDeleteKp(kpId){return delKpModal(kpId)}
+function openDelKpModal(kpId){return delKpModal(kpId)}
+function deleteKp(kpId){
+ if(!isOwner()){toast('当前身份不能删除知识点');return false}
+ if(!(db.kps||[]).some(k=>k.id===kpId)){toast('未找到该知识点');return false}
+ const cleanObj=o=>{
+  if(!o||typeof o!=='object')return
+  if(Array.isArray(o.kps)&&o.kps.includes(kpId))o.kps=o.kps.filter(x=>x!==kpId)
+  if(o.kp===kpId)o.kp=(Array.isArray(o.kps)&&o.kps[0])||''
+ }
+ ;(db.docs||[]).forEach(cleanObj)
+ ;(db.diagQuestions||[]).forEach(cleanObj)
+ ;(db.classes||[]).forEach(cleanObj)
+ ;(db.drills||[]).forEach(cleanObj)
+ ;(db.projects||[]).forEach(cleanObj)
+ ;(db.topicsPool||[]).forEach(cleanObj)
+ ;(db.vehicles||[]).forEach(cleanObj)
+ ;(db.lecturers||[]).forEach(cleanObj)
+ ;(db.storeCoaching||[]).forEach(x=>{if(x&&x.kp===kpId)x.kp=''})
+ ;(db.storeCases||[]).forEach(c=>{if(c.kp===kpId)c.kp='';(c.pdcas||[]).forEach(pd=>{if(pd.kp===kpId)pd.kp=''})})
+ const removedRemIds=new Set((db.remedials||[]).filter(r=>r.kp===kpId).map(r=>r.id))
+ db.remedials=(db.remedials||[]).filter(r=>r.kp!==kpId)
+ db.tasks=(db.tasks||[]).filter(t=>{
+  if(removedRemIds.has(t.objectId)||removedRemIds.has(t.sourceObjectId))return false
+  return !((t.objectType==='kp'&&(t.objectId===kpId||t.targetId===kpId))||t.kp===kpId||(Array.isArray(t.kps)&&t.kps.includes(kpId)))
+ })
+ db.kps=db.kps.filter(k=>k.id!==kpId)
+ if(view.kpId===kpId)delete view.kpId
+ save()
+ return true
+}
+function confirmDeleteKp(kpId){
+ if(!isOwner()){toast('当前身份不能删除知识点');return false}
+ const ok=deleteKp(kpId)
+ if(ok){closeModal();render(true);toast('已删除知识点并同步清理全站引用')}
+ return ok
 }

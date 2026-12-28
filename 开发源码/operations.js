@@ -337,7 +337,33 @@ function ensureVehicles(){
    syncVehiclePriceRange(seededErev)
   }
   if(typeof seedItem23DemoData==='function'&&!db._item23Seeded)seedItem23DemoData(db)
+  if(!db._yu7gtTaglineSeeded){
+   db._yu7gtTaglineSeeded=true
+   const gtT=db.vehicles.find(v=>v.name==='YU7 GT')
+   const gtSpu=catalogList.find(c=>c.spuCode==='SPU-YU7GT-2027')
+   if(gtT&&gtSpu){
+    if(!String(gtT.tagline||'').trim())gtT.tagline=gtSpu.tagline||''
+    if(!String(gtT.targetUsers||'').trim())gtT.targetUsers=gtSpu.targetUsers||''
+   }
+  }
+  if(!db._yu7gtL2Seeded){
+   db._yu7gtL2Seeded=true
+   const gtCat=catalogList.find(c=>c.spuCode==='SPU-YU7GT-2027'||c.name==='YU7 GT')
+   const gtVeh=db.vehicles.find(v=>v.name==='YU7 GT')
+   if(gtCat&&gtVeh){
+    if(!String(gtVeh.tagline||'').trim())gtVeh.tagline='高性能纯电轿跑 SUV · 双电机/三电机澎湃动力与赛道级操控'
+    if(!String(gtVeh.targetUsers||'').trim())gtVeh.targetUsers='追求极致驾控性能、兼顾日常通勤与周末跑山的驾驶爱好者'
+    ;(gtVeh.trims||[]).forEach(t=>{
+     const ct=(gtCat.trims||[]).find(x=>(x.trim||x.name)===(t.trim||t.name))
+     if(!ct)return
+     ;['fast_charge_10_80','cold_range_retention','seatVent','zero_to_100','top_speed','brake_100_0','aero_brake','aero_wing','comfort_zero_gravity','comfort_fridge'].forEach(k=>{
+      if(t[k]===undefined&&ct[k]!==undefined)t[k]=ct[k]
+     })
+    })
+   }
+  }
  }
+ if(typeof migrateItem42R3Data==='function'&&!db._item42R3Migrated)migrateItem42R3Data(db)
  syncVehicleRegistries()
  return (typeof db!=='undefined'&&db?.vehicles)?db.vehicles:DEFAULT_VEHICLES
 }
@@ -462,21 +488,28 @@ function vehicleKpsFor(modelName){
 
 function vehicleReadiness(v){
  const hasDoc=!!(v.docId&&doc(v.docId)&&valid(doc(v.docId)))
- const hasKp=(db.kps||[]).some(k=>(k.cars||[]).includes(v.name))
+ const hasKp=(db.kps||[]).some(k=>(k.cars||[]).includes('全车系')||(k.cars||[]).includes(v.name))
  const tplCols=typeof trimColumnsOf==='function'?trimColumnsOf(v):[]
  const trimOk=Array.isArray(v.trims)&&v.trims.length>0&&v.trims.some(t=>
   (t.cltc&&t.cltc!=='待公布')||t.engine||t.fuelCons||t.displacement||t.wltcFuel||t.pureElecCltc||t.cltcRange||
   tplCols.some(c=>c.key!=='name'&&c.key!=='trim'&&t[c.key]&&t[c.key]!=='待公布')
  )
  const fv=v.fieldValues||{}
+ const trimList=Array.isArray(v.trims)?v.trims:[]
+ const hasVal=x=>{const s=String(x??'').trim();return !!s&&s!=='—'&&s!=='待公布'&&s!=='待补充'}
+ const trimHasAny=keys=>trimList.some(t=>keys.some(k=>hasVal(typeof readTrimFieldValue==='function'?readTrimFieldValue(t,k):t?.[k])))
+ const baseOk=!!((v.tagline||fv.tagline)&&(v.targetUsers||fv.targetUsers)&&(v.sales?.redline||fv['sales.redline']||(v.extraRedlines||[]).length))
+ const powerMatrixOk=trimHasAny(['battery','batterySpec','engine','displacement'])&&trimHasAny(['voltage','hv_platform','fast_charge_10_80','combCltc','fuelCons','wltcFuel'])
+ const smartMatrixOk=trimHasAny(['adas'])&&trimHasAny(['chassis','optImpact','adas'])
+ const hasDocByCar=hasDoc||(typeof live==='function'&&typeof docMatchesCar==='function'&&live().some(a=>docMatchesCar(a,v.name)))
  const items=[
-  {k:'base',label:'基础定位与红线',tab:'spec',ok:!!((v.tagline||fv.tagline)&&(v.targetUsers||fv.targetUsers)&&(v.sales?.redline||fv['sales.redline']))},
+  {k:'base',label:'基础定位与红线',tab:'spec',ok:baseOk},
   {k:'trims',label:'版型与参数矩阵',tab:'spec',ok:trimOk},
-  {k:'power',label:'动力与补能规范',tab:'service',ok:!!((v.power?.arch||fv['power.platform'])&&(v.power?.charging||fv['power.battery']))},
-  {k:'smart',label:'智驾与座舱边界',tab:'spec',ok:!!((v.smart?.adas||fv['smart.adas'])&&(v.smart?.cabin||fv['smart.cabin']))},
+  {k:'power',label:'动力与补能规范',tab:'service',ok:!!((v.power?.arch||fv['power.platform'])&&(v.power?.charging||fv['power.battery']))||powerMatrixOk},
+  {k:'smart',label:'智驾与座舱边界',tab:'spec',ok:!!((v.smart?.adas||fv['smart.adas'])&&(v.smart?.cabin||fv['smart.cabin']))||smartMatrixOk},
   {k:'sales',label:'卖点与异议话术',tab:'sell',ok:!!((v.sales?.highlights||fv['sales.pitch'])&&((v.sales?.objections||[]).length>0||(v.extraTalkTracks||[]).length>0))},
   {k:'service',label:'维保与备件说明',tab:'service',ok:!!((v.service?.firstMaint||fv['service.maint'])&&(v.service?.partsNote||fv['service.partsNote']))},
-  {k:'kb',label:'主依据 & 专属 KP',tab:'kb',ok:hasDoc&&hasKp}
+  {k:'kb',label:'主依据 & 专属 KP',tab:'kb',ok:!!(hasDocByCar&&hasKp)}
  ]
  const done=items.filter(x=>x.ok).length
  return {done,total:items.length,pct:Math.round(100*done/items.length),items,missing:items.filter(x=>!x.ok)}
@@ -519,7 +552,7 @@ function vehRecordByName(m){
 // ============================================================
 // 版本控制、草稿隔离、结构化 Diff、分级审核、定时生效与一键回滚
 // ============================================================
-const VEH_PAYLOAD_KEYS=['name','status','powertrain','bodyType','gen','batch','tagline','targetUsers','trims','power','smart','sales','testdrive','delivery','service','customSpecRows','optionRules','extraRedlines','extraTalkTracks','extraServiceGuides','reviewFlags','locks','priceManual','priceRange','anchorTrim','tplFieldValues','fieldOverrides','fieldMeta','customFields']
+const VEH_PAYLOAD_KEYS=['name','status','powertrain','bodyType','gen','batch','tagline','targetUsers','trims','power','smart','sales','testdrive','delivery','service','customSpecRows','optionRules','extraRedlines','extraTalkTracks','extraServiceGuides','reviewFlags','locks','priceManual','priceRange','anchorTrim','tplFieldValues','fieldOverrides','fieldMeta','customFields','fieldScopeOverrides','fieldScopeSavedVals','vehItemOverrides','_deletedTalkTrackIds','_deletedOptionRuleIds','_deletedServiceGuideIds','_deletedRedlineIds','_trimRenamePairs']
 const VEH_SPEC_LABELS={price:'官方指导价',trimStatus:'销售状态',cltc:'CLTC 标称纯电续航',combCltc:'CLTC 综合续航',fuelCons:'WLTC 油耗',engine:'发动机与变速箱',cond:'测试轮毂/轮胎前提',drive:'驱动形式',battery:'电池包与高压平台',voltage:'高压架构电压',fast_charge_10_80:'10%-80% 快充时长',cold_range_retention:'低温续航保持率',seatVent:'座椅通风按摩',seatMaterial:'座椅材质',chassis:'底盘与悬架配置',adas:'智驾硬件平台',optImpact:'选装对续航影响'}
 
 function cloneVehPayload(v){
@@ -547,7 +580,12 @@ function ensureVehVersionMeta(v){
  if(v.scheduledRelease===undefined)v.scheduledRelease=null
  if(v.scheduledRelease&&v.scheduledRelease.scheduledAt&&v.scheduledRelease.scheduledAt<=today()){
   const sr=v.scheduledRelease
+  const renamePairs=(sr.payload?._trimRenamePairs&&typeof sr.payload._trimRenamePairs==='object')?structuredClone(sr.payload._trimRenamePairs):{}
   applyVehPayload(v,sr.payload)
+  v._trimRenamePairs={}
+  if(typeof view!=='undefined'&&Array.isArray(view.cmpBar)&&Object.keys(renamePairs).length){
+   view.cmpBar.forEach(it=>{if(it&&it.model===v.name&&renamePairs[it.trim])it.trim=renamePairs[it.trim]})
+  }
   v.v=sr.v;v.publishedAt=today();v.publishedBy=sr.publishedBy||'总部运营';v.reviewedBy=sr.reviewedBy||'知识审核员'
   v.versions.unshift({v:sr.v,publishedAt:today(),publishedBy:v.publishedBy,reviewedBy:v.reviewedBy,note:(sr.note||'定时版本生效')+'（到点自动生效）',kind:sr.level||'major',diffs:structuredClone(sr.diffs||[]),snapshot:cloneVehPayload(v)})
   v.scheduledRelease=null
@@ -603,49 +641,115 @@ function computeVehDiffs(liveVeh,draftObj){
  const oldTrims=liveVeh.trims||[],newTrims=draftObj.trims||[]
  const oldMap=Object.fromEntries(oldTrims.map(t=>[t.trim,t]))
  const newMap=Object.fromEntries(newTrims.map(t=>[t.trim,t]))
+ const rawPairs=(draftObj._trimRenamePairs&&typeof draftObj._trimRenamePairs==='object')?draftObj._trimRenamePairs:{}
+ const fromTo={},toFrom={}
+ Object.entries(rawPairs).forEach(([from,to])=>{
+  if(from&&to&&from!==to&&oldMap[from]&&newMap[to]){fromTo[from]=to;toFrom[to]=from}
+ })
+ const mapOldTrimObj=o=>{
+  if(!o||typeof o!=='object')return {}
+  const out={}
+  Object.entries(o).forEach(([k,v])=>{out[fromTo[k]||k]=v})
+  return out
+ }
+ Object.entries(fromTo).forEach(([from,to])=>{
+  diffs.push({scope:'版型矩阵',field:`版型重命名 · ${from} → ${to}`,oldVal:from,newVal:to,level:'major'})
+ })
  newTrims.forEach(nt=>{
-  const ot=oldMap[nt.trim]
+  const oldKey=oldMap[nt.trim]?nt.trim:toFrom[nt.trim]
+  const ot=oldKey?oldMap[oldKey]:null
   if(!ot){diffs.push({scope:'版型矩阵',field:`新增版型 · ${nt.trim}`,oldVal:'（无）',newVal:`${nt.cltc||'待公布'} / ${nt.drive||'—'}`,level:'major'});return}
-  Object.keys(VEH_SPEC_LABELS).forEach(k=>{
-   push('版型矩阵',`${nt.trim} · ${VEH_SPEC_LABELS[k]}`,ot[k],nt[k],'major')
-   push('版型矩阵',`${nt.trim} · ${VEH_SPEC_LABELS[k]}状态`,ot[k+'_st'],nt[k+'_st'],'major')
+  const specKeys=new Set([...Object.keys(VEH_SPEC_LABELS),...Object.keys(ot||{}),...Object.keys(nt||{})])
+  specKeys.forEach(k=>{
+   if(k.endsWith('_st')||k==='catalogAddedAt'||k==='pendingFill'||k==='demoCatalogAdded'||k==='trim'||k==='name')return
+   const lbl=VEH_SPEC_LABELS[k]||trimFieldLabelOf(liveVeh,k)
+   push('版型矩阵',`${nt.trim} · ${lbl}`,ot[k],nt[k],'major')
+   if(Object.prototype.hasOwnProperty.call(VEH_SPEC_LABELS,k))push('版型矩阵',`${nt.trim} · ${VEH_SPEC_LABELS[k]}状态`,ot[k+'_st'],nt[k+'_st'],'major')
   })
  })
  oldTrims.forEach(ot=>{
-  if(!newMap[ot.trim])diffs.push({scope:'版型矩阵',field:`删除版型 · ${ot.trim}`,oldVal:`${ot.cltc||''}`,newVal:'（已删除）',level:'major'})
+  if(!newMap[ot.trim]&&!fromTo[ot.trim])diffs.push({scope:'版型矩阵',field:`删除版型 · ${ot.trim}`,oldVal:`${ot.cltc||''}`,newVal:'（已删除）',level:'major'})
  })
- const oldCsr=Object.fromEntries((liveVeh.customSpecRows||[]).map(r=>[r.id,r]))
- ;(draftObj.customSpecRows||[]).forEach(nr=>{
-  const or=oldCsr[nr.id]
-  if(!or){diffs.push({scope:'专属参数',field:`新增参数 · ${nr.label}`,oldVal:'（无）',newVal:Object.entries(nr.vals||{}).map(([k,v])=>`${k}:${v||'—'}`).join(' / '),level:'major'});return}
-  Object.keys({...or.vals,...nr.vals}).forEach(tn=>push('专属参数',`${tn} · ${nr.label}`,or.vals?.[tn],nr.vals?.[tn],'major'))
+ const l1BaseMap=Object.fromEntries(getL1FieldsForVehicle(liveVeh).map(f=>[f.key,f]))
+ const oldFo=liveVeh.fieldOverrides||{},newFo=draftObj.fieldOverrides||{}
+ Object.keys({...oldFo,...newFo}).forEach(k=>{
+  const lbl=l1BaseMap[k]?.label||trimFieldLabelOf(liveVeh,k)
+  const oVal=oldFo[k]?.value??l1BaseMap[k]?.value??liveVeh[k]
+  const nVal=newFo[k]?.value??l1BaseMap[k]?.value??draftObj[k]
+  push('车系共性 · 中台同步',lbl,oVal,nVal,'major')
+ })
+ const oldFso=liveVeh.fieldScopeOverrides||{},newFso=draftObj.fieldScopeOverrides||{}
+ Object.keys({...oldFso,...newFso}).forEach(k=>{
+  const o=rowScopeOf(liveVeh,k)
+  const n=rowScopeOf(draftObj,k)
+  const curD=findUnifiedRowDef(liveVeh,k)||findUnifiedRowDef(draftObj,k)
+  if(o!==n&&curD)push('参数归属层级',curD.label,o==='series'?'车系共性':'按版型配置',n==='series'?'车系共性':'按版型配置','major')
+ })
+ const oldTfv=liveVeh.tplFieldValues||{},newTfv=draftObj.tplFieldValues||{}
+ Object.keys({...oldTfv,...newTfv}).forEach(k=>{
+  const isSer=rowScopeOf(draftObj,k)==='series'
+  push('分类参数',`${trimFieldLabelOf(liveVeh,k)}（${isSer?'车系共性':'全系默认'}）`,oldTfv[k]?.value,newTfv[k]?.value,'major')
+ })
+ push('版型矩阵','主力对标版型',liveVeh.anchorTrim,draftObj.anchorTrim,'major')
+ const cfFmt=c=>`${c?.value??''}${c?.unit?' '+c.unit:''}`.trim()
+ const visTxt=v=>v==='internal'?'仅内部':'可对客'
+ const normVis=v=>v==='internal'?'internal':'public'
+ const csrValsSummary=r=>{
+  const entries=Object.entries(r?.vals||{}).map(([tn,v])=>`${tn}：${String(v??'').trim()||'（空）'}`)
+  return entries.join(' / ')
+ }
+ // customFields（l3cf: 本车自定义字段）：完整检测新增/改名/改值(含分版型 trimVals)/改单位口径/改可见性/删除
+ const oldCfMap=new Map((liveVeh.customFields||[]).map(c=>[c.id||c.label,c]))
+ const newCfMap=new Map((draftObj.customFields||[]).map(c=>[c.id||c.label,c]))
+ oldCfMap.forEach((oc,k)=>{if(!newCfMap.has(k))diffs.push({scope:'本车专属参数',field:oc.label||k,oldVal:cfFmt(oc)||'（空）',newVal:'已删除',level:'major'})})
+ newCfMap.forEach((nc,k)=>{
+  const oc=oldCfMap.get(k)
+  if(!oc){diffs.push({scope:'本车专属参数',field:nc.label||k,oldVal:'（新增）',newVal:cfFmt(nc)||'（空）',level:'major'});return}
+  const nm=nc.label||k
+  push('本车专属参数',nm,oc.label,nm,'major')
+  push('本车专属参数',nm,cfFmt(oc),cfFmt(nc),'major')
+  const oldTv=mapOldTrimObj(oc.trimVals),newTv=nc.trimVals||{}
+  Object.keys({...oldTv,...newTv}).forEach(tn=>push('本车专属参数',`${nm} · ${tn}`,oldTv[tn],newTv[tn],'major'))
+  if(normVis(oc.visibility)!==normVis(nc.visibility))push('本车专属参数',nm,visTxt(oc.visibility),visTxt(nc.visibility),'major')
+  push('本车专属参数',`${nm}（口径）`,oc.caliber||'',nc.caliber||'','major')
+ })
+ // customSpecRows（custom: 本车自定义行）：完整检测新增/改名/改值/改可见性/单位口径/删除（含被删行逆向遍历）
+ const oldCsrMap=new Map((liveVeh.customSpecRows||[]).map(r=>[r.id||r.label,r]))
+ const newCsrMap=new Map((draftObj.customSpecRows||[]).map(r=>[r.id||r.label,r]))
+ oldCsrMap.forEach((or,k)=>{if(!newCsrMap.has(k))diffs.push({scope:'本车专属参数',field:or.label||k,oldVal:csrValsSummary(or)||'（空）',newVal:'已删除',level:'major'})})
+ newCsrMap.forEach((nr,k)=>{
+  const or=oldCsrMap.get(k)
+  if(!or){diffs.push({scope:'本车专属参数',field:nr.label||k,oldVal:'（新增）',newVal:csrValsSummary(nr)||'（空）',level:'major'});return}
+  const nm=nr.label||k
+  push('本车专属参数',nm,or.label,nm,'major')
+  const orVals=mapOldTrimObj(or.vals),orStates=mapOldTrimObj(or.states)
+  Object.keys({...orVals,...(nr.vals||{})}).forEach(tn=>push('本车专属参数',`${tn} · ${nm}`,orVals[tn],nr.vals?.[tn],'major'))
+  if(normVis(or.visibility)!==normVis(nr.visibility))push('本车专属参数',nm,visTxt(or.visibility),visTxt(nr.visibility),'major')
+  push('本车专属参数',`${nm}（单位）`,or.unit||'',nr.unit||'','major')
+  push('本车专属参数',`${nm}（口径）`,or.caliber||'',nr.caliber||'','major')
+  Object.keys({...orStates,...(nr.states||{})}).forEach(tn=>push('本车专属参数',`${tn} · ${nm}角标`,orStates[tn]||'',nr.states?.[tn]||'','minor'))
  })
  // 3. 合规红线与当期商政（核心）
  push('风控与红线','核心总红线',liveVeh.sales?.redline,draftObj.sales?.redline,'major')
- push('当期商政','商政权益口径',liveVeh.sales?.policyHint,draftObj.sales?.policyHint,'major')
- const oldRl=Object.fromEntries((liveVeh.extraRedlines||[]).map(r=>[r.id,r]))
- ;(draftObj.extraRedlines||[]).forEach(nr=>{
-  const or=oldRl[nr.id]
-  if(!or)diffs.push({scope:'风控与红线',field:`新增红线 · ${nr.scene}`,oldVal:'（无）',newVal:nr.text,level:'major'})
-  else push('风控与红线',`红线 · ${nr.scene}`,or.text,nr.text,'major')
- })
- // 4. 话术、选装规则与维保规范（常规）
+ push('当期商政','当期商政提示',liveVeh.sales?.policyHint,draftObj.sales?.policyHint,'major')
+ // 4. 四类运营列表（含内置覆写与删除墓碑）与只读文案块：完整正逆向 Diff
  push('卖点与话术','核心卖点主口径',liveVeh.sales?.highlights,draftObj.sales?.highlights,'minor')
- const diffList=(scope,lbl,oArr,nArr,keyFn,txtFn)=>{
-  const om=Object.fromEntries((oArr||[]).map(x=>[keyFn(x),x]))
-  ;(nArr||[]).forEach(nx=>{
-   const ox=om[keyFn(nx)]
-   if(!ox)diffs.push({scope,field:`新增${lbl}`,oldVal:'（无）',newVal:txtFn(nx),level:'minor'})
-   else if(txtFn(ox)!==txtFn(nx))diffs.push({scope,field:`修改${lbl}`,oldVal:txtFn(ox),newVal:txtFn(nx),level:'minor'})
+ const diffVisibleList=(scope,lbl,oArr,nArr,titleFn,summaryFn,level)=>{
+  const om=new Map((oArr||[]).map(x=>[x.id,x])),nm=new Map((nArr||[]).map(x=>[x.id,x]))
+  om.forEach((ox,id)=>{if(!nm.has(id))diffs.push({scope,field:`删除${lbl} · ${titleFn(ox)}`,oldVal:summaryFn(ox)||'（空）',newVal:'已删除',level})})
+  nm.forEach((nx,id)=>{
+   const ox=om.get(id)
+   if(!ox){diffs.push({scope,field:`新增${lbl} · ${titleFn(nx)}`,oldVal:'（新增）',newVal:summaryFn(nx)||'（空）',level});return}
+   if(titleFn(ox)!==titleFn(nx))push(scope,`${lbl}标题 · ${titleFn(ox)}`,titleFn(ox),titleFn(nx),level)
+   push(scope,`${lbl} · ${titleFn(nx)}`,summaryFn(ox),summaryFn(nx),level)
   })
  }
- diffList('卖点与话术','话术卡',liveVeh.extraTalkTracks,draftObj.extraTalkTracks,x=>x.id,x=>`${x.q}：${x.a}`)
- diffList('选装与试驾','选装规则',liveVeh.optionRules,draftObj.optionRules,x=>x.id,x=>`${x.option}（${x.impact}）`)
- diffList('维保与备件','维保规范',liveVeh.extraServiceGuides,draftObj.extraServiceGuides,x=>x.id,x=>`${x.k}：${x.v}`)
- ;[['service','维保与备件'],['power','补能规范'],['testdrive','试驾规范']].forEach(([sec,lbl])=>{
-  if(JSON.stringify(liveVeh[sec]||{})!==JSON.stringify(draftObj[sec]||{})){
-   diffs.push({scope:lbl,field:`更新${lbl}字段`,oldVal:'原规范内容',newVal:'已更新内容',level:'minor'})
-  }
+ diffVisibleList('卖点与话术','话术卡',buildCategorizedObjections(liveVeh),buildCategorizedObjections(draftObj),x=>x.q||'未命名话术',x=>`问：${x.q||''} / 答：${x.a||''}`,'minor')
+ diffVisibleList('选装与试驾','选装规则',buildOptionRules(liveVeh),buildOptionRules(draftObj),x=>x.option||'未命名选装',x=>`影响：${x.impact||'—'}${x.mutex?`；互斥：${x.mutex}`:''}`,'minor')
+ diffVisibleList('维保与备件','维保规范',buildServiceGuideRows(liveVeh),buildServiceGuideRows(draftObj),x=>x.k||'未命名规范',x=>`${x.v||'—'}`,'minor')
+ diffVisibleList('风控与红线','红线',buildVehicleRedlines(liveVeh),buildVehicleRedlines(draftObj),x=>x.scene||'合规红线',x=>`${x.scene||''}：${x.text||''}`,'major')
+ ;[['testdrive','redline','试驾安全合规红线'],['testdrive','routeTips','推荐试驾路线提示'],['testdrive','demoFocus','核心演示体验重点'],['service','firstMaint','首保与常规保养周期'],['service','warranty','整车与核心质保边界'],['service','partsNote','备件与跨代通用性'],['power','charging','补能与家充适配'],['power','winterTip','低温与冬季口径']].forEach(([sec,k,lbl])=>{
+  push(sec==='testdrive'?'试驾规范':sec==='power'?'补能规范':'维保与备件',lbl,liveVeh[sec]?.[k],draftObj[sec]?.[k],'minor')
  })
  const level=!diffs.length?'none':diffs.some(d=>d.level==='major')?'major':'minor'
  return {diffs,level}
@@ -675,14 +779,16 @@ function vehSaveDraftExit(carName){
 }
 
 function vehDiscardDraft(carName){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
  const veh=vehRecordByName(carName)
- if(!veh)return
+ if(!veh)return false
  veh.draft=null
  if(veh.reviewMeta&&veh.reviewMeta.status==='已退回')veh.reviewMeta=null
  view.vehEditMode=false
  delete view.vehDrawer
  save();render(true)
  toast(`已放弃「${carName}」未发布草稿，恢复至线上 v${veh.v}`)
+ return true
 }
 
 function renderVehDiffTableHtml(diffs){
@@ -747,11 +853,16 @@ function commitVehRelease(veh,meta){
  const schedAt=(meta.scheduledAt||'').trim()
  if(effMode==='scheduled'&&schedAt&&schedAt>today()){
   veh.scheduledRelease={v:targetV,scheduledAt:schedAt,publishedBy:meta.publishedBy||roles[whoAmI()][0],reviewedBy:meta.reviewedBy||'知识审核员',note:meta.note||'',level:meta.level||'major',diffs:structuredClone(meta.diffs||[]),payload:cloneVehPayload(veh.draft)}
-  veh.draft=null;veh.reviewMeta=null
+  veh.draft=null;veh.reviewMeta=null;veh._trimRenamePairs={}
   return 'scheduled'
  }
  const oldName=veh.name
+ const renamePairs=(veh.draft?._trimRenamePairs&&typeof veh.draft._trimRenamePairs==='object')?structuredClone(veh.draft._trimRenamePairs):{}
  applyVehPayload(veh,veh.draft)
+ if(Array.isArray(view.cmpBar)&&Object.keys(renamePairs).length){
+  view.cmpBar.forEach(it=>{if(it&&it.model===oldName&&renamePairs[it.trim])it.trim=renamePairs[it.trim]})
+ }
+ veh._trimRenamePairs={}
  veh.v=targetV
  veh.publishedAt=today()
  veh.publishedBy=meta.publishedBy||roles[whoAmI()][0]
@@ -768,6 +879,7 @@ function commitVehRelease(veh,meta){
 }
 
 function submitVehPublish(f){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const veh=vehRecordByName(f.carName)
  if(!veh||!veh.draft)return toast('未找到待发布草稿')
  if(vehUnconfirmedFlags(veh.draft)>0)return toast('请先确认所有「AI待核 / 继承待核」项')
@@ -791,10 +903,16 @@ function submitVehPublish(f){
 }
 
 function applyVehScheduledNow(carName){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const veh=vehRecordByName(carName)
  if(!veh||!veh.scheduledRelease)return toast('无待生效的定时版本')
  const sr=veh.scheduledRelease
+ const renamePairs=(sr.payload?._trimRenamePairs&&typeof sr.payload._trimRenamePairs==='object')?structuredClone(sr.payload._trimRenamePairs):{}
  applyVehPayload(veh,sr.payload)
+ if(Array.isArray(view.cmpBar)&&Object.keys(renamePairs).length){
+  view.cmpBar.forEach(it=>{if(it&&it.model===veh.name&&renamePairs[it.trim])it.trim=renamePairs[it.trim]})
+ }
+ veh._trimRenamePairs={}
  veh.v=sr.v;veh.publishedAt=today();veh.publishedBy=sr.publishedBy||'总部运营';veh.reviewedBy=sr.reviewedBy||'知识审核员'
  veh.versions=veh.versions||[]
  veh.versions.unshift({v:sr.v,publishedAt:today(),publishedBy:veh.publishedBy,reviewedBy:veh.reviewedBy,note:(sr.note||'定时版本')+'（人工提前生效）',kind:sr.level||'major',diffs:structuredClone(sr.diffs||[]),snapshot:cloneVehPayload(veh)})
@@ -802,6 +920,7 @@ function applyVehScheduledNow(carName){
  syncVehicleRegistries()
  save();render(true)
  toast(`「${veh.name}」v${veh.v} 已立即生效`)
+ return true
 }
 
 function renderVehReviewPanel(){
@@ -845,6 +964,7 @@ function openVehAuditModal(carName){
 }
 
 function approveVehPublish(carName){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const veh=vehRecordByName(carName)
  if(!veh||!veh.reviewMeta||!veh.draft)return toast('未找到待审草稿')
  const rm=veh.reviewMeta
@@ -856,6 +976,7 @@ function approveVehPublish(carName){
 }
 
 function rejectVehPublish(carName){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const veh=vehRecordByName(carName)
  if(!veh||!veh.reviewMeta)return toast('未找到待审单')
  const reason=($('#vehRejectReason')?.value||'').trim()||'请复核改动参数口径后重新提交'
@@ -869,6 +990,7 @@ function rejectVehPublish(carName){
 }
 
 function rollbackVehVersion(carName,targetVer){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const veh=vehRecordByName(carName)
  if(!veh)return
  const rec=(veh.versions||[]).find(x=>x.v===targetVer)
@@ -887,6 +1009,44 @@ function rollbackVehVersion(carName,targetVer){
 // ============================================================
 // 模块二：商品中台下拉引入车型 + 双轨上下线管控 + 增量参数同步
 // ============================================================
+function fieldMatchSummaryFor(vLike={}){
+ const vehLike={
+  powertrain:vLike.powertrain||'bev',
+  bodyType:vLike.bodyType||'',
+  name:vLike.name||'',
+  gen:vLike.gen||'',
+  tags:vLike.tags,
+  category:vLike.category,
+  trims:Array.isArray(vLike.trims)?vLike.trims:[],
+  templateId:vLike.templateId
+ }
+ const {l1,l2}=collectUnifiedVehicleRowDefs(vehLike,{adminMode:true})
+ const total=l1.length+l2.length
+ return {
+  l1:l1.length,l2:l2.length,total,
+  labels:[...l1.map(d=>d.label),...l2.map(d=>d.label)],
+  text:`已匹配 ${total} 项参数：中台同步 ${l1.length} 项 + 车型模板 ${l2.length} 项`
+ }
+}
+function fieldMatchSummaryBoxHtml(vLike={},opts={}){
+ const s=fieldMatchSummaryFor(vLike)
+ return `<div class="veh-field-match-summary" data-field-match-summary="1" data-match-total="${s.total}" data-match-l1="${s.l1}" data-match-l2="${s.l2}">
+  <div class="row wrap" style="gap:6px;align-items:center"><b class="veh-fms-title">${esc(s.text)}</b>${opts.hint?`<small class="muted">${esc(opts.hint)}</small>`:''}</div>
+  <details class="veh-fms-details"><summary>查看全部命中字段清单（中台同步 ${s.l1} 项 · 车型模板 ${s.l2} 项）</summary>
+   <div class="row wrap veh-fms-tags">${s.labels.map(l=>`<span class="tag blue">${esc(l)}</span>`).join('')}</div>
+  </details>
+ </div>`
+}
+function updateVehBaseMatchPreviewDom(){
+ const wrap=document.getElementById('vehBaseFieldMatchWrap')
+ if(!wrap)return
+ const form=wrap.closest('form')
+ const pt=form?.querySelector('select[name="powertrain"]')?.value||'bev'
+ const bt=form?.querySelector('input[name="bodyType"]')?.value||''
+ const nm=form?.querySelector('input[name="name"]')?.value||''
+ wrap.innerHTML=fieldMatchSummaryBoxHtml({powertrain:pt,bodyType:bt,name:nm})
+}
+
 function commodityPreviewHtml(spu){
  if(!spu)return '<div class="subcard muted" style="font-size:12.5px">请从上方下拉列表选择商品中台车型</div>'
  const ptMeta=typeof powertrainMeta==='function'?powertrainMeta(spu.powertrain):{label:spu.powertrain||'BEV',badge:'blue'}
@@ -898,6 +1058,7 @@ function commodityPreviewHtml(spu){
    <small class="muted">${esc(spu.gen||'')}${spu.priceRange?' · '+esc(spu.priceRange):''}</small>
   </div>
   <div class="veh-trim-compact" style="margin:6px 0 0">${trimLines||'<small class="muted">中台已建 SPU 骨架（0 版型），引入后可同步更新或补录配置表</small>'}</div>
+  ${fieldMatchSummaryBoxHtml(spu,{hint:'按该车动力形式与车身标签自动挂载，可在参数补录中核对'})}
   <small class="muted" style="display:block;margin-top:6px">中台主数据将自动锁定只读同步，引入后只需补充一线话术、合规红线与关联知识。</small>
  </div>`
 }
@@ -981,7 +1142,7 @@ function saveNewVehicle(f){
   status,powertrain:ptVal,templateId:tplObj.id,templateVersion:tplObj.version||1,
   bodyType:spu.bodyType||'纯电 SUV',gen:spu.gen||'2027 款（第一代）',batch,docId:0,draftDocId:0,
   replaceOld:f.replaceOld||'',
-  tagline:'',targetUsers:'',
+  tagline:spu.tagline||'',targetUsers:spu.targetUsers||'',
   trims:structuredClone(spu.trims||[]),
   power:{arch:'',charging:'',winterTip:''},
   smart:{adas:'',cabin:'',ota:''},
@@ -995,18 +1156,19 @@ function saveNewVehicle(f){
  // 可选：从同系老款继承运营层（绝不覆盖中台参数）
  const inhSrc=f.inheritFrom?vehRecordByName(f.inheritFrom):null
  if(inhSrc){
-  if(f.incSales){
+  const wantInc=(flag)=>f._fromForm?flag==='1'||flag===true:flag!=='0'&&flag!==false
+  if(wantInc(f.incSales)){
    newVeh.sales.highlights=inhSrc.sales?.highlights||''
    newVeh.sales.optionNotes=inhSrc.sales?.optionNotes||''
    newVeh.sales.objections=structuredClone(inhSrc.sales?.objections||[])
    newVeh.reviewFlags['sales']='inherit'
   }
-  if(f.incRedline){
+  if(wantInc(f.incRedline)){
    newVeh.sales.redline=inhSrc.sales?.redline||''
    newVeh.testdrive.redline=inhSrc.testdrive?.redline||''
    newVeh.reviewFlags['redlines']='inherit'
   }
-  if(f.incService){
+  if(wantInc(f.incService)){
    newVeh.service=structuredClone(inhSrc.service||{})
    newVeh.reviewFlags['service']='inherit'
   }
@@ -1050,6 +1212,7 @@ function openVehOfflineModal(modelName){
 }
 
 function confirmVehOffline(f){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  ensureVehicles()
  const v=vehRecordByName(f.carName)
  if(!v)return
@@ -1079,7 +1242,11 @@ function computeCommoditySyncChanges(veh){
  ;(spu.trims||[]).forEach(st=>{
   const cur=nextTrims.find(t=>(t.trim||t.name)===(st.trim||st.name))
   if(!cur){
-   nextTrims.push(structuredClone(st))
+   const fresh=structuredClone(st)
+   fresh.catalogAddedAt=today()+' '+new Date().toTimeString().slice(0,5)
+   fresh.pendingFill=true
+   applySeriesDefaultsToTrim(veh,fresh)
+   nextTrims.push(fresh)
    diffs.push({scope:`版型 · ${st.trim}`,field:'新增中台版型',oldVal:'（无）',newVal:`${st.trim}（${st.cltc||st.price||'已同步'}）`})
   }else{
    ['price','trimStatus','cltc','combCltc','fuelCons','drive','battery','voltage','fast_charge_10_80','cold_range_retention','chassis','adas','seatVent','optImpact'].forEach(k=>{
@@ -1095,7 +1262,7 @@ function computeCommoditySyncChanges(veh){
   const targetTrim=nextTrims.find(t=>(t.trim||t.name)===spu.demoDelta.trim)||nextTrims[0]
   const fk=spu.demoDelta.field
   if(targetTrim&&targetTrim[fk]!==spu.demoDelta.newVal){
-   diffs.push({scope:`版型 · ${targetTrim.trim}`,field:VEH_SPEC_LABELS[fk]||fk,oldVal:targetTrim[fk]||'—',newVal:spu.demoDelta.newVal})
+   diffs.push({scope:`版型 · ${targetTrim.trim}`,field:VEH_SPEC_LABELS[fk]||vehicleParamLabel(fk,''),oldVal:targetTrim[fk]||'—',newVal:spu.demoDelta.newVal})
    targetTrim[fk]=spu.demoDelta.newVal
   }
  }
@@ -1134,12 +1301,15 @@ function openVehCommoditySyncModal(modelName){
 }
 
 function applyVehCommoditySync(f){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  ensureVehicles()
  const veh=vehRecordByName(f.carName)
- if(!veh)return
+ if(!veh)return false
  ensureVehicleLayerFields(veh)
+ const beforeNames=new Set((veh.trims||[]).map(t=>t.trim||t.name))
  const {spu,diffs,nextTrims}=computeCommoditySyncChanges(veh)
- if(!spu||!diffs.length){closeModal();return toast('已是最新中台参数')}
+ const addedNames=(nextTrims||[]).filter(t=>!beforeNames.has(t.trim||t.name)).map(t=>t.trim||t.name)
+ if(!spu||(!diffs.length&&!addedNames.length)){closeModal();toast('已是最新中台参数');return false}
  // L1 中台同步保护：若字段已被人工覆写，不静默覆盖，写入 pendingMasterVal 轻量冲突提示；L2/L3 自定义字段绝不触碰
  const keptOverrides=[]
  if(spu.priceRange&&veh.fieldOverrides?.priceRange){
@@ -1155,17 +1325,89 @@ function applyVehCommoditySync(f){
   keptOverrides.push('代际与年款')
  }
  veh.trims=nextTrims
- if(veh.draft)veh.draft.trims=structuredClone(nextTrims)
+ if(veh.draft){
+  veh.draft.trims=Array.isArray(veh.draft.trims)?veh.draft.trims:[]
+  nextTrims.forEach(nt=>{
+   if(!veh.draft.trims.some(dt=>(dt.trim||dt.name)===(nt.trim||nt.name)))veh.draft.trims.push(structuredClone(nt))
+  })
+  veh.draft.catalogStatus=spu.catalogStatus||veh.draft.catalogStatus
+  syncVehiclePriceRange(veh.draft)
+ }
  veh.catalogStatus=spu.catalogStatus||veh.catalogStatus
  veh.syncedAt=today()+' '+new Date().toTimeString().slice(0,5)
  veh.lastSyncDiffs=structuredClone(diffs)
+ syncVehiclePriceRange(veh)
  syncVehicleRegistries()
  if(typeof emitChangeEvent==='function'){
   emitChangeEvent({action:'vehicle.field.changed',objectType:'vehicle',objectId:veh.name,level:'major',summary:`商品中台同步「${veh.name}」${diffs.length} 项参数变更（${diffs[0].field}：${diffs[0].oldVal} → ${diffs[0].newVal}），请核对话术与关联文档`,payload:{title:veh.name,diffs}})
  }
  save();closeModal();render(true)
- const ovNote=keptOverrides.length?`；已保留 ${keptOverrides.length} 项人工覆写（标记中台有更新）`:''
- toast(`已增量同步「${veh.name}」${diffs.length} 项中台参数${ovNote}${typeof formatImpactToast==='function'?formatImpactToast(veh.name,''):''}`)
+ if(addedNames.length){
+  toast(`已新增 ${addedNames.length} 个版型「${addedNames.join('、')}」，请在下方矩阵补录车型模板与本车专属差异参数`)
+ }else{
+  const ovNote=keptOverrides.length?`；已保留 ${keptOverrides.length} 项人工覆写（标记中台有更新）`:''
+  toast(`已增量同步「${veh.name}」${diffs.length} 项中台参数${ovNote}${typeof formatImpactToast==='function'?formatImpactToast(veh.name,''):''}`)
+ }
+ return true
+}
+
+function applySeriesDefaultsToTrim(veh,trimObj){
+ if(!veh||!trimObj)return
+ const tfv=veh.tplFieldValues||{}
+ Object.entries(tfv).forEach(([key,def])=>{
+  if(!def||typeof def!=='object')return
+  const v=String(def.value??'').trim()
+  if(!v||v==='—')return
+  const scope=def.scope==='trim'?'trim':def.scope==='series'?'series':fieldScopeOf({key},'series')
+  if(scope!=='trim')return
+  if(key==='price'||key==='trimStatus'||key==='name'||key==='trim')return
+  if(readTrimFieldValue(trimObj,key))return
+  writeTrimFieldValue(trimObj,key,appendUnitIfNeeded(def.value,def.unit))
+ })
+}
+
+const DEMO_NEW_TRIM_NAME='中台新增示例版'
+function simulateCommodityNewTrim(carName){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
+ ensureVehicles()
+ const liveVeh=vehRecordByName(carName)
+ if(!liveVeh)return false
+ liveVeh.trims=Array.isArray(liveVeh.trims)?liveVeh.trims:[]
+ if(liveVeh.trims.some(t=>(t.trim||t.name)===DEMO_NEW_TRIM_NAME)){
+  toast(`示例版型「${DEMO_NEW_TRIM_NAME}」已存在，不会重复添加`)
+  return false
+ }
+ const ref=liveVeh.trims.find(t=>!isTrimOffline(t))||liveVeh.trims[0]||{}
+ const prices=liveVeh.trims.map(t=>parseTrimPriceWan(t.price)).filter(n=>n!=null)
+ const baseMax=prices.length?Math.max(...prices):29.99
+ const samplePriceNum=Math.round((baseMax+3)*100)/100
+ const stamp=today()+' '+new Date().toTimeString().slice(0,5)
+ const fresh={
+  trim:DEMO_NEW_TRIM_NAME,
+  trimStatus:'预售',
+  price:`${samplePriceNum} 万`,
+  cltc:ref.cltc||'650 km',
+  cond:ref.cond||'21 英寸轮毂',
+  drive:ref.drive||'双电机四驱',
+  battery:ref.battery||'101 kWh 电池包',
+  voltage:ref.voltage||'800V 碳化硅高压平台',
+  catalogAddedAt:stamp,
+  pendingFill:true,
+  demoCatalogAdded:true
+ }
+ if(ref.combCltc)fresh.combCltc=ref.combCltc
+ applySeriesDefaultsToTrim(liveVeh,fresh)
+ liveVeh.trims.push(fresh)
+ if(liveVeh.draft){
+  liveVeh.draft.trims=Array.isArray(liveVeh.draft.trims)?liveVeh.draft.trims:[]
+  if(!liveVeh.draft.trims.some(t=>(t.trim||t.name)===DEMO_NEW_TRIM_NAME))liveVeh.draft.trims.push(structuredClone(fresh))
+  syncVehiclePriceRange(liveVeh.draft)
+ }
+ syncVehiclePriceRange(liveVeh)
+ syncVehicleRegistries()
+ save();render(true)
+ toast(`已新增 1 个版型「${DEMO_NEW_TRIM_NAME}」，请在下方矩阵补录车型模板与本车专属差异参数`)
+ return true
 }
 
 // ---------- 车型主档编辑（维护态顶部「编辑车型主档」） ----------
@@ -1187,9 +1429,10 @@ function openVehBaseModal(modelName){
    ${field('资料批次',input('batch',v.batch,''))}
   </div>
   <div class="twocol">
-   ${field('动力类型',select('powertrain',['bev','erev','ice'],curPt))}
-   ${field('车身形式',input('bodyType',v.bodyType,''))}
+   ${field('动力类型',`<select name="powertrain" data-k="vehBasePt">${[['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE']].map(([pid,plbl])=>`<option value="${pid}" ${curPt===pid?'selected':''}>${plbl}</option>`).join('')}</select>`)}
+   ${field('车身形式',`<input type="text" name="bodyType" data-k="vehBaseBody" value="${esc(v.bodyType||'')}" placeholder="如 纯电轿车 / 纯电 SUV / 增程 MPV">`)}
   </div>
+  <div id="vehBaseFieldMatchWrap">${fieldMatchSummaryBoxHtml({...v,powertrain:curPt},{hint:'修改动力类型或车身形式后实时更新'})}</div>
   ${field('一句话定位（运营层）',input('tagline',v.tagline,'例：新一代主销纯电轿车，全系 CLTC 续航与智能配置全面升级'))}
   ${field('适用人群（运营层）',input('targetUsers',v.targetUsers,'例：追求长续航、高颜值操控的年轻家庭与通勤用户'))}
   ${(()=>{
@@ -1377,6 +1620,7 @@ function cascadeVehicleName(oldName,newName){
 }
 
 function saveVehicleBase(f){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const {veh,target:v,isDraft}=vehWorkObj(f.origName)
  if(!v)return
  const nextName=(f.name||'').trim()
@@ -1407,6 +1651,7 @@ function saveVehicleBase(f){
  }
  save();closeModal();render(true)
  toast(isDraft?`已更新「${oldName}」主档草稿（需审核后生效）`:`已保存「${v.name}」主档信息`)
+ return true
 }
 
 function setVehicleStatus(modelName,nextStatus){
@@ -1431,6 +1676,7 @@ function setVehicleStatus(modelName,nextStatus){
 }
 
 function confirmVehicleStatus(modelName,nextStatus){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  ensureVehicles()
  const v=db.vehicles.find(x=>x.name===modelName)
  if(!v)return
@@ -1744,6 +1990,7 @@ function runVehAiDemoExtract(modelName){
 }
 
 function applyVehAiExtract(){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const dr=view.vehDrawer
  if(!dr||dr.mode!=='aiExtract')return
  const {veh:liveVeh,target:veh,isDraft}=vehWorkObj(dr.carName)
@@ -1837,6 +2084,7 @@ function openVehInheritModal(modelName){
 }
 
 function applyVehInherit(f){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const {target:veh,isDraft}=vehWorkObj(f.carName)
  const src=vehRecordByName(f.srcName)
  if(!veh||!src)return toast('未找到车型记录')
@@ -1882,36 +2130,21 @@ function applyVehInherit(f){
 // ============================================================
 // 模块三：SSOT 转置版型矩阵 + 行内编辑 + Excel 粘贴导入 + 口径气泡
 // ============================================================
-const SPEC_ROW_DEFS_BEV=[
- {g:'g-bev-core',gt:'① 核心三电与续航',defaultOpen:true,key:'cltc',label:'CLTC 标称纯电续航',em:true,callout:{talk:'讲解续航必须同步说明轮胎/轮毂前提，如“19 英寸长续航胎 CLTC 902 km”。',redline:'严禁将 CLTC 标称值承诺为冬季/高速实跑里程。',docId:101}},
- {g:'g-bev-core',gt:'① 核心三电与续航',defaultOpen:true,key:'cond',label:'续航测试轮毂/轮胎前提'},
- {g:'g-bev-core',gt:'① 核心三电与续航',defaultOpen:true,key:'drive',label:'驱动形式'},
- {g:'g-bev-core',gt:'① 核心三电与续航',defaultOpen:true,key:'battery',label:'电池包与高压平台'},
- {g:'g-bev-core',gt:'① 核心三电与续航',defaultOpen:true,key:'voltage',label:'高压架构电压',callout:{talk:'800V 碳化硅高压平台可显著提升超充峰功率与补能效率，长途服务区补能更从容。',redline:'请按具体版型口径答复，勿将高配 800V 表述笼统套用至全部入门版。',docId:101}},
- {g:'g-bev-charge',gt:'② 补能效率与选装影响',defaultOpen:true,key:'optImpact',label:'选装大轮毂对续航影响',callout:{talk:'选装 20 英寸轮毂或高性能胎会改变风阻滚阻，需对照实配配置表报价。',redline:'严禁沿用 19 寸长续航胎数据答复 20 寸选装客户。',docId:101}},
- {g:'g-bev-chassis',gt:'③ 性能、底盘与操控',defaultOpen:true,key:'chassis',label:'底盘与悬架配置'},
- {g:'g-bev-adas',gt:'④ 智驾硬件与安全边界',defaultOpen:true,key:'adas',label:'智驾硬件平台',callout:{talk:'高阶智驾硬件支持高速/城市领航辅助，大幅降低长途疲劳。',redline:'严禁口播“自动驾驶/可脱手/L3”。',docId:122}}
-]
-const SPEC_ROW_DEFS_EREV=[
- {g:'g-erev-core',gt:'① 双续航与动力（核心决策）',defaultOpen:true,key:'cltc',label:'CLTC 纯电续航（单列）',em:true,callout:{talk:'日常 90% 城市通勤纯电行驶，成本极低。',redline:'严禁将综合续航当成纯电续航口播。',docId:101}},
- {g:'g-erev-core',gt:'① 双续航与动力（核心决策）',defaultOpen:true,key:'combCltc',label:'CLTC 综合续航（满油满电）',em:true},
- {g:'g-erev-core',gt:'① 双续航与动力（核心决策）',defaultOpen:true,key:'fuelCons',label:'WLTC 亏电油耗',callout:{talk:'高速长途可开启保电模式维持动力储备。',redline:'严禁承诺冬季/高速实测亏电油耗与标称完全一致。',docId:101}},
- {g:'g-erev-core',gt:'① 双续航与动力（核心决策）',defaultOpen:true,key:'cond',label:'续航测试轮毂前提'},
- {g:'g-erev-core',gt:'① 双续航与动力（核心决策）',defaultOpen:true,key:'drive',label:'驱动形式'},
- {g:'g-erev-core',gt:'① 双续航与动力（核心决策）',defaultOpen:true,key:'battery',label:'电池容量与快充倍率'},
- {g:'g-erev-chassis',gt:'② 底盘、智驾与选装影响',defaultOpen:true,key:'chassis',label:'悬架系统'},
- {g:'g-erev-chassis',gt:'② 底盘、智驾与选装影响',defaultOpen:true,key:'adas',label:'智驾硬件平台',callout:{talk:'领航辅助须驾驶员全程监管。',redline:'严禁口播“自动驾驶/可脱手”。',docId:122}},
- {g:'g-erev-chassis',gt:'② 底盘、智驾与选装影响',defaultOpen:true,key:'optImpact',label:'选装对续航/油耗影响'}
-]
-const SPEC_ROW_DEFS_ICE=[
- {g:'g-ice-core',gt:'① 发动机、油耗与驱动',defaultOpen:true,key:'engine',label:'发动机与变速箱',em:true},
- {g:'g-ice-core',gt:'① 发动机、油耗与驱动',defaultOpen:true,key:'fuelCons',label:'WLTC 综合油耗',em:true},
- {g:'g-ice-core',gt:'① 发动机、油耗与驱动',defaultOpen:true,key:'drive',label:'驱动形式'},
- {g:'g-ice-core',gt:'① 发动机、油耗与驱动',defaultOpen:true,key:'cond',label:'轮毂与燃油前提'},
- {g:'g-ice-chassis',gt:'② 底盘与智驾',defaultOpen:true,key:'chassis',label:'悬架系统'},
- {g:'g-ice-chassis',gt:'② 底盘与智驾',defaultOpen:true,key:'adas',label:'辅助驾驶系统'},
- {g:'g-ice-chassis',gt:'② 底盘与智驾',defaultOpen:true,key:'optImpact',label:'选装对油耗影响'}
-]
+// 仅保留参数口径话术/红线气泡元数据（字段展示与行清单统一由参数字段主表驱动，不再使用写死的动力行清单）
+const SPEC_FIELD_CALLOUTS_BY_PT={
+ bev:{
+  cltc:{talk:'讲解续航必须同步说明轮胎/轮毂前提，如“19 英寸长续航胎 CLTC 902 km”。',redline:'严禁将 CLTC 标称值承诺为冬季/高速实跑里程。',docId:101},
+  voltage:{talk:'800V 碳化硅高压平台可显著提升超充峰功率与补能效率，长途服务区补能更从容。',redline:'请按具体版型口径答复，勿将高配 800V 表述笼统套用至全部入门版。',docId:101},
+  optImpact:{talk:'选装 20 英寸轮毂或高性能胎会改变风阻滚阻，需对照实配配置表报价。',redline:'严禁沿用 19 寸长续航胎数据答复 20 寸选装客户。',docId:101},
+  adas:{talk:'高阶智驾硬件支持高速/城市领航辅助，大幅降低长途疲劳。',redline:'严禁口播“自动驾驶/可脱手/L3”。',docId:122}
+ },
+ erev:{
+  cltc:{talk:'日常 90% 城市通勤纯电行驶，成本极低。',redline:'严禁将综合续航当成纯电续航口播。',docId:101},
+  fuelCons:{talk:'高速长途可开启保电模式维持动力储备。',redline:'严禁承诺冬季/高速实测亏电油耗与标称完全一致。',docId:101},
+  adas:{talk:'领航辅助须驾驶员全程监管。',redline:'严禁口播“自动驾驶/可脱手”。',docId:122}
+ },
+ ice:{}
+}
 
 const TRIM_COL_ALIAS=TRIM_FIELD_ALIASES
 
@@ -1961,153 +2194,405 @@ function trimFieldLabelOf(veh,key){
  if(key==='price')return '官方指导价'
  if(key==='trimStatus')return '销售状态'
  const cols=typeof trimColumnsOf==='function'?trimColumnsOf(veh):[]
- const tc=(cols||[]).find(c=>c.key===key||(TRIM_COL_ALIAS[c.key]||c.key)===(TRIM_COL_ALIAS[key]||key))
- if(tc?.label)return tc.label
- const def=[...SPEC_ROW_DEFS_BEV,...SPEC_ROW_DEFS_EREV,...SPEC_ROW_DEFS_ICE].find(d=>d.key===key)
- if(def?.label)return def.label
+ const canon=TRIM_COL_ALIAS[key]||key
+ const tc=(cols||[]).find(c=>c.key===key||(TRIM_COL_ALIAS[c.key]||c.key)===canon)
  const allGrps=typeof ensureVehicleFieldTemplates==='function'?ensureVehicleFieldTemplates():[]
- const fd=allGrps.flatMap(g=>g.fields||[]).find(f=>f.key===key||(TRIM_COL_ALIAS[f.key]||f.key)===(TRIM_COL_ALIAS[key]||key))
- return fd?.label||key
+ const fd=allGrps.flatMap(g=>g.fields||[]).find(f=>f.key===key||(TRIM_COL_ALIAS[f.key]||f.key)===canon)
+ return vehicleParamLabel(key,tc?.label||fd?.label||'')
 }
-function buildTransposedSpecGroups(veh,vs){
+function rowScopeOf(veh,key){
+ if(!key||key==='price'||key==='trimStatus'||key==='trim'||key==='name')return 'trim'
+ const ov=veh?.fieldScopeOverrides?.[key]
+ if(ov==='series'||ov==='trim')return ov
+ const uniL2=typeof listUnifiedVehicleFields==='function'?listUnifiedVehicleFields({layer:'L2'}):[]
+ const ufd=uniL2.find(f=>f.key===key)
+ if(ufd)return fieldScopeOf(ufd,'trim')
+ const grps=typeof matchingFieldTemplateGroups==='function'?matchingFieldTemplateGroups(veh):[]
+ const fd=grps.flatMap(g=>g.fields||[]).find(f=>f.key===key)
+ if(fd)return fieldScopeOf(fd,typeof defaultL2FieldScope==='function'?defaultL2FieldScope(fd):'trim')
+ return 'trim'
+}
+function isSeriesL2FieldKey(veh,key){
+ if(key.startsWith('custom:')||key.startsWith('l3cf:'))return false
+ return rowScopeOf(veh,key)==='series'
+}
+function isTrimPendingBlank(v){
+ const s=String(v??'').trim()
+ return !s||s==='—'||s==='待补充'||s==='待公布'
+}
+// 统一收集 L1/L2/L3 三层矩阵行定义（去重唯一真值：同参数绝不跨层/跨块重复出现）
+function collectUnifiedVehicleRowDefs(veh,opts={}){
+ const adminMode=!!opts.adminMode
  const erev=isErevVeh(veh),ice=isIceVeh(veh)
- const legacyDefs=ice?SPEC_ROW_DEFS_ICE:erev?SPEC_ROW_DEFS_EREV:SPEC_ROW_DEFS_BEV
- const tplCols=(typeof trimColumnsOf==='function'?trimColumnsOf(veh):[]).filter(c=>c.key!=='name'&&c.key!=='trim')
- const cols=vs.map(x=>{
-  const tObj=(veh?.trims||[]).find(t=>(t.trim||t.name)===x[1])||{}
-  return {name:x[1],x,tObj}
- })
- const grpMap={}
- const groups=[]
- const coveredLegacyKeys=new Set()
- const usedRowKeys=new Set()
- // 统一合并模板列与核心分组到单一「①」主分组，杜绝重复出现两个「①」分组
- const primaryGrpId=ice?'g-ice-core':erev?'g-erev-core':'g-bev-core'
- const primaryTitle=ice?'① 发动机、油耗与驱动（核心参数）':erev?'① 双续航与动力（核心参数）':'① 核心三电、续航与驱动'
- grpMap[primaryGrpId]={id:primaryGrpId,title:primaryTitle,defaultOpen:true,rows:[]}
- groups.push(grpMap[primaryGrpId])
+ const ptCode=ice?'ice':(erev?'erev':'bev')
+ const tplCols=(typeof trimColumnsOf==='function'?trimColumnsOf(veh):[]).filter(c=>c.key&&c.key!=='name'&&c.key!=='trim')
  const canonKey=k=>TRIM_COL_ALIAS[k]||k
- const buildRowVals=key=>{
-  const tplCol=tplCols.find(c=>c.key===key||canonKey(c.key)===canonKey(key))
-  const legacy=legacyDefs.find(d=>d.key===key||canonKey(d.key)===canonKey(key))
-  return cols.map(col=>{
-   let raw=getTrimFieldText(veh,col.tObj,key,tplCol)
-   if(!raw&&canonKey(key)==='cltc'&&col.x[4]&&col.x[4]!=='待公布')raw=col.x[4]
-   if(!raw&&canonKey(key)==='cond'&&col.x[5])raw=col.x[5]
-   if(!raw&&key==='voltage'){
-    raw=(/Max|Ultra/i.test(col.name)||/800V/i.test(col.tObj.battery||''))?'800V 碳化硅高压平台':'400V 准高压平台'
-   }
-   return {
-    v:raw||'—',
-    st:col.tObj[key+'_st']||col.tObj[(tplCol?.key||key)+'_st']||'',
-    em:!!(tplCol?.required||legacy?.em),
-    trim:col.name,key
-   }
-  })
- }
- const pushRow=(grpId,key,label,opts={})=>{
-  const ck=canonKey(key)
-  if(usedRowKeys.has(key)||usedRowKeys.has(ck))return
-  usedRowKeys.add(key);usedRowKeys.add(ck)
-  const gid=grpMap[grpId]?grpId:primaryGrpId
-  grpMap[gid].rows.push({
-   k:label,key,callout:opts.callout||null,vals:buildRowVals(key),isCustom:false,
-   fromTemplate:!!opts.fromTemplate,scope:opts.scope||fieldScopeOf({key,scope:opts.scope})
-  })
- }
- // 固定置顶：官方指导价 + 销售状态（按版型）
- pushRow(primaryGrpId,'price','官方指导价',{em:true,scope:'trim'})
- pushRow(primaryGrpId,'trimStatus','销售状态',{scope:'trim'})
- // 模板列（已置顶的跳过）按模板顺序渲染
+ const normLbl=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
+ const usedCanon=new Set(),usedLbl=new Set()
+ const l1=[],l2=[],l3=[]
+ const reg=(key,lbl)=>{usedCanon.add(key);usedCanon.add(canonKey(key));if(lbl)usedLbl.add(normLbl(lbl))}
+ const isUsed=(key,lbl)=>usedCanon.has(key)||usedCanon.has(canonKey(key))||(lbl&&usedLbl.has(normLbl(lbl)))
+ const legacyCallout=key=>(typeof SPEC_FIELD_CALLOUTS_BY_PT!=='undefined'?SPEC_FIELD_CALLOUTS_BY_PT[ptCode]?.[key]:null)||null
+ const stdDef=(key,label,o={})=>({
+  kind:'std',key,k:label,label,layer:o.layer||'L2',scope:o.scope||'trim',seriesScope:!!o.seriesScope,
+  fieldDef:o.fieldDef||null,callout:o.callout||legacyCallout(key),em:!!o.em,visibility:o.visibility||'public',
+  isCustom:false,isL3Cf:false,unit:o.unit||o.fieldDef?.unit||''
+ })
+ // ---- 中台同步（原 L1 底座）· 统一来自参数字段主表 ----
+ const l1Master=(typeof listUnifiedVehicleFields==='function'?listUnifiedVehicleFields({layer:'L1'}):[]).filter(fd=>!fd.inSeriesBand&&fd.enabled&&fieldMatchesVehicle(fd,veh))
+ l1Master.forEach(fd=>{
+  const lbl=(fd.labelByPt&&fd.labelByPt[ptCode])||fd.label
+  if(isUsed(fd.key,lbl))return
+  const sc=fd.scope==='series'?'series':'trim'
+  l1.push(stdDef(fd.key,lbl,{layer:'L1',scope:sc,seriesScope:sc==='series',fieldDef:fd,em:fd.key==='price'||fd.key==='cltc',visibility:fd.visibility||'public',unit:fd.unit||''}))
+  reg(fd.key,lbl)
+ })
+ // ---- 车型模板（原 L2 分类模板）· 统一按字段主表 vehicleTypes 投影并去重 ----
+ const uniL2All=(typeof listUnifiedVehicleFields==='function'?listUnifiedVehicleFields({layer:'L2'}):[])
+ const masterL2Canon=new Set(),masterL2Lbl=new Set()
+ uniL2All.forEach(fd=>{masterL2Canon.add(canonKey(fd.key));masterL2Canon.add(fd.key);masterL2Lbl.add(normLbl(fd.label))})
+ const matchedL2=(typeof unifiedL2FieldsForVehicle==='function'?unifiedL2FieldsForVehicle(veh):[])
+ matchedL2.forEach(fd=>{
+  if(!fd||!fd.key)return
+  if(fieldScopeOf(fd,'trim')!=='trim')return
+  if(canonKey(fd.key)==='seatVent'||(typeof isSeatMassageField==='function'&&isSeatMassageField(fd)))return
+  if(!adminMode&&(fd.visibility||'public')==='internal')return
+  const lbl=vehicleParamLabel(fd.key,fd.label)
+  if(isUsed(fd.key,lbl))return
+  l2.push(stdDef(fd.key,lbl,{layer:'L2',scope:'trim',fieldDef:fd,visibility:fd.visibility||'public',unit:fd.unit||''}))
+  reg(fd.key,lbl)
+ })
+ matchedL2.forEach(fd=>{
+  if(!fd||!fd.key)return
+  if(fieldScopeOf(fd,'trim')!=='series')return
+  if(typeof isSeatMassageField==='function'&&isSeatMassageField(fd))return
+  if(!adminMode&&(fd.visibility||'public')==='internal')return
+  const lbl=vehicleParamLabel(fd.key,fd.label)
+  if(isUsed(fd.key,lbl))return
+  l2.push(stdDef(fd.key,lbl,{layer:'L2',scope:'series',seriesScope:true,fieldDef:fd,visibility:fd.visibility||'public',unit:fd.unit||''}))
+  reg(fd.key,lbl)
+ })
+ // 车型模板中尚未纳入字段主表的按版型列（智驾/底盘/选装备注等）归入车型模板分栏；已在主表或已删除墓碑中的列绝不由此旁路复活
+ const delFieldKeySet=new Set(Array.isArray(db?._deletedVehicleFieldKeys)?db._deletedVehicleFieldKeys:[])
+ const masterByKey=new Map(),masterByCanon=new Map()
+ uniL2All.forEach(fd=>{if(fd?.key){masterByKey.set(fd.key,fd);masterByCanon.set(canonKey(fd.key),fd)}})
  tplCols.forEach(c=>{
-  const alias=TRIM_COL_ALIAS[c.key]||c.key
-  coveredLegacyKeys.add(c.key)
-  coveredLegacyKeys.add(alias)
-  coveredLegacyKeys.add(canonKey(c.key))
-  if(c.key==='price'||c.key==='trimStatus'||canonKey(c.key)==='price'||canonKey(c.key)==='trimStatus')return
-  const matchedLegacy=legacyDefs.find(d=>d.key===c.key||d.key===alias||canonKey(d.key)===canonKey(c.key))
-  pushRow(primaryGrpId,c.key,c.label,{
-   required:!!c.required,callout:matchedLegacy?.callout||null,em:!!(c.required||matchedLegacy?.em),
-   fromTemplate:true,scope:fieldScopeOf(c,'trim')
-  })
- })
- // legacy 定义补充（未覆盖的）
- legacyDefs.forEach(d=>{
-  const ck=canonKey(d.key)
-  if(coveredLegacyKeys.has(d.key)||coveredLegacyKeys.has(ck)||usedRowKeys.has(d.key)||usedRowKeys.has(ck))return
-  const gid=d.g===primaryGrpId?primaryGrpId:d.g
-  if(!grpMap[gid]){
-   grpMap[gid]={id:gid,title:d.gt,defaultOpen:true,rows:[]}
-   groups.push(grpMap[gid])
+  if(!c||!c.key)return
+  const ck=canonKey(c.key)
+  if(ck==='price'||ck==='trimStatus'||ck==='seatVent'||ck==='trim')return
+  if(delFieldKeySet.has(c.key)||delFieldKeySet.has(ck))return
+  const m=masterByKey.get(c.key)||masterByCanon.get(ck)||null
+  if(m){
+   if(!m.enabled||fieldScopeOf(m,'trim')!=='trim'||!fieldMatchesVehicle(m,veh))return
   }
-  pushRow(gid,d.key,d.label,{em:!!d.em,callout:d.callout||null,scope:'trim'})
-  coveredLegacyKeys.add(d.key);coveredLegacyKeys.add(ck)
+  const lbl=vehicleParamLabel(c.key,c.label)
+  if(masterL2Canon.has(c.key)||masterL2Canon.has(ck)||masterL2Lbl.has(normLbl(lbl)))return
+  if(isUsed(c.key,lbl))return
+  l2.push(stdDef(c.key,lbl,{layer:'L2',scope:'trim',fieldDef:c}))
+  reg(c.key,lbl)
  })
- // 强制补齐 BEV/EREV 关键版型差异列（旧模板或自定义模板缺少时也展示）
- if(!ice){
-  TRIM_REQUIRED_DIFF_DEFS.forEach(rd=>{
-   if(usedRowKeys.has(rd.key)||usedRowKeys.has(canonKey(rd.key)))return
-   pushRow(primaryGrpId,rd.key,trimFieldLabelOf(veh,rd.key)||rd.label,{scope:'trim'})
-  })
+ // 选装影响差异项（未在模板列中时补充）
+ if(!ice&&!isUsed('optImpact','选装对续航影响')){
+  const lbl=erev?'选装对续航/油耗影响':'选装对续航影响'
+  if(!usedLbl.has(normLbl(lbl))){l2.push(stdDef('optImpact',lbl,{layer:'L2',scope:'trim'}));reg('optImpact',lbl)}
  }
- // 本车专属自定义参数行（仅本车生效）
- if((veh?.customSpecRows||[]).length){
-  const cg={id:'g-custom',title:'★ 本车专属参数（仅本车生效）',defaultOpen:true,rows:[]}
-  veh.customSpecRows.forEach(cr=>{
-   cg.rows.push({
-    k:cr.label,key:'custom:'+cr.id,isCustom:true,customId:cr.id,callout:null,
-    vals:cols.map(c=>({v:cr.vals?.[c.name]||'',st:cr.states?.[c.name]||'',em:false,trim:c.name,key:'custom:'+cr.id}))
-   })
+ // ---- L3 本车专属补充 · 运营自定义 ----
+ const seatLbl='座椅通风按摩'
+ l3.push({
+  kind:'seat',key:'seatVent',k:seatLbl,label:seatLbl,layer:'L3',scope:'trim',seriesScope:false,fieldDef:null,callout:null,
+  em:false,visibility:'public',isCustom:false,isL3Cf:false,unit:''
+ })
+ reg('seatVent',seatLbl)
+ ;(veh?.customFields||[]).forEach(cf=>{
+  if(!cf||!cf.id)return
+  if(!adminMode&&(cf.visibility||'public')==='internal')return
+  if(String(cf.label||'').trim()===seatLbl||cf.key==='seatVent'||cf.key==='seat_vent_massage')return
+  const lbl=vehicleParamLabel(cf.key,cf.label)
+  if(isUsed(cf.key,lbl)||usedLbl.has(normLbl(lbl)))return
+  l3.push({
+   kind:'l3cf',key:'l3cf:'+cf.id,k:lbl,label:lbl,layer:'L3',scope:'trim',seriesScope:false,fieldDef:null,callout:null,
+   em:false,visibility:cf.visibility||'public',isCustom:false,isL3Cf:true,customFieldId:cf.id,refId:cf.id,unit:cf.unit||''
   })
-  groups.push(cg)
+  reg(cf.key,lbl)
+  usedLbl.add(normLbl(lbl))
+ })
+ ;(veh?.customSpecRows||[]).forEach(cr=>{
+  if(!cr||!cr.id)return
+  if(!adminMode&&(cr.visibility||'public')==='internal')return
+  const lbl=vehicleParamLabel('',cr.label)
+  if(usedLbl.has(normLbl(lbl)))return
+  l3.push({
+   kind:'csr',key:'custom:'+cr.id,k:lbl,label:lbl,layer:'L3',scope:'trim',seriesScope:false,fieldDef:null,callout:null,
+   em:false,visibility:cr.visibility==='internal'?'internal':'public',isCustom:true,customId:cr.id,refId:cr.id,unit:cr.unit||''
+  })
+  usedLbl.add(normLbl(lbl))
+ })
+ // 应用本车行级归属层级覆盖（维护态手动切换优先于模板默认）
+ ;[...l2,...l3].forEach(d=>{
+  const eff=rowScopeOf(veh,d.key)
+  d.scope=eff
+  d.seriesScope=(eff==='series')
+  d.scopeLabel=eff==='trim'?'按版型配置':'车系共性'
+ })
+ return {l1,l2,l3}
+}
+function findUnifiedRowDef(veh,rowKey){
+ const {l1,l2,l3}=collectUnifiedVehicleRowDefs(veh,{adminMode:true})
+ return [...l1,...l2,...l3].find(d=>d.key===rowKey)||null
+}
+function readUnifiedRowCell(veh,d,tObj){
+ const tn=tObj?.trim||tObj?.name||''
+ if(d.kind==='csr'){
+  const cr=(veh?.customSpecRows||[]).find(r=>r.id===d.customId)||{}
+  const raw=cr.vals?.[tn]!==undefined&&cr.vals?.[tn]!==null?String(cr.vals[tn]).trim():''
+  return {raw,st:String(cr.states?.[tn]||'')}
  }
- return groups.filter(g=>g.rows.length>0)
+ if(d.kind==='l3cf'){
+  const cf=(veh?.customFields||[]).find(f=>f.id===d.customFieldId)||{}
+  const hasTv=cf.trimVals&&Object.prototype.hasOwnProperty.call(cf.trimVals,tn)
+  const base=hasTv?String(cf.trimVals[tn]??'').trim():String(cf.value??'').trim()
+  return {raw:base,st:String(cf.trimValsSt?.[tn]||'')}
+ }
+ if(d.kind==='seat'){
+  let raw=getTrimFieldText(veh,tObj,'seatVent')||''
+  if(!raw){
+   const scf=(veh?.customFields||[]).find(cf=>String(cf.label||'').trim()==='座椅通风按摩'||cf.key==='seat_vent_massage'||cf.key==='seatVent')
+   if(scf){
+    const hasTv=scf.trimVals&&Object.prototype.hasOwnProperty.call(scf.trimVals,tn)
+    const tv=hasTv?String(scf.trimVals[tn]??'').trim():''
+    raw=(hasTv&&tv)?tv:(tv||String(scf.value??'').trim())
+   }
+  }
+  if(!raw){
+   const pfd=(matchingFieldTemplateGroups(veh)||[]).flatMap(g=>g.fields||[]).find(fd=>typeof isSeatMassageField==='function'&&isSeatMassageField(fd))
+   if(pfd){
+    const po=getL2FieldDisplayObj(veh,pfd.key)||{}
+    if(String(po.value??'').trim())raw=appendUnitIfNeeded(po.value,po.unit||pfd.unit||'')
+   }
+  }
+  return {raw,st:String(tObj?.seatVent_st||'')}
+ }
+ if(d.seriesScope){
+  const valObj=getL2FieldDisplayObj(veh,d.key)||{}
+  const vv=String(valObj.value??'').trim()
+  return {raw:vv?appendUnitIfNeeded(vv,valObj.unit||d.unit):'',st:''}
+ }
+ let raw=getTrimFieldText(veh,tObj,d.key,d.fieldDef)||''
+ if(!raw&&trimFieldKeyOf(d.key)==='cltc'&&!isIceVeh(veh)){
+  const tList=veh?.trims||[]
+  const idx=tList.findIndex(t=>(t.trim||t.name)===tn)
+  const vFallback=tList[idx]&&readTrimFieldValue(tList[idx],'cltc')
+  if(vFallback)raw=vFallback
+ }
+ if(!raw&&trimFieldKeyOf(d.key)==='cond'){
+  const rawCond=readTrimFieldValue(tObj,'cond')
+  if(rawCond)raw=rawCond
+ }
+ const st=tObj?.[d.key+'_st']||tObj?.[(d.fieldDef?.key||d.key)+'_st']||''
+ return {raw,st}
+}
+function trimPendingFillItems(veh,trimObj){
+ if(!veh||!trimObj)return []
+ const {l2,l3}=collectUnifiedVehicleRowDefs(veh,{adminMode:true})
+ const defs=[...l2,...l3].filter(d=>!d.seriesScope)
+ const out=[]
+ defs.forEach(d=>{
+  const {raw}=readUnifiedRowCell(veh,d,trimObj)
+  if(isTrimPendingBlank(raw))out.push({key:d.key,label:d.label})
+ })
+ return out
+}
+function copyTrimConfigFrom(carName,targetTrimName,srcTrimName){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
+ const {target:veh,isDraft}=vehWorkObj(carName)
+ if(!veh)return false
+ const src=(veh.trims||[]).find(t=>(t.trim||t.name)===srcTrimName)
+ const dst=(veh.trims||[]).find(t=>(t.trim||t.name)===targetTrimName)
+ if(!src||!dst||src===dst)return false
+ const l1Protected=new Set(['price','trim','name','trimStatus','drive','cltc','combCltc','fuelCons','battery','voltage','engine'])
+ const {l2,l3}=collectUnifiedVehicleRowDefs(veh,{adminMode:true})
+ const defs=[...l2,...l3].filter(d=>!d.seriesScope)
+ let copied=0
+ defs.forEach(d=>{
+  if(d.kind==='std'&&(l1Protected.has(d.key)||l1Protected.has(trimFieldKeyOf(d.key))))return
+  const {raw,st}=readUnifiedRowCell(veh,d,src)
+  if(isTrimPendingBlank(raw))return // 源为空不覆盖目标已有值/默认继承值
+  const tn=dst.trim||dst.name||targetTrimName
+  if(d.kind==='csr'){
+   const cr=(veh.customSpecRows||[]).find(r=>r.id===d.customId)
+   if(!cr)return
+   cr.vals=cr.vals||{};cr.states=cr.states||{}
+   cr.vals[tn]=raw;cr.states[tn]=st||''
+  }else if(d.kind==='l3cf'){
+   const cf=(veh.customFields||[]).find(f=>f.id===d.customFieldId)
+   if(!cf)return
+   cf.trimVals=cf.trimVals||{}
+   cf.trimVals[tn]=raw
+  }else if(d.kind==='seat'){
+   setTrimColVal(dst,'seatVent',raw)
+   if(st)dst.seatVent_st=st
+  }else{
+   writeTrimFieldValue(dst,d.key,raw)
+   if(st)dst[d.key+'_st']=st
+  }
+  copied++
+ })
+ dst.pendingFill=true
+ syncVehiclePriceRange(veh)
+ if(!isDraft)syncVehicleRegistries()
+ save();render(true)
+ toast(`已从「${srcTrimName}」复制 ${copied} 项差异配置到「${targetTrimName}」，价格、版型名与销售状态保持不变`)
+ return true
+}
+function buildTransposedSpecGroups(veh,vs,opts={}){
+ const {l1,l2,l3}=collectUnifiedVehicleRowDefs(veh,opts)
+ const cols=vs.map(x=>({name:x[1],x,tObj:(veh?.trims||[]).find(t=>(t.trim||t.name)===x[1])||x[7]||{}}))
+ const wrapRows=defs=>defs.map(d=>{
+  const vals=cols.map(col=>{
+   const {raw,st}=readUnifiedRowCell(veh,d,col.tObj)
+   return {v:raw||'—',raw,st,em:!!d.em,trim:col.name,key:d.key}
+  })
+  return {
+   ...d,vals,
+   scopeLabel:d.seriesScope?'车系共性':'按版型配置',
+   canApplyAll:!(d.seriesScope||d.key==='price'||d.key==='name'||d.key==='trim'),
+   showState:d.kind!=='std'?true:(TRIM_STATE_CORNER_SET.has(d.key)||TRIM_STATE_CORNER_SET.has(trimFieldKeyOf(d.key)))
+  }
+ })
+ return [
+  {id:'veh-l1-core',layer:'L1',title:'① 中台同步底座 · 官方核心参数',defaultOpen:true,rows:wrapRows(l1)},
+  {id:'veh-l2-tpl',layer:'L2',title:'② 车型模板 · 分类扩展参数',defaultOpen:true,rows:wrapRows(l2)},
+  {id:'veh-l3-own',layer:'L3',title:'③ 本车专属补充 · 运营自定义',defaultOpen:true,rows:wrapRows(l3)}
+ ].filter(g=>g.rows.length>0)
+}
+const TRIM_STATE_CORNER_SET=new Set(['adas','chassis','seatVent','seatVentRear','seatMaterial','voltage','hv_platform','comfort_opts','comfort_zero_gravity','comfort_fridge','aero_brake','aero_wing'])
+
+function vehOvAndDel(veh,kind,delKey){
+ return {ov:veh?.vehItemOverrides?.[kind]||{},del:new Set(Array.isArray(veh?.[delKey])?veh[delKey]:[])}
+}
+function mergeBuiltInItem(item,ov,del){
+ if(!item||!item.id||del.has(item.id))return null
+ return ov[item.id]?{...item,...structuredClone(ov[item.id]),id:item.id,builtIn:true}:{...item,builtIn:true}
 }
 
 function buildVehicleRedlines(veh){
+ const {ov,del}=vehOvAndDel(veh,'redline','_deletedRedlineIds')
  const base=[]
- if(veh?.sales?.redline)base.push({scene:'核心总红线',text:veh.sales.redline,locked:true})
- ;(veh?.extraRedlines||[]).forEach(r=>base.push({id:r.id,scene:r.scene||'自定义红线',text:r.text,locked:r.locked!==false,inheritPending:!!r.inheritPending}))
+ if(veh?.sales?.redline)base.push({id:'rl-core',scene:'核心总红线',text:veh.sales.redline,locked:true})
  if(isErevVeh(veh)){
-  base.push({scene:'双续航口径',text:'严禁将综合续航当成纯电续航口播；必须同时区分「CLTC 纯电」与「满油满电综合续航」。',locked:true})
-  base.push({scene:'油耗与保养',text:'严禁承诺冬季/高速亏电油耗与标称完全一致；须告知 95# 燃油标号与定期机油保养。',locked:true})
+  base.push({id:'rl-bi-0',scene:'双续航口径',text:'严禁将综合续航当成纯电续航口播；必须同时区分「CLTC 纯电」与「满油满电综合续航」。',locked:true})
+  base.push({id:'rl-bi-1',scene:'油耗与保养',text:'严禁承诺冬季/高速亏电油耗与标称完全一致；须告知 95# 燃油标号与定期机油保养。',locked:true})
  }else if(isIceVeh(veh)){
-  base.push({scene:'油耗与标号',text:'严禁承诺市区拥堵实测油耗等同 WLTC 综合油耗；须告知推荐燃油标号与首保周期。',locked:true})
+  base.push({id:'rl-bi-0',scene:'油耗与标号',text:'严禁承诺市区拥堵实测油耗等同 WLTC 综合油耗；须告知推荐燃油标号与首保周期。',locked:true})
  }else{
-  base.push({scene:'续航与选装',text:'严禁脱离轮毂/轮胎前提口播 CLTC 标称值；选装大轮毂须核对对应续航口径。',locked:true})
-  base.push({scene:'智驾与 OTA',text:'严禁口播“自动驾驶/L3/可脱手”；未推送 OTA 严禁承诺具体到车日期。',locked:true})
-  base.push({scene:'商政与跨代',text:'限时权益严禁超期承诺；新老款严禁混用配置表或跨代承诺免费升级硬件。',locked:true})
+  base.push({id:'rl-bi-0',scene:'续航与选装',text:'严禁脱离轮毂/轮胎前提口播 CLTC 标称值；选装大轮毂须核对对应续航口径。',locked:true})
+  base.push({id:'rl-bi-1',scene:'智驾与 OTA',text:'严禁口播“自动驾驶/L3/可脱手”；未推送 OTA 严禁承诺具体到车日期。',locked:true})
+  base.push({id:'rl-bi-2',scene:'商政与跨代',text:'限时权益严禁超期承诺；新老款严禁混用配置表或跨代承诺免费升级硬件。',locked:true})
  }
- return base
+ const out=[]
+ base.forEach(b=>{const m=mergeBuiltInItem(b,ov,del);if(m)out.push(m)})
+ ;(veh?.extraRedlines||[]).forEach((r,idx)=>{
+  const id=r.id||('rl-ext-'+idx)
+  if(del.has(id))return
+  const ex=out.findIndex(x=>x.id===id)
+  const obj={id,scene:r.scene||'自定义红线',text:r.text,locked:r.locked!==false,inheritPending:!!r.inheritPending}
+  if(ex>=0)out[ex]=obj;else out.push(obj)
+ })
+ return out
 }
 
 function buildCategorizedObjections(veh){
- const raw=(veh?.sales?.objections||[]).map(([q,a])=>({
+ const {ov,del}=vehOvAndDel(veh,'talk_track','_deletedTalkTrackIds')
+ const raw=(veh?.sales?.objections||[]).map(([q,a],i)=>({
+  id:'obj-bi-'+i,
   cat:/增程|油耗|发动机|保养/.test(q)?'增程与油耗':/续航|充电|轮毂|冬天|电池/.test(q)?'续航与补能':/对比|竞品|YU7|Model|老款/.test(q)?'竞品与选型':/智驾|OTA|辅助/.test(q)?'智驾与安全':/免息|价|政策|权益|保险/.test(q)?'价格与商政':'交付与维保',
-  q,a,trim:'全系',ice:a.split(/[。；;]/)[0]+'。'
- }))
- ;(veh?.extraTalkTracks||[]).forEach(t=>{
-  raw.unshift({id:t.id,cat:t.cat||'核心卖点',q:t.q,a:t.a,trim:t.trim||'全系',aiPending:!!t.aiPending,ice:(t.a||'').split(/[。；;]/)[0]+'。'})
+  q,a,trim:'全系',ice:String(a||'').split(/[。；;]/)[0]+'。'
+ })).map(b=>mergeBuiltInItem(b,ov,del)).filter(Boolean)
+ const custom=[]
+ ;(veh?.extraTalkTracks||[]).forEach((t,idx)=>{
+  const id=t.id||('tt-legacy-'+idx)
+  if(del.has(id))return
+  custom.unshift({id,cat:t.cat||'核心卖点',q:t.q,a:t.a,trim:t.trim||'全系',locked:t.locked,aiPending:!!t.aiPending,ice:(t.a||'').split(/[。；;]/)[0]+'。'})
  })
  const extra=isErevVeh(veh)?[
-  {cat:'增程与油耗',q:'家里没有固定充电桩，买增程合适吗？',trim:'全系',ice:'完全合适，增程正是为无家充或高频长途家庭设计的方案。',a:'日常通勤可用商圈/单位快充，没空充直接加 95# 汽油就能走，兼具电驱平顺静谧与无找桩焦虑。'},
-  {cat:'交付与维保',q:'增程器质保怎么算？和三电质保一样吗？',trim:'全系',ice:'整车、三电与增程器易损件有清晰质保边界。',a:'三电核心部件享受对应新能源质保政策，增程器本体按官方整车/动力总成质保条款执行，常规耗材按保养周期透明更换。'}
+  {id:'obj-ext-0',cat:'增程与油耗',q:'家里没有固定充电桩，买增程合适吗？',trim:'全系',ice:'完全合适，增程正是为无家充或高频长途家庭设计的方案。',a:'日常通勤可用商圈/单位快充，没空充直接加 95# 汽油就能走，兼具电驱平顺静谧与无找桩焦虑。'},
+  {id:'obj-ext-1',cat:'交付与维保',q:'增程器质保怎么算？和三电质保一样吗？',trim:'全系',ice:'整车、三电与增程器易损件有清晰质保边界。',a:'三电核心部件享受对应新能源质保政策，增程器本体按官方整车/动力总成质保条款执行，常规耗材按保养周期透明更换。'}
  ]:[
-  {cat:'续航与补能',q:'选装 20 英寸轮毂后，续航还能按 902 km 说吗？',trim:'Pro',ice:'不能，902 km 是 19 英寸长续航胎口径。',a:'换装 20 英寸轮毂或高性能胎后滚阻与风阻不同，需对照配置表核对对应准确标称续航。'},
-  {cat:'智驾与安全',q:'城市领航能完全脱手自动驾驶吗？',trim:'Pro / Max',ice:'不能，小米辅助驾驶属于辅助驾驶系统，严禁脱手。',a:'领航辅助可大幅减轻疲劳，但驾驶主体始终是驾驶员，须保持手握方向盘并观察路况，遇施工或雨雪及时接管。'},
-  {cat:'价格与商政',q:'之前看到的限时 3 年 0 息还能用吗？',trim:'全系',ice:'往期限时金融政策已到期，以本月官方生效商政为准。',a:'限时免息活动不能跨期沿用；我帮您调出本月最新生效的金融方案和置换补贴明细，按锁单时间核对。'}
+  {id:'obj-ext-0',cat:'续航与补能',q:'选装 20 英寸轮毂后，续航还能按 902 km 说吗？',trim:'Pro',ice:'不能，902 km 是 19 英寸长续航胎口径。',a:'换装 20 英寸轮毂或高性能胎后滚阻与风阻不同，需对照配置表核对对应准确标称续航。'},
+  {id:'obj-ext-1',cat:'智驾与安全',q:'城市领航能完全脱手自动驾驶吗？',trim:'Pro / Max',ice:'不能，小米辅助驾驶属于辅助驾驶系统，严禁脱手。',a:'领航辅助可大幅减轻疲劳，但驾驶主体始终是驾驶员，须保持手握方向盘并观察路况，遇施工或雨雪及时接管。'},
+  {id:'obj-ext-2',cat:'价格与商政',q:'之前看到的限时 3 年 0 息还能用吗？',trim:'全系',ice:'往期限时金融政策已到期，以本月官方生效商政为准。',a:'限时免息活动不能跨期沿用；我帮您调出本月最新生效的金融方案和置换补贴明细，按锁单时间核对。'}
  ]
- const seen=new Set(raw.map(x=>x.q))
- extra.forEach(x=>{if(!seen.has(x.q))raw.push(x)})
- return raw
+ const seen=new Set([...raw,...custom].map(x=>x.q))
+ extra.forEach(x=>{if(!seen.has(x.q)){const m=mergeBuiltInItem(x,ov,del);if(m){raw.push(m);seen.add(x.q)}}})
+ return [...custom,...raw]
 }
 
 function buildOptionRules(veh){
+ const {ov,del}=vehOvAndDel(veh,'option_rule','_deletedOptionRuleIds')
  const base=[]
  if(veh?.sales?.optionNotes)base.push({id:'opt-base',option:'大尺寸轮毂 / 性能胎选装',impact:veh.sales.optionNotes,mutex:'选装后须核对对应 CLTC 标称续航，不可沿用基础轮毂数值'})
  if(isErevVeh(veh))base.push({id:'opt-erev',option:'车顶平台 / 电动踏板',impact:'轻微影响高速风阻与实测亏电油耗',mutex:'报价时须同步告知'})
- ;(veh?.optionRules||[]).forEach(r=>base.push(r))
- return base
+ const out=[]
+ base.forEach(b=>{const m=mergeBuiltInItem(b,ov,del);if(m)out.push(m)})
+ ;(veh?.optionRules||[]).forEach((r,idx)=>{
+  const id=r.id||('or-legacy-'+idx)
+  if(del.has(id))return
+  const obj={...r,id}
+  const ex=out.findIndex(x=>x.id===id)
+  if(ex>=0)out[ex]={...out[ex],...obj};else out.push(obj)
+ })
+ return out
+}
+
+function buildServiceGuideRows(veh){
+ const erev=isErevVeh(veh)
+ const {ov,del}=vehOvAndDel(veh,'service_guide','_deletedServiceGuideIds')
+ const base=[
+  {id:'svc-maint',k:erev?'增程器机油/三电保养':'首保与常规保养周期',v:veh?.service?.firstMaint||'待补充',st:erev?'油电分列':'标配'},
+  {id:'svc-charge',k:'补能与家充适配',v:veh?.power?.charging||'支持主流超充与 7kW/11kW 官方家用充电桩',st:'交付即用'},
+  {id:'svc-winter',k:'低温与冬季口径',v:veh?.power?.winterTip||'待补充',st:'合规必读'},
+  {id:'svc-warranty',k:'整车与核心质保边界',v:veh?.service?.warranty||'待补充',st:'合规必读'},
+  {id:'svc-parts',k:'备件与跨代通用性',v:veh?.service?.partsNote||'待补充',st:'跨代核验'}
+ ]
+ const out=[]
+ base.forEach(b=>{const m=mergeBuiltInItem(b,ov,del);if(m)out.push(m)})
+ ;(veh?.extraServiceGuides||[]).forEach((r,idx)=>{
+  const id=r.id||('sg-legacy-'+idx)
+  if(del.has(id))return
+  const obj={...r,id}
+  const ex=out.findIndex(x=>x.id===id)
+  if(ex>=0)out[ex]={...out[ex],...obj};else out.push(obj)
+ })
+ return out
+}
+
+const VEH_LIST_META={
+ talk_track:{label:'话术卡',title:'话术攻防卡',arrKey:'extraTalkTracks',delKey:'_deletedTalkTrackIds',build:buildCategorizedObjections},
+ option_rule:{label:'选装规则',title:'选装与互斥规则',arrKey:'optionRules',delKey:'_deletedOptionRuleIds',build:buildOptionRules},
+ redline:{label:'合规红线',title:'合规红线',arrKey:'extraRedlines',delKey:'_deletedRedlineIds',build:buildVehicleRedlines},
+ service_guide:{label:'维保规范',title:'维保规范',arrKey:'extraServiceGuides',delKey:'_deletedServiceGuideIds',build:buildServiceGuideRows}
+}
+function findVehListItem(veh,kind,itemId){
+ const meta=VEH_LIST_META[kind]
+ if(!meta||!veh)return null
+ return meta.build(veh).find(x=>x.id===itemId)||null
+}
+function vehListItemTitle(kind,item){
+ if(!item)return ''
+ if(kind==='talk_track')return item.q||'未命名话术'
+ if(kind==='option_rule')return item.option||'未命名选装'
+ if(kind==='redline')return item.scene||'合规红线'
+ return item.k||'未命名规范'
+}
+function vehListItemSummary(kind,item){
+ if(!item)return ''
+ if(kind==='talk_track')return `问：${item.q||''}\n答：${item.a||''}`
+ if(kind==='option_rule')return `影响：${item.impact||'—'}${item.mutex?`\n互斥：${item.mutex}`:''}`
+ if(kind==='redline')return item.text||''
+ return item.v||''
+}
+function isBuiltInVehListItem(item){
+ return !!(item&&item.builtIn)
 }
 
 // ---------- 版型矩阵内联编辑 & 版型列操作 & Excel 粘贴导入 ----------
@@ -2118,56 +2603,206 @@ function updateVehSpecCell(carName,trimName,key,val,isState=false){
   return false
  }
  const {target:veh,isDraft}=vehWorkObj(carName)
- if(!veh)return
+ if(!veh)return false
+ ensureVehicleLayerFields(veh)
+ const cleanVal=String(val??'').trim()
+ const seriesRow=rowScopeOf(veh,key)==='series'
  if(key.startsWith('custom:')){
   const cid=key.slice(7)
   const cr=(veh.customSpecRows||[]).find(r=>r.id===cid)
-  if(!cr)return
-  if(isState){cr.states||={};cr.states[trimName]=val}
-  else{cr.vals||={};cr.vals[trimName]=val}
+  if(!cr)return false
+  if(isState){cr.states||={};cr.states[trimName]=cleanVal}
+  else if(seriesRow){cr.vals=cr.vals||{};(veh.trims||[]).forEach(t=>{cr.vals[t.trim||t.name]=cleanVal})}
+  else{cr.vals||={};cr.vals[trimName]=cleanVal}
+ }else if(key.startsWith('l3cf:')){
+  const fid=key.slice(5)
+  const cf=(veh.customFields||[]).find(f=>f.id===fid)
+  if(!cf)return false
+  if(seriesRow){cf.value=cleanVal;cf.trimVals={}}
+  else{cf.trimVals=cf.trimVals||{};cf.trimVals[trimName]=cleanVal}
+ }else if(isSeriesL2FieldKey(veh,key)){
+  const fd=listUnifiedVehicleFields({layer:'L2'}).find(f=>f.key===key)||matchingFieldTemplateGroups(veh).flatMap(g=>g.fields||[]).find(f=>f.key===key)||{}
+  const prev=veh.tplFieldValues[key]||{}
+  veh.tplFieldValues[key]={...prev,value:cleanVal,unit:prev.unit||fd.unit||'',caliber:prev.caliber||fd.caliber||'',visibility:prev.visibility||fd.visibility||'public',ttlDays:prev.ttlDays||fd.ttlDays||180,source:'manual',updatedAt:today(),scope:'series'}
+  ;(veh.trims||[]).forEach(t=>writeTrimFieldValue(t,key,''))
+ }else if(key==='seatVent'&&seriesRow){
+  ;(veh.trims||[]).forEach(t=>setTrimColVal(t,'seatVent',cleanVal))
+  if(veh.tplFieldValues?.seatVent)veh.tplFieldValues.seatVent.value=cleanVal
  }else{
   const tObj=(veh.trims||[]).find(t=>(t.trim||t.name)===trimName)
-  if(!tObj)return
-  if(isState)tObj[key+'_st']=val
-  else setTrimColVal(tObj,key,val)
+  if(!tObj)return false
+  if(isState)tObj[key+'_st']=cleanVal
+  else setTrimColVal(tObj,key,cleanVal)
   if(veh.reviewFlags)delete veh.reviewFlags['trim:'+trimName]
  }
  // 维护态（草稿）与查询态都即时刷新车系自动汇总价
  syncVehiclePriceRange(veh)
  if(!isDraft)syncVehicleRegistries()
  save();render(true)
+ return true
 }
 
 function applyTrimFieldToAll(val){
  if (typeof isOwner === 'function' && !isOwner()) { if (typeof toast === 'function') toast('无权操作'); return false; }
- const [carName,trimName,key]=String(val||'').split('|')
- if(!carName||!trimName||!key)return
+ const parts=String(val||'').split('|')
+ const carName=parts[0],trimName=parts[1],key=parts.slice(2).join('|')
+ if(!carName||!trimName||!key)return false
  if(key==='price'||key==='name'||key==='trim'){
   if(typeof toast==='function')toast('官方指导价 / 版型名不支持批量覆盖')
   return false
  }
  const {target:veh,isDraft}=vehWorkObj(carName)
- if(!veh)return
+ if(!veh)return false
+ ensureVehicleLayerFields(veh)
  const src=(veh.trims||[]).find(t=>(t.trim||t.name)===trimName)
- if(!src)return
- const srcVal=key==='trimStatus'?trimStatusOf(veh,src):readTrimFieldValue(src,key)
- ;(veh.trims||[]).forEach(t=>{
-  if(!t||t===src)return
-  if(key==='trimStatus')writeTrimFieldValue(t,'trimStatus',srcVal)
-  else writeTrimFieldValue(t,key,srcVal)
- })
- // 若该字段属于 L2 版型字段，同步更新「全系默认值」，避免未覆写版型再次回退到旧默认
- const tplField=tplFieldDefaultEntry(veh,key)
- if(tplField&&fieldScopeOf({key,scope:tplField.scope})==='trim'){
-  tplField.value=srcVal
-  tplField.source='manual'
-  tplField.updatedAt=today()
+ if(!src)return false
+ if(key.startsWith('custom:')){
+  const cr=(veh.customSpecRows||[]).find(r=>r.id===key.slice(7))
+  if(!cr)return false
+  const sv=String(cr.vals?.[trimName]??'').trim()
+  ;(veh.trims||[]).forEach(t=>{const tn=t.trim||t.name;cr.vals=cr.vals||{};cr.vals[tn]=sv})
+ }else if(key.startsWith('l3cf:')){
+  const cf=(veh.customFields||[]).find(f=>f.id===key.slice(5))
+  if(!cf)return false
+  const cfTrim=(cf.trimVals&&cf.trimVals[trimName]!==undefined&&String(cf.trimVals[trimName]).trim()!=='')?String(cf.trimVals[trimName]).trim():String(cf.value??'').trim()
+  cf.value=cfTrim;cf.trimVals={}
+ }else if(isSeriesL2FieldKey(veh,key)){
+  const prev=veh.tplFieldValues[key]||{}
+  const sv=String(prev.value??'').trim()||String(getL2FieldDisplayObj(veh,key)?.value??'').trim()
+  if(!sv){
+   if(typeof toast==='function')toast('暂无可应用的值，请先填写该参数值')
+   return false
+  }
+  const fd=listUnifiedVehicleFields({layer:'L2'}).find(f=>f.key===key)||matchingFieldTemplateGroups(veh).flatMap(g=>g.fields||[]).find(f=>f.key===key)||{}
+  veh.tplFieldValues[key]={...prev,value:sv,unit:prev.unit||fd.unit||'',caliber:prev.caliber||fd.caliber||'',visibility:prev.visibility||fd.visibility||'public',ttlDays:prev.ttlDays||fd.ttlDays||180,source:prev.source||'manual',updatedAt:today(),scope:'series'}
+  ;(veh.trims||[]).forEach(t=>writeTrimFieldValue(t,key,''))
+ }else if(key==='seatVent'&&rowScopeOf(veh,key)==='series'){
+  const sv=String(readTrimFieldValue(src,'seatVent')||'').trim()
+  ;(veh.trims||[]).forEach(t=>setTrimColVal(t,'seatVent',sv))
+ }else{
+  const srcVal=key==='trimStatus'?trimStatusOf(veh,src):readTrimFieldValue(src,key)
+  ;(veh.trims||[]).forEach(t=>{
+   if(!t||t===src)return
+   writeTrimFieldValue(t,key,srcVal)
+  })
+  // 若该字段属于 L2 版型字段，同步更新「全系默认值」，避免未覆写版型再次回退到旧默认
+  const tplField=tplFieldDefaultEntry(veh,key)
+  if(tplField&&fieldScopeOf({key,scope:tplField.scope})==='trim'){
+   tplField.value=srcVal
+   tplField.source='manual'
+   tplField.updatedAt=today()
+  }
  }
  if(veh.reviewFlags)delete veh.reviewFlags['trim:'+trimName]
  syncVehiclePriceRange(veh)
  if(!isDraft)syncVehicleRegistries()
  save();render(true)
- toast(`已将「${trimName}」的「${trimFieldLabelOf(veh,key)}」应用到全系 ${(veh.trims||[]).length} 个版型`)
+ const lbl=key.startsWith('custom:')?(veh.customSpecRows.find(r=>r.id===key.slice(7))?.label||'本车专属参数'):key.startsWith('l3cf:')?(veh.customFields.find(f=>f.id===key.slice(5))?.label||'自定义参数'):trimFieldLabelOf(veh,key)
+ toast(`已将「${trimName}」的「${lbl}」应用到全系 ${(veh.trims||[]).length} 个版型`)
+ return true
+}
+
+function applyRowSeriesMerge(veh,def,commonVal){
+ if(!veh||!def)return false
+ veh.fieldScopeOverrides=veh.fieldScopeOverrides||{}
+ veh.fieldScopeOverrides[def.key]='series'
+ const cv=String(commonVal??'').trim()
+ if(def.kind==='l3cf'){
+  const cf=(veh.customFields||[]).find(f=>f.id===def.customFieldId)
+  if(cf){cf.value=cv;cf.trimVals={}}
+ }else if(def.kind==='csr'){
+  const cr=(veh.customSpecRows||[]).find(r=>r.id===def.customId)
+  if(cr){cr.vals=cr.vals||{};(veh.trims||[]).forEach(t=>{cr.vals[t.trim||t.name]=cv})}
+ }else if(def.kind==='seat'||def.key==='seatVent'){
+  ;(veh.trims||[]).forEach(t=>setTrimColVal(t,'seatVent',cv))
+ }else{
+  ensureVehicleLayerFields(veh)
+  const prev=veh.tplFieldValues[def.key]||{}
+  veh.tplFieldValues[def.key]={...prev,value:cv,scope:'series',updatedAt:today()}
+  ;(veh.trims||[]).forEach(t=>writeTrimFieldValue(t,def.key,''))
+ }
+ return true
+}
+function openRowScopeSeriesModal(carName,rowKey,def,vals){
+ const defIdx=Math.max(0,vals.findIndex(x=>x.v))
+ openModal(`切换为车系共性 · ${def.label}`,`<form data-f="confirmRowScopeToSeries">
+  <input type="hidden" name="carName" value="${esc(carName)}">
+  <input type="hidden" name="rowKey" value="${esc(rowKey)}">
+  <p class="muted" style="margin:0 0 10px;font-size:12.5px;line-height:1.55">当前各版本的「<b>${esc(def.label)}</b>」填写值不完全一致，请选择统一作为全系共用值的版本。<br>其余版本的原值已为你自动备份：之后再切回「按版型配置」时会自动恢复，不会丢失数据。</p>
+  <div class="scope-merge-opts">
+   ${vals.map((x,i)=>`<label class="scope-merge-opt"><input type="radio" name="sourceTrim" value="${esc(x.tn)}" ${i===defIdx?'checked':''} style="width:auto"><span class="scope-merge-tn">${esc(x.tn)}</span><b>${esc(x.v||'（空）')}</b></label>`).join('')}
+  </div>
+  <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="submit" class="primary">确认合并为车系共性</button></div>
+ </form>`)
+}
+function confirmRowScopeToSeries(f){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
+ const {target:veh,isDraft}=vehWorkObj(f.carName)
+ if(!veh)return false
+ const def=findUnifiedRowDef(veh,f.rowKey)
+ if(!def||def.layer==='L1')return false
+ const chosen=(veh.trims||[]).find(t=>(t.trim||t.name)===f.sourceTrim)||veh.trims?.[0]
+ if(!chosen)return false
+ veh.fieldScopeSavedVals=veh.fieldScopeSavedVals||{}
+ if(!veh.fieldScopeSavedVals[f.rowKey]){
+  veh.fieldScopeSavedVals[f.rowKey]=Object.fromEntries((veh.trims||[]).map(t=>[t.trim||t.name,String(readUnifiedRowCell(veh,def,t).raw??'').trim()]))
+ }
+ const commonVal=String(readUnifiedRowCell(veh,def,chosen).raw??'').trim()
+ applyRowSeriesMerge(veh,def,commonVal)
+ if(!isDraft)syncVehicleRegistries()
+ save();closeModal();render(true)
+ toast(`已将「${def.label}」合并为车系共性（全系采用「${chosen.trim||chosen.name}」的值），切换回按版型可恢复原值`)
+ return true
+}
+function toggleVehicleRowScope(val){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
+ const str=String(val||''),idx=str.indexOf('|')
+ if(idx<0)return false
+ const carName=str.slice(0,idx),rowKey=str.slice(idx+1)
+ const {target:veh,isDraft}=vehWorkObj(carName)
+ if(!veh)return false
+ const def=findUnifiedRowDef(veh,rowKey)
+ if(!def||def.layer==='L1'){toast('中台同步底座核心参数固定按版本维护');return false}
+ const cur=rowScopeOf(veh,rowKey)
+ if(cur==='trim'){
+  const vals=(veh.trims||[]).map(t=>({tn:t.trim||t.name,v:String(readUnifiedRowCell(veh,def,t).raw??'').trim()}))
+  veh.fieldScopeSavedVals=veh.fieldScopeSavedVals||{}
+  veh.fieldScopeSavedVals[rowKey]=Object.fromEntries(vals.map(x=>[x.tn,x.v]))
+  const distinct=new Set(vals.map(x=>x.v))
+  if(distinct.size<=1){
+   applyRowSeriesMerge(veh,def,vals[0]?.v||'')
+   if(!isDraft)syncVehicleRegistries()
+   save();render(true)
+   toast(`已将「${def.label}」切换为车系共性，全系共用同一值`)
+   return true
+  }
+  save()
+  openRowScopeSeriesModal(carName,rowKey,def,vals)
+  return true
+ }
+ // series -> trim：优先恢复合并前备份的各版本原值，未备份处填当前车系共用值
+ const firstT=veh.trims?.[0]
+ const sv=firstT?String(readUnifiedRowCell(veh,def,firstT).raw??'').trim():''
+ veh.fieldScopeOverrides=veh.fieldScopeOverrides||{}
+ veh.fieldScopeOverrides[rowKey]='trim'
+ const saved=veh.fieldScopeSavedVals?.[rowKey]||{}
+ ;(veh.trims||[]).forEach(t=>{
+  const tn=t.trim||t.name
+  const v=saved[tn]!==undefined?String(saved[tn]):sv
+  if(def.kind==='l3cf'){
+   const cf=(veh.customFields||[]).find(f=>f.id===def.customFieldId)
+   if(cf){cf.trimVals=cf.trimVals||{};cf.trimVals[tn]=v}
+  }else if(def.kind==='csr'){
+   const cr=(veh.customSpecRows||[]).find(r=>r.id===def.customId)
+   if(cr){cr.vals=cr.vals||{};cr.vals[tn]=v}
+  }else{
+   writeTrimFieldValue(t,def.key,v)
+  }
+ })
+ if(!isDraft)syncVehicleRegistries()
+ save();render(true)
+ toast(`已将「${def.label}」切换为按版型配置，各版本可独立修改`)
+ return true
 }
 
 function confirmVehReviewFlag(carName,flagKey){
@@ -2189,24 +2824,54 @@ const ESSENTIAL_TRIM_ADD_COLS=[
  {key:'optImpact',label:'选装对续航影响',ph:'例：换装 20 寸轮毂将影响 CLTC 标称值'},
  {key:'seatVent',label:'座椅通风按摩',ph:'例：前排标配'}
 ]
+function dynamicTrimAddFieldsForVehicle(veh){
+ const cols=typeof trimColumnsOf==='function'?trimColumnsOf(veh):DEFAULT_VEHICLE_TEMPLATES[0].trimColumns
+ const base=cols.slice(1).map(c=>({...c}))
+ const canonOf=k=>TRIM_COL_ALIAS[k]||k
+ const baseCanon=new Set(base.map(c=>canonOf(c.key)))
+ ESSENTIAL_TRIM_ADD_COLS.forEach(ec=>{
+  if(!baseCanon.has(canonOf(ec.key))){base.push({...ec});baseCanon.add(canonOf(ec.key))}
+ })
+ // 同源过滤：凡命中主表（车型模板层）的旧列，仅当启用中、归属 trim 且匹配本车适用类型时保留；命中删除墓碑的一律剔除
+ const delSet=new Set(Array.isArray(db?._deletedVehicleFieldKeys)?db._deletedVehicleFieldKeys:[])
+ const masterL2=(typeof listUnifiedVehicleFields==='function'?listUnifiedVehicleFields({layer:'L2'}):[])
+ const masterByKey=new Map(masterL2.map(f=>[f.key,f]))
+ const cleanedBase=base.filter(c=>{
+  if(!c||!c.key)return false
+  const ck=canonOf(c.key)
+  if(delSet.has(c.key)||delSet.has(ck))return false
+  const m=masterByKey.get(c.key)||masterByKey.get(ck)
+  if(!m)return true
+  return m.enabled&&m.scope==='trim'&&fieldMatchesVehicle(m,veh)
+ })
+ const existingCanon=new Set(cleanedBase.map(c=>canonOf(c.key)))
+ const existingLbl=new Set(cleanedBase.map(c=>String(c.label||'').trim()))
+ // 追加主表新增的本车适用 trim 字段（与 cleanedBase 同口径）
+ masterL2.filter(fd=>{
+  if(!fd.enabled||fd.scope!=='trim'||!fd.key||fd.key==='seatVent')return false
+  return fieldMatchesVehicle(fd,veh)
+ }).forEach(fd=>{
+  const ck=canonOf(fd.key)
+  const lbl=vehicleParamLabel(fd.key,fd.label)
+  if(existingCanon.has(ck)||existingLbl.has(lbl))return
+  existingCanon.add(ck);existingLbl.add(lbl)
+  cleanedBase.push({key:fd.key,label:lbl,ph:fd.ph||fd.placeholder||(fd.unit?`单位：${fd.unit}`:''),required:false,scope:'trim',fromFieldDict:true})
+ })
+ return cleanedBase
+}
 function openAddTrimModal(carName){
  if (typeof isOwner === 'function' && !isOwner()) { if (typeof toast === 'function') toast('无权操作'); return false; }
  const {target:veh}=vehWorkObj(carName)
  const cols=typeof trimColumnsOf==='function'?trimColumnsOf(veh):DEFAULT_VEHICLE_TEMPLATES[0].trimColumns
  const nameCol=cols[0]||{key:'name',label:'版型名',ph:'例：Pro 长续航版'}
- const restCols=cols.slice(1).map(c=>({...c}))
- const canonOf=k=>TRIM_COL_ALIAS[k]||k
- const existingCanon=new Set(restCols.map(c=>canonOf(c.key)))
- ESSENTIAL_TRIM_ADD_COLS.forEach(ec=>{
-  if(!existingCanon.has(canonOf(ec.key)))restCols.push(ec)
- })
+ const restCols=dynamicTrimAddFieldsForVehicle(veh)
  const trimStatusControl=`<select name="col_trimStatus">${TRIM_STATUS_VALUES.map(s=>`<option value="${s}" ${s==='在售'?'selected':''}>${s}</option>`).join('')}</select>`
  openModal(`新增版型列 · ${carName}`,`<form data-f="addVehTrim">
   <input type="hidden" name="carName" value="${esc(carName)}">
-  ${field(`${nameCol.label} *`,input('trim','',nameCol.ph||'例：Pro 长续航版'))}
-  <p class="muted" style="margin:0 0 8px;font-size:12px">版型关键字段与详情页版型矩阵完全对称（按版型配置 scope=trim）；保存后自动刷新车系指导价区间。</p>
+  ${field(`${vehicleParamLabel(nameCol.key,nameCol.label)} *`,input('trim','',nameCol.ph||'例：Pro 长续航版'))}
+  <p class="muted" style="margin:0 0 8px;font-size:12px">版型关键字段与本车参数矩阵按版型配置字段同步（来自全局参数字段主表，共 ${restCols.length} 项）；保存后自动刷新车系指导价区间。</p>
   <div class="twocol">
-   ${restCols.map(c=>field(c.label+(c.required?' *':''),c.key==='trimStatus'?trimStatusControl:input('col_'+c.key,'',c.ph||''))).join('')}
+   ${restCols.map(c=>field(vehicleParamLabel(c.key,c.label)+(c.required?' *':''),c.key==='trimStatus'?trimStatusControl:input('col_'+c.key,'',c.ph||''))).join('')}
   </div>
   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button class="primary" type="submit">保存</button></div>
  </form>`)
@@ -2222,13 +2887,21 @@ function addVehTrim(f){
  if(veh.trims.some(t=>(t.trim||t.name)===trim))return toast('该版型名称已存在')
  const cols=typeof trimColumnsOf==='function'?trimColumnsOf(veh):[]
  const obj={trim,trimStatus:'',price:'',cltc:'',drive:'',cond:'',battery:'',voltage:'',fast_charge_10_80:'',cold_range_retention:'',chassis:'',adas:'',seatVent:'',optImpact:''}
- const allCols=[...cols.slice(1),...ESSENTIAL_TRIM_ADD_COLS]
+ const allCols=dynamicTrimAddFieldsForVehicle(veh)
  const seen=new Set()
  allCols.forEach(c=>{
   if(!c||seen.has(c.key))return
   seen.add(c.key)
   const val=f['col_'+c.key]??f[c.key]??''
   if(String(val||'').trim())setTrimColVal(obj,c.key,val)
+ })
+ Object.keys(f||{}).forEach(k=>{
+  if(!k.startsWith('col_'))return
+  const ck=k.slice(4)
+  if(seen.has(ck)||ck==='trim'||ck==='name')return
+  seen.add(ck)
+  const val=String(f[k]??'').trim()
+  if(val)setTrimColVal(obj,ck,val)
  })
  const rawStatus=String(obj.trimStatus||f.col_trimStatus||f.trimStatus||'').trim()
  if(rawStatus&&!isValidTrimStatus(rawStatus)){
@@ -2289,25 +2962,32 @@ function delVehTrim(carName,trimName,confirmed=false){
 }
 
 function openAddCustomSpecRowModal(carName){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  openModal(`添加本车专属参数 · ${carName}`,`<form data-f="addCustomSpecRow">
   <input type="hidden" name="carName" value="${esc(carName)}">
-  <p class="muted" style="margin:0 0 10px">新增参数仅在「<b>${esc(carName)}</b>」生效，不会污染全车系模板或其他车型。</p>
-  ${field('参数名称 *',input('label','','例：碳陶制动盘尺寸 / 后轮转向角度'))}
-  ${field('默认初始值（可选，可后续直接在表格修改）',input('defaultVal','','例：选配'))}
+  <p class="muted" style="margin:0 0 10px">新增参数仅在「<b>${esc(carName)}</b>」生效，保存后立即出现在下方本车专属分栏，可逐版本修改。</p>
+  ${field('参数名称 *',input('label','','例：后轮转向角度 / 碳陶制动盘'))}
+  ${field('默认初始值（可选，可后续直接在矩阵修改）',input('defaultVal','','例：选配'))}
   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button class="primary" type="submit">保存</button></div>
  </form>`)
 }
 
 function addCustomSpecRow(f){
- const {target:veh}=vehWorkObj(f.carName)
- if(!veh)return
- const label=(f.label||'').trim()
- if(!label)return toast('请填写参数名称')
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
+ const {target:veh,isDraft}=vehWorkObj(f.carName)
+ if(!veh)return false
+ const label=String(f.label||'').trim()
+ if(!label){toast('请填写参数名称');return false}
+ const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
+ const dupCustom=[...(veh.customFields||[]),...(veh.customSpecRows||[])].some(x=>norm(x?.label)===norm(label))
+ if(dupCustom||hasUnifiedLabelCollision(veh,label)){toast(`已存在同名参数「${label}」，请换一个名称`);return false}
  veh.customSpecRows||=[]
  const vals={},states={}
  ;(veh.trims||[]).forEach(t=>{vals[t.trim]=(f.defaultVal||'').trim();states[t.trim]=''})
  veh.customSpecRows.push({id:'csr-'+Date.now().toString(36),label,vals,states})
+ if(!isDraft)syncVehicleRegistries()
  save();closeModal();render(true);toast(`已添加本车专属参数「${label}」`)
+ return true
 }
 
 function openExcelPasteModal(carName){
@@ -2325,8 +3005,9 @@ function openExcelPasteModal(carName){
 }
 
 function applyExcelPaste(f){
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
  const {target:veh,isDraft}=vehWorkObj(f.carName)
- if(!veh)return
+ if(!veh)return false
  const cols=typeof trimColumnsOf==='function'?trimColumnsOf(veh):DEFAULT_VEHICLE_TEMPLATES[0].trimColumns
  const added=parseTrimsText(f.raw,cols)
  if(!added.length)return toast('未解析出有效版型行')
@@ -2335,6 +3016,7 @@ function applyExcelPaste(f){
  syncVehiclePriceRange(veh)
  if(!isDraft)syncVehicleRegistries()
  save();closeModal();render(true);toast(`已按模板列解析并导入 ${added.length} 个版型${isDraft?'至草稿':''}`)
+ return true
 }
 
 // ============================================================
@@ -2348,64 +3030,323 @@ const VEH_DRAWER_TITLES={
 }
 
 function openVehFixedDrawer(carName,kind,itemId=''){
- if(!isOwner())return toast('仅总部运营或内容维护角色可维护档案')
+ if(typeof isOwner!=='function'||!isOwner()){toast('仅总部运营或内容维护角色可维护档案');return false}
+ if(!VEH_LIST_META[kind]){toast('未支持的维护类型');return false}
  const {target:veh}=vehWorkObj(carName)
- if(!veh)return
+ if(!veh)return false
  let data={}
- if(kind==='talk_track'&&itemId){
-  const t=(veh.extraTalkTracks||[]).find(x=>x.id===itemId)
-  if(t)data={...t}
- }else if(kind==='option_rule'&&itemId){
-  const r=(veh.optionRules||[]).find(x=>x.id===itemId)
-  if(r)data={...r}
- }else if(kind==='redline'){
-  if(itemId){
-   const rl=(veh.extraRedlines||[]).find(x=>x.id===itemId)
-   if(rl)data={...rl}
-  }else{data={locked:true,scene:'合规必读'}}
- }else if(kind==='service_guide'&&itemId){
-  const sg=(veh.extraServiceGuides||[]).find(x=>x.id===itemId)
-  if(sg)data={...sg}
+ if(kind==='redline'&&!itemId){
+  data={locked:true,scene:'合规必读'}
+ }else if(itemId){
+  const found=findVehListItem(veh,kind,itemId)
+  if(!found){toast('该条目已被移除或不存在');return false}
+  data={...found}
  }
- view.vehDrawer={mode:'fixed',carName,kind,itemId,data,aiSuggestions:null}
- render()
+ view.vehDrawer={mode:'fixed',carName,kind,itemId:itemId||'',data,aiSuggestions:null}
+ render(true)
+ return true
+}
+
+function vehEnsureListDraftFields(veh){
+ veh.vehItemOverrides=veh.vehItemOverrides&&typeof veh.vehItemOverrides==='object'?veh.vehItemOverrides:{}
+ ;['talk_track','option_rule','redline','service_guide'].forEach(k=>{if(!veh.vehItemOverrides[k])veh.vehItemOverrides[k]={}})
+ ;['_deletedTalkTrackIds','_deletedOptionRuleIds','_deletedServiceGuideIds','_deletedRedlineIds'].forEach(k=>{
+  if(!Array.isArray(veh[k]))veh[k]=[]
+ })
 }
 
 function saveVehFixedDrawer(f){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
  const dr=view.vehDrawer
- if(!dr||dr.mode!=='fixed')return
+ if(!dr||dr.mode!=='fixed'){toast('请先打开要编辑的表单');return false}
+ const meta=VEH_LIST_META[dr.kind]
+ if(!meta){toast('未支持的维护类型');return false}
  const {target:veh,isDraft}=vehWorkObj(dr.carName)
- if(!veh)return
- const id=dr.itemId||('item-'+Date.now().toString(36))
+ if(!veh)return false
+ const kind=dr.kind
+ const newIdPrefix=kind==='option_rule'?'or-':'item-'
+ const id=dr.itemId||newIdPrefix+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,5)
  const locked=f.locked==='1'
- if(dr.kind==='talk_track'){
-  if(!(f.q||'').trim()||!(f.a||'').trim())return toast('请填写客户问题与推荐口径')
-  veh.extraTalkTracks||=[]
-  const idx=veh.extraTalkTracks.findIndex(x=>x.id===id)
+ const arr=Array.isArray(veh[meta.arrKey])?veh[meta.arrKey]:[]
+ const arrIdx=arr.findIndex(x=>x&&(x.id||'')===dr.itemId&&!!dr.itemId)
+ const builtInTarget=!!dr.itemId&&arrIdx<0&&(isBuiltInVehListItem(findVehListItem(veh,kind,dr.itemId))||!!(veh.vehItemOverrides?.[kind]?.[dr.itemId]))
+ if(kind==='talk_track'){
+  if(!(f.q||'').trim()||!(f.a||'').trim()){toast('请填写客户问题与推荐口径');return false}
   const obj={id,cat:f.cat||'核心卖点',q:f.q.trim(),a:f.a.trim(),trim:f.trim||'全系',locked,aiPending:false}
-  if(idx>=0)veh.extraTalkTracks[idx]=obj;else veh.extraTalkTracks.unshift(obj)
- }else if(dr.kind==='option_rule'){
-  if(!(f.option||'').trim())return toast('请填写选装项名称')
-  veh.optionRules||=[]
-  const idx=veh.optionRules.findIndex(x=>x.id===id)
+  if(builtInTarget){
+   vehEnsureListDraftFields(veh)
+   veh.vehItemOverrides.talk_track[id]={...obj}
+   veh._deletedTalkTrackIds=veh._deletedTalkTrackIds.filter(x=>x!==id)
+  }else{veh[meta.arrKey]=arr;if(arrIdx>=0)arr[arrIdx]={...arr[arrIdx],...obj};else arr.unshift(obj)}
+ }else if(kind==='option_rule'){
+  if(!(f.option||'').trim()){toast('请填写选装项名称');return false}
   const obj={id,option:f.option.trim(),impact:(f.impact||'').trim(),mutex:(f.mutex||'').trim(),locked,aiPending:false}
-  if(idx>=0)veh.optionRules[idx]=obj;else veh.optionRules.push(obj)
- }else if(dr.kind==='redline'){
-  if(!(f.text||'').trim())return toast('请填写合规红线内容')
-  veh.extraRedlines||=[]
-  const idx=veh.extraRedlines.findIndex(x=>x.id===id)
-  const obj={id,scene:(f.scene||'合规红线').trim(),text:f.text.trim(),locked:f.locked==='1'||!dr.itemId,inheritPending:false}
-  if(idx>=0)veh.extraRedlines[idx]=obj;else veh.extraRedlines.unshift(obj)
- }else if(dr.kind==='service_guide'){
-  if(!(f.k||'').trim())return toast('请填写规范标题')
-  veh.extraServiceGuides||=[]
-  const idx=veh.extraServiceGuides.findIndex(x=>x.id===id)
-  const obj={id,k:f.k.trim(),v:(f.v||'').trim(),st:f.st||'标配',locked}
-  if(idx>=0)veh.extraServiceGuides[idx]=obj;else veh.extraServiceGuides.push(obj)
+  if(builtInTarget){
+   vehEnsureListDraftFields(veh)
+   veh.vehItemOverrides.option_rule[id]={...obj}
+   veh._deletedOptionRuleIds=veh._deletedOptionRuleIds.filter(x=>x!==id)
+  }else{veh[meta.arrKey]=arr;if(arrIdx>=0)arr[arrIdx]={...arr[arrIdx],...obj};else arr.push(obj)}
+ }else if(kind==='redline'){
+  if(!(f.text||'').trim()){toast('请填写合规红线内容');return false}
+  const obj={id,scene:(f.scene||'合规红线').trim()||'合规红线',text:f.text.trim(),locked:locked||!dr.itemId,inheritPending:false}
+  if(builtInTarget){
+   vehEnsureListDraftFields(veh)
+   veh.vehItemOverrides.redline[id]={...obj}
+   veh._deletedRedlineIds=veh._deletedRedlineIds.filter(x=>x!==id)
+  }else{veh[meta.arrKey]=arr;if(arrIdx>=0)arr[arrIdx]={...arr[arrIdx],...obj};else arr.unshift(obj)}
+ }else if(kind==='service_guide'){
+  if(!(f.k||'').trim()){toast('请填写规范标题');return false}
+  const obj={id,k:f.k.trim(),v:f.v.trim(),st:f.st||'标配',locked}
+  if(builtInTarget){
+   vehEnsureListDraftFields(veh)
+   veh.vehItemOverrides.service_guide[id]={...obj}
+   veh._deletedServiceGuideIds=veh._deletedServiceGuideIds.filter(x=>x!==id)
+  }else{veh[meta.arrKey]=arr;if(arrIdx>=0)arr[arrIdx]={...arr[arrIdx],...obj};else arr.push(obj)}
  }
- if(locked){veh.locks||={};veh.locks[dr.kind+':'+id]=true}
- save();delete view.vehDrawer;render();toast(isDraft?'已写入维护草稿':'已保存')
+ if(locked){veh.locks||={};veh.locks[kind+':'+id]=true}
+ if(!isDraft)syncVehicleRegistries()
+ save();delete view.vehDrawer;render(true);toast(isDraft?'已写入维护草稿':'已保存')
+ return true
 }
+
+function parseVehItemRef(v,kindArg,itemIdArg){
+ if(v&&typeof v==='object'){
+  return {carName:String(v.carName||v.m||'').trim(),kind:String(v.kind||'').trim(),itemId:String(v.itemId||v.id||'').trim()}
+ }
+ if(kindArg!==undefined&&itemIdArg!==undefined)return {carName:String(v||'').trim(),kind:String(kindArg||'').trim(),itemId:String(itemIdArg||'').trim()}
+ const parts=String(v||'').split('|')
+ if(parts.length>=3)return {carName:parts[0].trim(),kind:parts[1].trim(),itemId:parts.slice(2).join('|').trim()}
+ return {carName:'',kind:'',itemId:''}
+}
+
+function deleteVehListItem(carName,kind,itemId){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const ref=parseVehItemRef(carName,kind,itemId)
+ const meta=VEH_LIST_META[ref.kind]
+ if(!meta||!ref.carName||!ref.itemId)return false
+ const {target:veh,isDraft}=vehWorkObj(ref.carName)
+ if(!veh)return false
+ vehEnsureListDraftFields(veh)
+ const arr=Array.isArray(veh[meta.arrKey])?veh[meta.arrKey]:[]
+ veh[meta.arrKey]=arr.filter(x=>!x||x.id!==ref.itemId)
+ if(!veh[meta.delKey].includes(ref.itemId))veh[meta.delKey].push(ref.itemId)
+ if(veh.vehItemOverrides[ref.kind])delete veh.vehItemOverrides[ref.kind][ref.itemId]
+ if(veh.locks)delete veh.locks[ref.kind+':'+ref.itemId]
+ if(!isDraft)syncVehicleRegistries()
+ save()
+ return true
+}
+
+function promptDeleteVehItem(v,kindArg,itemIdArg){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const ref=parseVehItemRef(v,kindArg,itemIdArg)
+ const meta=VEH_LIST_META[ref.kind]
+ if(!meta){toast('未支持的删除类型');return false}
+ const {target:veh}=vehWorkObj(ref.carName)
+ if(!veh)return false
+ const item=findVehListItem(veh,ref.kind,ref.itemId)
+ if(!item){toast('该条目已删除或不存在');return false}
+ const title=vehListItemTitle(ref.kind,item)
+ if(view.vehDrawer){delete view.vehDrawer;render(true)}
+ const payload=ref.carName+'|'+ref.kind+'|'+ref.itemId
+ openModal(`删除${meta.label}确认 · ${title}`,`
+  <div class="veh-item-del-confirm" data-kind="${esc(ref.kind)}" data-item-id="${esc(ref.itemId)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定从「<b>${esc(ref.carName)}</b>」中删除${esc(meta.label)}「<b>${esc(title)}</b>」吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px"><small class="muted">条目内容预览</small><p style="margin:4px 0 0;font-size:12.5px;white-space:pre-wrap">${esc(vehListItemSummary(ref.kind,item))}</p></div>
+   <p class="muted" style="margin:0 0 12px;font-size:12.5px">仅作用于<b>当前维护草稿</b>，线上查询态保持不变；如需找回可点击顶部「放弃草稿」完整恢复（含内置默认条目）。</p>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="vehItemDelConfirm" data-v="${esc(payload)}">${ic('trash-2',14)}确认删除</button></div>
+  </div>`)
+ return true
+}
+function promptDelVehItem(v,kindArg,itemIdArg){return promptDeleteVehItem(v,kindArg,itemIdArg)}
+function deleteVehFixedItem(carName,kind,itemId){return deleteVehListItem(carName,kind,itemId)}
+function confirmDelVehItem(v){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const ref=parseVehItemRef(v)
+ if(!ref.carName||!ref.kind||!ref.itemId)return false
+ const ok=deleteVehListItem(ref.carName,ref.kind,ref.itemId)
+ if(ok){closeModal();render(true);toast('已删除该条目（仅当前草稿生效，放弃草稿可恢复）')}
+ return ok
+}
+
+const VEH_TEXT_FIELD_META={
+ 'testdrive.redline':{group:'testdrive',field:'redline',label:'试驾安全合规红线',empty:'待补充',ph:'填写试驾安全与合规要求'},
+ 'testdrive.routeTips':{group:'testdrive',field:'routeTips',label:'推荐试驾路线提示',empty:'待补充',ph:'填写推荐试驾路线与讲解要点'},
+ 'testdrive.demoFocus':{group:'testdrive',field:'demoFocus',label:'核心演示体验重点',empty:'待补充',ph:'填写核心体验与演示重点'},
+ 'sales.policyHint':{group:'sales',field:'policyHint',label:'当期商政',empty:'暂无当期商政提示',ph:'填写当月有效金融、置换与选装权益提示'},
+ 'sales.highlights':{group:'sales',field:'highlights',label:'核心卖点主口径',empty:'待补充',ph:'填写本车核心卖点统一口径'}
+}
+function parseVehTextFieldRef(v,fieldArg){
+ if(v&&typeof v==='object')return {carName:String(v.carName||'').trim(),key:String(v.group||'').trim()+'.'+String(v.field||'').trim()}
+ if(fieldArg)return {carName:String(v||'').trim(),key:String(fieldArg||'').trim()}
+ const parts=String(v||'').split('|')
+ if(parts.length>=3)return {carName:parts[0].trim(),key:parts[1].trim()+'.'+parts[2].trim()}
+ if(parts.length===2)return {carName:parts[0].trim(),key:parts[1].trim()}
+ return {carName:'',key:''}
+}
+function openVehTextEditModal(v,fieldArg){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const ref=parseVehTextFieldRef(v,fieldArg)
+ const meta=VEH_TEXT_FIELD_META[ref.key]
+ if(!meta||!ref.carName){toast('未支持的编辑字段');return false}
+ const {target:veh}=vehWorkObj(ref.carName)
+ if(!veh)return false
+ const cur=String(veh[meta.group]?.[meta.field]??'')
+ openModal(`编辑 · ${meta.label}`,`<form data-f="saveVehTextField">
+  <input type="hidden" name="carName" value="${esc(ref.carName)}">
+  <input type="hidden" name="group" value="${esc(meta.group)}">
+  <input type="hidden" name="field" value="${esc(meta.field)}">
+  <p class="muted" style="margin:0 0 10px;font-size:12px">修改仅写入「${esc(ref.carName)}」当前维护草稿，线上版本不受影响；支持清空内容，清空后展示「${meta.empty}」。</p>
+  ${field(meta.label,area('text',cur,meta.ph,4))}
+  <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="submit" class="primary">保存修改</button></div>
+ </form>`)
+ return true
+}
+function saveVehTextField(f){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const p=f&&typeof f==='object'?f:{}
+ const group=String(p.group||'').trim(),fieldKey=String(p.field||'').trim()
+ const meta=VEH_TEXT_FIELD_META[`${group}.${fieldKey}`]
+ if(!meta){toast('未支持的编辑字段');return false}
+ const carName=String(p.carName||'').trim()
+ const {target:veh,isDraft}=vehWorkObj(carName)
+ if(!veh)return false
+ veh[group]=veh[group]&&typeof veh[group]==='object'?veh[group]:{}
+ veh[group][fieldKey]=String(p.text??'').trim()
+ if(!isDraft)syncVehicleRegistries()
+ save();closeModal();render(true)
+ toast(`已保存「${meta.label}」${isDraft?'（写入草稿，线上不变）':''}`)
+ return true
+}
+
+function parseVehTrimRenameArgs(a,b,c){
+ if(a&&typeof a==='object')return {carName:String(a.carName||a.m||'').trim(),oldName:String(a.oldName||a.oldTrim||a.from||'').trim(),newName:String(a.newName??a.newTrim??a.to??'').trim()}
+ if(b===undefined&&String(a??'').includes('|')){
+  const parts=String(a).split('|')
+  return {carName:(parts[0]||'').trim(),oldName:(parts[1]||'').trim(),newName:parts.slice(2).join('|').trim()}
+ }
+ return {carName:String(a??'').trim(),oldName:String(b??'').trim(),newName:String(c??'').trim()}
+}
+function moveMapKey(obj,from,to){
+ if(obj&&typeof obj==='object'&&Object.prototype.hasOwnProperty.call(obj,from)){obj[to]=obj[from];delete obj[from]}
+}
+function vehRenameTrim(a,b,c){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ if(c===undefined&&b!==undefined)return openVehTrimRenameModal(a,b)
+ const parsed=parseVehTrimRenameArgs(a,b,c)
+ const {carName,oldName,newName}=parsed
+ if(!carName||!oldName){toast('版型信息不完整');return false}
+ if(!newName){toast('请输入新的版型名称');return false}
+ const {target:veh,isDraft}=vehWorkObj(carName)
+ if(!veh)return false
+ const idx=(veh.trims||[]).findIndex(t=>String(t.trim||t.name||'').trim()===oldName)
+ if(idx<0){toast(`未找到版型「${oldName}」`);return false}
+ if(newName===oldName){toast('新名称与原名称相同，无需修改');return false}
+ if(veh.trims.some((t,i)=>i!==idx&&String(t.trim||t.name||'').trim()===newName)){toast(`已存在同名版型「${newName}」，请换一个名称`);return false}
+ const tObj=veh.trims[idx]
+ tObj.trim=newName
+ if(tObj.name!==undefined)tObj.name=newName
+ if(veh.anchorTrim===oldName)veh.anchorTrim=newName
+ ;(veh.customFields||[]).forEach(cf=>{moveMapKey(cf.trimVals,oldName,newName);moveMapKey(cf.trimValsSt,oldName,newName)})
+ ;(veh.customSpecRows||[]).forEach(cr=>{moveMapKey(cr.vals,oldName,newName);moveMapKey(cr.states,oldName,newName)})
+ if(veh.fieldScopeSavedVals&&typeof veh.fieldScopeSavedVals==='object')Object.values(veh.fieldScopeSavedVals).forEach(m=>moveMapKey(m,oldName,newName))
+ moveMapKey(veh.reviewFlags,'trim:'+oldName,'trim:'+newName)
+ moveMapKey(veh.pendingTrimFields,oldName,newName)
+ moveMapKey(veh._scopeBackup,oldName,newName)
+ moveMapKey(veh._trimScopeBackup,oldName,newName)
+ const liveVeh=vehRecordByName(carName)
+ const oldInLive=(liveVeh?.trims||[]).some(t=>String(t.trim||t.name||'').trim()===oldName)
+ veh._trimRenamePairs={...(veh._trimRenamePairs||{})}
+ const prevFrom=Object.keys(veh._trimRenamePairs).find(k=>veh._trimRenamePairs[k]===oldName)
+ if(prevFrom)veh._trimRenamePairs[prevFrom]=newName
+ else if(oldInLive)veh._trimRenamePairs[oldName]=newName
+ if(!isDraft){
+  syncVehicleRegistries()
+  if(Array.isArray(view.cmpBar))view.cmpBar.forEach(it=>{if(it&&it.model===carName&&it.trim===oldName)it.trim=newName})
+ }
+ save();closeModal();render(true)
+ toast(`已将版型「${oldName}」改名为「${newName}」${isDraft?'（已写入草稿，放弃草稿可恢复）':''}`)
+ return true
+}
+function saveVehTrimRename(f){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const p=f&&typeof f==='object'?f:{}
+ return vehRenameTrim({carName:p.carName,oldName:p.oldName||p.oldTrim,newName:p.newName??p.newTrim})
+}
+function openVehTrimRenameModal(v,oldArg){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ let ref
+ if(v&&typeof v==='object')ref={carName:String(v.carName||'').trim(),oldName:String(v.oldName||v.trimName||'').trim()}
+ else if(oldArg!==undefined)ref={carName:String(v||'').trim(),oldName:String(oldArg||'').trim()}
+ else{const i=String(v||'').indexOf('|');ref=i>=0?{carName:String(v).slice(0,i).trim(),oldName:String(v).slice(i+1).trim()}:{carName:String(v||'').trim(),oldName:''}}
+ const {target:veh}=vehWorkObj(ref.carName)
+ if(!veh)return false
+ const tObj=(veh.trims||[]).find(t=>String(t.trim||t.name||'').trim()===ref.oldName)
+ if(!tObj){toast('未找到该版型');return false}
+ openModal(`版型改名 · ${ref.oldName}`,`<form data-f="saveVehTrimRename" class="veh-trim-rename-form">
+  <input type="hidden" name="carName" value="${esc(ref.carName)}">
+  <input type="hidden" name="oldName" value="${esc(ref.oldName)}">
+  <p class="muted" style="margin:0 0 10px;font-size:12px">将同步迁移该版型在本车草稿中的所有参数值、专属行值与主力对标设置；仅作用于当前维护草稿，放弃草稿可恢复原名与全部数值。</p>
+  ${field('新版型名称 *',input('newName',ref.oldName,'请输入新的版型名称'))}
+  <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="submit" class="primary">确认改名</button></div>
+ </form>`)
+ return true
+}
+
+function hasUnifiedLabelCollision(veh,label){
+ if(!veh||!String(label||'').trim())return false
+ const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
+ ensureVehicleLayerFields(veh)
+ const defs=collectUnifiedVehicleRowDefs(veh)
+ const labels=[...(defs.l1||[]),...(defs.l2||[])].map(d=>d.label||d.k)
+ getL1FieldsForVehicle(veh).forEach(f=>labels.push(f.label))
+ ;(typeof trimColumnsOf==='function'?trimColumnsOf(veh):[]).forEach(c=>{if(c&&c.key!=='name'&&c.key!=='trim')labels.push(vehicleParamLabel(c.key,c.label))})
+ return labels.some(l=>norm(l)===norm(label))
+}
+function saveL3RowMeta(f){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ return saveL3RowEdit(f)
+}
+
+let vehCompReturnCtx=null
+function goVehCompAdminFromDetail(carName){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const mn=String(carName||'').trim()
+ if(!mn)return false
+ vehCompReturnCtx={modelId:mn,vehTab:'comp',vehEditMode:!!view.vehEditMode}
+ nav('vehAdmin',{vehAdminTab:'comp',compTargetFilter:mn,compStatusFilter:'all'})
+ return true
+}
+function vehCompNewFromDetail(carName){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const mn=String(carName||'').trim()
+ if(!mn)return false
+ const wasEdit=!!view.vehEditMode
+ openCompEditModal('')
+ vehCompReturnCtx={modelId:mn,vehTab:'comp',vehEditMode:wasEdit}
+ if(compModalState){compModalState.targetVehicles=[mn];compModalState.activePairKey=mn;render(true)}
+ return true
+}
+function vehCompEditFromDetail(v){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const parts=String(v||'').split('|')
+ const carName=(parts.length>1?parts[0]:view.modelId)||'',cid=parts.length>1?parts.slice(1).join('|'):parts[0]
+ if(!carName||!cid)return false
+ const wasEdit=!!view.vehEditMode
+ openCompEditModal(cid)
+ vehCompReturnCtx={modelId:carName,vehTab:'comp',vehEditMode:wasEdit}
+ render(true)
+ return true
+}
+function backFromCompEditor(){
+ const ctx=vehCompReturnCtx
+ vehCompReturnCtx=null
+ compModalState=null
+ if(ctx&&ctx.modelId){nav('vehAdmin',{modelId:ctx.modelId,vehTab:'comp',vehEditMode:!!ctx.vehEditMode,vehAdminTab:'own'});return true}
+ nav('vehAdmin',{vehAdminTab:'comp'})
+ return true
+}
+function backToVehCompTab6(){return backFromCompEditor()}
 
 function fetchVehFixedAi(){
  const dr=view.vehDrawer
@@ -2444,31 +3385,73 @@ function openVehQuickRedlineModal(carName){
  `)
 }
 
-// ---------- 独立「模板与字段设置」弹窗（从列表页右上角进入，与单车解耦） ----------
+// ---------- 独立「参数补录与中台映射」弹窗（与参数字段主表、详情统一矩阵三处同源） ----------
+function pseudoVehicleForFieldScope(scopeId='bev'){
+ const id=String(scopeId||'bev')
+ if(id==='erev')return {powertrain:'erev',bodyType:'增程车型',name:'增程车型',gen:''}
+ if(id==='ice')return {powertrain:'ice',bodyType:'燃油车型',name:'燃油车型',gen:''}
+ if(id==='perf')return {powertrain:'bev',bodyType:'纯电性能轿车',name:'性能版 Ultra 车型',gen:''}
+ if(id==='suv_mpv')return {powertrain:'bev',bodyType:'纯电 SUV MPV',name:'SUV MPV 车型',gen:''}
+ return {powertrain:'bev',bodyType:'纯电车型',name:'纯电车型',gen:''}
+}
+function fieldScopeShortLabel(id){
+ return ({bev:'纯电',erev:'增程',ice:'燃油',perf:'性能版',suv_mpv:'SUV / MPV',all:'全部'})[id]||'纯电'
+}
+function unifiedFieldsForScopeId(scopeId='bev'){
+ const id=String(scopeId||'bev')
+ const pseudo=id==='all'?null:pseudoVehicleForFieldScope(id)
+ const seenCanon=new Set(),seenLbl=new Set()
+ return listUnifiedVehicleFields().filter(f=>{
+  if(!f.enabled)return false
+  if(pseudo&&!fieldMatchesVehicle(f,pseudo))return false
+  const ck=typeof trimFieldKeyOf==='function'?trimFieldKeyOf(f.key):f.key
+  const nl=String(f.label||'').trim().toLowerCase().replace(/\s+/g,'')
+  if(seenCanon.has(ck)||(nl&&seenLbl.has(nl)))return false
+  seenCanon.add(ck);if(nl)seenLbl.add(nl)
+  return true
+ })
+}
+function fdVehicleTypeTagsHtml(types){
+ const ts=Array.isArray(types)&&types.length?types:['all']
+ if(ts.includes('all'))return tag('全部通用','gray')
+ return ts.map(t=>{
+  const def=(typeof FIELD_VEHICLE_TYPE_DEFS!=='undefined'?FIELD_VEHICLE_TYPE_DEFS:[]).find(d=>d.id===t)
+  return tag(def?.label||t,def?.color||'blue')
+ }).join('')
+}
 function openVehTplSettingModal(ptId='bev'){
  if(!isOwner())return toast('仅运营/管理员可管理全车系参数模板')
- view._tplSettingPt=ptId
- const tpls=typeof ensureVehicleTemplates==='function'?ensureVehicleTemplates():[]
- const curTpl=tpls.find(t=>t.powertrain===ptId)||tpls[0]
- const defs=ptId==='ice'?SPEC_ROW_DEFS_ICE:ptId==='erev'?SPEC_ROW_DEFS_EREV:SPEC_ROW_DEFS_BEV
- const groups=[...new Set(defs.map(d=>d.gt))]
- openModal('模板与字段设置（全车系通用）',`
-  <p class="muted" style="margin:0 0 12px">在此按动力类型统一维护标准参数模板；新增的模板空字段在单车<b>查询态自动隐藏</b>，仅在<b>维护态</b>提示运营补录。</p>
-  <div class="row wrap" style="gap:6px;margin-bottom:14px">
-   ${[['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE']].map(([id,lbl])=>btn('vehTplSettingTab',lbl,'','chip '+(ptId===id?'selected':''),id)).join('')}
+ let id=normalizeOneFieldVehicleType(ptId)||'bev'
+ if(id==='all')id='bev'
+ view._tplSettingPt=id
+ const tabs=[['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE']]
+ const fields=unifiedFieldsForScopeId(id)
+ const l1Cnt=fields.filter(f=>f.layer==='L1').length,l2Cnt=fields.filter(f=>f.layer==='L2').length
+ const rowHtml=(f)=>`<div class="fd-tpl-field-row" data-field-key="${esc(f.key)}" data-layer="${f.layer}">
+  <div class="fd-tpl-cell" data-label="字段名"><b>${esc(f.label)}</b></div>
+  <div class="fd-tpl-cell" data-label="来源">${tag(f.sourceLabel,f.layer==='L1'?'blue':'purple')}</div>
+  <div class="fd-tpl-cell" data-label="归属"><span class="vf-mbadge is-scope ${f.scope==='trim'?'is-trim':''}">${f.scope==='trim'?'按版型配置':'车系共性'}</span></div>
+  <div class="fd-tpl-cell fd-tpl-vts" data-label="适用车辆类型">${fdVehicleTypeTagsHtml(f.vehicleTypes)}</div>
+  <div class="fd-tpl-cell" data-label="单位口径"><span>${esc(f.unit||'—')}</span>${f.caliber?`<small class="muted"> · ${esc(f.caliber)}</small>`:''}</div>
+  <div class="fd-tpl-cell" data-label="可见边界">${f.visibility==='internal'?tag('仅内部','orange'):tag('可对客','teal')}</div>
+ </div>`
+ openModal(`参数补录与中台映射（${fieldScopeShortLabel(id)}）`,`<div class="fd-tpl-setting-wrap" data-pt="${esc(id)}">
+  <p class="muted" style="margin:0 0 10px">本清单与「参数字段管理」主表及车型详情矩阵实时同源：按当前所选动力类型自动挂载生效字段（停用、未勾选该车辆类型或已删除的字段不会出现在本清单与详情矩阵中）。</p>
+  <div class="between wrap" style="gap:8px;margin-bottom:12px">
+   <div class="row wrap" style="gap:6px">${tabs.map(([tid,lbl])=>btn('vehTplSettingTab',lbl,'','chip '+(id===tid?'selected':''),tid)).join('')}</div>
+   ${tag(`共 ${fields.length} 项：中台同步 ${l1Cnt} 项 + 车型模板 ${l2Cnt} 项`,'blue')}
   </div>
-  <div class="veh-tpl-split">
-   <div class="veh-tpl-groups">
-    <b style="font-size:12.5px;color:#475569;display:block;margin-bottom:6px">参数分组</b>
-    ${groups.map(g=>`<div class="veh-tpl-grp-item">${esc(g)}</div>`).join('')}
+  <div class="fd-tpl-fields-wrap">
+   <div class="fd-tpl-field-row is-head">
+    <div class="fd-tpl-cell">字段名</div><div class="fd-tpl-cell">来源</div><div class="fd-tpl-cell">归属</div><div class="fd-tpl-cell">适用车辆类型</div><div class="fd-tpl-cell">单位口径</div><div class="fd-tpl-cell">可见边界</div>
    </div>
-   <div class="veh-tpl-fields">
-    <div class="between" style="margin-bottom:8px"><b style="font-size:13px">${esc(curTpl?.name||ptId.toUpperCase()+' 标准模板')}（v${curTpl?.version||1}）</b>${btn('vehTplEditModal','编辑模板定义','pencil-line','outline slim',curTpl?.id||'')}</div>
-    <div class="vf-kv">${defs.map(d=>`<div class="vf-kv-row" style="grid-template-columns:1fr auto"><span class="vf-kv-k">${esc(d.label)}</span><span class="tag teal" style="font-size:10.5px">标准字段</span></div>`).join('')}</div>
-   </div>
+   ${fields.map(rowHtml).join('')||'<div class="empty" style="padding:18px">当前动力类型暂无生效字段，可点击下方按钮前往字段主表新增</div>'}
   </div>
-  <div class="modal-foot"><button type="button" class="outline" data-a="close">关闭</button></div>
- `,true)
+  <div class="modal-foot between wrap" style="gap:8px">
+   <button type="button" class="primary slim" data-a="fieldDictGoFromTplSetting" data-v="${esc(id)}">${ic('layers',14)}前往字段主表维护</button>
+   <button type="button" class="outline slim" data-a="close">关闭</button>
+  </div>
+ </div>`,true)
 }
 
 function renderVehDrawerHtml(){
@@ -2582,7 +3565,10 @@ function renderVehDrawerHtml(){
    <label class="row" style="gap:8px;align-items:center;margin-top:14px;cursor:pointer;font-size:13px"><input type="checkbox" name="locked" value="1" ${data.locked||kind==='redline'?'checked':''} style="width:auto"><span><b>🔒 防覆盖锁</b>（开启后 AI 重新提取或继承老款时跳过本条）</span></label>
   </form>
   <div class="veh-drawer-foot">
-   ${btn('vehCloseDrawer','取消','','outline slim')}
+   <div class="row" style="gap:6px;flex-wrap:wrap">
+    ${dr.itemId?btn('vehFixedDrawerDel','删除','trash-2','danger slim',`${carName}|${kind}|${dr.itemId}`):''}
+    ${btn('vehCloseDrawer','取消','','outline slim')}
+   </div>
    <button type="submit" form="vehFixedForm" class="primary slim">保存</button>
   </div>
  </div>`
@@ -2685,13 +3671,13 @@ function renderVehicleDetail(m,adminMode=false){
  const rejectBanner=adminMode&&rm?.status==='已退回'&&canEditVeh?`<div class="veh-reject-bar"><span><b>⚠️ 审核退回（v${esc(rm.targetV)}）：</b>${esc(rm.rejectReason||'请复核改动口径')}</span>${!editMode?btn('vehToggleEditMode','继续修改草稿','pencil-line','outline slim',''):''}</div>`:''
 
  // 2. 维护态状态条（草稿隔离 + 结构化 Diff + 分级发布/提审）
- const maintBanner=editMode?`<div class="veh-maint-banner">
-  <div class="row wrap" style="gap:8px;align-items:center"><b>${ic('pencil-line')} 维护模式（草稿态）</b><small>线上查询态仍保持 v${esc(liveVeh?.v||'1.0')}，${hasDraftChanges?`已有 <b>${draftDiff.diffs.length}</b> 处未发布改动`:'暂未产生改动'}</small>${hasDraftChanges?btn('vehOpenDiff','查看 Diff','git-compare-arrows','light slim',m):''}</div>
-  <div class="row wrap" style="gap:6px">
-   ${btn('vehReadinessModal',`档案完备度 ${rd.done}/${rd.total}`,'clipboard-check','outline slim',m)}
-   ${btn('vehAiUpload','✨ AI 批量补全','sparkles','light slim',m)}
-   ${btn('vehEditBase','编辑车型主档','settings-2','outline slim',m)}
-   ${hasDraftChanges?btn('vehDiscardDraft','放弃草稿','trash-2','outline slim',m):''}
+ const maintBanner=editMode?`<div class="veh-maint-banner" data-sticky="maint">
+  <div class="row wrap veh-mb-info" style="gap:8px;align-items:center"><b>${ic('pencil-line')} 维护模式（草稿态）</b><small>线上查询态仍保持 v${esc(liveVeh?.v||'1.0')}，${hasDraftChanges?`已有 <b class="veh-mb-diff-cnt">${draftDiff.diffs.length}</b> 处未发布改动`:'暂未产生改动'}</small>${hasDraftChanges?btn('vehOpenDiff','查看 Diff','git-compare-arrows','light slim',m):''}</div>
+  <div class="row wrap veh-mb-acts" style="gap:6px">
+   ${btn('vehReadinessModal',`档案完备度 ${rd.done}/${rd.total}`,'clipboard-check','outline slim veh-mb-hide-mob',m)}
+   ${btn('vehAiUpload','AI 批量补全','sparkles','light slim veh-mb-hide-mob',m)}
+   ${btn('vehEditBase','编辑车型主档','settings-2','outline slim veh-mb-hide-mob',m)}
+   ${hasDraftChanges?btn('vehDiscardDraft','放弃草稿','trash-2','outline slim veh-mb-hide-mob',m):''}
    ${btn('vehSaveDraftExit',hasDraftChanges?'暂存并退出':'退出维护','save','outline slim',m)}
    ${hasDraftChanges?btn('vehOpenPublish',draftDiff.level==='major'?`提交审核 v${nextV}`:`发布生效 v${nextV}`,'send','primary slim',m):''}
   </div>
@@ -2739,94 +3725,7 @@ function renderVehicleDetail(m,adminMode=false){
   if(!hasRealTrims){
    tabContent=`<div class="panel"><div class="empty"><b>尚未录入版型参数</b><p class="muted">${editMode?'点击上方「✨ 上传配置表 AI 建档」或下方按钮新增版型。':'请等待运营人员完善本车版型与参数。'}</p>${editMode?row(btn('vehAddTrim','新增版型','plus','primary slim',m),btn('vehExcelPaste','Excel 粘贴导入','table','outline slim',m)):''}</div></div>`
   }else{
-   const groups=buildTransposedSpecGroups(veh,vs)
-   const TRIM_STATE_CORNER_KEYS=new Set(['adas','chassis','seatVent','seatVentRear','seatMaterial','voltage','hv_platform','battery','batterySpec','optImpact','comfort_opts','comfort_zero_gravity','comfort_fridge','aero_brake','aero_wing','drive'])
-   const showTrimStateCtl=r=>r.isCustom||TRIM_STATE_CORNER_KEYS.has(TRIM_COL_ALIAS[r.key]||r.key)
-   const openMap=view.vehSpecOpen||{}
-   let totalRows=0,hiddenSame=0
-   const groupHtml=groups.map(g=>{
-    const rowsHtml=[]
-    g.rows.forEach(r=>{
-     totalRows++
-     const valsText=r.vals.map(c=>`${c.v}|${c.st||''}`)
-     const allSame=r.vals.length>1&&new Set(valsText).size===1
-     if(!editMode&&diffOnly&&allSame){hiddenSame++;return}
-     const calloutBtn=r.callout?`<button type="button" class="veh-callout-btn" data-a="vehOpenCallout" data-v="${esc(m)}|${esc(r.k)}|${esc(r.callout.talk||'')}|${esc(r.callout.redline||'')}|${r.callout.docId||0}" title="查看推荐话术与红线">${r.callout.redline?'<i class="rl-dot"></i>':''}口径</button>`:''
-     const diffTag=!allSame&&r.vals.length>1&&!diffOnly?'<span class="veh-diff-pill">差异</span>':''
-     rowsHtml.push(`<tr class="${!allSame&&r.vals.length>1?'veh-diff-row':''}">
-      <th class="vtm-sticky-col"><div class="between" style="gap:4px"><span>${esc(r.k)}${diffTag}</span>${calloutBtn}</div></th>
-      ${r.vals.map(c=>{
-       const isFoc=focusedTrim===c.trim
-       if(editMode&&!masterLocked){
-        const cellKey=`${m}|${c.trim}|${r.key}`
-        const isStatus=r.key==='trimStatus'
-        const hideApplyAll=r.key==='price'||r.key==='name'||r.key==='trim'
-        const statusOpts=['在售','预售','停售']
-        if(isStatus&&c.v&&!statusOpts.includes(c.v))statusOpts.push(c.v)
-        return `<td class="${isFoc?'vtm-focus-col':''}">
-         ${isStatus
-          ?`<select class="vtm-inline-inp" data-veh-cell="${esc(cellKey)}">${statusOpts.map(s=>`<option value="${esc(s)}" ${c.v===s?'selected':''}>${esc(s)}</option>`).join('')}</select>`
-          :`<input class="vtm-inline-inp" data-veh-cell="${esc(cellKey)}" value="${esc(c.v||'')}">`}
-         ${(!isStatus&&showTrimStateCtl(r))?`<select class="vtm-inline-st" data-veh-st="${esc(cellKey)}">${['','标配','选配','交付即用','后续OTA','未公布'].map(s=>`<option value="${s}" ${c.st===s?'selected':''}>${s||'配置角标'}</option>`).join('')}</select>`:''}
-         ${hideApplyAll?'':`<button type="button" class="vtm-apply-all" data-a="vehApplyTrimFieldAll" data-v="${esc(cellKey)}" title="将「${esc(c.trim)}」的该值应用到全系版型">应用到全系版型</button>`}
-        </td>`
-       }
-       if(r.key==='trimStatus'){
-        return `<td class="${isFoc?'vtm-focus-col':''}">${tag(c.v||'—',c.v==='在售'?'teal':c.v==='预售'?'orange':(c.v==='停售'||c.v==='已停售')?'gray':'blue')}</td>`
-       }
-       return `<td class="${c.em?'vtm-em':''} ${isFoc?'vtm-focus-col':''}"><span>${esc(c.v)}</span> ${c.st?`<span class="tag gray" style="font-size:10px;padding:0 5px">${esc(c.st)}</span>`:''}</td>`
-      }).join('')}
-     </tr>`)
-    })
-    if(!rowsHtml.length)return ''
-    const isOpen=editMode?true:(openMap[g.id]!==undefined?!!openMap[g.id]:true)
-    return `<tr class="vtm-group-row"><td colspan="${vs.length+1}"><button type="button" class="vtm-group-btn" data-a="vehToggleSpecGrp" data-v="${g.id}|${isOpen?0:1}">${ic(isOpen?'chevron-down':'chevron-right')} <b>${esc(g.title)}</b> <small class="muted">(${rowsHtml.length} 项)</small></button></td></tr>`+(isOpen?rowsHtml.join(''):'')
-   }).join('')
-   const seriesPriceText=veh?.priceManual?(veh.priceRange||'待定价'):(computeVehiclePriceRange(veh,{forceAuto:true})||veh?.priceRange||'待定价')
-   const seriesBand=`<div class="veh-series-band" data-scope="series">
-    <div class="between wrap" style="gap:8px;align-items:center">
-     <div class="row wrap" style="gap:6px;align-items:center"><span class="veh-scope-tag">车系共性 · series</span>${tag('指导价区间只读自动汇总','blue')}</div>
-     <small class="muted">代际 / 动力形式 / 车身形态 / 资料批次 / 定位 / 适用人群为车系共性字段</small>
-    </div>
-    <div class="veh-series-grid">
-     <span><small>代际与年款</small><b>${esc(prof.gen||'—')}</b></span>
-     <span><small>动力形式</small><b>${esc(ptMeta.label)}</b></span>
-     <span><small>车身形态</small><b>${esc(prof.bodyType||'—')}</b></span>
-     <span><small>资料批次</small><b>${esc(prof.batch||'—')}</b></span>
-     <span><small>一句话定位</small><b>${esc(prof.tagline||'—')}</b></span>
-     <span><small>适用人群</small><b>${esc(prof.targetUsers||'—')}</b></span>
-     <span><small>指导价区间（自动汇总）</small><b class="veh-series-price">${esc(seriesPriceText)}</b></span>
-    </div>
-    <div class="veh-series-divider"><span class="veh-scope-tag is-trim">按版型配置 · trim</span><small class="muted">${vs.length} 个版型 · 价格 / 销售状态 / 电压 / 快充 / 智驾 / 座椅逐版型独立</small></div>
-   </div>`
-   const masterLayerBanner=adminMode?`<div class="veh-layer-bar is-master"><div class="row wrap" style="gap:6px;align-items:center">${tag('商品中台主数据层 · 只读同步','blue')}<small class="muted">SPU ${esc(metaSpuCode)} · 上次同步 ${esc(metaSyncedAt)} · 参数行旁「口径」气泡属于一线作战运营层（同步不覆盖）</small></div>${editMode?`<div class="row wrap" style="gap:6px">${btn('vehToggleMasterUnlock',masterLocked?'临时校准参数':'锁定中台只读','lock-keyhole','outline slim','')}${btn('vehToggleLegacyTools',view.vehShowLegacyTools?'收起补录工具':'参数补录与中台映射','sliders-horizontal','light slim','')}</div>`:''}</div>`:''
-   const syncDiffStrip=adminMode&&(prof.lastSyncDiffs||[]).length?`<div class="summary" style="margin:0 0 10px;padding:9px 12px;background:#f0fdf4;border-color:#bbf7d0"><b style="color:#166534;font-size:12.5px">✨ 最近一次商品中台同步变更（${esc(prof.syncedAt||metaSyncedAt||'')}）</b><p style="margin:4px 0 0;font-size:12.5px">${prof.lastSyncDiffs.map(d=>`${esc(d.scope)} · ${esc(d.field)}：<s>${esc(d.oldVal)}</s> → <b>${esc(d.newVal)}</b>`).join('；')}</p></div>`:''
-   const legacyToolsStrip=editMode&&(view.vehShowLegacyTools||!veh?.fromCommodityCenter||!hasRealTrims)?`<div class="subcard" style="margin:0 0 10px;padding:8px 12px;background:#f8fafc"><div class="between wrap" style="gap:8px"><small class="muted">参数补录与中台映射（适用于中台尚未同步的选装/临时校准）</small><div class="row wrap" style="gap:6px">${btn('vehAddTrim','新增版型','plus','outline slim',m)}${btn('vehExcelPaste','Excel 粘贴导入','table','outline slim',m)}${btn('vehAddCustomRow','添加本车专属参数','plus','light slim',m)}</div></div></div>`:''
-   const trimFlagBanner=veh.reviewFlags?.trims?`<div class="veh-flag-bar between"><span><span class="veh-flag-badge ${veh.reviewFlags.trims==='ai'?'is-ai':'is-inh'}">${veh.reviewFlags.trims==='ai'?'AI待核':'继承待核'}</span> 版型矩阵由${veh.reviewFlags.trims==='ai'?' AI 抽取':'老款继承'}生成，请核对数据准确性。</span>${canEditVeh?btn('vehConfirmFlag','确认无误','check','outline slim',`${m}|trims`):''}</div>`:''
-   const sameBanner=!editMode&&diffOnly&&hiddenSame?`<div class="vf-same-strip between wrap" style="gap:8px"><span><b>✓ 已隐藏 ${hiddenSame} 项全系一致参数</b>（共 ${totalRows} 项参数）</span>${btn('vehToggleDiffOnly','展开全部参数','','link blueText','')}</div>`:''
-   const headTools=editMode
-    ? row(btn('vehSyncCommodity','同步中台参数','refresh-cw','light slim',m),btn('vehExcelPaste','Excel 粘贴导入','table','outline slim',m))
-    : btn('vehToggleDiffOnly',diffOnly?'仅看版型差异：已开启':'仅看版型差异','list-filter','chip '+(diffOnly?'selected':''),'')
-   tabContent=section(`版型与官方参数矩阵（${vs.length} 个版型 × ${totalRows} 项参数）`,
-    seriesBand+masterLayerBanner+syncDiffStrip+legacyToolsStrip+trimFlagBanner+sameBanner+
-    `<div class="vtm-wrap"><table class="vtm-table"><thead><tr><th class="vtm-sticky-col vtm-corner">配置参数</th>${vs.map(x=>{
-     const idx=variants.indexOf(x),isFoc=focusedTrim===x[1]
-     const tFlag=veh.reviewFlags?.['trim:'+x[1]]
-     const headTrimObj=(veh?.trims||[]).find(t=>(t.trim||t.name)===x[1])||{}
-     const headPrice=getTrimFieldText(veh,headTrimObj,'price')||'—'
-     const headStatus=getTrimFieldText(veh,headTrimObj,'trimStatus')||trimStatusOf(veh,headTrimObj)
-     const headStatusColor=headStatus==='在售'?'teal':headStatus==='预售'?'orange':(headStatus==='停售'||headStatus==='已停售')?'gray':'blue'
-     return `<th class="vtm-head-col ${isFoc?'vtm-focus-col':''}">
-      <div class="between" style="gap:4px">
-       <b>${esc(x[1])}${tFlag?` <span class="veh-flag-badge is-ai">AI待核</span>`:''}</b>
-       ${editMode&&!masterLocked?`<div class="row" style="gap:2px">${btn('vehDupTrim','','copy','soft slim',`${m}|${x[1]}`)}${btn('vehDelTrim','','trash-2','soft slim',`${m}|${x[1]}`)}</div>`:btn('useVariant',isFoc?'聚焦中':'设当前','','chip '+(isFoc?'selected':''),idx)}
-      </div>
-      <div class="vtm-head-meta"><span class="vtm-head-price">${esc(headPrice)}</span>${tag(headStatus,headStatusColor)}</div>
-      <small class="muted">${available(x)?esc(x[4]):'未公布'}</small>
-     </th>`
-    }).join('')}</tr></thead><tbody>${groupHtml}</tbody></table></div>`+citeLinks(v0[6])+renderVehicleLayerPanel(liveVeh,m,adminMode),
-    headTools
-   )
+   tabContent=renderUnifiedVehicleSpecTab(veh,liveVeh,prof,m,vs,ptMeta,v0,adminMode,canEditVeh,editMode,focusedTrim)
   }
  }else if(activeTab==='sell'){
   const allQa=buildCategorizedObjections(veh)
@@ -2836,15 +3735,16 @@ function renderVehicleDetail(m,adminMode=false){
   const filtered=allQa.filter(x=>(curCat==='全部'||x.cat===curCat)&&(!qStr||(x.q+' '+x.a+' '+x.cat).toLowerCase().includes(qStr)))
   if(focusedTrim)filtered.sort((a,b)=>(b.trim===focusedTrim?1:0)-(a.trim===focusedTrim?1:0))
   const openQa=view.vehQaOpen||{}
+  const canRowOp=editMode&&isOwner()
   const qaHtml=filtered.length?filtered.map((item,idx)=>{
-   const key='qa-'+idx+'-'+item.q.slice(0,8)
+   const key='qa-'+String(item.id||idx)
    const isOpen=openQa[key]!==undefined?!!openQa[key]:(idx<3)
    const matchTrim=focusedTrim&&(item.trim===focusedTrim||item.trim==='全系')
-   return `<div class="vf-qa-acc ${isOpen?'open':''} ${matchTrim&&item.trim===focusedTrim?'veh-trim-hit':''}">
+   return `<div class="vf-qa-acc ${isOpen?'open':''} ${matchTrim&&item.trim===focusedTrim?'veh-trim-hit':''}" data-item-id="${esc(item.id||'')}">
     <div class="vf-qa-acc-head" data-a="vehToggleQa" data-v="${esc(key)}|${isOpen?0:1}">
-     <div class="row wrap" style="gap:6px;align-items:center">${ic(isOpen?'chevron-down':'chevron-right')}${tag(item.cat,'blue')}${tag(item.trim||'全系','gray')}${item.aiPending?'<span class="veh-flag-badge is-ai">AI待核</span>':''}<b style="font-size:13.5px;color:#0f172a">${esc(item.q)}</b></div>
-     <div class="row" style="gap:6px">
-      ${editMode&&item.id?btn('vehFixedDrawer','编辑','pencil-line','outline slim',`${m}|talk_track|${item.id}`):''}
+     <div class="row wrap" style="gap:6px;align-items:center;min-width:0">${ic(isOpen?'chevron-down':'chevron-right')}${tag(item.cat,'blue')}${tag(item.trim||'全系','gray')}${item.aiPending?'<span class="veh-flag-badge is-ai">AI待核</span>':''}<b style="font-size:13.5px;color:#0f172a">${esc(item.q)}</b></div>
+     <div class="row veh-qa-ops" style="gap:4px;flex:none;flex-wrap:wrap;justify-content:flex-end">
+      ${canRowOp?`<button type="button" class="outline slim veh-edit-btn" data-a="vehFixedDrawer" data-kind="talk_track" data-item-id="${esc(item.id)}" data-v="${esc(`${m}|talk_track|${item.id}`)}">编辑</button><button type="button" class="danger slim veh-del-btn" data-a="vehItemDelPrompt" data-kind="talk_track" data-item-id="${esc(item.id)}" data-v="${esc(`${m}|talk_track|${item.id}`)}">删除</button>`:''}
       ${btn('copy','复制话术','copy','link blueText',`问：${item.q}\n答：${item.a}`)}
      </div>
     </div>
@@ -2852,36 +3752,33 @@ function renderVehicleDetail(m,adminMode=false){
    </div>`
   }).join(''):'<div class="subcard"><span class="muted">暂无匹配话术</span></div>'
   tabContent=section('核心卖点与话术攻防',
-   `<div class="summary" style="margin-bottom:12px"><b>核心卖点主口径</b><p style="margin-top:4px">${esc(prof.sales?.highlights||'待补充')}</p></div>`+
+   `<div class="summary veh-highlights-box" style="margin-bottom:12px"><div class="between wrap" style="gap:6px"><b>核心卖点主口径</b>${canRowOp?`<button type="button" class="outline slim veh-text-edit-btn" data-a="vehTextEdit" data-field="highlights" data-v="${esc(`${m}|sales|highlights`)}">编辑</button>`:''}</div><p style="margin:4px 0 0">${esc(String(prof.sales?.highlights??'').trim()||'待补充')}</p></div>`+
    `<div class="between wrap" style="gap:8px;margin-bottom:10px"><div class="row wrap" style="gap:6px">${cats.map(c=>btn('vehQaCat',c,'','chip '+(curCat===c?'selected':''),c)).join('')}</div><form data-f="vehQaSearch" class="row" style="gap:6px"><input name="q" value="${esc(view.vehQaQuery||'')}" placeholder="快搜异议关键词…" style="width:200px;padding:5px 10px;font-size:12.5px"><button type="submit" class="outline slim">搜</button></form></div>`+
    `<div class="vf-qa-list">${qaHtml}</div>`,
    editMode?btn('vehFixedDrawer','新增话术卡','plus','primary slim',`${m}|talk_track|`):''
   )
  }else if(activeTab==='delivery'){
+  const canRowOp=editMode&&isOwner()
   const rules=buildOptionRules(veh)
+  const optBody=rules.length?`<div class="vf-kv">${rules.map(r=>`<div class="vf-kv-row vf-kv-opt" data-item-id="${esc(r.id)}"><span class="vf-kv-k">${esc(r.option)} ${r.aiPending?'<span class="veh-flag-badge is-ai">AI待核</span>':''}</span><span class="vf-kv-v">${esc(r.impact)}${r.mutex?` <small class="muted">（互斥：${esc(r.mutex)}）</small>`:''}</span><span class="vf-kv-st veh-kv-ops">${canRowOp?`<span class="veh-inline-ops"><button type="button" class="outline slim veh-edit-btn" data-a="vehFixedDrawer" data-kind="option_rule" data-item-id="${esc(r.id)}" data-v="${esc(`${m}|option_rule|${r.id}`)}">编辑</button><button type="button" class="danger slim veh-del-btn" data-a="vehItemDelPrompt" data-kind="option_rule" data-item-id="${esc(r.id)}" data-v="${esc(`${m}|option_rule|${r.id}`)}">删除</button></span>`:''}</span></div>`).join('')}</div>`
+   :`<div class="vf-kv veh-opt-empty"><div class="empty" style="padding:18px 12px"><span class="muted">${canRowOp?'暂无选装影响规则，点击右上角「+ 新增选装规则」添加':'暂无选装影响规则'}</span></div></div>`
   const tdRows=[
-   {k:'试驾安全合规红线',v:prof.testdrive?.redline||'严格落实三核一签，严禁口播自动驾驶',st:'合规必读'},
-   {k:'推荐试驾路线提示',v:prof.testdrive?.routeTips||'按门店报备合规试驾路线执行',st:'路线规范'},
-   {k:'核心演示体验重点',v:prof.testdrive?.demoFocus||'重点体验底盘滤震、座舱交互与安全辅助边界',st:'体验重点'}
+   {k:'试驾安全合规红线',field:'redline',v:String(prof.testdrive?.redline??'').trim(),st:'合规必读'},
+   {k:'推荐试驾路线提示',field:'routeTips',v:String(prof.testdrive?.routeTips??'').trim(),st:'路线规范'},
+   {k:'核心演示体验重点',field:'demoFocus',v:String(prof.testdrive?.demoFocus??'').trim(),st:'体验重点'}
   ]
   tabContent=section('选装影响与互斥规则',
-   `<div class="vf-kv">${rules.map(r=>`<div class="vf-kv-row" style="grid-template-columns:180px 1fr auto"><span class="vf-kv-k">${esc(r.option)} ${r.aiPending?'<span class="veh-flag-badge is-ai">AI待核</span>':''}</span><span class="vf-kv-v">${esc(r.impact)}${r.mutex?` <small class="muted">（互斥：${esc(r.mutex)}）</small>`:''}</span><span class="vf-kv-st">${editMode&&r.id?.startsWith('or-')?btn('vehFixedDrawer','编辑','pencil-line','outline slim',`${m}|option_rule|${r.id}`):''}</span></div>`).join('')}</div>`,
+   optBody,
    editMode?btn('vehFixedDrawer','新增选装规则','plus','primary slim',`${m}|option_rule|`):''
   )+
   section('试驾合规与演示重点',
-   `<div class="vf-kv">${tdRows.map(r=>`<div class="vf-kv-row"><span class="vf-kv-k">${esc(r.k)}</span><span class="vf-kv-v">${esc(r.v)}</span><span class="vf-kv-st"><span class="tag gray" style="font-size:10.5px">${esc(r.st)}</span></span></div>`).join('')}</div>`
+   `<div class="vf-kv veh-td-list">${tdRows.map(r=>`<div class="vf-kv-row" data-field="${r.field}"><span class="vf-kv-k">${esc(r.k)}</span><span class="vf-kv-v">${esc(r.v||'待补充')}</span><span class="vf-kv-st veh-kv-ops"><span class="veh-inline-ops"><span class="tag gray" style="font-size:10.5px">${esc(r.st)}</span>${canRowOp?`<button type="button" class="outline slim veh-text-edit-btn" data-a="vehTextEdit" data-field="${r.field}" data-v="${esc(`${m}|testdrive|${r.field}`)}">编辑</button>`:''}</span></span></div>`).join('')}</div>`
   )
  }else if(activeTab==='service'){
-  const rows=[
-   {k:erev?'增程器机油/三电保养':'首保与常规保养周期',v:prof.service?.firstMaint||'待补充',st:erev?'油电分列':'标配'},
-   {k:'补能与家充适配',v:prof.power?.charging||'支持主流超充与 7kW/11kW 官方家用充电桩',st:'交付即用'},
-   {k:'低温与冬季口径',v:prof.power?.winterTip||'待补充',st:'合规必读'},
-   {k:'整车与核心质保边界',v:prof.service?.warranty||'待补充',st:'合规必读'},
-   {k:'备件与跨代通用性',v:prof.service?.partsNote||'待补充',st:'跨代核验'},
-   ...(veh?.extraServiceGuides||[])
-  ]
+  const canRowOp=editMode&&isOwner()
+  const rows=buildServiceGuideRows(veh)
   tabContent=section('维保规范、补能与备件说明',
-   `<div class="vf-kv">${rows.map(r=>`<div class="vf-kv-row"><span class="vf-kv-k">${esc(r.k)}</span><span class="vf-kv-v">${esc(r.v)}</span><span class="vf-kv-st">${r.id&&editMode?btn('vehFixedDrawer','编辑','pencil-line','outline slim',`${m}|service_guide|${r.id}`):`<span class="tag gray" style="font-size:10.5px">${esc(r.st||'')}</span>`}</span></div>`).join('')}</div>`,
+   `<div class="vf-kv veh-svc-list">${rows.map(r=>`<div class="vf-kv-row" data-item-id="${esc(r.id)}"><span class="vf-kv-k">${esc(r.k)}</span><span class="vf-kv-v">${esc(r.v)}</span><span class="vf-kv-st veh-kv-ops"><span class="veh-inline-ops"><span class="tag gray" style="font-size:10.5px">${esc(r.st||'')}</span>${canRowOp?`<button type="button" class="outline slim veh-edit-btn" data-a="vehFixedDrawer" data-kind="service_guide" data-item-id="${esc(r.id)}" data-v="${esc(`${m}|service_guide|${r.id}`)}">编辑</button><button type="button" class="danger slim veh-del-btn" data-a="vehItemDelPrompt" data-kind="service_guide" data-item-id="${esc(r.id)}" data-v="${esc(`${m}|service_guide|${r.id}`)}">删除</button>`:''}</span></span></div>`).join('')||'<div class="empty" style="padding:16px"><span class="muted">暂无维保规范</span></div>'}</div>`,
    row(go('trouble','服务排查','wrench','light slim'),editMode?btn('vehFixedDrawer','新增维保规范','plus','primary slim',`${m}|service_guide|`):'')
   )
  }else if(activeTab==='kb'){
@@ -2904,15 +3801,16 @@ function renderVehicleDetail(m,adminMode=false){
  const redlines=buildVehicleRedlines(veh)
  const showAllRed=!!view.vehShowAllRedlines
  const shownRedlines=showAllRed?redlines:redlines.slice(0,3)
+ const canRowOp=editMode&&isOwner()
  const rightRail=`<div class="veh-rail">
   <div class="veh-rail-card veh-rail-redline">
    <div class="between" style="margin-bottom:6px;gap:6px"><b style="color:#991b1b;font-size:13.5px;white-space:nowrap">🚨 风控与商政（运营层）</b>${editMode?btn('vehFixedDrawer','新增红线','plus','outline slim',`${m}|redline|`):''}</div>
-   <div class="veh-policy-strip"><b>当期商政：</b>${esc(prof.sales?.policyHint||'请核对当月官方有效权益')}</div>
+   <div class="veh-policy-strip"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span style="min-width:0"><b>当期商政：</b>${esc(String(prof.sales?.policyHint??'').trim()||'暂无当期商政提示')}</span>${canRowOp?`<button type="button" class="outline slim veh-text-edit-btn" data-a="vehTextEdit" data-field="policyHint" data-v="${esc(`${m}|sales|policyHint`)}" style="padding:1px 7px;font-size:11px;flex:none">编辑</button>`:''}</div></div>
    <div style="font-size:12px;font-weight:700;color:#991b1b;margin:8px 0 6px">本车合规红线（${redlines.length}）</div>
    <div class="veh-rl-list">${shownRedlines.map((r,idx)=>{
     const exp=view['vehRlExp_'+idx]
-    return `<div class="veh-rl-item" data-a="vehToggleRlItem" data-v="${idx}" style="cursor:pointer"><div class="between"><span class="tag red" style="font-size:10px;padding:1px 6px">${esc(r.scene)}</span><small class="muted">${exp?'收起':'展开'}</small></div>${exp?`<p>${esc(r.text)}</p>`:`<p class="veh-rl-clamp">${esc(r.text)}</p>`}</div>`
-   }).join('')}</div>
+    return `<div class="veh-rl-item" data-item-id="${esc(r.id||'')}"><div class="between" data-a="vehToggleRlItem" data-v="${idx}" style="cursor:pointer;gap:6px"><span class="tag red" style="font-size:10px;padding:1px 6px">${esc(r.scene)}</span><small class="muted" style="flex:none">${exp?'收起':'展开'}</small></div>${exp?`<p>${esc(r.text)}</p>`:`<p class="veh-rl-clamp">${esc(r.text)}</p>`}${canRowOp?`<div class="row veh-rl-ops" style="gap:4px;justify-content:flex-end;margin-top:5px"><button type="button" class="outline slim veh-edit-btn" data-a="vehFixedDrawer" data-kind="redline" data-item-id="${esc(r.id)}" data-v="${esc(`${m}|redline|${r.id}`)}" style="padding:2px 8px;font-size:11.5px">编辑</button><button type="button" class="danger slim veh-del-btn" data-a="vehItemDelPrompt" data-kind="redline" data-item-id="${esc(r.id)}" data-v="${esc(`${m}|redline|${r.id}`)}" style="padding:2px 8px;font-size:11.5px">删除</button></div>`:''}</div>`
+   }).join('')||'<p class="muted" style="font-size:12px">暂无合规红线条目</p>'}</div>
    ${redlines.length>3?`<button type="button" class="link" data-a="vehToggleAllRedlines" style="font-size:12px;color:#b91c1c;font-weight:600;margin-top:6px">${showAllRed?'收起红线 ▲':`展开全部 ${redlines.length} 条 ▼`}</button>`:''}
   </div>
   <div class="veh-rail-card veh-rail-tools-card">
@@ -3068,7 +3966,8 @@ function vehAdminPage(){
   <button type="button" class="veh-tab-btn ${adminTab==='comp'?'active':''}" data-a="setVehAdminTab" data-v="comp">${ic('git-compare-arrows',15)}<span>竞品对标 (${compAll.length})</span>${compWarnCnt?`<span class="cmp-tab-badge">${compWarnCnt}</span>`:''}</button>
  </div>`
  if(adminTab==='comp'){
-  return pageHead('车型与竞品','竞品参考独立存于竞品库，绝不混入商品中台自家车型档案；支持 AI 一键抽取、运营二次确认与 30 天保鲜期监控。',
+  const backBar=vehCompReturnCtx?.modelId?`<div class="panel veh-comp-ctx-bar" style="padding:10px 14px;margin-bottom:10px"><div class="between wrap" style="gap:8px"><span>正在管理「<b>${esc(vehCompReturnCtx.modelId)}</b>」的对标竞品</span>${btn('vehCompBackTab6','返回该车型 · 竞品对标','arrow-left','primary slim',vehCompReturnCtx.modelId)}</div></div>`:''
+  return backBar+pageHead('车型与竞品','竞品参考独立存于竞品库，绝不混入商品中台自家车型档案；支持 AI 一键抽取、运营二次确认与 30 天保鲜期监控。',
    row(
     btn('compNew','+ 新建竞品','','outline slim',''),
     btn('compAiImport','✨ AI 一键导入','sparkles','primary slim','')
@@ -3160,7 +4059,7 @@ function vehAdminPage(){
 
  return pageHead('车型与竞品','对接商品中台主数据与知识库运营层，集中完成车型引入、参数同步、双轨上下线与版本维护。',
   row(
-   btn('vehFieldTplMgr','分类模板管理','layers','outline slim',''),
+   btn('vehFieldTplMgr','参数字段管理','layers','outline slim',''),
    btn('vehTplSetting','参数补录与中台映射','settings-2','soft slim','bev'),
    btn('newVehicleWizard',`从商品中台引入车型${unimportedCnt?' ('+unimportedCnt+' 待引入)':''}`,'plus','primary slim','')
   )
@@ -3555,12 +4454,14 @@ function compare(){
  // 汇总 L2/L3 自定义扩展参数行（支持归一化键对齐零拆行 + 仅内部字段过滤）
  const extFieldMap=new Map()
  const normExtLbl=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
- const coreKeySet=new Set(['priceRange','publicPromo','cltc','charge','cockpit','adas','space','hv_platform','voltage','fast_charge_10_80','cold_range_retention','seatVent','ev_range_cltc','deficit_fuel'])
+ const coreKeySet=new Set(['priceRange','publicPromo','cltc','charge','cockpit','adas','space','hv_platform','voltage','fast_charge_10_80','cold_range_retention','seatVent','seat_vent_massage','ev_range_cltc','deficit_fuel'])
+ const coreLabelSet=new Set(['动力类型','在售 / 上线状态','代际 / 参考价','车身 / 版型','核心续航 / 油耗','适用条件 / 公开权益','驱动形式','补能架构','电池包','高压平台架构','10%-80% 快充时长','低温续航保持率','座椅通风按摩','底盘调校','车身尺寸','选装影响 / 竞品优势','智驾硬件平台','智能座舱体验'].map(normExtLbl))
  const registerExtField=(label,visibility='public',key='')=>{
-  const lbl=String(label||'').trim()
+  const lbl=vehicleParamLabel(key,label||key)
   if(!lbl)return
-  if(key&&coreKeySet.has(key))return
+  if(key&&(coreKeySet.has(key)||coreKeySet.has(trimFieldKeyOf(key))))return
   const nk=normExtLbl(lbl)
+  if(coreLabelSet.has(nk))return
   if(!extFieldMap.has(nk))extFieldMap.set(nk,{normKey:nk,key:key||'',label:lbl,visibility:visibility==='internal'?'internal':'public'})
   else if(visibility==='internal')extFieldMap.get(nk).visibility='internal'
  }
@@ -3571,6 +4472,7 @@ function compare(){
     if(coreKeySet.has(k))return
     if(!obj||typeof obj!=='object')return
     registerExtField(obj.label||k,obj.visibility||'public',k)
+
    })
    ;(c?.extraHighlights||[]).forEach(ex=>{
     if(ex?.label)registerExtField(ex.label,ex.visibility||'public','')
@@ -3579,9 +4481,9 @@ function compare(){
    const veh=vehRecordByName(variants[ci]?.[0])
    if(!veh)return
    ensureVehicleLayerFields(veh)
-   matchingFieldTemplateGroups(veh).forEach(g=>(g.fields||[]).forEach(fd=>{
+   unifiedL2FieldsForVehicle(veh).forEach(fd=>{
     registerExtField(fd.label,fd.visibility||'public',fd.key)
-   }))
+   })
    ;(veh.customFields||[]).forEach(cf=>{
     registerExtField(cf.label,cf.visibility||'public',cf.key||'')
    })
@@ -3591,7 +4493,7 @@ function compare(){
   const nk=item.normKey
   if(isCompCol(ci)){
    const c=compByCol(ci)
-   const hitEntry=Object.entries(c?.stdFields||{}).find(([k,x])=>x&&typeof x==='object'&&((item.key&&k===item.key)||normExtLbl(x.label||k)===nk))
+   const hitEntry=Object.entries(c?.stdFields||{}).find(([k,x])=>x&&typeof x==='object'&&((item.key&&k===item.key)||normExtLbl(x.label||k)===nk||normExtLbl(vehicleParamLabel(k,x.label))===nk))
    const hit=hitEntry?hitEntry[1]:null
    const fComp=fmtValWithUnit(hit?.value,hit?.unit)
    if(fComp)return {v:fComp,cal:hit.caliber||''}
@@ -3602,10 +4504,10 @@ function compare(){
   }
   const veh=vehRecordByName(variants[ci]?.[0])
   if(!veh)return {v:'—',cal:''}
-  const cf=(veh.customFields||[]).find(x=>normExtLbl(x.label)===nk)
+  const cf=(veh.customFields||[]).find(x=>normExtLbl(x.label)===nk||normExtLbl(vehicleParamLabel(x.key,x.label))===nk)
   const fCf=cf?fmtValWithUnit(cf.value,cf.unit):''
   if(fCf)return {v:fCf,cal:cf.caliber||''}
-  const gField=matchingFieldTemplateGroups(veh).flatMap(g=>g.fields||[]).find(fd=>(item.key&&fd.key===item.key)||normExtLbl(fd.label)===nk)
+  const gField=unifiedL2FieldsForVehicle(veh).find(fd=>(item.key&&fd.key===item.key)||normExtLbl(fd.label)===nk||normExtLbl(vehicleParamLabel(fd.key,fd.label))===nk)
   if(gField){
    if(fieldScopeOf(gField,'series')==='trim'){
     const sum=summarizeTrimFieldSeries(veh,gField.key,gField)
@@ -3870,8 +4772,9 @@ function renderCompetitorAdminTab(){
  </div>`
 }
 function renderVehicleCompTab(m,veh,v0,list){
+ const mgrBar=isOwner()?`<div class="veh-tab6-mgr-bar panel" style="padding:10px 14px;margin-bottom:10px"><div class="between wrap" style="gap:8px"><div><b style="font-size:13.5px">本车竞品对标管理</b><small class="muted" style="margin-left:8px">管理关联到「${esc(m)}」的竞品档案与上线状态</small></div><div class="row wrap" style="gap:6px">${btn('vehCompManage','管理本车对标竞品','settings-2','outline slim',m)}${btn('vehCompAddFor','+ 新增竞品','plus','primary slim',m)}</div></div></div>`:''
  if(!list.length){
-  return section('竞品对标参考',empty('当前车型暂无已上线的竞品对标参考','运营人员可在「知识管理 → 车型与竞品 → 竞品对标」中维护并上线。',isOwner()?btn('goVehAdminComp','前往竞品对标后台','arrow-up-right','outline slim',''):''))
+  return section('竞品对标参考',mgrBar+empty('当前车型暂无已上线的竞品对标参考','运营人员可在「知识管理 → 车型与竞品 → 竞品对标」中维护并上线。',isOwner()?btn('vehCompManage','前往竞品对标后台','arrow-up-right','outline slim',m):''))
  }
  const myPrice=veh?.priceRange||'以配置器为准'
  const myCltc=v0?.[4]||'以官网为准'
@@ -3879,7 +4782,7 @@ function renderVehicleCompTab(m,veh,v0,list){
  const myCockpit=veh?.smart?.cabin||'澎湃智能座舱 · 人车家全生态'
  const myAdas=v0?.[7]?.adas||'按版型支持高阶智驾'
  const myPt=compPowerLabel(veh?.powertrain||'bev')
- return `<div class="cmp-front-list">${list.map(c=>{
+ return `${mgrBar}<div class="cmp-front-list">${list.map(c=>{
   const fr=competitorFreshness(c)
   const srcHref=safeHttpUrl(c.sourceUrl)
   const sf=c.stdFields||{}
@@ -3916,25 +4819,27 @@ function renderVehicleCompTab(m,veh,v0,list){
   ].map(([k,us,them,meta])=>({label:k,us,them,vis:'public',calMismatch:false}))
   // 动态追加 L2/L3/stdFields 扩展参数与 extraHighlights（按归一化标签去重、过滤仅内部与双方均空项）
   const normLbl=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
-  const coreKeySet=new Set(['priceRange','publicPromo','cltc','charge','cockpit','adas','space','hv_platform','fast_charge_10_80','cold_range_retention'])
+  const coreKeySet=new Set(['priceRange','publicPromo','cltc','charge','cockpit','adas','space','hv_platform','fast_charge_10_80','cold_range_retention','seatVent'])
   const hideInternal=!isOwner()||view.cmpViewMode==='public'
   const isEmptyCell=v=>{const s=String(v??'').trim();return !s||s==='—'||s==='待核实'}
   const seenExt=new Set(specRows.map(r=>normLbl(r.label)))
   const ownExtLookup=new Map()
   if(veh){
    ensureVehicleLayerFields(veh)
-   matchingFieldTemplateGroups(veh).forEach(g=>(g.fields||[]).forEach(fd=>{
+   unifiedL2FieldsForVehicle(veh).forEach(fd=>{
     const tv=veh.tplFieldValues?.[fd.key]
     const val=fmtValWithUnit(tv?.value,tv?.unit||fd.unit)
-    ownExtLookup.set(normLbl(fd.label),{label:fd.label,val,cal:tv?.caliber||fd.caliber||'',vis:fd.visibility||'public'})
-   }))
+    const fl=vehicleParamLabel(fd.key,fd.label)
+    ownExtLookup.set(normLbl(fl),{label:fl,val,cal:tv?.caliber||fd.caliber||'',vis:fd.visibility||'public'})
+   })
    ;(veh.customFields||[]).forEach(cf=>{
     const val=fmtValWithUnit(cf.value,cf.unit)
-    ownExtLookup.set(normLbl(cf.label),{label:cf.label,val,cal:cf.caliber||'',vis:cf.visibility||'public'})
+    const cl=vehicleParamLabel(cf.key,cf.label)
+    ownExtLookup.set(normLbl(cl),{label:cl,val,cal:cf.caliber||'',vis:cf.visibility||'public'})
    })
   }
-  const pushExtRow=(label,compVal,compCal,compVis,compUnit='')=>{
-   const lbl=String(label||'').trim()
+  const pushExtRow=(label,compVal,compCal,compVis,compUnit='',fieldKey='')=>{
+   const lbl=vehicleParamLabel(fieldKey,label||fieldKey)
    if(!lbl)return
    const nk=normLbl(lbl)
    if(seenExt.has(nk))return
@@ -3950,7 +4855,7 @@ function renderVehicleCompTab(m,veh,v0,list){
   }
   Object.entries(sf).forEach(([k,obj])=>{
    if(coreKeySet.has(k)||!obj||typeof obj!=='object')return
-   pushExtRow(obj.label||k,obj.value,obj.caliber||'',obj.visibility||'public',obj.unit||'')
+   pushExtRow(obj.label||k,obj.value,obj.caliber||'',obj.visibility||'public',obj.unit||'',k)
   })
   ;(c.extraHighlights||[]).forEach(ex=>{
    if(ex?.label)pushExtRow(ex.label,ex.value,'',ex.visibility||'public',ex.unit||'')
@@ -3964,6 +4869,7 @@ function renderVehicleCompTab(m,veh,v0,list){
      <span class="tag ${c.powerType==='erev'?'purple':c.powerType==='ice'?'orange':'blue'}">${esc(compPowerLabel(c.powerType))}</span>
     </div>
     <div class="row wrap" style="gap:6px">
+     ${isOwner()?btn('vehCompEditFor','编辑竞品','pencil-line','outline slim',`${m}|${c.id}`):''}
      ${btn('compareWithComp','加入对比表 PK','git-compare-arrows','outline slim',`${m}|${c.id}`)}
     </div>
    </div>
@@ -4289,6 +5195,7 @@ function setCompTrimAnchor(idx){
  toast(`已将「${nm}」设为主力对标锚点`)
 }
 function openCompEditModal(id){
+ vehCompReturnCtx=null
  if(!isOwner())return toast('仅总部或内容负责人可维护竞品对标')
  const existing=id?allCompetitors().find(c=>c.id===id):null
  if(existing){
@@ -4446,19 +5353,19 @@ function buildCompDynamicFieldsHtml(st){
  </div>`:`<div style="margin-top:8px">${btn('compToggleAddExtra','+ 添加额外参数','','outline slim','')}</div>`
  return `
   <div class="cmp-dyn-meta">
-   <span>对齐清单：<b>L1 ${l1List.length} 项</b> · <b>L2 ${l2List.length} 项</b> · <b>L3 ${l3List.length} 项</b>（共 ${union.length} 项）</span>
-   ${!targets.length?'<div class="cmp-dyn-tip">勾选关联自家对标车型后，将自动补齐该车型的分类模板与自定义参数</div>':''}
+   <span>对齐清单：<b>中台同步 ${l1List.length} 项</b> · <b>车型模板 ${l2List.length} 项</b> · <b>本车专属 ${l3List.length} 项</b>（共 ${union.length} 项）</span>
+   ${!targets.length?'<div class="cmp-dyn-tip">勾选关联自家对标车型后，将自动补齐该车型的车型模板与本车专属参数</div>':''}
   </div>
   <div class="cmp-dyn-group">
-   <div class="cmp-dyn-hd">L1 通用核心（${l1List.length} 项）</div>
+   <div class="cmp-dyn-hd">中台同步 · 通用核心（${l1List.length} 项）</div>
    <div class="cmp-dyn-list">${l1List.map(renderFieldRow).join('')}</div>
   </div>
   ${l2List.length?`<div class="cmp-dyn-group">
-   <div class="cmp-dyn-hd">L2 分类模板（${l2List.length} 项 · 随所选自家车型动力/标签动态生成）</div>
+   <div class="cmp-dyn-hd">车型模板 · 分类参数（${l2List.length} 项 · 随所选自家车型动力/标签动态生成）</div>
    <div class="cmp-dyn-list">${l2List.map(renderFieldRow).join('')}</div>
   </div>`:''}
   ${l3List.length?`<div class="cmp-dyn-group">
-   <div class="cmp-dyn-hd">L3 单车自定义（${l3List.length} 项 · 同步自所选自家车自定义字段）</div>
+   <div class="cmp-dyn-hd">本车专属 · 自定义参数（${l3List.length} 项 · 同步自所选自家车自定义字段）</div>
    <div class="cmp-dyn-list">${l3List.map(renderFieldRow).join('')}</div>
   </div>`:''}
   ${orphanHtml}
@@ -4613,7 +5520,7 @@ function buildCompEditorInnerHtml(st){
  </details>`:''
  const stdMetaBadges=st.isNew?'':`<div class="row wrap" style="gap:6px;margin-bottom:4px"><small class="muted">客观参数一份真值：</small>${renderFieldMetaBadges({source:st.fieldSources?.specs==='ai_import'?'ai':'manual',caliber:'指导价',visibility:'public',ttlDays:Number(st.freshDays)||30,updatedAt:st.collectedAt||today()},{showAllVis:true})}</div>`
  const leftCoreParamsHtml=st.fromAi?`
-    <div class="muted" style="font-size:12px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;line-height:1.55">公开参考价、公开权益及各 L1 / L2 / L3 参数请直接在上方「按自家字段并集对齐提取清单」中核对修改与勾选（单一真值源，未勾选的项不会写入数据库）。</div>
+    <div class="muted" style="font-size:12px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;line-height:1.55">公开参考价、公开权益及中台同步、车型模板、本车专属参数请直接在上方「按自家字段并集对齐提取清单」中核对修改与勾选（单一真值源，未勾选的项不会写入数据库）。</div>
  `:`<div id="compDynamicFieldsWrap" class="cmp-dyn-wrap">${buildCompDynamicFieldsHtml(st)}</div>`
  return `
   ${st.fromAi?`<div class="cmp-ai-note">演示版 AI 抽取 · 来源：${esc(st.sourceFile||'文本粘贴')} · 已按所选自家车字段并集对齐，请逐项核对确认后再上线</div>`:''}
@@ -4691,7 +5598,7 @@ function cmpEditPage(){
  const st=compModalState
  const title=st.isNew?'新建竞品对标参考':`编辑竞品对标 · ${competitorDisplayName(st)}`
  return `<div class="cmp-page-shell">
-  <div class="cmp-page-back">${btn('cmpBackToAdmin','← 返回车型与竞品','','outline slim','')}</div>
+  <div class="cmp-page-back">${btn('cmpBackToAdmin',vehCompReturnCtx?.modelId?'← 返回 '+esc(vehCompReturnCtx.modelId)+' 竞品对标':'← 返回车型与竞品','','outline slim','')}</div>
   ${pageHead(title,'独立宽屏编辑页 · 左侧动态跟随所选自家车型维护一份客观参数真值，右侧按自家车型独立维护 N:M 对标话术。','')}
   <div class="cmp-page-card">${buildCompEditorInnerHtml(st)}</div>
  </div>`
@@ -4702,7 +5609,7 @@ function cmpAiImportPage(){
  if(!compModalState)compModalState={step:1,raw:'',sourceFile:'',step1Targets:[...initTargets]}
  if(compModalState.step===2){
   return `<div class="cmp-page-shell">
-   <div class="cmp-page-back">${btn('cmpBackToAdmin','← 返回车型与竞品','','outline slim','')}</div>
+   <div class="cmp-page-back">${btn('cmpBackToAdmin',vehCompReturnCtx?.modelId?'← 返回 '+esc(vehCompReturnCtx.modelId)+' 竞品对标':'← 返回车型与竞品','','outline slim','')}</div>
    ${pageHead('✨ AI 一键导入竞品 · 第 2 步（核对并确认上线）','已按所选自家车字段并集提取；缺值诚实标「待核实」，口径不一致标黄提醒。',tag('2 / 2 · 运营核对','blue'))}
    <div class="cmp-page-card">${buildCompEditorInnerHtml(compModalState)}</div>
   </div>`
@@ -4715,7 +5622,7 @@ function cmpAiImportPage(){
  union.forEach(u=>{byGrp[u.sourceGroup]=byGrp[u.sourceGroup]||[];byGrp[u.sourceGroup].push(u.label)})
  const previewHtml=`<div class="cmp-union-preview">
   <div class="between wrap" style="gap:6px">
-   <span>将按所选自家车的标准字段清单提取：<b>L1 ${l1Cnt} 项 · L2 ${l2Cnt} 项 · L3 ${l3Cnt} 项，共 ${union.length} 项并集</b></span>
+   <span>将按所选自家车的标准字段清单提取：<b>中台同步 ${l1Cnt} 项 · 车型模板 ${l2Cnt} 项 · 本车专属 ${l3Cnt} 项，共 ${union.length} 项并集</b></span>
    <small class="muted">缺值诚实标「待核实」，绝不杜撰</small>
   </div>
   ${!initTargets.length?'<div class="cmp-dyn-tip" style="margin-top:6px">勾选关联自家对标车型后，将自动补齐该车型的分类模板与自定义参数</div>':''}
@@ -4724,7 +5631,7 @@ function cmpAiImportPage(){
   </details>
  </div>`
  return `<div class="cmp-page-shell">
-  <div class="cmp-page-back">${btn('cmpBackToAdmin','← 返回车型与竞品','','outline slim','')}</div>
+  <div class="cmp-page-back">${btn('cmpBackToAdmin',vehCompReturnCtx?.modelId?'← 返回 '+esc(vehCompReturnCtx.modelId)+' 竞品对标':'← 返回车型与竞品','','outline slim','')}</div>
   ${pageHead('✨ AI 一键导入竞品 · 第 1 步（选竞品与对标车）','先选竞品与要对标的自家车型，再按字段并集提取；缺值诚实标「待核实」，请运营二次确认后再上线。',tag('1 / 2 · 准备文本','purple'))}
   <div class="cmp-page-card">
    <div class="cmp-ai-note">演示版 AI 抽取 · 仅支持公开参数与合规话术，严禁录入未公开传闻</div>
@@ -5018,7 +5925,10 @@ function saveCompetitorFromModal(mode){
  else list.unshift(rec)
  compModalState=null
  save();closeModal()
- nav('vehAdmin',{vehAdminTab:'comp'})
+ const retCtx=vehCompReturnCtx
+ vehCompReturnCtx=null
+ if(retCtx&&retCtx.modelId)nav('vehAdmin',{modelId:retCtx.modelId,vehTab:'comp',vehEditMode:!!retCtx.vehEditMode,vehAdminTab:'own'})
+ else nav('vehAdmin',{vehAdminTab:'comp'})
  const promoTip=promotedNames.length?`；已将 ${promotedNames.length} 项亮点补入我方分类模板（${promotedNames.join('、')}）并同步写入本竞品参数`:''
  const impTip=formatImpactToast(rec.targetVehicles[0]||'',rec.name)
  toast((mode==='online'?`已确认上线竞品：${competitorDisplayName(rec)}`:`已存为待审核草稿：${competitorDisplayName(rec)}`)+promoTip+impTip)
@@ -5041,13 +5951,42 @@ function toggleCompetitorStatus(id){
  toast(`${competitorDisplayName(c)} 已${c.status==='online'?'上线':'下线'}`)
 }
 function deleteCompetitor(id){
- if(!isOwner())return toast('仅总部或内容负责人可删除竞品')
+ if(typeof isOwner!=='function'||!isOwner()){toast('仅总部或内容负责人可删除竞品');return false}
  const list=allCompetitors()
  const idx=list.findIndex(x=>x.id===id)
- if(idx<0)return toast('未找到该竞品记录')
+ if(idx<0){toast('未找到该竞品记录');return false}
  const removed=list.splice(idx,1)[0]
+ if(Array.isArray(view.cmpCols))view.cmpCols=view.cmpCols.filter(c=>!(typeof c==='string'&&(c==='cmp:'+id||c.startsWith('cmp:'+id+':'))))
+ if(Array.isArray(view.cmpBar))view.cmpBar=view.cmpBar.filter(it=>!(it&&(it.compId===id||it.comp?.id===id)))
  save();render(true)
  toast(`已删除竞品：${competitorDisplayName(removed)}`)
+ return true
+}
+function promptDeleteCompetitor(id){
+ if(typeof isOwner!=='function'||!isOwner()){toast('仅总部或内容负责人可删除竞品');return false}
+ const c=allCompetitors().find(x=>x.id===id)
+ if(!c){toast('未找到该竞品记录');return false}
+ const refs=Array.isArray(c.targetVehicles)?c.targetVehicles:[]
+ const cmpRefs=Array.isArray(view.cmpCols)?view.cmpCols.filter(x=>typeof x==='string'&&(x==='cmp:'+id||x.startsWith('cmp:'+id+':'))).length:0
+ openModal(`删除竞品确认 · ${competitorDisplayName(c)}`,`
+  <div class="comp-del-confirm" data-comp-id="${esc(c.id)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定删除竞品「<b>${esc(competitorDisplayName(c))}</b>」${c.trim?`（${esc(c.trim)}）`:''}吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px">
+    <b style="font-size:12.5px">影响范围预览</b>
+    <p style="margin:6px 0 0;font-size:12.5px">· 被 <b>${refs.length}</b> 个自家车系引用：${refs.length?refs.map(v=>esc(v)).join('、'):'无'}</p>
+    <p style="margin:4px 0 0;font-size:12.5px">· 对比表中该竞品相关列：${cmpRefs} 列（删除后将同步移除，避免失效对比项）</p>
+    <p style="margin:4px 0 0;font-size:12.5px">· 相关车型的「竞品对标」页与应对话术引用将同步移除该竞品</p>
+   </div>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="compDeleteConfirm" data-v="${esc(c.id)}">${ic('trash-2',14)}确认删除</button></div>
+  </div>`)
+ return true
+}
+function promptDelCompetitor(id){return promptDeleteCompetitor(id)}
+function confirmDeleteCompetitor(id){
+ if(typeof isOwner!=='function'||!isOwner()){toast('仅总部或内容负责人可删除竞品');return false}
+ const ok=deleteCompetitor(id)
+ if(ok)closeModal()
+ return ok
 }
 
 /* ========== Item 23: 车型三层字段体系（L1 中台锁死 / L2 条件模板 / L3 单车自定义与沉淀）+ 变更反向影响 ========== */
@@ -5127,7 +6066,8 @@ function detectPromotableCustomFields(scopeModel=''){
   const primaryGrp=grps[0]
   if(!primaryGrp)return
   const existingLabels=new Set((primaryGrp.fields||[]).map(f=>String(f.label||'').trim().toLowerCase()))
-  ;(v.customFields||[]).forEach(cf=>{
+  const srcV=(typeof view!=='undefined'&&view.vehEditMode&&v.draft)?v.draft:v
+  ;(srcV.customFields||[]).forEach(cf=>{
    const lbl=String(cf.label||'').trim()
    if(!lbl)return
    const normLbl=lbl.toLowerCase()
@@ -5172,48 +6112,113 @@ function promoteCustomFieldToTemplate(val){
  const targetField=existing||{
   key:newKey,label,unit:sample?.unit||'',caliber:sample?.caliber||'标配/选装',
   visibility:sample?.visibility||'public',ttlDays:Number(sample?.ttlDays)||90,
-  scope:fieldScopeOf({key:newKey,label},'series')
+  scope:'trim'
  }
  if(!existing)grp.fields.push(targetField)
- let migrated=0
- ;(db.vehicles||[]).forEach(v=>{
-  ensureVehicleLayerFields(v)
-  const grps=matchingFieldTemplateGroups(v)
+ const isEditMode=typeof view!=='undefined'&&!!view.vehEditMode
+ const curCarName=view?.modelId||''
+ let migrated=0,otherSynced=0
+ ;(db.vehicles||[]).forEach(liveV=>{
+  ensureVehicleLayerFields(liveV)
+  const grps=matchingFieldTemplateGroups(liveV)
   if(!grps.some(g=>g.id===groupId))return
-  const idx=v.customFields.findIndex(cf=>String(cf.label||'').trim().toLowerCase()===normLbl)
-  if(idx>=0){
-   const cf=v.customFields.splice(idx,1)[0]
-   v.tplFieldValues[targetField.key]={
+  const isCurEdit=isEditMode&&liveV.name===curCarName
+  const targets=isCurEdit?[ensureVehDraft(liveV)]:(liveV.draft?[liveV,liveV.draft]:[liveV])
+  let anyMoved=false
+  targets.forEach(t=>{
+   ensureVehicleLayerFields(t)
+   const idx=t.customFields.findIndex(cf=>String(cf.label||'').trim().toLowerCase()===normLbl)
+   if(idx<0)return
+   const cf=t.customFields.splice(idx,1)[0]
+   t.tplFieldValues[targetField.key]={
     value:cf.value||'',unit:cf.unit||targetField.unit||'',caliber:cf.caliber||targetField.caliber||'',
     visibility:cf.visibility||targetField.visibility||'public',ttlDays:Number(cf.ttlDays)||targetField.ttlDays||90,
-    source:cf.source||'manual',updatedAt:cf.updatedAt||today()
+    source:cf.source||'manual',updatedAt:cf.updatedAt||today(),scope:targetField.scope||'trim'
    }
+   anyMoved=true
+  })
+  if(anyMoved){
    migrated++
+   if(isEditMode&&!isCurEdit)otherSynced++
   }
  })
  save();render(true)
- toast(`已将「${label}」沉淀为「${grp.name}」分类模板，并无缝迁移 ${migrated} 款车型数据`)
+ if(isEditMode){
+  toast(`已将「${label}」沉淀为「${grp.name}」分类模板：当前车已写入草稿（放弃草稿可回滚），其余 ${otherSynced} 款同名联动车已同步迁移`)
+ }else{
+  toast(`已将「${label}」沉淀为「${grp.name}」分类模板，并无缝迁移 ${migrated} 款车型数据`)
+ }
+ return true
 }
-function renderVehicleLayerPanel(veh,m,adminMode){
- if(!veh)return ''
+function renderUnifiedVehicleSpecTab(veh,liveVeh,prof,m,vs,ptMeta,v0,adminMode,canEdit,editMode,focusedTrim){
  ensureVehicleLayerFields(veh)
- const canEdit=!!adminMode&&isOwner()
- const l1=getL1FieldsForVehicle(veh)
+ const l1Base=getL1FieldsForVehicle(veh)
+ const workAutoPrice=!veh.priceManual&&(veh.trims||[]).some(t=>!isTrimOffline(t)&&parseTrimPriceWan(t.price)!=null)
+ const l1=l1Base.map(f=>f.key==='priceRange'&&!f.isOverridden&&workAutoPrice?{...f,value:computeVehiclePriceRange(veh,{forceAuto:true}),masterVal:computeVehiclePriceRange(veh,{forceAuto:true})}:f)
+ const byKey=Object.fromEntries(l1.map(f=>[f.key,f]))
  const l2Groups=matchingFieldTemplateGroups(veh)
- const l3List=veh.customFields||[]
- const showAnchor=adminMode||veh.anchorTrim
- const impact=adminMode?computeVehicleImpactCounts(m):null
  const ie=canEdit&&view.vehInlineEdit&&view.vehInlineEdit.carName===m?view.vehInlineEdit:null
- const inlineAnchorHtml=ie?.kind==='anchor'?`<form data-f="saveVehAnchor" class="vf-inline-editor">
+ const metaSpuCode=liveVeh?.spuCode||veh?.spuCode||prof?.spuCode||'—'
+ const metaSyncedAt=liveVeh?.syncedAt||veh?.syncedAt||prof?.syncedAt||'—'
+
+ // 1. 上部唯一「车系共性 · L1 中台主档」卡片（仅车系共性 7 项，不重复出现）
+ const l1Cell=(lbl,f,valHtml,isPrice=false)=>{
+  const showPending=!!f?.pendingMasterVal
+  const hideOverride=!f||f.autoDerived&&!f.isOverridden
+  const acts=canEdit?`<div class="veh-l1-mini-acts">
+   ${f?.isOverridden?'<span class="veh-l1-ov-flag">已覆写</span>':''}
+   ${hideOverride?`<small class="muted">${f?.autoDerived?'按在售版型价自动汇总':'中台同步'}</small>`:(f.isOverridden?btn('vehL1OverrideModal','编辑覆写','pencil-line','outline slim',`${m}|${f.key}`):btn('vehL1OverrideModal','覆写','pencil-line','link subtle veh-l1-ov-link',`${m}|${f.key}`))}
+   ${f?.isOverridden?btn('vehL1Restore','恢复中台值','','link subtle',`${m}|${f.key}`):''}
+  </div>`:''
+  const pendHtml=showPending?`<div class="veh-l1-pending">待同步新值（中台有更新）：<b>${esc(f.pendingMasterVal)}</b>${canEdit?btn('vehAdoptPending','采用新值','','link blueText',`${m}|${f.key}`):''}</div>`:''
+  return `<span class="${f?.isOverridden?'is-ov':''}"><small>${esc(lbl)}</small><b class="${isPrice?'veh-series-price':''}">${valHtml}</b>${pendHtml}${acts}</span>`
+ }
+ const seriesPriceText=byKey.priceRange?.value||computeVehiclePriceRange(veh,{forceAuto:true})||veh?.priceRange||'待定价'
+ const l1InlineField=ie?.kind==='l1'?l1.find(x=>x.key===ie.fieldKey):null
+ const l1InlineForm=l1InlineField?`<form data-f="saveL1Override" class="vf-inline-editor">
+  <input type="hidden" name="carName" value="${esc(m)}">
+  <input type="hidden" name="fieldKey" value="${esc(l1InlineField.key)}">
+  <div class="vf-inline-editor-hd"><b>覆写车系共性 · ${esc(l1InlineField.label)}</b><small class="muted">中台原值：${esc(l1InlineField.originalMasterVal)}</small></div>
+  <div class="vf-inline-grid">
+   ${field('覆写值 *',input('value',l1InlineField.value||'','输入新值'))}
+   ${field('统计口径',input('caliber',l1InlineField.caliber||'','例：指导价 / 限时权益价'))}
+   ${field('保鲜期（天）',input('ttlDays',String(l1InlineField.ttlDays||30),'30 / 90 / 180','number'))}
+  </div>
+  <div class="vf-inline-acts">${btn('vehInlineClose','取消','','outline slim','')}<button type="submit" class="primary slim">确认覆写并保存</button></div>
+ </form>`:''
+ const seriesBand=`<div class="veh-series-band" data-scope="series" data-layer="L1">
+  <div class="between wrap" style="gap:8px;align-items:center">
+   <div class="row wrap" style="gap:8px;align-items:center"><h4 class="veh-series-title">车系共性 · 中台同步</h4><div class="vtm-scope-wrap"><span class="veh-scope-tag">车系共性</span></div></div>
+   ${canEdit?`<div class="row wrap" style="gap:6px">${btn('vehEditBase','编辑车系共性','settings-2','outline slim',m)}${btn('vehSimMasterSync','模拟中台同步','refresh-cw','light slim',m)}</div>`:''}
+  </div>
+  <div class="veh-series-grid">
+   ${l1Cell('代际与年款',byKey.gen,esc(byKey.gen?.value||prof.gen||'—'))}
+   ${l1Cell('动力形式',byKey.powertrain,esc(byKey.powertrain?.isOverridden?byKey.powertrain.value:(ptMeta?.label||byKey.powertrain?.value||'—')))}
+   ${l1Cell('车身形态',byKey.bodyType,esc(byKey.bodyType?.value||prof.bodyType||'—'))}
+   ${l1Cell('资料批次',byKey.batch,esc(byKey.batch?.value||prof.batch||'—'))}
+   <span><small>一句话定位</small><b>${esc(veh.tagline||prof.tagline||'—')}</b></span>
+   <span><small>适用人群</small><b>${esc(veh.targetUsers||prof.targetUsers||'—')}</b></span>
+   ${l1Cell('指导价区间（自动汇总）',byKey.priceRange,esc(seriesPriceText),true)}
+  </div>
+  ${l1InlineForm}
+  <div class="veh-series-divider"><div class="vtm-scope-wrap"><span class="veh-scope-tag is-trim">按版型配置</span></div><small class="muted">以下 ${vs.length} 个版本逐列独立维护；车型模板字段与本车专属参数统一在下方矩阵按版本对比与填写</small></div>
+ </div>`
+
+ // 2. 轻工具条（只保留元信息与模板/锚点入口，不重复平铺参数）
+ const impact=adminMode?computeVehicleImpactCounts(m):null
+ const masterLayerBar=adminMode?`<div class="veh-layer-bar is-master">
+  <div class="row wrap" style="gap:8px;align-items:center">${tag('商品中台主档','blue')}<small class="muted">商品编码 <b>${esc(metaSpuCode)}</b> · 上次同步 ${esc(metaSyncedAt)}</small>${impact&&(impact.docs||impact.comps||impact.questions)?`<small class="muted">· 关联知识 ${impact.docs} 篇 · 对标竞品 ${impact.comps} 款</small>`:''}</div>
+  ${canEdit?`<div class="row wrap" style="gap:6px"><button type="button" class="outline slim" data-a="vehFieldTplMgr" data-v="${esc(m)}" title="修改会影响同类全部车型；返回时回到本车">${ic('layers',14)}全局参数字段</button>${btn('vehAnchorModal',ie?.kind==='anchor'?'收起锚点设置':'设置主力对标版型','','outline slim',m)}</div>`:''}
+ </div>`:''
+ const inlineAnchorHtml=ie?.kind==='anchor'?`<form data-f="saveVehAnchor" class="vf-inline-editor" style="margin-top:10px">
   <input type="hidden" name="carName" value="${esc(m)}">
   <div class="vf-inline-editor-hd"><b>设置主力对标版型锚点</b>${btn('vehInlineClose','收起','','link subtle','')}</div>
-  <div class="vf-inline-grid">${field('主力对标版型（用于对比页顶部锚定）',input('anchorTrim',veh.anchorTrim||'','例：SU7 Max / YU7 Max'))}</div>
+  <div class="vf-inline-grid">${field('主力对标版型（用于对比页顶部锚定）',input('anchorTrim',veh.anchorTrim||'','例：Pro / Max'))}</div>
   <div class="vf-inline-acts">${btn('vehInlineClose','取消','','outline slim','')}<button type="submit" class="primary slim">保存</button></div>
  </form>`:''
- const inlineL3Html=ie?.kind==='l3'?`<form data-f="saveL3CustomField" class="vf-inline-editor">
+ const inlineL3Html=ie?.kind==='l3'?`<form data-f="saveL3CustomField" class="vf-inline-editor" style="margin-top:10px">
   <input type="hidden" name="carName" value="${esc(m)}">
-  <div class="vf-inline-editor-hd"><b>+ 添加自定义字段（零配置即填即用）</b>${btn('vehInlineClose','收起','','link subtle','')}</div>
-  <p class="muted" style="margin:0 0 8px;font-size:12px">填完保存立即生效；若 ≥2 款同类车存在同名字段，系统会自动提示「一键沉淀为分类模板」。</p>
+  <div class="vf-inline-editor-hd"><b>+ 添加自定义字段</b>${btn('vehInlineClose','收起','','link subtle','')}</div>
   <div class="vf-inline-grid">
    ${field('字段名称 *',input('label','','例：空气悬架调节范围'))}
    ${field('字段值 *',input('value','','例：标配双腔空悬'))}
@@ -5224,104 +6229,135 @@ function renderVehicleLayerPanel(veh,m,adminMode){
   </div>
   <div class="vf-inline-acts">${btn('vehInlineClose','取消','','outline slim','')}<button type="submit" class="primary slim">保存并生效</button></div>
  </form>`:''
- const l1Html=l1.map(f=>{
-  const isOpen=ie?.kind==='l1'&&ie.fieldKey===f.key
-  const hideOverride=f.autoDerived&&!f.isOverridden
-  return `<div class="vf-layer-row ${f.isOverridden?'is-overridden':''}">
-   <div class="vf-l-name"><b>${esc(f.label)}</b><span class="vf-mbadge is-scope">${VEHICLE_FIELD_SCOPE_LABELS.series}</span>${renderFieldMetaBadges({source:f.source,caliber:f.caliber,visibility:f.visibility,ttlDays:f.ttlDays,updatedAt:f.updatedAt},{showAllVis:adminMode})}</div>
-   <div class="vf-l-val">
-    <span>${esc(f.value)}</span>
-    ${f.autoDerived?`<span class="vf-auto-hint">版型自动汇总（只读）</span>`:''}
-    ${f.pendingMasterVal?`<span class="vf-pending-hint">中台有更新：<b>${esc(f.pendingMasterVal)}</b>${canEdit?btn('vehAdoptPending','采用','','link blueText',`${m}|${f.key}`):''}</span>`:''}
-   </div>
-   ${canEdit?`<div class="vf-l-act">
-    ${hideOverride?`<span class="muted" style="font-size:11.5px">由在售版型价自动汇总</span>`:(f.isOverridden?`${btn('vehL1OverrideModal',isOpen?'收起':'编辑覆写','','outline slim',`${m}|${f.key}`)}${btn('vehL1Restore','恢复中台值','','link subtle',`${m}|${f.key}`)}`:btn('vehL1OverrideModal',isOpen?'收起':'覆写','','outline slim',`${m}|${f.key}`))}
-   </div>`:''}
-  </div>${isOpen?`<form data-f="saveL1Override" class="vf-inline-editor">
-   <input type="hidden" name="carName" value="${esc(m)}">
-   <input type="hidden" name="fieldKey" value="${esc(f.key)}">
-   <div class="vf-inline-editor-hd"><b>局部覆写 L1 · ${esc(f.label)}</b><small class="muted">中台原值：${esc(f.originalMasterVal)}</small></div>
-   <div class="vf-inline-grid">
-    ${field('覆写值 *',input('value',f.value||'','输入新值'))}
-    ${field('统计口径',input('caliber',f.caliber||'','例：指导价 / 限时权益价'))}
-    ${field('保鲜期（天）',input('ttlDays',String(f.ttlDays||30),'30 / 90 / 180','number'))}
-   </div>
-   <div class="vf-inline-acts">${btn('vehInlineClose','取消','','outline slim','')}<button type="submit" class="primary slim">确认覆写并保存</button></div>
-  </form>`:''}`
+ const syncDiffStrip=adminMode&&(veh.lastSyncDiffs||liveVeh?.lastSyncDiffs||[]).length?`<div class="veh-sync-strip"><b>最近一次商品中台同步（${esc(veh.syncedAt||metaSyncedAt)}）：</b><span>${(veh.lastSyncDiffs||liveVeh?.lastSyncDiffs||[]).slice(0,4).map(d=>`${esc(d.field)}：<s>${esc(d.oldVal)}</s> → <b>${esc(d.newVal)}</b>`).join('；')}</span></div>`:''
+ const trimFlagBanner=veh.reviewFlags?.trims?`<div class="veh-flag-bar between"><span><span class="veh-flag-badge ${veh.reviewFlags.trims==='ai'?'is-ai':'is-inh'}">${veh.reviewFlags.trims==='ai'?'AI待核':'继承待核'}</span> 版型参数由${veh.reviewFlags.trims==='ai'?' AI 抽取':'老款继承'}生成，请核对数据准确性。</span>${canEdit?btn('vehConfirmFlag','确认无误','check','outline slim',`${m}|trims`):''}</div>`:''
+
+ // 3. 下部唯一 L1/L2/L3 分栏版型矩阵（列 = 版本，行 = 参数）
+ const groups=buildTransposedSpecGroups(veh,vs,{adminMode})
+ const openMap=view.vehSpecOpen||{}
+ const diffOnly=!!view.vehDiffOnly
+ let totalRows=0,hiddenSame=0
+ const groupHtml=groups.map(g=>{
+  const rowsHtml=[]
+  let shownCount=0
+  g.rows.forEach(r=>{
+   totalRows++
+   const valsText=r.vals.map(c=>`${c.v}|${c.st||''}`)
+   const allSame=r.vals.length>1&&new Set(valsText).size===1
+   if(!editMode&&diffOnly&&allSame){hiddenSame++;return}
+   shownCount++
+   const calloutBtn=r.callout?`<button type="button" class="veh-callout-btn" data-a="vehOpenCallout" data-v="${esc(m)}|${esc(r.k)}|${esc(r.callout.talk||'')}|${esc(r.callout.redline||'')}|${r.callout.docId||0}" title="查看推荐话术与红线">${r.callout.redline?'<i class="rl-dot"></i>':''}口径</button>`:''
+   const diffTag=!allSame&&r.vals.length>1&&!diffOnly?'<span class="veh-diff-pill">差异</span>':''
+   const intBadge=r.visibility==='internal'?'<span class="vf-mbadge is-internal">仅内部</span>':''
+   const seriesCellsHtml=r.seriesScope&&editMode?(()=>{
+    const firstTrim=r.vals[0]?.trim||''
+    const cellKey=`${m}|${firstTrim}|${r.key}`
+    const rawVal=r.vals[0]?.raw??''
+    return `<td colspan="${vs.length}" class="vtm-series-shared-td">
+     <div class="vtm-series-shared-box">
+      <input class="vtm-inline-inp" data-veh-cell="${esc(cellKey)}" value="${esc(rawVal)}" placeholder="全系共用，填一次同步全部版型">
+      <small class="muted">车系共性 · 所有版本共用此值，填一次同步全部版型</small>
+     </div>
+    </td>`
+   })():''
+   const l3RowOpsHtml=(g.layer==='L3'&&editMode&&canEdit&&isOwner()&&(r.kind==='l3cf'||r.kind==='csr'))
+    ?`<div class="vtm-l3-acts"><button type="button" class="vtm-l3-btn vtm-l3-edit" data-a="vehL3RowEdit" data-v="${esc(m)}|${esc(r.key)}" title="编辑名称、可见边界与单位口径">编辑</button><button type="button" class="vtm-l3-btn vtm-l3-del" data-a="vehL3RowDel" data-v="${esc(m)}|${esc(r.key)}" title="从当前草稿删除该参数（放弃草稿可恢复）">删除</button></div>`
+    :''
+   rowsHtml.push(`<tr class="${!allSame&&r.vals.length>1?'veh-diff-row':''}" data-param-key="${esc(r.key)}" data-layer="${g.layer}">
+    <th class="vtm-sticky-col">
+     <div class="vtm-row-head">
+      <div class="vtm-row-title"><span class="vtm-row-name">${esc(r.k)}</span>${diffTag}${intBadge}${calloutBtn}</div>
+      <div class="vtm-scope-wrap">${g.layer!=='L1'&&editMode&&canEdit?`<button type="button" class="vf-mbadge is-scope vtm-scope-btn ${r.scope==='trim'?'is-trim':''}" data-a="vehToggleRowScope" data-v="${esc(m)}|${esc(r.key)}" title="点击切换归属层级（当前：${esc(r.scopeLabel)}；点击切换为${r.scope==='trim'?'车系共性':'按版型配置'}）"><span>${esc(r.scopeLabel)}</span><span class="vtm-scope-arw">⇄</span></button>`:`<span class="vf-mbadge is-scope ${r.scope==='trim'?'is-trim':''}">${esc(r.scopeLabel)}</span>`}</div>
+      ${l3RowOpsHtml}
+     </div>
+    </th>
+    ${r.seriesScope&&editMode?seriesCellsHtml:r.vals.map(c=>{
+     const isFoc=focusedTrim===c.trim
+     if(editMode){
+      const cellKey=`${m}|${c.trim}|${r.key}`
+      const isStatus=r.key==='trimStatus'
+      const statusOpts=['在售','预售','停售']
+      if(isStatus&&c.v&&!statusOpts.includes(c.v))statusOpts.push(c.v)
+      return `<td class="${isFoc?'vtm-focus-col':''}" data-trim="${esc(c.trim)}">
+       ${isStatus
+        ?`<select class="vtm-inline-inp" data-veh-cell="${esc(cellKey)}">${statusOpts.map(s=>`<option value="${esc(s)}" ${c.v===s?'selected':''}>${esc(s)}</option>`).join('')}</select>`
+        :`<input class="vtm-inline-inp" data-veh-cell="${esc(cellKey)}" value="${esc(c.raw??'')}" placeholder="${r.seriesScope?'全系同值':'按版本填写'}">`}
+       ${(!isStatus&&r.showState)?`<select class="vtm-inline-st" data-veh-st="${esc(cellKey)}">${['','标配','选配','交付即用','后续OTA','未公布'].map(s=>`<option value="${s}" ${c.st===s?'selected':''}>${s||'配置角标'}</option>`).join('')}</select>`:''}
+       ${r.canApplyAll?`<button type="button" class="vtm-apply-all" data-a="vehApplyTrimFieldAll" data-v="${esc(cellKey)}" title="将「${esc(c.trim)}」的该值应用到全系版型">应用到全系版型</button>`:''}
+      </td>`
+     }
+     if(r.key==='trimStatus'){
+      return `<td class="${isFoc?'vtm-focus-col':''}" data-trim="${esc(c.trim)}">${tag(c.v||'—',c.v==='在售'?'teal':c.v==='预售'?'orange':(c.v==='停售'||c.v==='已停售')?'gray':'blue')}</td>`
+     }
+     return `<td class="${c.em?'vtm-em':''} ${isFoc?'vtm-focus-col':''} ${c.v==='—'?'vtm-empty-cell':''}" data-trim="${esc(c.trim)}"><span>${esc(c.v)}</span>${c.st?`<span class="tag gray" style="font-size:10px;padding:0 5px">${esc(c.st)}</span>`:''}</td>`
+    }).join('')}
+   </tr>`)
+  })
+  if(!rowsHtml.length)return ''
+  const isOpen=openMap[g.id]!==undefined?!!openMap[g.id]:true
+  const addL3=g.layer==='L3'&&canEdit?btn('vehAddCustomRow','添加本车专属参数','plus','outline slim vtm-l3-add',m):''
+  return `<tr class="vtm-group-row" data-layer="${g.layer}"><td colspan="${vs.length+1}"><div class="vtm-group-bar"><button type="button" class="vtm-group-btn" data-a="vehToggleSpecGrp" data-v="${g.id}|${isOpen?0:1}">${ic(isOpen?'chevron-down':'chevron-right')} <b>${esc(g.title)}</b> <small class="muted">(${shownCount} 项)</small></button>${addL3}</div></td></tr>`+(isOpen?rowsHtml.join(''):'')
  }).join('')
- const l2Html=l2Groups.map(g=>{
-  const rows=(g.fields||[]).map(fd=>{
-   const valObj=getL2FieldDisplayObj(veh,fd.key)||{}
-   const scope=fieldScopeOf(fd,'series')
-   const baseVal=appendUnitIfNeeded(valObj.value,valObj.unit||fd.unit)
-   const seriesVal=scope==='trim'?summarizeTrimFieldSeries(veh,fd.key,fd):''
-   const displayVal=scope==='trim'?(seriesVal||baseVal||'待补充'):(baseVal||'待补充')
-   const hasVal=displayVal!=='待补充'&&!!displayVal
-   if(!adminMode&&!hasVal)return ''
-   if(!adminMode&&(valObj.visibility||fd.visibility)==='internal')return ''
-   const trimBreakdown=scope==='trim'?(veh.trims||[]).map(t=>`${t.trim}：${getTrimFieldText(veh,t,fd.key,fd)||'—'}`).join(' · '):''
-   const isOpen=ie?.kind==='l2'&&ie.grpId===g.id&&ie.fieldKey===fd.key
-   return `<div class="vf-layer-row ${!hasVal?'is-empty':''}">
-    <div class="vf-l-name"><b>${esc(fd.label)}</b><span class="vf-mbadge is-scope ${scope==='trim'?'is-trim':''}">${scope==='trim'?VEHICLE_FIELD_SCOPE_LABELS.trim:VEHICLE_FIELD_SCOPE_LABELS.series}</span>${renderFieldMetaBadges({source:valObj.source||'manual',caliber:valObj.caliber||fd.caliber,visibility:valObj.visibility||fd.visibility,ttlDays:valObj.ttlDays||fd.ttlDays,updatedAt:valObj.updatedAt||today()},{showAllVis:adminMode})}</div>
-    <div class="vf-l-val ${!hasVal?'muted':''}">
-     <span>${esc(displayVal)}</span>
-     ${scope==='trim'&&trimBreakdown?`<small class="vf-trim-breakdown">${esc(trimBreakdown)}</small>`:''}
-    </div>
-    ${canEdit?`<div class="vf-l-act">${btn('vehL2EditModal',isOpen?'收起':(hasVal?'编辑':'填写'),'','outline slim',`${m}|${g.id}|${fd.key}`)}</div>`:''}
-   </div>${isOpen?`<form data-f="saveL2FieldVal" class="vf-inline-editor">
-    <input type="hidden" name="carName" value="${esc(m)}">
-    <input type="hidden" name="fieldKey" value="${esc(fd.key)}">
-    <div class="vf-inline-editor-hd"><b>编辑分类参数 · ${esc(fd.label)}</b><small class="muted">${scope==='trim'?'全系默认值 + 单版型差异覆写':'车系共性字段'}</small>${btn('vehInlineClose','收起','','link subtle','')}</div>
-    ${scope==='trim'?`<p class="muted" style="margin:0 0 8px;font-size:12px">全系默认值仅填充未覆写版型；当前版型：${esc(trimBreakdown||'暂无')}。也可在详情页版型矩阵逐版型覆写或点「应用到全系版型」。</p>`:''}
-    <div class="vf-inline-grid">
-     ${field(scope==='trim'?'全系默认值 *':'参数值 *',input('value',valObj.value||'','输入实测或官方值'))}
-     ${field('单位（可选）',input('unit',valObj.unit||fd.unit||'','例：km / min / L'))}
-     ${field('口径（可选）',input('caliber',valObj.caliber||fd.caliber||'','例：CLTC / WLTC / 10%-80%'))}
-     ${field('可见边界',`<select name="visibility"><option value="public" ${(valObj.visibility||fd.visibility)!=='internal'?'selected':''}>可对客</option><option value="internal" ${(valObj.visibility||fd.visibility)==='internal'?'selected':''}>仅内部</option></select>`)}
-    </div>
-    ${scope==='trim'?`<label class="row" style="gap:6px;font-size:12.5px;margin-top:8px;cursor:pointer"><input type="checkbox" name="applyAll" value="1" style="width:auto"><span>同时应用到全部版型（清除单版型差异覆写）</span></label>`:''}
-    <div class="vf-inline-acts">${btn('vehInlineClose','取消','','outline slim','')}<button type="submit" class="primary slim">保存</button></div>
-   </form>`:''}`
-  }).filter(Boolean).join('')
-  if(!rows)return ''
-  return `<div class="vf-tpl-group-block">
-   <div class="between wrap" style="margin-bottom:6px;gap:6px"><div class="row wrap" style="gap:6px"><b style="font-size:13px">${esc(g.name)}</b><small class="muted">${esc(g.desc||'')}</small></div></div>
-   <div class="vf-layer-list">${rows}</div>
-  </div>`
- }).filter(Boolean).join('')
- const l3Rows=l3List.filter(cf=>adminMode||cf.visibility!=='internal').map(cf=>`<div class="vf-layer-row">
-  <div class="vf-l-name"><b>${esc(cf.label)}</b>${renderFieldMetaBadges({source:cf.source||'manual',caliber:cf.caliber,visibility:cf.visibility,ttlDays:cf.ttlDays,updatedAt:cf.updatedAt},{showAllVis:adminMode})}</div>
-  <div class="vf-l-val">${esc(cf.value||'—')}${cf.unit?' '+esc(cf.unit):''}</div>
-  ${canEdit?`<div class="vf-l-act">${btn('vehL3Del','删除','','link err',`${m}|${cf.id}`)}</div>`:''}
- </div>`).join('')
- return `<div class="vf-layers-card">
-  ${adminMode?renderPromoteBannerHtml(m):''}
-  <div class="between wrap" style="gap:8px;margin-bottom:10px">
-   <div>
-    <h4 style="margin:0;font-size:14.5px">三层字段与口径治理</h4>
-    <small class="muted">L1 中台同步默认只读锁死 · L2 按分类/动力自动挂载（纯电绝不出现增程字段） · L3 零配置随手补录</small>
+
+ const theadHtml=`<tr><th class="vtm-sticky-col vtm-corner">参数项 \\ 版本</th>${vs.map(x=>{
+  const idx=Math.max(0,variants.indexOf(x)),isFoc=focusedTrim===x[1]
+  const tFlag=veh.reviewFlags?.['trim:'+x[1]]
+  const headTrimObj=(veh?.trims||[]).find(t=>(t.trim||t.name)===x[1])||x[7]||{}
+  const headPrice=readTrimFieldValue(headTrimObj,'price')||getTrimFieldText(veh,headTrimObj,'price')||'—'
+  const headStatus=trimStatusOf(veh,headTrimObj)
+  const headStatusColor=headStatus==='在售'?'teal':headStatus==='预售'?'orange':(headStatus==='停售'||headStatus==='已停售')?'gray':'blue'
+  const pendingCount=trimPendingFillItems(veh,headTrimObj).length
+  const showPendingBadge=!!(headTrimObj.pendingFill||headTrimObj.catalogAddedAt)&&pendingCount>0
+  const others=(veh.trims||[]).map(t=>t.trim||t.name).filter(tn=>tn&&tn!==x[1])
+  const copyBox=editMode?`<div class="vtm-copy-box">
+   <small class="vtm-copy-hint">从其他版型复制配置</small>
+   <select class="vtm-copy-sel" data-k="vehCopyFromTrim" data-car="${esc(m)}" data-trim="${esc(x[1])}" title="从其他版型复制差异配置（不覆盖价格、版型名与销售状态）">
+    <option value="">复制自…</option>${others.map(tn=>`<option value="${esc(tn)}">${esc(tn)}</option>`).join('')}
+   </select>
+  </div>`:''
+  return `<th class="vtm-head-col ${isFoc?'vtm-focus-col':''}" data-trim="${esc(x[1])}">
+   <div class="row wrap" style="gap:6px;align-items:center;justify-content:flex-start">
+    <b class="vtm-head-name">${esc(x[1])}${tFlag?` <span class="veh-flag-badge is-ai">AI待核</span>`:''}</b>
+    ${editMode?`<div class="row" style="gap:2px;flex:none;flex-wrap:wrap">${btn('vehRenameTrimModal','改名','','soft slim vtm-rename-btn',`${m}|${x[1]}`)}${btn('vehDupTrim','','copy','soft slim',`${m}|${x[1]}`)}${btn('vehDelTrim','','trash-2','soft slim',`${m}|${x[1]}`)}</div>`:btn('useVariant',isFoc?'聚焦中':'设当前','','chip '+(isFoc?'selected':''),idx)}
    </div>
-   ${canEdit?`<div class="row wrap" style="gap:6px">
-    ${btn('vehSimMasterSync','模拟中台同步','refresh-cw','light slim',m)}
-    ${btn('vehFieldTplMgr','分类模板管理','layers','outline slim',l2Groups[0]?.id||'')}
-    ${btn('vehAddL3FieldModal',ie?.kind==='l3'?'收起表单':'添加自定义字段','plus','primary slim',m)}
-   </div>`:''}
-  </div>
-  ${showAnchor?`<div class="vf-anchor-strip">
-   <span class="muted">主力对标版型锚点：</span><b>${esc(veh.anchorTrim||'未指定')}</b>
-   ${canEdit?btn('vehAnchorModal',ie?.kind==='anchor'?'收起':'设置','','link blueText',m):''}
-   ${impact&&(impact.docs||impact.comps||impact.questions)?`<span class="vf-impact-mini">关联知识 ${impact.docs} 篇 · 对标竞品 ${impact.comps} 款 · 考题 ${impact.questions} 道</span>`:''}
-  </div>${inlineAnchorHtml}`:''}
-  <div class="vf-layer-sec">
-   <div class="vf-sec-title"><span>L1 通用底座层（中台同步 · 默认锁死防误改）</span><small class="muted">覆写后中台再次同步不会静默覆盖</small></div>
-   <div class="vf-layer-list">${l1Html}</div>
-  </div>
-  ${l2Html?`<div class="vf-layer-sec"><div class="vf-sec-title"><span>L2 分类条件模板（已自动匹配 ${l2Groups.length} 组）</span><small class="muted">仅展示适用本车的模板组</small></div>${l2Html}</div>`:''}
-  <div class="vf-layer-sec">
-   <div class="vf-sec-title"><span>L3 单车自定义字段（${l3List.length} 项）</span>${canEdit?`<small class="muted">≥2 台同类车同名自动提示沉淀为分类模板</small>`:''}</div>
+   <div class="vtm-head-meta"><span class="vtm-head-price">${esc(headPrice)}</span>${tag(headStatus,headStatusColor)}</div>
+   ${showPendingBadge?`<div class="vtm-pending-wrap"><span class="vtm-pending-badge" data-pending-count="${pendingCount}">新同步 · 待补录 ${pendingCount} 项</span></div>`:''}
+   ${copyBox}
+  </th>`
+ }).join('')}</tr>`
+
+ const tipText=editMode
+  ?'直接按「版本列 × 参数行」填写；同值项可点「应用到全系版型」，新增版型可从老版型一键复制配置。'
+  :'阅读模式只看不改；如需按版本维护价格或中台同步/车型模板/本车专属参数，请切到「维护模式」。'
+ const headTools=editMode
+  ?row(
+    btn('vehSyncCommodity','同步中台最新参数','refresh-cw','light slim',m),
+    btn('vehAddTrim','新增版型','plus','primary slim',m),
+    btn('vehSimNewTrim','模拟中台新增版型','sparkles','outline slim',m),
+    btn('vehExcelPaste','Excel 粘贴导入','table','outline slim',m)
+  )
+  :btn('vehToggleDiffOnly',diffOnly?'仅看版型差异：已开启':'仅看版型差异','list-filter','chip '+(diffOnly?'selected':''),'')
+ const sameBanner=!editMode&&diffOnly&&hiddenSame?`<div class="vf-same-strip between wrap" style="gap:8px"><span><b>已隐藏 ${hiddenSame} 项全系一致参数</b>（共 ${totalRows} 项参数）</span>${btn('vehToggleDiffOnly','展开全部参数','','link blueText','')}</div>`:''
+ const promoteHtml=adminMode&&canEdit?renderPromoteBannerHtml(m):''
+
+ return `<div class="veh-spec-unified" data-vehicle="${esc(m)}">
+  ${promoteHtml}
+  ${seriesBand}
+  ${masterLayerBar}
+  ${syncDiffStrip}
+  ${trimFlagBanner}
+  <div class="vf-layers-card vf-unified-card" data-matrix="unified">
+   <div class="vtm-card-head">
+    <div class="vtm-card-title-box"><h3>版型与参数矩阵（${vs.length} 个版本）</h3><small class="muted">上部为车系共性（中台同步）；本表按中台同步、车型模板、本车专属分栏逐版本对比与维护，每项参数仅出现一次</small></div>
+    <div class="row wrap vtm-card-tools">${headTools}</div>
+   </div>
+   <div class="vtm-tip ${editMode?'is-edit':'is-read'}" data-mode="${editMode?'edit':'read'}">${esc(tipText)}</div>
+   ${sameBanner}
+   <div class="vtm-wrap"><table class="vtm-table"><thead>${theadHtml}</thead><tbody>${groupHtml}</tbody></table></div>
+   ${inlineAnchorHtml}
    ${inlineL3Html}
-   ${l3Rows?`<div class="vf-layer-list">${l3Rows}</div>`:'<p class="muted" style="font-size:12.5px;margin:4px 0">暂无单车自定义字段</p>'}
   </div>
+  ${citeLinks(v0[6])}
  </div>`
 }
 function openVehAnchorModal(carName){
@@ -5330,16 +6366,19 @@ function openVehAnchorModal(carName){
  render(true)
 }
 function saveVehAnchor(f){
- if(!isOwner())return toast('无权操作')
- const veh=vehRecordByName(f.carName);if(!veh)return
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
+ const {target:veh,isDraft}=vehWorkObj(f.carName)
+ if(!veh)return false
  ensureVehicleLayerFields(veh)
  const next=String(f.anchorTrim||'').trim()
  const names=trimNamesOfVehicle(veh)
- if(next&&names.length&&!names.includes(next))return toast(`主力对标版型需与真实版型一致：${names.join(' / ')}`)
+ if(next&&names.length&&!names.includes(next)){toast(`主力对标版型需与真实版型一致：${names.join(' / ')}`);return false}
  veh.anchorTrim=next
+ if(!isDraft)syncVehicleRegistries()
  view.vehInlineEdit=null
  save();render(true)
- toast(`已更新「${veh.name}」主力对标版型${formatImpactToast(veh.name)}`)
+ toast(`已更新「${f.carName}」主力对标版型${isDraft?'（草稿，发布后生效）':''}${formatImpactToast(f.carName)}`)
+ return true
 }
 function openL1OverrideModal(val){
  if(!isOwner())return toast('仅运营或管理员可覆写中台字段')
@@ -5350,7 +6389,10 @@ function openL1OverrideModal(val){
 }
 function saveL1Override(f){
  if(!isOwner())return toast('无权操作')
- const veh=vehRecordByName(f.carName);if(!veh)return
+ const live=vehRecordByName(f.carName);if(!live)return
+ ensureVehicleLayerFields(live)
+ const isEdit=typeof view!=='undefined'&&!!view.vehEditMode
+ const veh=isEdit?ensureVehDraft(live):live
  ensureVehicleLayerFields(veh)
  const newVal=(f.value||'').trim()
  if(!newVal)return toast('请填写覆写值')
@@ -5369,26 +6411,34 @@ function saveL1Override(f){
   ttlDays:Math.max(1,Number(f.ttlDays)||30),
   updatedAt:today()
  }
+ if(!isEdit&&live.draft){live.draft.fieldOverrides=structuredClone(live.fieldOverrides);live.draft.fieldMeta=structuredClone(live.fieldMeta)}
  view.vehInlineEdit=null
  save();render(true)
- toast(`已覆写「${baseItem?.label||f.fieldKey}」${formatImpactToast(veh.name)}`)
+ toast(`已覆写「${baseItem?.label||f.fieldKey}」${isEdit?'（草稿）':''}${formatImpactToast(live.name)}`)
 }
 function restoreL1Master(val){
  if(!isOwner())return toast('无权操作')
  const [carName,fieldKey]=String(val||'').split('|')
- const veh=vehRecordByName(carName);if(!veh)return
+ const live=vehRecordByName(carName);if(!live)return
+ ensureVehicleLayerFields(live)
+ const isEdit=typeof view!=='undefined'&&!!view.vehEditMode
+ const veh=isEdit?ensureVehDraft(live):live
  ensureVehicleLayerFields(veh)
  if(veh.fieldOverrides[fieldKey]){
   delete veh.fieldOverrides[fieldKey]
   if(veh.fieldMeta[fieldKey])veh.fieldMeta[fieldKey].source='master'
+  if(!isEdit&&live.draft){live.draft.fieldOverrides=structuredClone(live.fieldOverrides);live.draft.fieldMeta=structuredClone(live.fieldMeta)}
   save();render(true)
-  toast(`已恢复中台原值${formatImpactToast(veh.name)}`)
+  toast(`已恢复中台原值${formatImpactToast(live.name)}`)
  }
 }
 function adoptL1PendingMaster(val){
  if(!isOwner())return toast('无权操作')
  const [carName,fieldKey]=String(val||'').split('|')
- const veh=vehRecordByName(carName);if(!veh)return
+ const live=vehRecordByName(carName);if(!live)return
+ ensureVehicleLayerFields(live)
+ const isEdit=typeof view!=='undefined'&&!!view.vehEditMode
+ const veh=isEdit?ensureVehDraft(live):live
  ensureVehicleLayerFields(veh)
  const ov=veh.fieldOverrides[fieldKey]
  if(!ov||!ov.pendingMasterVal)return
@@ -5397,8 +6447,9 @@ function adoptL1PendingMaster(val){
  if(fieldKey==='gen')veh.gen=next
  delete veh.fieldOverrides[fieldKey]
  if(veh.fieldMeta[fieldKey]){veh.fieldMeta[fieldKey].source='master';veh.fieldMeta[fieldKey].updatedAt=today()}
+ if(!isEdit&&live.draft){live.draft.fieldOverrides=structuredClone(live.fieldOverrides);live.draft.fieldMeta=structuredClone(live.fieldMeta)}
  syncVehicleRegistries();save();render(true)
- toast(`已采用中台新值「${next}」${formatImpactToast(veh.name)}`)
+ toast(`已采用中台新值「${next}」${formatImpactToast(live.name)}`)
 }
 function simulateL1MasterSync(carName){
  if(!isOwner())return toast('无权操作')
@@ -5416,12 +6467,14 @@ function simulateL1MasterSync(carName){
    veh.fieldOverrides[k].pendingAt=today()
   })
   veh.syncedAt=today()+' '+new Date().toTimeString().slice(0,5)
+  if(veh.draft){veh.draft.fieldOverrides=structuredClone(veh.fieldOverrides);veh.draft.syncedAt=veh.syncedAt}
   save();render(true)
-  toast(`模拟中台同步完成：已保留 ${ovKeys.length} 项人工覆写与 L3 自定义字段，冲突项已标黄待确认`)
+  toast(`模拟中台同步完成：已保留 ${ovKeys.length} 项人工覆写与本车专属字段，冲突项已标黄待确认`)
  }else{
   veh.syncedAt=today()+' '+new Date().toTimeString().slice(0,5)
+  if(veh.draft){veh.draft.fieldOverrides=structuredClone(veh.fieldOverrides);veh.draft.syncedAt=veh.syncedAt}
   save();render(true)
-  toast(`模拟中台同步完成：L1 已校准，L2/L3 自定义字段完好保留`)
+  toast(`模拟中台同步完成：中台同步字段已校准，车型模板与本车专属字段完好保留`)
  }
 }
 function openL2FieldModal(val){
@@ -5432,8 +6485,9 @@ function openL2FieldModal(val){
  render(true)
 }
 function saveL2FieldVal(f){
- if(!isOwner())return toast('无权操作')
- const veh=vehRecordByName(f.carName);if(!veh)return
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
+ const {target:veh,isDraft}=vehWorkObj(f.carName)
+ if(!veh)return false
  ensureVehicleLayerFields(veh)
  const allFields=(typeof ensureVehicleFieldTemplates==='function'?ensureVehicleFieldTemplates():[]).flatMap(g=>g.fields||[])
  const fieldDef=allFields.find(x=>x.key===f.fieldKey)||matchingFieldTemplateGroups(veh).flatMap(g=>g.fields||[]).find(x=>x.key===f.fieldKey)
@@ -5452,9 +6506,11 @@ function saveL2FieldVal(f){
   ;(veh.trims||[]).forEach(t=>writeTrimFieldValue(t,f.fieldKey,fullVal))
   syncVehiclePriceRange(veh)
  }
+ if(!isDraft)syncVehicleRegistries()
  view.vehInlineEdit=null
  save();render(true)
- toast(`已更新分类模板参数${scope==='trim'&&f.applyAll==='1'?'（已应用到全部版型）':''}${formatImpactToast(veh.name)}`)
+ toast(`已更新分类模板参数${scope==='trim'&&f.applyAll==='1'?'（已应用到全部版型）':''}${isDraft?'（草稿，发布后生效）':''}${formatImpactToast(f.carName)}`)
+ return true
 }
 function openAddL3FieldModal(carName){
  if(!isOwner())return toast('仅运营或管理员可新增自定义字段')
@@ -5462,11 +6518,13 @@ function openAddL3FieldModal(carName){
  render(true)
 }
 function saveL3CustomField(f){
- if(!isOwner())return toast('无权操作')
- const veh=vehRecordByName(f.carName);if(!veh)return
+ if(typeof isOwner==='function'&&!isOwner()){toast('无权操作');return false}
+ const {target:veh,isDraft}=vehWorkObj(f.carName)
+ if(!veh)return false
  ensureVehicleLayerFields(veh)
  const label=(f.label||'').trim(),value=(f.value||'').trim()
- if(!label||!value)return toast('请填写字段名称和字段值')
+ if(!label||!value){toast('请填写字段名称和字段值');return false}
+ if(hasUnifiedLabelCollision(veh,label)||(veh.customFields||[]).some(x=>String(x.label||'').trim()===label)||(veh.customSpecRows||[]).some(r=>String(r.label||'').trim()===label)){toast(`已存在同名参数「${label}」，请换一个名称`);return false}
  const unit=(f.unit||'').trim(),caliber=(f.caliber||'').trim()
  const visibility=f.visibility==='internal'?'internal':'public'
  const ttlDays=/价|权益|交付|暗降/.test(label)?30:/续航|快充|选装/.test(label)?90:180
@@ -5475,149 +6533,473 @@ function saveL3CustomField(f){
   const grp=ensureVehicleFieldTemplates(db).find(g=>g.id===f.scope)
   if(grp){
    let existing=grp.fields.find(x=>String(x.label||'').toLowerCase()===label.toLowerCase())
-   if(!existing){existing={key,label,unit,caliber,visibility,ttlDays,scope:fieldScopeOf({key,label},'series')};grp.fields.push(existing)}
-   veh.tplFieldValues[existing.key]={value,unit,caliber,visibility,ttlDays,source:'manual',updatedAt:today()}
+   if(!existing){existing={key,label,unit,caliber,visibility,ttlDays,scope:'trim'};grp.fields.push(existing)}
+   veh.tplFieldValues[existing.key]={value,unit,caliber,visibility,ttlDays,source:'manual',updatedAt:today(),scope:existing.scope||'trim'}
+   if(!isDraft)syncVehicleRegistries()
    view.vehInlineEdit=null
    save();render(true)
-   toast(`已将「${label}」直接加入「${grp.name}」分类模板并保存${formatImpactToast(veh.name)}`)
-   return
+   toast(`已将「${label}」直接加入「${grp.name}」分类模板并保存${isDraft?'（已写入本车草稿）':''}${formatImpactToast(f.carName)}`)
+   return true
   }
  }
  veh.customFields.push({id:'cf-'+Date.now().toString(36).slice(-5),key,label,value,unit,caliber,visibility,ttlDays,source:'manual',updatedAt:today()})
+ if(!isDraft)syncVehicleRegistries()
  view.vehInlineEdit=null
  save();render(true)
- toast(`已添加自定义字段「${label}」${formatImpactToast(veh.name)}`)
+ toast(`已添加自定义字段「${label}」${isDraft?'（草稿，发布后生效）':''}${formatImpactToast(f.carName)}`)
+ return true
 }
-function delL3CustomField(val){
- if(!isOwner())return toast('无权操作')
- const [carName,fid]=String(val||'').split('|')
- const veh=vehRecordByName(carName);if(!veh)return
+function delL3CustomField(val,closeAfter=false){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ let carName='',fid=''
+ if(val&&typeof val==='object'){carName=String(val.carName||'').trim();fid=String(val.id||val.fid||'').trim()}
+ else{const s=String(val||''),idx=s.indexOf('|');carName=idx>=0?s.slice(0,idx):'';fid=idx>=0?s.slice(idx+1):''}
+ if(String(fid).startsWith('l3cf:'))fid=String(fid).slice(5)
+ if(!carName||!fid)return false
+ const {target:veh,isDraft}=vehWorkObj(carName);if(!veh)return false
  ensureVehicleLayerFields(veh)
- veh.customFields=veh.customFields.filter(x=>x.id!==fid)
- save();render(true);toast('已删除自定义字段')
+ const exists=(veh.customFields||[]).some(x=>x&&x.id===fid)
+ if(!exists)return false
+ veh.customFields=(veh.customFields||[]).filter(x=>x.id!==fid)
+ if(!isDraft)syncVehicleRegistries()
+ save();if(closeAfter)closeModal();render(true);toast(`已从${isDraft?'草稿':'档案'}删除自定义字段（放弃草稿可恢复）`);return true
 }
-function openFieldTplMgrModal(activeGrpId=''){
- if(!isOwner())return toast('仅总部或内容负责人可管理分类模板')
- nav('vehTplMgr',{tplGrpId:activeGrpId||'',tplEditKey:''})
+// 与 delL3CustomField 对称的 customSpecRows 删除（走 vehWorkObj 草稿隔离 + isOwner 硬守卫）
+function delCustomSpecRow(val,closeAfter=false){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ let carName='',id=''
+ if(val&&typeof val==='object'){carName=String(val.carName||'').trim();id=String(val.id||val.rowId||'').trim()||String(val.rowKey||'')}
+ else{const s=String(val||''),idx=s.indexOf('|');carName=idx>=0?s.slice(0,idx):'';id=idx>=0?s.slice(idx+1):''}
+ if(String(id).startsWith('custom:'))id=String(id).slice(7)
+ if(!carName||!id)return false
+ const {target:veh,isDraft}=vehWorkObj(carName);if(!veh)return false
+ const rows=Array.isArray(veh.customSpecRows)?veh.customSpecRows:[]
+ if(!rows.some(r=>r&&r.id===id))return false
+ veh.customSpecRows=rows.filter(r=>r&&r.id!==id)
+ if(!isDraft)syncVehicleRegistries()
+ save();if(closeAfter)closeModal();render(true);toast(`已从${isDraft?'草稿':'档案'}删除本车专属参数「${rows.find(r=>r.id===id)?.label||''}」，放弃草稿可恢复`);return true
+}
+function resolveL3RowRef(v){
+ let carName='',rowKey='',kindHint=''
+ if(v&&typeof v==='object'){
+  carName=String(v.carName||v.m||'').trim()
+  rowKey=String(v.rowKey||'').trim()
+  kindHint=String(v.kind||'').trim()
+  if(!rowKey&&(v.id||v.rowId))rowKey=String(v.id||v.rowId)
+ }else{
+  const s=String(v||''),idx=s.indexOf('|')
+  if(idx>=0){carName=s.slice(0,idx);rowKey=s.slice(idx+1)}else rowKey=s
+ }
+ if(!carName||!rowKey)return null
+ let kind='',id=''
+ if(rowKey.startsWith('l3cf:')){kind='l3cf';id=rowKey.slice(5)}
+ else if(rowKey.startsWith('custom:')){kind='csr';id=rowKey.slice(7)}
+ else if(kindHint==='csr'||kindHint==='custom'){kind='csr';id=rowKey}
+ else if(kindHint==='l3cf'||kindHint==='cf'){kind='l3cf';id=rowKey}
+ else{
+  const {target:veh}=vehWorkObj(carName)
+  if((veh?.customFields||[]).some(f=>f&&f.id===rowKey)){kind='l3cf';id=rowKey}
+  else if((veh?.customSpecRows||[]).some(r=>r&&r.id===rowKey)){kind='csr';id=rowKey}
+ }
+ if(!kind||!id)return null
+ return {carName,kind,id,rowKey:(kind==='l3cf'?'l3cf:':'custom:')+id}
+}
+function getL3RowItemFromTarget(target,ref){
+ if(!target||!ref)return null
+ return ref.kind==='l3cf'
+  ?(target.customFields||[]).find(f=>f&&f.id===ref.id)||null
+  :(target.customSpecRows||[]).find(r=>r&&r.id===ref.id)||null
+}
+function openL3RowEditModal(v){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const ref=resolveL3RowRef(v)
+ if(!ref)return toast('未找到要编辑的参数行')
+ const {target:veh}=vehWorkObj(ref.carName)
+ const item=getL3RowItemFromTarget(veh,ref)
+ if(!item)return toast('该行在本车专属参数中不存在')
+ const curVis=item.visibility==='internal'?'internal':'public'
+ openModal(`编辑本车专属参数 · ${item.label||''}`,`<form data-f="saveL3RowEdit" class="l3-row-edit-form">
+  <input type="hidden" name="carName" value="${esc(ref.carName)}">
+  <input type="hidden" name="rowKey" value="${esc(ref.rowKey)}">
+  <p class="muted" style="margin:0 0 10px;font-size:12px">保存仅写入当前维护草稿（<b>线上版本不受影响</b>），可在顶部「查看 Diff」核对改动或通过「放弃草稿」恢复。</p>
+  ${field('参数名称 *',input('label',item.label||'','例如：内部暗降预警备注'))}
+  ${field('可见边界',`<select name="visibility"><option value="public" ${curVis==='public'?'selected':''}>可对客</option><option value="internal" ${curVis==='internal'?'selected':''}>仅内部</option></select>`)}
+  <div class="twocol">
+   ${field('单位（可选）',input('unit',item.unit||'','例如：万 / % / km'))}
+   ${field('口径（可选）',input('caliber',item.caliber||'','例如：内部口径 / 官方标称'))}
+  </div>
+  <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="submit" class="primary">保存修改</button></div>
+ </form>`)
+ return true
+}
+function saveL3RowEdit(f){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const p=f&&typeof f==='object'?f:{}
+ const ref=resolveL3RowRef(p.rowKey?{carName:p.carName,rowKey:p.rowKey}:p)
+ if(!ref){toast('参数行信息缺失');return false}
+ const label=String(p.label??p.newLabel??p.name??'').trim()
+ if(!label){toast('请填写参数名称');return false}
+ const {target:veh,isDraft}=vehWorkObj(ref.carName)
+ if(!veh)return false
+ const item=getL3RowItemFromTarget(veh,ref)
+ if(!item){toast('该行已被移除，请刷新后重试');return false}
+ // 防重名导致矩阵去重隐藏（排除本行自身）
+ const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
+ const dupCustom=[...(veh.customFields||[]).map(x=>({id:x.id,l:x.label,k:'l3cf:'+x.id})),...(veh.customSpecRows||[]).map(x=>({id:x.id,l:x.label,k:'custom:'+x.id}))]
+  .some(x=>x.k!==ref.rowKey&&norm(x.l)===norm(label))
+ if(dupCustom||hasUnifiedLabelCollision(veh,label)){toast(`已存在同名参数「${label}」，请换一个名称`);return false}
+ item.label=label
+ item.visibility=p.visibility==='internal'?'internal':'public'
+ item.unit=String(p.unit??item.unit??'').trim()
+ item.caliber=String(p.caliber??item.caliber??'').trim()
+ if(ref.kind==='l3cf')item.updatedAt=today()
+ if(!isDraft)syncVehicleRegistries()
+ save();closeModal();render(true)
+ toast(`已保存本车专属参数「${label}」${isDraft?'（写入草稿，线上不变）':''}`)
+ return true
+}
+function openL3RowDeleteModal(v){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const ref=resolveL3RowRef(v)
+ if(!ref)return toast('未找到要删除的参数行')
+ const {target:veh}=vehWorkObj(ref.carName)
+ const item=getL3RowItemFromTarget(veh,ref)
+ if(!item)return toast('该行在本车专属参数中不存在')
+ openModal(`删除本车专属参数 · ${item.label||''}`,`<div class="l3-del-confirm-box" data-row-key="${esc(ref.rowKey)}" data-car="${esc(ref.carName)}">
+  <p style="margin:0 0 8px;font-size:13.5px">确定从「<b>${esc(ref.carName)}</b>」中删除「<b>${esc(item.label)}</b>」吗？</p>
+  <p class="muted" style="margin:0 0 12px;font-size:12.5px">仅删除<b>当前维护草稿</b>中的该行，<b>线上版本保持不动</b>；删除后如需找回，点击顶部「放弃草稿」即可完整恢复。</p>
+  <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="vehL3DelConfirm" data-v="${esc(ref.carName)}|${esc(ref.rowKey)}">${ic('trash-2',14)}确认删除</button></div>
+ </div>`)
+ return true
+}
+function confirmDelL3Row(v){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const ref=resolveL3RowRef(v)
+ if(!ref){toast('参数行信息缺失');return false}
+ return ref.kind==='l3cf'
+  ?delL3CustomField(`${ref.carName}|${ref.id}`,true)
+  :delCustomSpecRow(`${ref.carName}|${ref.id}`,true)
+}
+function openFieldTplMgrModal(v=''){
+ if(!isOwner()){toast('仅总部或内容负责人可管理参数字段');return false}
+ const str=String(v||'').trim()
+ // 兼容从单车按钮传入车型名、旧调用传入模板组 id、或列表页顶部不传值三种入口
+ const onCarPage=(view.p==='vehAdmin'||view.p==='models')&&!!view.modelId
+ const retCtx=onCarPage?{
+  p:view.p,modelId:view.modelId,vehEditMode:!!view.vehEditMode,vehTab:view.vehTab||'spec',vehAdminTab:view.vehAdminTab||'own',
+  vehMasterUnlocked:!!view.vehMasterUnlocked,vehColdDismissed:!!view.vehColdDismissed,vehDiffOnly:!!view.vehDiffOnly,
+  vehSpecOpen:view.vehSpecOpen?structuredClone(view.vehSpecOpen):undefined
+ }:null
+ const grpHint=!onCarPage&&str&&!vehRecordByName(str)?str:''
+ const extra={tplGrpId:grpHint,tplEditKey:'',tplAddingField:'',fieldDictDelKey:'',fieldDictVt:'all',fieldDictSrc:'all',fieldDictScope:'all',fieldDictQ:''}
+ if(retCtx||Object.prototype.hasOwnProperty.call(view,'_fieldDictBack'))extra._fieldDictBack=retCtx
+ nav('vehTplMgr',extra)
+ return true
+}
+function fieldDictActiveFilters(){
+ return {
+  vt:view.fieldDictVt||'all',
+  src:view.fieldDictSrc||'all',
+  scope:view.fieldDictScope||'all',
+  q:String(view.fieldDictQ||'').trim()
+ }
+}
+function filterUnifiedFieldDict(list,f){
+ const nq=f.q.toLowerCase()
+ return list.filter(fd=>{
+  if(f.vt&&f.vt!=='all'){
+   if(f.vt==='universal'){if(!fd.vehicleTypes.includes('all'))return false}
+   else if(!fd.vehicleTypes.includes(f.vt))return false
+  }
+  if(f.src&&f.src!=='all'&&fd.layer!==f.src)return false
+  if(f.scope&&f.scope!=='all'&&fd.scope!==f.scope)return false
+  if(nq){
+   const hay=`${fd.label} ${fd.unit||''} ${fd.caliber||''}`.toLowerCase()
+   if(!hay.includes(nq))return false
+  }
+  return true
+ })
+}
+function unifiedFieldFormHtml(fd={},opts={}){
+ const mode=opts.mode==='edit'?'edit':'add'
+ const isCore=!!fd.coreLocked
+ const fDis=isCore?'disabled':''
+ const curVt=Array.isArray(fd.vehicleTypes)&&fd.vehicleTypes.length?fd.vehicleTypes:(mode==='add'?['all']:fieldVehicleTypesOf(fd))
+ const vtSet=new Set(curVt.includes('all')?['all']:curVt)
+ const vtOrder=[['all','全部通用'],['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE'],['perf','性能版'],['suv_mpv','SUV / MPV']]
+ const sc=fd.scope==='series'?'series':'trim'
+ const vis=fd.visibility==='internal'?'internal':'public'
+ const grpVal=fd.groupId||(mode==='add'&&typeof view.tplAddingField==='string'&&view.tplAddingField.startsWith('grp-')?view.tplAddingField:'')
+ return `<form data-f="${mode==='edit'?'editFieldTplRow':'addFieldTplRow'}" id="${mode==='edit'?'fieldDictEditForm':'fieldDictAddForm'}" class="vf-inline-editor field-dict-form ${mode==='edit'?'is-edit':'is-add'}" data-mode="${mode}">
+  <input type="hidden" name="groupId" value="${esc(grpVal)}">
+  ${mode==='edit'?`<input type="hidden" name="fieldKey" value="${esc(fd.key||'')}"><input type="hidden" name="origKey" value="${esc(fd.key||'')}">`:''}
+  <input type="hidden" name="layer" value="${esc(fd.layer||'L2')}">
+  ${mode==='edit'?`<input type="hidden" name="ttlDays" value="${esc(String(fd.ttlDays||90))}">`:''}
+  <div class="vf-inline-editor-hd">
+   <b>${mode==='edit'?`编辑字段 · ${esc(fd.label)}`:'新增参数字段'}</b>
+   <span class="fd-form-src-tag">${tag(fd.layer==='L1'?'中台同步':'车型模板',fd.layer==='L1'?'blue':'purple')}</span>
+  </div>
+  ${isCore?'<p class="muted" style="margin:0 0 8px;font-size:12px">核心锁定字段：字段名、归属与适用类型固定以保护系统结构，可调整单位、口径与可见边界说明。</p>':''}
+  <div class="field field-dict-vt-field" style="margin-bottom:10px">
+   <span style="font-weight:600">适用车辆类型 *（可多选，至少选 1 项）</span>
+   <div class="fd-vt-check-grid" role="group" aria-label="适用车辆类型多选">
+    ${vtOrder.map(([vid,vlabel])=>`<label class="chkchip fd-vt-chk ${vtSet.has(vid)?'is-on':''}"><input type="checkbox" name="vehicleTypes" value="${vid}" ${vtSet.has(vid)?'checked':''} ${fDis}>${vlabel}</label>`).join('')}
+   </div>
+   <small class="muted" style="font-size:11.5px">勾选「全部通用」将覆盖其他具体类型；勾选具体类型时可跨动力/品类多选，保存后自动同步到对应车型详情矩阵与参数补录映射弹窗。</small>
+  </div>
+  <div class="field-dict-form-grid">
+   ${field('字段名 *',`<input type="text" name="label" value="${esc(fd.label||'')}" placeholder="如：测试快充协议" ${isCore?'readonly':''} required>`)}
+   ${field('归属层级',`<select name="scope" ${fDis}><option value="trim" ${sc==='trim'?'selected':''}>按版型配置 · trim</option><option value="series" ${sc==='series'?'selected':''}>车系共性 · series</option></select><small class="muted fd-scope-hint">按版型配置（逐版本填写）/ 车系共性（全系共用）</small>`)}
+   ${field('单位（可选）',input('unit',fd.unit||'','如：km / L / 分钟 / %'))}
+   ${field('口径（可选）',input('caliber',fd.caliber||'','如：CLTC / 官方标称 / 标配/选装'))}
+   ${field('可见边界',`<select name="visibility"><option value="public" ${vis==='public'?'selected':''}>可对客</option><option value="internal" ${vis==='internal'?'selected':''}>仅内部</option></select>`)}
+   ${field('占位提示（可选）',input('ph',fd.ph||'','填报示例，如：800V 高压快充协议'))}
+  </div>
+  <div class="vf-inline-acts" style="margin-top:10px">
+   ${btn('vehFieldTplCancelEdit','取消','','outline slim','')}
+   <button type="submit" class="primary slim">${mode==='edit'?'保存修改':'保存新字段'}</button>
+  </div>
+ </form>`
 }
 function vehTplMgrPage(){
- if(!isOwner())return empty('仅总部或内容负责人可管理分类模板','',go('home','返回工作台','','primary'))
- const groups=ensureVehicleFieldTemplates(db)
- const active=groups.find(g=>g.id===view.tplGrpId)||groups[0]
+ if(!isOwner())return empty('仅总部或内容负责人可管理参数字段','',go('home','返回工作台','','primary'))
+ ensureVehicleFieldTemplates(db);ensureVehicleL1Fields(db)
+ const allFields=listUnifiedVehicleFields()
+ const filters=fieldDictActiveFilters()
+ const rows=filterUnifiedFieldDict(allFields,filters)
  const editKey=view.tplEditKey||''
- const editingAdd=view.tplAddingField===active.id
- return `<div class="cmp-page-shell">
-  <div class="cmp-page-back">${btn('cmpBackToAdminOwn','← 返回车型与竞品','','outline slim','')}</div>
-  ${pageHead('分类条件模板管理（L2 层）','模板按动力类型与品类自动挂载到对应车型，纯电车绝不出现油箱/亏电油耗，普通轿车绝不出现碳陶刹车/下压力。',btn('vehFieldTplToggleAdd','新增字段','plus','primary slim',active.id))}
-  <div class="tpl-mgr-layout">
-   <div class="tpl-mgr-side" role="navigation" aria-label="分类模板列表">
-    ${groups.map(g=>`<button type="button" class="tpl-mgr-nav ${g.id===active.id?'active':''}" data-a="vehFieldTplTab" data-v="${esc(g.id)}"><span>${esc(g.name)}</span><small>${g.fields.length} 项</small></button>`).join('')}
+ const editingAdd=!!view.tplAddingField
+ const delKey=view.fieldDictDelKey||''
+ const backCtx=view._fieldDictBack&&view._fieldDictBack.modelId?view._fieldDictBack:null
+ const backBtnHtml=backCtx
+  ?`<button type="button" class="outline slim field-dict-back-btn" data-a="fieldDictBack" data-v="1">${ic('arrow-left',14)}返回 ${esc(backCtx.modelId)}</button>`
+  :`<button type="button" class="outline slim field-dict-back-btn" data-a="cmpBackToAdminOwn" data-v="">${ic('arrow-left',14)}返回车型与竞品</button>`
+ const addBtnHtml=`<button type="button" class="primary slim field-dict-add-btn" data-a="fieldDictAddToggle" data-v="">${ic('plus',14)}新增字段</button>`
+ const vtChips=[
+  ['all',`全部 (${allFields.length})`],['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE'],['perf','性能版'],['suv_mpv','SUV / MPV'],['universal','全部通用']
+ ].map(([vid,lbl])=>`<button type="button" class="chip field-dict-vt-chip ${filters.vt===vid?'selected':''}" data-a="fieldDictVtFilter" data-v="${vid}" aria-pressed="${filters.vt===vid?'true':'false'}">${esc(lbl)}</button>`).join('')
+ const srcChips=[['all','全部'],['L1','中台同步'],['L2','车型模板']].map(([sid,lbl])=>`<button type="button" class="chip field-dict-src-chip ${filters.src===sid?'selected':''}" data-a="fieldDictSrcFilter" data-v="${sid}">${lbl}</button>`).join('')
+ const scopeChips=[['all','全部'],['series','车系共性'],['trim','按版型配置']].map(([sid,lbl])=>`<button type="button" class="chip field-dict-scope-chip ${filters.scope===sid?'selected':''}" data-a="fieldDictScopeFilter" data-v="${sid}">${lbl}</button>`).join('')
+
+ const rowHtml=(fd)=>{
+  const isEditing=editKey===fd.key
+  const isDel=delKey===fd.key
+  const acts=`<div class="row wrap fd-row-acts">
+   ${btn('vehFieldTplEditField',isEditing?'收起':'编辑','',isEditing?'soft slim':'outline slim',`${fd.groupId}|${fd.key}`)}
+   <button type="button" class="outline slim fd-toggle-btn" data-a="fieldDictToggleEnable" data-v="${esc(fd.key)}" ${fd.coreLocked?'disabled':''} title="${fd.coreLocked?'核心锁定字段不可停用':(fd.enabled?'点击停用该字段（详情矩阵同步隐藏）':'点击启用该字段')}">启停</button>
+   ${fd.layer==='L2'?btn('vehFieldTplDelField',isDel?'取消':'删除','',isDel?'soft slim':'link err slim',`${fd.groupId}|${fd.key}`):'<small class="muted fd-lock-note">不可删</small>'}
+  </div>`
+  const tr=`<tr class="field-dict-row ${fd.enabled?'':'is-disabled'}" data-field-key="${esc(fd.key)}" data-layer="${fd.layer}">
+   <td data-label="字段名"><b class="fd-label-text">${esc(fd.label)}</b></td>
+   <td data-label="来源">${tag(fd.sourceLabel,fd.layer==='L1'?'blue':'purple')}</td>
+   <td data-label="归属"><span class="vf-mbadge is-scope ${fd.scope==='trim'?'is-trim':''}">${fd.scope==='trim'?'按版型配置':'车系共性'}</span></td>
+   <td data-label="适用车辆类型"><div class="fd-vt-tags">${fdVehicleTypeTagsHtml(fd.vehicleTypes)}</div></td>
+   <td data-label="单位 / 口径"><div class="fd-unit-cal"><span>${esc(fd.unit||'—')}</span>${fd.caliber?`<small class="muted">${esc(fd.caliber)}</small>`:''}</div></td>
+   <td data-label="可见边界">${fd.visibility==='internal'?tag('仅内部','orange'):tag('可对客','teal')}</td>
+   <td data-label="命中车型"><span class="fd-hit-count" title="${esc(fd.hitVehicles.length?fd.hitVehicles.join('、'):'当前暂无命中的车型')}">${fd.hitCount} 款</span></td>
+   <td data-label="状态">${fd.enabled?tag('启用','teal'):tag('停用','gray')}</td>
+   <td data-label="操作">${acts}</td>
+  </tr>`
+  let extraHtml=''
+  if(isEditing)extraHtml+=`<tr class="field-dict-inline-edit-row" data-edit-key="${esc(fd.key)}"><td colspan="9" class="fd-inline-td">${unifiedFieldFormHtml(fd,{mode:'edit'})}</td></tr>`
+  if(isDel&&fd.layer==='L2')extraHtml+=`<tr class="field-dict-del-confirm-row" data-del-key="${esc(fd.key)}"><td colspan="9" class="fd-inline-td">
+   <div class="field-dict-del-confirm">
+    <div><b>确认删除车型模板字段「${esc(fd.label)}」？</b><p class="muted" style="margin:4px 0 0;font-size:12px">删除后将在全部适用车型（当前命中 ${fd.hitCount} 款）、参数补录映射弹窗与对比页中同步移除；系统内置字段误删保护已启用，车内已录历史值保留不丢失。</p></div>
+    <div class="row" style="gap:8px;flex:none"><button type="button" class="danger slim" data-a="fieldDictConfirmDel" data-v="${esc(fd.key)}">确认删除</button><button type="button" class="outline slim" data-a="fieldDictDelCancel" data-v="">取消</button></div>
    </div>
-   <section class="tpl-mgr-main">
-    <div class="between wrap" style="gap:8px;margin-bottom:10px">
-     <div><h3 style="margin:0;font-size:16px">${esc(active.name)}</h3><small class="muted">${esc(active.desc||'')}</small></div>
-     ${tag(`${active.fields.length} 个标准字段`,'blue')}
-    </div>
-    ${editingAdd?`<form data-f="addFieldTplRow" class="vf-inline-editor">
-     <input type="hidden" name="groupId" value="${esc(active.id)}">
-     <div class="vf-inline-editor-hd"><b>向「${esc(active.name)}」新增字段</b>${btn('vehFieldTplCancelEdit','收起','','link subtle','')}</div>
-     <div class="vf-inline-grid">
-      ${field('字段名称 *',input('label','','如：后轮转向角度'))}
-      ${field('归属层级（scope）',`<select name="scope"><option value="trim">按版型配置（trim）</option><option value="series">车系共性（series）</option></select>`)}
-      ${field('单位（可选）',input('unit','','如：° / L / km'))}
-      ${field('口径（可选）',input('caliber','标配/选装','如：CLTC / 标配/选装'))}
-      ${field('可见边界',`<select name="visibility"><option value="public">可对客</option><option value="internal">仅内部</option></select>`)}
-      ${field('保鲜期（天）',input('ttlDays','90','30 / 90 / 180','number'))}
-     </div>
-     <div class="vf-inline-acts">${btn('vehFieldTplCancelEdit','取消','','outline slim','')}<button type="submit" class="primary slim">保存新字段</button></div>
-    </form>`:''}
-    <div class="table-wrap"><table class="data-table vf-tpl-tbl">
-     <thead><tr><th>字段名称</th><th>归属层级</th><th>单位</th><th>口径</th><th>可见边界</th><th>保鲜期</th><th style="width:120px;text-align:right">操作</th></tr></thead>
-     <tbody>${(active.fields||[]).map(fd=>{
-      const isEditing=editKey===fd.key
-      const fdScope=fieldScopeOf(fd,'series')
-      const rowHtml=`<tr>
-       <td><b>${esc(fd.label)}</b></td>
-       <td><span class="vf-mbadge is-scope ${fdScope==='trim'?'is-trim':''}">${fdScope==='trim'?'按版型配置 · trim':'车系共性 · series'}</span></td>
-       <td>${esc(fd.unit||'—')}</td>
-       <td><span class="vf-mbadge is-cal">${esc(fd.caliber||'—')}</span></td>
-       <td>${fd.visibility==='internal'?'<span class="vf-mbadge is-internal">仅内部</span>':'<span class="vf-mbadge is-pub">可对客</span>'}</td>
-       <td>${Number(fd.ttlDays)||90} 天</td>
-       <td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${btn('vehFieldTplEditField',isEditing?'收起':'编辑','','outline slim',`${active.id}|${fd.key}`)}${btn('vehFieldTplDelField','删除','','link err',`${active.id}|${fd.key}`)}</div></td>
-      </tr>`
-      if(!isEditing)return rowHtml
-      return rowHtml+`<tr><td colspan="7" style="padding:0;border-bottom:1px solid #e2e8f0"><form data-f="editFieldTplRow" class="vf-inline-editor" style="margin:6px 8px">
-       <input type="hidden" name="groupId" value="${esc(active.id)}">
-       <input type="hidden" name="fieldKey" value="${esc(fd.key)}">
-       <div class="vf-inline-editor-hd"><b>编辑字段 · ${esc(fd.label)}</b>${btn('vehFieldTplCancelEdit','取消','','link subtle','')}</div>
-       <div class="vf-inline-grid">
-        ${field('字段名称 *',input('label',fd.label||'','字段名称'))}
-        ${field('归属层级（scope）',`<select name="scope"><option value="trim" ${fdScope==='trim'?'selected':''}>按版型配置（trim）</option><option value="series" ${fdScope==='series'?'selected':''}>车系共性（series）</option></select>`)}
-        ${field('单位（可选）',input('unit',fd.unit||'','单位'))}
-        ${field('口径（可选）',input('caliber',fd.caliber||'','口径'))}
-        ${field('可见边界',`<select name="visibility"><option value="public" ${fd.visibility!=='internal'?'selected':''}>可对客</option><option value="internal" ${fd.visibility==='internal'?'selected':''}>仅内部</option></select>`)}
-        ${field('保鲜期（天）',input('ttlDays',String(fd.ttlDays||90),'30 / 90 / 180','number'))}
-       </div>
-       <div class="vf-inline-acts">${btn('vehFieldTplCancelEdit','取消','','outline slim','')}<button type="submit" class="primary slim">保存修改</button></div>
-      </form></td></tr>`
-     }).join('')||`<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b">该模板暂无字段，点击右上角「+ 新增字段」添加</td></tr>`}</tbody>
-    </table></div>
-   </section>
-  </div>
+  </td></tr>`
+  return tr+extraHtml
+ }
+
+ return `<div class="cmp-page-shell field-dict-page" data-from-car="${backCtx?esc(backCtx.modelId):''}">
+  <div class="cmp-page-back">${backBtnHtml}</div>
+  ${pageHead('参数字段管理（全局参数字段主表）','以字段为单位统一维护：一行一个字段，多选适用车辆类型，实时同步到参数补录与中台映射、车型详情矩阵与多车对比。',addBtnHtml)}
+  ${backCtx?`<div class="field-dict-global-banner" role="status">${ic('layers',15)}<span>全局参数字段主表 · 修改会影响全部同类车型（当前来自：<b>${esc(backCtx.modelId)}</b>）</span></div>`:''}
+  ${editingAdd?`<section class="panel field-dict-add-panel" id="fieldDictAddPanel" style="padding:12px 14px;margin-bottom:12px">${unifiedFieldFormHtml({vehicleTypes:(filters.vt&&filters.vt!=='all'?[filters.vt==='universal'?'all':filters.vt]:['all']),scope:'trim',visibility:'public',layer:'L2'},{mode:'add'})}</section>`:''}
+  <section class="panel field-dict-filter-panel" style="padding:12px 14px;margin-bottom:12px">
+   <div class="fd-filter-line">
+    <span class="fd-filter-lbl">适用车辆类型</span>
+    <div class="row wrap fd-chip-group">${vtChips}</div>
+   </div>
+   <div class="fd-filter-line">
+    <span class="fd-filter-lbl">来源</span>
+    <div class="row wrap fd-chip-group">${srcChips}</div>
+    <span class="fd-filter-lbl fd-filter-lbl-gap">归属</span>
+    <div class="row wrap fd-chip-group">${scopeChips}</div>
+   </div>
+   <div class="fd-filter-search-row">
+    <div class="fd-search-box">${ic('search',15)}<input type="search" data-k="fieldDictQ" value="${esc(view.fieldDictQ||'')}" placeholder="搜索字段名 / 口径 / 单位…" aria-label="搜索字段名、口径或单位"></div>
+    <button type="button" class="outline slim" data-a="fieldDictFilterReset">${ic('rotate-ccw',13)}重置条件</button>
+    <small class="muted fd-result-count">当前显示 <b>${rows.length}</b> / 共 ${allFields.length} 个字段</small>
+   </div>
+  </section>
+  <section class="panel field-dict-list-panel" style="padding:12px 14px">
+   <div class="fd-table-wrap"><table class="data-table fd-dict-table">
+    <thead><tr><th>字段名</th><th>来源</th><th>归属</th><th>适用车辆类型</th><th>单位 / 口径</th><th>可见边界</th><th>命中车型</th><th>状态</th><th class="fd-th-acts">操作</th></tr></thead>
+    <tbody>${rows.map(rowHtml).join('')||`<tr class="field-dict-empty-row"><td colspan="9" style="text-align:center;padding:26px;color:#64748b">当前筛选条件下暂无匹配字段，可点击「重置条件」恢复全部，或点击右上角「新增字段」创建。</td></tr>`}</tbody>
+   </table></div>
+  </section>
  </div>`
 }
+// 底层统一写字段（新增/编辑共用；供页面表单与编程式调用同源使用）
+function saveUnifiedVehicleField(payload){
+ if(typeof isOwner!=='function'||!isOwner()){if(typeof toast==='function')toast('无权操作：仅总部或内容负责人可维护参数字段');return false}
+ const p=payload&&typeof payload==='object'?payload:{}
+ const wantKey=String(p.fieldKey||p.origKey||p.key||'').trim()
+ let existingMeta=wantKey?listUnifiedVehicleFields().find(f=>f.key===wantKey)||null:null
+ const isEdit=!!existingMeta
+ const targetLayer=existingMeta?existingMeta.layer:(String(p.layer||'L2').toUpperCase()==='L1'?'L1':'L2')
+ const labelInput=p.label!==undefined?p.label:p.name
+ const labelRaw=labelInput!==undefined?labelInput:(isEdit?existingMeta.label:'')
+ const label=String(labelRaw??'').trim()
+ if(!label){toast('请填写字段名称');return false}
+ const vtProvided=p.vehicleTypes!==undefined||p.vehicleTypesRaw!==undefined
+ let types
+ if(vtProvided)types=normalizeFieldVehicleTypes(p.vehicleTypes!==undefined?p.vehicleTypes:p.vehicleTypesRaw)
+ else if(isEdit)types=[...existingMeta.vehicleTypes]
+ else if(p.groupId){
+  const g=ensureVehicleFieldTemplates(db).find(g=>g.id===p.groupId)
+  const dvt=g?defaultVehicleTypesForGroup(g):null
+  types=dvt?[...dvt]:['all']
+ }else types=['all']
+ if(!types.length){toast('请至少选择 1 项适用车辆类型');return false}
+ const finalTypes=(existingMeta&&existingMeta.coreLocked)?[...existingMeta.vehicleTypes]:types
+ const finalLabel=(existingMeta&&existingMeta.coreLocked)?existingMeta.label:label
+ const normLbl=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
+ const selfKey=isEdit?existingMeta.key:''
+ const dup=listUnifiedVehicleFields({layer:targetLayer}).find(f=>f.key!==selfKey&&normLbl(f.label)===normLbl(finalLabel))
+ if(dup){toast(`已存在同层同名参数字段「${finalLabel}」，请直接编辑原字段`);return false}
+
+ const scopeProvided=p.scope==='series'||p.scope==='trim'
+ const scope=(existingMeta&&existingMeta.coreLocked)?'trim':(scopeProvided?p.scope:(isEdit?existingMeta.scope:'trim'))
+ const unit=p.unit!==undefined?String(p.unit||'').trim():(isEdit?(existingMeta.unit||''):'')
+ const defaultCal=isEdit?(existingMeta.caliber||''):(p.caliberDefault||'标配/选装')
+ const caliber=p.caliber!==undefined?String(p.caliber||'').trim():defaultCal
+ const visibility=p.visibility!==undefined?(p.visibility==='internal'?'internal':'public'):(isEdit?existingMeta.visibility:'public')
+ const ph=p.ph!==undefined?String(p.ph||'').trim():(p.placeholder!==undefined?String(p.placeholder||'').trim():(isEdit?(existingMeta.ph||''):''))
+ const ttlDays=Math.max(1,Number(p.ttlDays)||(isEdit?existingMeta.ttlDays:0)||(/价|权益|交付/.test(finalLabel)?30:90))
+
+ if(isEdit&&existingMeta.layer==='L1'){
+  const arr=ensureVehicleL1Fields(db)
+  const fd=arr.find(x=>x.key===existingMeta.key)
+  if(!fd){toast('未找到中台同步字段');return false}
+  fd.label=finalLabel;fd.unit=unit;fd.caliber=caliber;fd.visibility=visibility;fd.ttlDays=ttlDays
+  fd.ph=ph;fd.vehicleTypes=[...finalTypes]
+  if(!fd.coreLocked){fd.scope=scope;if(scopeProvided)fd.scopeManual=true}
+  view.tplEditKey='';view.tplAddingField='';view.fieldDictDelKey=''
+  save();if(typeof view!=='undefined'&&view.p)render(true)
+  toast(`已保存中台同步字段「${finalLabel}」，相关视图已同步更新`)
+  return true
+ }
+
+ const grps=ensureVehicleFieldTemplates(db)
+ let fd=null,hostGrp=null
+ if(isEdit){
+  hostGrp=grps.find(g=>g.id===existingMeta.groupId)||grps.find(g=>(g.fields||[]).some(x=>x&&x.key===existingMeta.key))
+  fd=hostGrp?.fields?.find(x=>x&&x.key===existingMeta.key)
+  if(!fd){toast('未找到车型模板字段');return false}
+  // 清理同名 key 在其他条件组中的重复副本，保证全站单字段单一真值记录
+  grps.forEach(g=>{if(g!==hostGrp&&Array.isArray(g.fields))g.fields=g.fields.filter(x=>x&&x.key!==fd.key)})
+ }else{
+  const gidIn=String(p.groupId||'').trim()
+  const explicitGrp=gidIn&&!['dict','auto','all'].includes(gidIn)?grps.find(g=>g.id===gidIn):null
+  if(explicitGrp){hostGrp=explicitGrp}
+  else{
+   const autoMap={bev:'grp-bev',erev:'grp-erev',perf:'grp-perf',suv_mpv:'grp-family'}
+   if(finalTypes.length===1&&autoMap[finalTypes[0]])hostGrp=grps.find(g=>g.id===autoMap[finalTypes[0]])
+   else{
+    hostGrp=grps.find(g=>g.id==='grp-custom-fields')
+    if(!hostGrp){
+     hostGrp={id:'grp-custom-fields',name:'自定义跨类与通用字段',powertrain:'any',desc:'由参数字段主表维护的跨动力多选或全部通用字段（按字段 vehicleTypes 精准命中）',match:{keywords:['__field_dict_custom_only__']},fields:[]}
+     grps.push(hostGrp)
+    }
+   }
+  }
+  if(!hostGrp){toast('未找到字段所属分类组');return false}
+  let newKey='uf_'+Date.now().toString(36).slice(-5)+'_'+Math.random().toString(36).slice(-3)
+  const allKeys=new Set(listUnifiedVehicleFields().map(x=>x.key))
+  while(allKeys.has(newKey))newKey='uf_'+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(-3)
+  fd={key:newKey}
+  hostGrp.fields.push(fd)
+  fd.scope=scope
+  fd.scopeManual=scope==='series'
+ }
+ if(isEdit){
+  fd.scope=scope
+  if(scopeProvided)fd.scopeManual=true
+ }
+ fd.label=finalLabel;fd.unit=unit;fd.caliber=caliber;fd.visibility=visibility;fd.ttlDays=ttlDays;fd.ph=ph
+ fd.vehicleTypes=[...finalTypes]
+ fd.layer='L2'
+ if(!isEdit)fd.enabled=true
+ view.tplEditKey='';view.tplAddingField='';view.fieldDictDelKey=''
+ save();if(typeof view!=='undefined'&&view.p)render(true)
+ toast(isEdit?`已保存字段「${finalLabel}」，参数补录弹窗与车型矩阵已同步更新`:`已新增字段「${finalLabel}」，已同步挂载到适用车型`)
+ return true
+}
 function addFieldTplRow(f){
- if(!isOwner())return toast('无权操作')
- const grp=ensureVehicleFieldTemplates(db).find(g=>g.id===f.groupId)
- if(!grp)return
- const label=(f.label||'').trim()
- if(!label)return toast('请填写字段名')
- if(grp.fields.some(x=>x.label.toLowerCase()===label.toLowerCase()))return toast('该模板已存在同名字段')
- const key='tpl_'+Date.now().toString(36).slice(-5)
- const ttlDays=Math.max(1,Number(f.ttlDays)||(/价|权益|交付/.test(label)?30:90))
- const rawScope=f.scope==='series'||f.scope==='trim'?f.scope:null
- const scope=rawScope||fieldScopeOf({key,label},'series')
- grp.fields.push({key,label,unit:(f.unit||'').trim(),caliber:(f.caliber||'标配/选装').trim(),visibility:f.visibility==='internal'?'internal':'public',ttlDays,scope})
- view.tplAddingField=''
- save();render(true);toast(`已向「${grp.name}」新增字段「${label}」`)
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const payload={...(f||{}),layer:f?.layer||'L2'}
+ return saveUnifiedVehicleField(payload)
 }
 function editFieldTplRow(f){
- if(!isOwner())return toast('无权操作')
- const grp=ensureVehicleFieldTemplates(db).find(g=>g.id===f.groupId)
- const fd=grp?.fields?.find(x=>x.key===f.fieldKey)
- if(!fd)return
- const label=(f.label||'').trim()
- if(!label)return toast('字段名称不能为空')
- if(grp.fields.some(x=>x.key!==fd.key&&x.label.toLowerCase()===label.toLowerCase()))return toast('该模板已存在同名字段')
- fd.label=label
- if(f.scope==='series'||f.scope==='trim')fd.scope=f.scope
- else if(!fd.scope)fd.scope=fieldScopeOf(fd,'series')
- fd.unit=(f.unit||'').trim()
- fd.caliber=(f.caliber||'标配/选装').trim()
- fd.visibility=f.visibility==='internal'?'internal':'public'
- fd.ttlDays=Math.max(1,Number(f.ttlDays)||90)
- view.tplEditKey=''
- save();render(true);toast(`已保存模板字段「${label}」`)
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ const key=f?.fieldKey||f?.key||''
+ if(!key){toast('缺少字段标识');return false}
+ const payload={...f,key,fieldKey:key}
+ if(!('layer' in payload))payload.layer='L2'
+ return saveUnifiedVehicleField(payload)
 }
-function delFieldTplRow(val){
- if(!isOwner())return toast('无权操作')
- const [gid,key]=String(val||'').split('|')
- const grp=ensureVehicleFieldTemplates(db).find(g=>g.id===gid)
- if(!grp)return
- grp.fields=grp.fields.filter(f=>f.key!==key)
+function deleteUnifiedVehicleField(keyOrVal){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作：仅总部或内容负责人可删除字段');return false}
+ const raw=String(keyOrVal??'')
+ const key=raw.includes('|')?raw.split('|').pop():raw
+ if(!key)return false
+ const meta=listUnifiedVehicleFields().find(f=>f.key===key)
+ if(!meta){toast('未找到该参数字段');return false}
+ if(meta.layer!=='L2'){toast('中台同步字段属于系统主档底座，不可删除');return false}
+ ensureVehicleFieldTemplates(db).forEach(g=>{if(Array.isArray(g.fields))g.fields=g.fields.filter(f=>f&&f.key!==key)})
+ db._deletedVehicleFieldKeys=Array.isArray(db._deletedVehicleFieldKeys)?db._deletedVehicleFieldKeys:[]
+ ;[key,`${meta.groupId}:${key}`].forEach(t=>{if(!db._deletedVehicleFieldKeys.includes(t))db._deletedVehicleFieldKeys.push(t)})
  if(view.tplEditKey===key)view.tplEditKey=''
- save();render(true);toast('已移除模板字段')
+ view.fieldDictDelKey=''
+ save();if(typeof view!=='undefined'&&view.p)render(true)
+ toast(`已删除字段「${meta.label}」，相关车型矩阵已同步移除`)
+ return true
+}
+function delFieldTplRow(val,opts){
+ return deleteUnifiedVehicleField(val)
+}
+function toggleUnifiedVehicleFieldEnabled(keyOrVal){
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作：仅总部或内容负责人可启停字段');return false}
+ const raw=String(keyOrVal??'')
+ const key=raw.includes('|')?raw.split('|').pop():raw
+ const meta=listUnifiedVehicleFields().find(f=>f.key===key)
+ if(!meta){toast('未找到该参数字段');return false}
+ if(meta.coreLocked){toast('核心锁定字段不可停用');return false}
+ let target=null
+ if(meta.layer==='L1')target=ensureVehicleL1Fields(db).find(x=>x.key===key)
+ else{
+  const grps=ensureVehicleFieldTemplates(db)
+  const g=grps.find(x=>x.id===meta.groupId)||grps.find(g=>(g.fields||[]).some(f=>f&&f.key===key))
+  target=g?.fields?.find(f=>f&&f.key===key)||null
+ }
+ if(!target)return false
+ target.enabled=!(target.enabled!==false)
+ save();if(typeof view!=='undefined'&&view.p)render(true)
+ toast(`字段「${meta.label}」已${target.enabled?'启用并恢复挂载':'停用并在矩阵与映射弹窗隐藏'}`)
+ return true
 }
 
 /* ========== Item 23/24: 模板驱动竞品采集（统一真值源 L1+L2+L3 并集 + 缺值待核实 + 口径差异 + 额外亮点） ========== */
 const CMP_CORE_DEFS=[
- {key:'priceRange',label:'公开参考价',unit:'',caliber:'指导价',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:30,placeholder:'如 24.98万 - 27.98万'},
- {key:'publicPromo',label:'公开权益',unit:'',caliber:'限时权益价',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:30,placeholder:'以对方官网最新公告为准'},
- {key:'cltc',label:'标称续航',unit:'',caliber:'CLTC',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:90,placeholder:'如 602km / 710km'},
- {key:'charge',label:'补能架构',unit:'',caliber:'官方标称',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:90,placeholder:'如 800V 高压快充'},
- {key:'cockpit',label:'智能座舱',unit:'',caliber:'标配/选装',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:180,placeholder:'如 大屏智能座舱'},
- {key:'adas',label:'辅助驾驶',unit:'',caliber:'标配/选装',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:180,placeholder:'如 高阶智驾硬件'},
- {key:'space',label:'车身尺寸',unit:'',caliber:'长×宽×高',sourceGroup:'L1 通用核心',visibility:'public',ttlDays:180,placeholder:'如 4925×1960×1735mm'}
+ {key:'priceRange',label:'公开参考价',unit:'',caliber:'指导价',sourceGroup:'中台同步 · 通用核心',visibility:'public',ttlDays:30,placeholder:'如 24.98万 - 27.98万'},
+ {key:'publicPromo',label:'公开权益',unit:'',caliber:'限时权益价',sourceGroup:'中台同步 · 通用核心',visibility:'public',ttlDays:30,placeholder:'以对方官网最新公告为准'},
+ {key:'cltc',label:'标称续航',unit:'',caliber:'CLTC',sourceGroup:'中台同步 · 通用核心',visibility:'public',ttlDays:90,placeholder:'如 602km / 710km'},
+ {key:'charge',label:'补能架构',unit:'',caliber:'官方标称',sourceGroup:'中台同步 · 通用核心',visibility:'public',ttlDays:90,placeholder:'如 800V 高压快充'},
+ {key:'cockpit',label:'智能座舱',unit:'',caliber:'标配/选装',sourceGroup:'中台同步 · 通用核心',visibility:'public',ttlDays:180,placeholder:'如 大屏智能座舱'},
+ {key:'adas',label:'辅助驾驶',unit:'',caliber:'标配/选装',sourceGroup:'中台同步 · 通用核心',visibility:'public',ttlDays:180,placeholder:'如 高阶智驾硬件'},
+ {key:'space',label:'车身尺寸',unit:'',caliber:'长×宽×高',sourceGroup:'中台同步 · 通用核心',visibility:'public',ttlDays:180,placeholder:'如 4925×1960×1735mm'}
 ]
 const CMP_CORE_KEY_SET=new Set(CMP_CORE_DEFS.map(d=>d.key))
 const normalizeCompFieldLabel=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'')
@@ -5681,18 +7063,16 @@ function unionFieldsForVehicles(vehNames){
   const v=vehRecordByName(n)
   if(!v)return
   ensureVehicleLayerFields(v)
-  // L2 分类条件模板（含运营新增/编辑字段）
-  matchingFieldTemplateGroups(v).forEach(g=>{
-   ;(g.fields||[]).forEach(fd=>{
-    const entry=add(fd.key,fd.label,fd.unit,fd.caliber,g.name,fd.visibility||'public',fd.ttlDays||90,'L2')
-    if(!entry.fromVehicles.includes(n))entry.fromVehicles.push(n)
-   })
+  // 车型模板（统一按字段主表 vehicleTypes 命中并去重）
+  unifiedL2FieldsForVehicle(v).forEach(fd=>{
+   const entry=add(fd.key,fd.label,fd.unit,fd.caliber,fd.groupName||'车型模板',fd.visibility||'public',fd.ttlDays||90,'L2')
+   if(!entry.fromVehicles.includes(n))entry.fromVehicles.push(n)
   })
-  // L3 单车自定义字段（按归一化字段名去重，保留元信息与来源车型）
+  // 本车专属自定义字段（按归一化字段名去重，保留元信息与来源车型）
   ;(v.customFields||[]).forEach(cf=>{
    if(!cf||!cf.label)return
    const cfKey=cf.key||('l3_'+normalizeCompFieldLabel(cf.label))
-   const entry=add(cfKey,cf.label,cf.unit,cf.caliber,'L3 单车自定义',cf.visibility||'public',cf.ttlDays||90,'L3')
+   const entry=add(cfKey,cf.label,cf.unit,cf.caliber,'本车专属 · 自定义参数',cf.visibility||'public',cf.ttlDays||90,'L3')
    if(!entry.fromVehicles.includes(n))entry.fromVehicles.push(n)
   })
  })
@@ -5757,7 +7137,7 @@ function renderCompStep1UnionPreview(selectedNames){
  union.forEach(u=>{byGrp[u.sourceGroup]=byGrp[u.sourceGroup]||[];byGrp[u.sourceGroup].push(u.label)})
  el.innerHTML=`<div class="cmp-union-preview">
   <div class="between wrap" style="gap:6px">
-   <span>将按所选自家车的标准字段清单提取：<b>L1 ${l1Cnt} 项 · L2 ${l2Cnt} 项 · L3 ${l3Cnt} 项，共 ${union.length} 项并集</b></span>
+   <span>将按所选自家车的标准字段清单提取：<b>中台同步 ${l1Cnt} 项 · 车型模板 ${l2Cnt} 项 · 本车专属 ${l3Cnt} 项，共 ${union.length} 项并集</b></span>
    <small class="muted">缺值诚实标「待核实」，绝不杜撰</small>
   </div>
   ${!targets.length?'<div class="cmp-dyn-tip" style="margin-top:6px">勾选关联自家对标车型后，将自动补齐该车型的分类模板与自定义参数</div>':''}
