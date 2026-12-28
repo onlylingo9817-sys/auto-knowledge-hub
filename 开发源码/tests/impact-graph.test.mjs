@@ -31,6 +31,10 @@ const BUILD_CLI = path.join(SRC_DIR, 'scripts', 'build-impact-graph.mjs');
 const IMPACT_CLI = path.join(SRC_DIR, 'scripts', 'impact.mjs');
 const CHECK_CLI = path.join(SRC_DIR, 'scripts', 'check-impact-graph.mjs');
 
+if (!fs.existsSync(JSON_PATH)) {
+  execFileSync(process.execPath, [BUILD_CLI], { cwd: ROOT, stdio: 'pipe', timeout: 180000 });
+}
+
 function sha256File(p) {
   return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 }
@@ -119,13 +123,13 @@ test('build-impact-graph.mjs 确定性运行成功，生成合法非空 JSON 与
   assert.equal(sha256File(MD_PATH), hashMd1, 'IMPACT_GRAPH.md 两次构建必须字节一致（确定性）');
 });
 
-test('package.json 包含 graph:* 脚本且不改变原有 build/test 行为', () => {
+test('package.json 包含 graph:* 脚本且 test 焊死图谱构建与 --strict 门禁', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts['graph:build'], 'node scripts/build-impact-graph.mjs');
   assert.equal(pkg.scripts['graph:impact'], 'node scripts/impact.mjs');
   assert.equal(pkg.scripts['graph:check'], 'node scripts/check-impact-graph.mjs');
   assert.equal(pkg.scripts.build, 'node build.mjs');
-  assert.equal(pkg.scripts.test, 'npm run build && node --test tests/*.mjs');
+  assert.equal(pkg.scripts.test, 'npm run build && node scripts/build-impact-graph.mjs && node scripts/check-impact-graph.mjs --strict && node --test tests/*.mjs');
 });
 
 // ---------------------------------------------------------------------------

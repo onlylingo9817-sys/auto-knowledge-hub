@@ -53,7 +53,7 @@ function isFrontlineL4(){
 function taskJumpBtn(t,asPrimary=false){
  const cls=asPrimary?'primary slim':'outline slim'
  if(t.objectType==='vehicle'&&t.objectId)return btn(isOwner()?'openVehAdminModel':'openModel',isOwner()?'去维护车型':'查看车型档案','car-front',cls,t.objectId)
- if(t.objectType==='vehicle_template')return btn('taskJump','去配置模板','settings-2',cls,'kbConfig|vehTpl')
+ if(t.objectType==='vehicle_template')return btn('taskJump','去参数字段主表','settings-2',cls,'vehTplMgr|fields')
  if(t.objectType==='kb_config'||t.objectType==='search_config')return btn('taskJump','去检索与配置','settings-2',cls,'kbConfig|'+(t.sub||'searchCfg'))
  if(t.objectType==='train_config')return btn('taskJump','去培训规则配置','settings-2',cls,'trainConfig|'+(t.sub||'rules'))
  if(t.objectType==='ticket'&&t.objectId)return btn('taskJump','去处理工单','inbox',cls,'ticket|'+t.objectId)
@@ -84,7 +84,7 @@ function taskJumpBtn(t,asPrimary=false){
   return btn('goProjSub','去审批报名','users',cls,'approve|'+(p?.id||e?.projId||'')+'|'+(e?.name||''))
  }
  if(t.objectType==='project'&&t.type==='train_close')return isHQ()?btn('closeProjModal','去结项调优','award',cls,t.objectId):btn('go','查看项目','briefcase-business',cls,'projects')
- if((t.objectType==='course'||t.objectType==='drill')&&t.type==='asset_publish')return btn('go','去上架发布','cloud-upload',cls,'publish')
+ if((t.objectType==='course'||t.objectType==='drill')&&t.type==='asset_publish')return btn('goPublishQueue','去上架发布','cloud-upload',cls,'')
  if(t.domain==='train'&&t.trainAct)return btn(t.trainAct,t.trainActLabel||'前往处理','arrow-right',cls,t.trainActVal??'')
  return ''
 }
@@ -120,9 +120,9 @@ function taskCardHtml(t){
     ${jumpBtn}
     ${open&&manual&&t.status==='open'?btn('taskStart','开始处理','play','outline slim',t.id):''}
     ${open&&manual?btn('taskCompleteModal','完成','check','primary slim',t.id):''}
-    ${open&&isOwner()?btn('taskAssignModal','指派','user-round','outline slim',t.id):''}
-    ${open&&!isFrontlineL4()?btn('taskNudge','催办','bell','outline slim',t.id):''}
-    ${open&&isOwner()?btn('taskDismissModal','忽略','x','link subtle slim',t.id):''}
+    ${open&&isHQ()?btn('taskAssignModal','指派','user-round','outline slim',t.id):''}
+    ${open&&canCreateManualTask()?btn('taskNudge','催办','bell','outline slim',t.id):''}
+    ${open&&isHQ()?btn('taskDismissModal','忽略','x','link subtle slim',t.id):''}
    </div>
   </div>
  </article>`
@@ -164,7 +164,7 @@ function taskCenterPage(){
  const doneCnt=all.filter(t=>t.status==='done'||t.status==='dismissed').length
 
  return pageHead('任务中心','所有需本人落实的业务派生待办与人工任务统一收口于此；业务派生待办在源页面完成后自动核销。',
-  row(!isFrontlineL4()?btn('taskNewModal','新建常规任务','plus','primary'):'',isHQ()?btn('taskJump','配置任务规则','settings-2','outline','config|taskRules'):''))+
+  row(canCreateManualTask()?btn('taskNewModal','新建常规任务','plus','primary'):'',isHQ()?btn('taskJump','配置任务规则','settings-2','outline','config|taskRules'):''))+
  `<div class="kpis task-kpis">
   <div class="panel kpi"><small>待我处理</small><strong>${mineList.length}</strong><span>明确到人的执行待办</span></div>
   <div class="panel kpi"><small>全局进行中</small><strong>${openCnt}</strong><span>跨角色联动待办</span></div>
@@ -194,7 +194,7 @@ function taskCenterPage(){
     ${(overdueOnly||typeF!=='全部'||prioF!=='全部'||q)?btn('resetTaskFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
    </div>
   </div>
-  ${pg.slice.length?`<div class="column" style="gap:10px">${pg.slice.map(taskCardHtml).join('')}</div>${pg.barHtml}`:empty('当前分类暂无任务',isFrontlineL4()?'当前没有需要你处理的待办任务，继续保持！':'涉及你的工单、复核、审批或人工派发任务会自动出现在这里。',!isFrontlineL4()?btn('taskNewModal','新建一条常规任务','plus','outline'):'')}
+  ${pg.slice.length?`<div class="column" style="gap:10px">${pg.slice.map(taskCardHtml).join('')}</div>${pg.barHtml}`:empty('当前分类暂无任务',isFrontlineL4()?'当前没有需要你处理的待办任务，继续保持！':'涉及你的工单、复核、审批或人工派发任务会自动出现在这里。',canCreateManualTask()?btn('taskNewModal','新建一条常规任务','plus','outline'):'')}
  </section>`
 }
 
@@ -255,6 +255,7 @@ function homeTasksCardHtml(){
 }
 
 function openTaskNewModal(){
+ if(!canCreateManualTask())return toast('仅总部、区域或店长岗位可新建常规任务')
  const roleOpts=Object.entries(roles).map(([k,v])=>`<option value="${k}">${esc(v[0])}（${esc(v[4])}）</option>`).join('')
  openModal('新建任务',`<form data-f="taskNew">
   ${field('任务标题 *',input('title','','例如：核对新一代 SU7 选装轮毂参数并同步知识库'))}
@@ -268,7 +269,10 @@ function openTaskNewModal(){
  </form>`)
 }
 
+function canCreateManualTask(){return !isFrontlineL4()&&!['tech','support'].includes(whoAmI())}
+
 function saveNewManualTask(f){
+ if(!canCreateManualTask()){toast('仅总部、区域或店长岗位可新建常规任务');return false}
  const title=(f.title||'').trim()
  if(!title)return toast('请填写任务标题')
  const rKey=f.assigneeRole||'hq'
@@ -297,6 +301,7 @@ function openTaskCompleteModal(id){
 }
 
 function openTaskAssignModal(id){
+ if(!isHQ())return toast('仅总部运营可指派任务')
  const t=ensureTaskStore().find(x=>x.id===id)
  if(!t)return toast('未找到该任务')
  const roleOpts=Object.entries(roles).map(([k,v])=>`<option value="${k}" ${t.assigneeRole===k?'selected':''}>${esc(v[0])}（${esc(v[4])}）</option>`).join('')
@@ -310,6 +315,7 @@ function openTaskAssignModal(id){
 }
 
 function openTaskDismissModal(id){
+ if(!isHQ())return toast('仅总部运营可忽略任务')
  const t=ensureTaskStore().find(x=>x.id===id)
  if(!t)return toast('未找到该任务')
  openModal('忽略任务 · '+t.id,`<form data-f="taskDismiss">

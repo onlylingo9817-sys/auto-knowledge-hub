@@ -18,3 +18,4 @@ coverage/
 *.sqlite*
 *.db
 *.tsbuildinfo
+开发源码/impact-graph.json

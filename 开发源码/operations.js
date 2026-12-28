@@ -1422,15 +1422,15 @@ function openVehBaseModal(modelName){
   </div>
   <div class="twocol">
    ${field('车型名称 *',input('name',v.name,''))}
-   ${field('知识库上线状态',select('status',['预热草稿','在售主力','历史保有','已下线'],v.status))}
+   ${field('知识库上线状态',select('status',(typeof ensureDicts==='function'?ensureDicts().vehicleStatuses:DEFAULT_DICTS.vehicleStatuses).filter(x=>x.enabled!==false||x.id===v.status).map(x=>x.label),v.status))}
   </div>
   <div class="twocol">
    ${field('代际与年款',input('gen',v.gen,''))}
    ${field('资料批次',input('batch',v.batch,''))}
   </div>
   <div class="twocol">
-   ${field('动力类型',`<select name="powertrain" data-k="vehBasePt">${[['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE']].map(([pid,plbl])=>`<option value="${pid}" ${curPt===pid?'selected':''}>${plbl}</option>`).join('')}</select>`)}
-   ${field('车身形式',`<input type="text" name="bodyType" data-k="vehBaseBody" value="${esc(v.bodyType||'')}" placeholder="如 纯电轿车 / 纯电 SUV / 增程 MPV">`)}
+   ${field('动力类型',`<select name="powertrain" data-k="vehBasePt">${(typeof enabledPowertrainTypeDefs==='function'?enabledPowertrainTypeDefs():DEFAULT_DICTS.powertrainTypes).map(pt=>({pid:pt.id,plbl:pt.label||pt.id})).map(({pid,plbl})=>`<option value="${esc(pid)}" ${curPt===pid?'selected':''}>${esc(plbl)}</option>`).join('')}</select>`)}
+   ${field('车身形式（建议项来自已启用车身形态字典）',(()=>{const bts=(typeof ensureDicts==='function'?ensureDicts().bodyTypes:[]).filter(x=>x.enabled!==false);return `<input type="text" name="bodyType" data-k="vehBaseBody" list="vehBodyTypeOptions" value="${esc(v.bodyType||'')}" placeholder="如 纯电轿车 / 纯电 SUV / 增程 MPV"><datalist id="vehBodyTypeOptions">${bts.map(b=>`<option value="${esc(b.label)}"></option>`).join('')}</datalist><div class="row wrap veh-bodytype-sugg" style="gap:6px;margin-top:6px">${bts.map(b=>`<button type="button" class="chip" data-a="vehBasePickBody" data-v="${esc(b.label)}">${esc(b.label)}</button>`).join('')}</div><small class="muted" style="display:block;margin-top:4px;font-size:12px">可点击上方建议或从下拉建议中选择，也可手动输入；字典新增/停用后此处即时同步。</small>`})())}
   </div>
   <div id="vehBaseFieldMatchWrap">${fieldMatchSummaryBoxHtml({...v,powertrain:curPt},{hint:'修改动力类型或车身形式后实时更新'})}</div>
   ${field('一句话定位（运营层）',input('tagline',v.tagline,'例：新一代主销纯电轿车，全系 CLTC 续航与智能配置全面升级'))}
@@ -3392,10 +3392,13 @@ function pseudoVehicleForFieldScope(scopeId='bev'){
  if(id==='ice')return {powertrain:'ice',bodyType:'燃油车型',name:'燃油车型',gen:''}
  if(id==='perf')return {powertrain:'bev',bodyType:'纯电性能轿车',name:'性能版 Ultra 车型',gen:''}
  if(id==='suv_mpv')return {powertrain:'bev',bodyType:'纯电 SUV MPV',name:'SUV MPV 车型',gen:''}
+ if(id!=='bev')return {powertrain:id,bodyType:'',name:'',gen:''}
  return {powertrain:'bev',bodyType:'纯电车型',name:'纯电车型',gen:''}
 }
 function fieldScopeShortLabel(id){
- return ({bev:'纯电',erev:'增程',ice:'燃油',perf:'性能版',suv_mpv:'SUV / MPV',all:'全部'})[id]||'纯电'
+ const fixed=({bev:'纯电',erev:'增程',ice:'燃油',perf:'性能版',suv_mpv:'SUV / MPV',all:'全部'})[id]
+ if(fixed)return fixed
+ return (typeof powertrainMeta==='function'?(powertrainMeta(id).short||powertrainMeta(id).label):'')||String(id||'纯电')
 }
 function unifiedFieldsForScopeId(scopeId='bev'){
  const id=String(scopeId||'bev')
@@ -3412,6 +3415,7 @@ function unifiedFieldsForScopeId(scopeId='bev'){
  })
 }
 function fdVehicleTypeTagsHtml(types){
+ if(typeof syncFieldVehicleTypeDefs==='function')syncFieldVehicleTypeDefs()
  const ts=Array.isArray(types)&&types.length?types:['all']
  if(ts.includes('all'))return tag('全部通用','gray')
  return ts.map(t=>{
@@ -3421,10 +3425,11 @@ function fdVehicleTypeTagsHtml(types){
 }
 function openVehTplSettingModal(ptId='bev'){
  if(!isOwner())return toast('仅运营/管理员可管理全车系参数模板')
+ if(typeof syncFieldVehicleTypeDefs==='function')syncFieldVehicleTypeDefs()
  let id=normalizeOneFieldVehicleType(ptId)||'bev'
  if(id==='all')id='bev'
  view._tplSettingPt=id
- const tabs=[['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE']]
+ const tabs=(typeof FIELD_VEHICLE_TYPE_DEFS!=='undefined'?FIELD_VEHICLE_TYPE_DEFS:[]).filter(d=>d.id!=='all').map(d=>[d.id,d.label])
  const fields=unifiedFieldsForScopeId(id)
  const l1Cnt=fields.filter(f=>f.layer==='L1').length,l2Cnt=fields.filter(f=>f.layer==='L2').length
  const rowHtml=(f)=>`<div class="fd-tpl-field-row" data-field-key="${esc(f.key)}" data-layer="${f.layer}">
@@ -3992,12 +3997,10 @@ function vehAdminPage(){
   return baseMatch||!!pHit
  })
  const cntBySt=st=>models.filter(m=>VEHICLE_PROFILES[m]?.status===st).length
+ const vehStatusDefs=(typeof ensureDicts==='function'?ensureDicts().vehicleStatuses:[]).filter(x=>x.enabled!==false)
  const statusChips=[
   ['all',`全部 (${models.length})`],
-  ['预热草稿',`未上线 · 筹备 (${cntBySt('预热草稿')})`],
-  ['在售主力',`已上线 (${cntBySt('在售主力')})`],
-  ['历史保有',`历史保有 (${cntBySt('历史保有')})`],
-  ['已下线',`已下线 · 隐藏 (${cntBySt('已下线')})`]
+  ...vehStatusDefs.map(st=>[st.id,`${st.label} (${cntBySt(st.id)})`])
  ]
 
  const renderAdminCard=(m)=>{
@@ -4092,7 +4095,7 @@ function resolvePresetCols(p){
 function variantSpec(idx){
  const v=variants[idx]||variants[0],m=v[0],trim=v[1],p=VEHICLE_PROFILES[m]||{},raw=v[7]||{}
  const pt=typeof powertrainMeta==='function'?powertrainMeta(p.powertrain).id:(isIceVeh(p)?'ice':isErevVeh(p)?'erev':'bev')
- const ptLabel=pt==='ice'?'燃油 ICE':pt==='erev'?'增程 EREV':'纯电 BEV'
+ const ptLabel=pt==='ice'?'燃油 ICE':pt==='erev'?'增程 EREV':pt==='bev'?'纯电 BEV':(typeof powertrainMeta==='function'?powertrainMeta(p.powertrain).label||p.powertrain:pt)
  const isMax=/Max|Ultra|高性能|GT/.test(trim),isPro=/Pro/.test(trim)
  const isYu7=m==='YU7',isUltra=m==='SU7 Ultra',isGen1=m==='第一代 SU7'
  const drive=raw.drive||(isUltra?'三电机超级四驱':(isMax||(isYu7&&isPro))?'双电机四驱':'单电机后驱')
@@ -4413,8 +4416,79 @@ function renderCmpPickerPanel(cols,allowedIdx,onlineComps){
   </div>
  </div>`
 }
+function buildCompareEnergyKpiRows(cols,specs){
+ const dicts=ensureDicts()
+ const powertrains=dicts.powertrainTypes||[]
+ const presentPtIds=new Set(specs.map(s=>String(s.pt||'bev')))
+ const usedLabels=new Set(['动力类型','在售 / 上线状态','代际 / 参考价','车身 / 版型','核心续航 / 油耗','适用条件 / 公开权益'])
+ const rows=[]
+ const colTrim=(pos)=>{
+  const ci=cols[pos]
+  if(isCompCol(ci))return null
+  const veh=vehRecordByName(variants[ci]?.[0])
+  const trs=veh?.trims||[]
+  const tn=variants[ci]?.[1]
+  return trs.find(t=>(t.trim||t.name)===tn)||trs[0]||{}
+ }
+ const kpiVal=(s,pos,kpi)=>{
+  const k=String(kpi.k||'').trim()
+  const unit=kpi.unit||''
+  let raw=''
+  if(k==='combCltc'&&s.combCltc&&s.combCltc!=='—')raw=s.combCltc
+  else if(k==='cltc'&&(s.pureCltc||s.cltc))raw=s.pureCltc||s.cltc
+  else if((k==='fuelCons'||k==='wltcFuel')&&s.fuelCons&&s.fuelCons!=='—')raw=s.fuelCons
+  else if(k==='tankVolume'&&s.tankVolume&&s.tankVolume!=='—')raw=s.tankVolume
+  if(!raw||raw==='—'){
+   const firstVal=cands=>{for(const c of cands){const v=c&&typeof c==='object'&&'value' in c?c.value:c;if(v!==undefined&&v!==null&&String(v).trim()!=='')return String(v)}return ''}
+   if(s.isComp){
+    const c=s.comp
+    const parsed=typeof parseCompCol==='function'?parseCompCol(cols[pos]):null
+    const tr=parsed&&typeof resolveCompTrim==='function'?resolveCompTrim(c,parsed?.trimName||'').trim:null
+    raw=firstVal([tr?.[k],tr?.[`l2:${k}`],c?.stdFields?.[k]?.value,c?.specs?.[k],k==='displacement'||k==='engine'?s.engineSpec:''])
+   }else{
+    const ci=cols[pos],veh=vehRecordByName(variants[ci]?.[0]),tr=colTrim(pos)
+    const tv=veh&&typeof getL2FieldDisplayObj==='function'?getL2FieldDisplayObj(veh,k):null
+    const cf=(veh?.customFields||[]).find(x=>x&&(x.key===k||x.label===kpi.label))
+    raw=firstVal([tr?.[k],tr?.[`l2:${k}`],typeof readTrimFieldValue==='function'?readTrimFieldValue(tr,k):'',tv?.value,cf?.value,veh?.fieldValues?.[k],veh?.tplFieldValues?.[k]?.value,k==='displacement'||k==='engine'?s.engineSpec:''])
+   }
+  }
+  const txt=fmtValWithUnit(raw,unit)
+  return txt||'待补充'
+ }
+ powertrains.forEach(pt=>{
+  if(!pt||pt.enabled===false||!presentPtIds.has(pt.id))return
+  const kpiDefs=pt.energyKpis||[]
+  const dfltPt=(typeof DEFAULT_DICTS!=='undefined'?(DEFAULT_DICTS.powertrainTypes||[]):[]).find(x=>x.id===pt.id)
+  const isDefaultKpis=JSON.stringify(kpiDefs)===JSON.stringify(dfltPt?.energyKpis||[])
+  if(isDefaultKpis&&['bev','erev','ice'].includes(pt.id)){
+   if(pt.id==='erev'){
+    ;[
+     {label:'CLTC 综合续航',get:s=>s.pt==='erev'?s.combCltc:'—（纯电/燃油不适用）'},
+     {label:'WLTC 亏电油耗',get:s=>s.pt==='erev'?s.fuelCons:'—'}
+    ].forEach(r=>{if(!usedLabels.has(r.label)){usedLabels.add(r.label);rows.push(r)}})
+   }else if(pt.id==='ice'){
+    ;[
+     {label:'发动机与排量',get:s=>s.engineSpec},
+     {label:'WLTC 综合油耗',get:s=>s.pt==='ice'?s.fuelCons:'—'},
+     {label:'油箱与油号',get:s=>s.tankVolume}
+    ].forEach(r=>{if(!usedLabels.has(r.label)){usedLabels.add(r.label);rows.push(r)}})
+   }
+   return
+  }
+  kpiDefs.forEach(kpi=>{
+   if(!kpi||!kpi.label||!kpi.k)return
+   const lbl=String(kpi.label).trim()
+   if(!lbl||usedLabels.has(lbl))return
+   usedLabels.add(lbl)
+   const ptId=pt.id,kpiSnapshot={k:kpi.k,label:lbl,unit:kpi.unit||''}
+   rows.push({label:lbl,dataKpiKey:String(kpi.k),get:(s,pos)=>s.pt===ptId?kpiVal(s,pos,kpiSnapshot):'—'})
+  })
+ })
+ return rows
+}
 function compare(){
  ensureVehicles()
+ ensureDicts()
  const allowedIdx=activeCompareVariantIndices()
  const onlineComps=allCompetitors().filter(c=>c.status==='online')
  const cols=comparisonCols(),specs=cols.map(compareSpecOf)
@@ -4424,7 +4498,6 @@ function compare(){
  const isPublicView=viewMode==='public'
  const showMore=!!view.cmpShowMore
  const ok=cols.every(i=>isCompCol(i)?!!compByCol(i):available(variants[i]))
- const hasErev=specs.some(s=>s.pt==='erev'),hasIce=specs.some(s=>s.pt==='ice')
  const isEmptyVal=val=>{const s=String(val??'').trim();return !s||s==='—'||s==='待核实'||s==='待补充'||s==='—（纯电无油箱）'||s==='—（纯电/燃油不适用）'}
  // 收集每列对应自家车 / 竞品的主力锚点版型 & 口径元数据
  const colAnchor=cols.map((ci,pos)=>{
@@ -4440,15 +4513,7 @@ function compare(){
   {label:'代际 / 参考价',get:s=>s.isComp?s.gen:(s.trimPrice?`${s.trimPrice} · ${s.gen}`:(s.priceRange&&s.priceRange!=='待定价'?`${s.priceRange} · ${s.gen}`:s.gen))},
   {label:'车身 / 版型',get:s=>s.body},
   {label:'核心续航 / 油耗',get:s=>s.rangePrimary,isKey:true,calibers:cols.map((_,k)=>ownRangeCal(k))},
-  ...(hasErev?[
-   {label:'CLTC 综合续航',get:s=>s.pt==='erev'?s.combCltc:'—（纯电/燃油不适用）'},
-   {label:'WLTC 亏电油耗',get:s=>s.pt==='erev'?s.fuelCons:'—'}
-  ]:[]),
-  ...(hasIce?[
-   {label:'发动机与排量',get:s=>s.engineSpec},
-   {label:'WLTC 综合油耗',get:s=>s.pt==='ice'?s.fuelCons:'—'},
-   {label:'油箱与油号',get:s=>s.tankVolume}
-  ]:[]),
+  ...buildCompareEnergyKpiRows(cols,specs),
   {label:'适用条件 / 公开权益',get:s=>s.cond}
  ]
  // 汇总 L2/L3 自定义扩展参数行（支持归一化键对齐零拆行 + 仅内部字段过滤）
@@ -6691,7 +6756,7 @@ function openFieldTplMgrModal(v=''){
   vehSpecOpen:view.vehSpecOpen?structuredClone(view.vehSpecOpen):undefined
  }:null
  const grpHint=!onCarPage&&str&&!vehRecordByName(str)?str:''
- const extra={tplGrpId:grpHint,tplEditKey:'',tplAddingField:'',fieldDictDelKey:'',fieldDictVt:'all',fieldDictSrc:'all',fieldDictScope:'all',fieldDictQ:''}
+ const extra={vehTplMgrTab:'fields',tplGrpId:grpHint,tplEditKey:'',tplAddingField:'',fieldDictDelKey:'',fieldDictVt:'all',fieldDictSrc:'all',fieldDictScope:'all',fieldDictQ:''}
  if(retCtx||Object.prototype.hasOwnProperty.call(view,'_fieldDictBack'))extra._fieldDictBack=retCtx
  nav('vehTplMgr',extra)
  return true
@@ -6724,9 +6789,11 @@ function unifiedFieldFormHtml(fd={},opts={}){
  const mode=opts.mode==='edit'?'edit':'add'
  const isCore=!!fd.coreLocked
  const fDis=isCore?'disabled':''
+ if(typeof syncFieldVehicleTypeDefs==='function')syncFieldVehicleTypeDefs()
  const curVt=Array.isArray(fd.vehicleTypes)&&fd.vehicleTypes.length?fd.vehicleTypes:(mode==='add'?['all']:fieldVehicleTypesOf(fd))
  const vtSet=new Set(curVt.includes('all')?['all']:curVt)
- const vtOrder=[['all','全部通用'],['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE'],['perf','性能版'],['suv_mpv','SUV / MPV']]
+ const vtDefs=typeof FIELD_VEHICLE_TYPE_DEFS!=='undefined'?FIELD_VEHICLE_TYPE_DEFS.filter(d=>d.id!=='all'):[]
+ const vtOrder=[['all','全部通用'],...vtDefs.map(d=>[d.id,d.label])]
  const sc=fd.scope==='series'?'series':'trim'
  const vis=fd.visibility==='internal'?'internal':'public'
  const grpVal=fd.groupId||(mode==='add'&&typeof view.tplAddingField==='string'&&view.tplAddingField.startsWith('grp-')?view.tplAddingField:'')
@@ -6749,7 +6816,7 @@ function unifiedFieldFormHtml(fd={},opts={}){
   </div>
   <div class="field-dict-form-grid">
    ${field('字段名 *',`<input type="text" name="label" value="${esc(fd.label||'')}" placeholder="如：测试快充协议" ${isCore?'readonly':''} required>`)}
-   ${field('归属层级',`<select name="scope" ${fDis}><option value="trim" ${sc==='trim'?'selected':''}>按版型配置 · trim</option><option value="series" ${sc==='series'?'selected':''}>车系共性 · series</option></select><small class="muted fd-scope-hint">按版型配置（逐版本填写）/ 车系共性（全系共用）</small>`)}
+   ${field('归属层级',`<select name="scope" ${fDis}><option value="trim" ${sc==='trim'?'selected':''}>按版型配置</option><option value="series" ${sc==='series'?'selected':''}>车系共性</option></select><small class="muted fd-scope-hint">按版型配置（逐版本填写）/ 车系共性（全系共用）</small>`)}
    ${field('单位（可选）',input('unit',fd.unit||'','如：km / L / 分钟 / %'))}
    ${field('口径（可选）',input('caliber',fd.caliber||'','如：CLTC / 官方标称 / 标配/选装'))}
    ${field('可见边界',`<select name="visibility"><option value="public" ${vis==='public'?'selected':''}>可对客</option><option value="internal" ${vis==='internal'?'selected':''}>仅内部</option></select>`)}
@@ -6763,6 +6830,18 @@ function unifiedFieldFormHtml(fd={},opts={}){
 }
 function vehTplMgrPage(){
  if(!isOwner())return empty('仅总部或内容负责人可管理参数字段','',go('home','返回工作台','','primary'))
+ if(typeof ensureDicts==='function')ensureDicts()
+ if(typeof syncFieldVehicleTypeDefs==='function')syncFieldVehicleTypeDefs()
+ const tab=view.vehTplMgrTab==='dicts'?'dicts':'fields'
+ const tabsBar=`<div class="panel veh-tpl-mgr-tabs" style="padding:10px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px">${btn('vehTplMgrTab','参数字段主表','layers','chip '+(tab==='fields'?'selected':''),'fields')}${btn('vehTplMgrTab','能源与车身字典','book-open','chip '+(tab==='dicts'?'selected':''),'dicts')}</div><small class="muted">统一维护入口 · 权限口径：总部 / 技术 / 客服负责人</small></div></div>`
+ if(tab==='dicts'){
+  const backBtn=view._fieldDictBack&&view._fieldDictBack.modelId?`<button type="button" class="outline slim field-dict-back-btn" data-a="fieldDictBack" data-v="1">${ic('arrow-left',14)}返回 ${esc(view._fieldDictBack.modelId)}</button>`:`<button type="button" class="outline slim field-dict-back-btn" data-a="cmpBackToAdminOwn" data-v="">${ic('arrow-left',14)}返回车型与竞品</button>`
+  return `<div class="cmp-page-shell field-dict-page veh-tpl-mgr-shell" data-vtpl-tab="dicts"><div class="cmp-page-back">${backBtn}</div>${pageHead('参数字段管理','统一维护参数字段主表，以及能源类型与车身形态字典。')}<div class="field-dict-tabs-wrap">${tabsBar}${dictsConfigPanel()}</div></div>`
+ }
+ return `<div class="veh-tpl-mgr-shell-wrap" data-vtpl-tab="fields"><div class="field-dict-tabs-wrap">${tabsBar}</div>${vehFieldTplFieldsPanel()}</div>`
+}
+function vehFieldTplFieldsPanel(){
+ if(!isOwner())return empty('仅总部或内容负责人可管理参数字段','',go('home','返回工作台','','primary'))
  ensureVehicleFieldTemplates(db);ensureVehicleL1Fields(db)
  const allFields=listUnifiedVehicleFields()
  const filters=fieldDictActiveFilters()
@@ -6775,8 +6854,10 @@ function vehTplMgrPage(){
   ?`<button type="button" class="outline slim field-dict-back-btn" data-a="fieldDictBack" data-v="1">${ic('arrow-left',14)}返回 ${esc(backCtx.modelId)}</button>`
   :`<button type="button" class="outline slim field-dict-back-btn" data-a="cmpBackToAdminOwn" data-v="">${ic('arrow-left',14)}返回车型与竞品</button>`
  const addBtnHtml=`<button type="button" class="primary slim field-dict-add-btn" data-a="fieldDictAddToggle" data-v="">${ic('plus',14)}新增字段</button>`
+ if(typeof syncFieldVehicleTypeDefs==='function')syncFieldVehicleTypeDefs()
+ const dynVtChips=(typeof FIELD_VEHICLE_TYPE_DEFS!=='undefined'?FIELD_VEHICLE_TYPE_DEFS:[]).filter(d=>d.id!=='all').map(d=>[d.id,d.label])
  const vtChips=[
-  ['all',`全部 (${allFields.length})`],['bev','纯电 BEV'],['erev','增程 EREV'],['ice','燃油 ICE'],['perf','性能版'],['suv_mpv','SUV / MPV'],['universal','全部通用']
+  ['all',`全部 (${allFields.length})`],...dynVtChips,['universal','全部通用']
  ].map(([vid,lbl])=>`<button type="button" class="chip field-dict-vt-chip ${filters.vt===vid?'selected':''}" data-a="fieldDictVtFilter" data-v="${vid}" aria-pressed="${filters.vt===vid?'true':'false'}">${esc(lbl)}</button>`).join('')
  const srcChips=[['all','全部'],['L1','中台同步'],['L2','车型模板']].map(([sid,lbl])=>`<button type="button" class="chip field-dict-src-chip ${filters.src===sid?'selected':''}" data-a="fieldDictSrcFilter" data-v="${sid}">${lbl}</button>`).join('')
  const scopeChips=[['all','全部'],['series','车系共性'],['trim','按版型配置']].map(([sid,lbl])=>`<button type="button" class="chip field-dict-scope-chip ${filters.scope===sid?'selected':''}" data-a="fieldDictScopeFilter" data-v="${sid}">${lbl}</button>`).join('')

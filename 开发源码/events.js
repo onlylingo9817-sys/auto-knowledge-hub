@@ -374,7 +374,8 @@ function handle(act,v){
  case 'fieldDictGoFromTplSetting':{
   const pt=String(v||'bev').trim()
   closeModal()
-  return nav('vehTplMgr',{fieldDictVt:['bev','erev','ice','perf','suv_mpv'].includes(pt)?pt:'all',fieldDictSrc:'all',fieldDictScope:'all',fieldDictQ:'',tplEditKey:'',tplAddingField:'',fieldDictDelKey:''})
+  const validVt=typeof FIELD_VEHICLE_TYPE_DEFS!=='undefined'?FIELD_VEHICLE_TYPE_DEFS.some(d=>d.id===pt):['bev','erev','ice','perf','suv_mpv'].includes(pt)
+  return nav('vehTplMgr',{vehTplMgrTab:'fields',fieldDictVt:validVt?pt:'all',fieldDictSrc:'all',fieldDictScope:'all',fieldDictQ:'',tplEditKey:'',tplAddingField:'',fieldDictDelKey:''})
  }
  case 'vehAnchorModal':return openVehAnchorModal(v)
  case 'compareWithComp':{
@@ -422,8 +423,8 @@ function handle(act,v){
  case 'resetStatKpFilters':view.statKpFilter='active';view.statKpDomain='全部';view.statKpQ='';view.stKpPg=1;break
  case 'resetStatStoreFilters':if(typeof isRegional==='function'&&!isRegional())view.statRegion='全部大区';view.statProvince='';view.statChannel='全部';view.statStoreType='全部';view.statStoreQ='';view.statBehindOnly=false;view.statQuick='';view.stStorePg=1;break
  case 'resetStatPplFilters':view.statProvince='';view.statStore='';view.statChannel='全部';view.statStoreType='全部';view.statPos='全部岗位';view.statPplQ='';view.statPplCare=false;view.statQuick='';view.statCorpusQuad='all';view.statCorpusDetailIdx='';view.stPplPg=1;break
- case 'resetMgFilters':view.folder='';view.tplFilter='全部类型';view.gran='全部粒度';view.m='全部车型';view.pos='全部岗位';view.mgReadFilter='全部';view.words='';view.tab=view.p==='review'?'待审核':'全部';view.mgPg=1;break
- case 'resetLibFilters':view.gran='全部粒度';view.sceneFilter='';view.onlyPublic=false;view.onlyRedline=false;view.includeArchived=false;view.folder='';view.m='全部车型';view.pos='全部岗位';view.type='全部类型';view.q='';view.libPg=1;break
+ case 'resetMgFilters':view.folder='';view.tplFilter='全部类型';view.gran='全部粒度';view.m='全部车型';view.pos='全部岗位';view.tagPath='';view.mgReadFilter='全部';view.words='';view.tab=view.p==='review'?'待审核':'全部';view.mgPg=1;break
+ case 'resetLibFilters':view.gran='全部粒度';view.sceneFilter='';view.onlyPublic=false;view.onlyRedline=false;view.includeArchived=false;view.folder='';view.m='全部车型';view.pos='全部岗位';view.type='全部类型';view.tagPath='';view.q='';view.libPg=1;break
  case 'resetCaseFilters':view.caseMine=false;view.caseRegion='全部';view.caseProvince='全部';view.caseCity='全部';view.caseChannel='全部';view.caseStoreType='全部';view.caseOwner='全部';view.caseAlert='全部';view.caseQ='';view.casePg=1;break
  case 'resetTaskFilters':view.taskOverdueOnly=false;view.taskType='全部';view.taskPrio='全部';view.taskQ='';view.taskPg=1;break
  case 'vehSyncCommodity':return openVehCommoditySyncModal(v)
@@ -842,14 +843,7 @@ function handle(act,v){
  case 'restoreAutoDraft':{const snap=view.edAutoDraft;if(snap&&view.data){Object.assign(view.data,{title:snap.title??view.data.title,answer:snap.answer??view.data.answer,folder:snap.folder||view.data.folder,tpl:snap.tpl||view.data.tpl,cars:snap.cars?.length?snap.cars:view.data.cars,start:snap.start??view.data.start,end:snap.end??view.data.end,ref:snap.ref??view.data.ref,similarQs:snap.similarQs||view.data.similarQs,blocks:structuredClone(snap.blocks||view.data.blocks||[]),hasUserModified:true});pages=structuredClone(view.data.blocks||[]);clearEdAutoDraft();delete view.edAutoDraft;dirty=true;toast('已恢复本地编辑快照')};break}
  case 'discardAutoDraft':clearEdAutoDraft();delete view.edAutoDraft;break
  case 'editTrainType':return newTypeModal(v)
- case 'delTrainType':{
-  const dicts=ensureTrainDicts()
-  if(db.customTrainTypes?.[v])delete db.customTrainTypes[v]
-  delete dicts.typeDef[v];delete dicts.trainSubs[v]
-  dicts.trainTypes=(dicts.trainTypes||[]).filter(x=>x!==v)
-  if(typeof pfDraft!=='undefined'&&pfDraft?.type===v)applyPfType(dicts.trainTypes[0]||'新品训')
-  save();toast('已删除自定义培训类型');break
- }
+ case 'delTrainType':return delTrainType(v)
  case 'newNodeKindModal':return openNodeKindModal('')
  case 'editNodeKindModal':return openNodeKindModal(v)
  case 'delNodeKind':return delNodeKind(v)
@@ -892,11 +886,6 @@ function handle(act,v){
  case 'searchRuleToggle':return toggleSearchRule(v)
  case 'searchRuleDel':return delSearchRule(v)
  case 'addProbeToEval':return addProbeToEval()
- case 'addVehTplColRow':{
-  const wrap=$('#vehTplRowsWrap')
-  if(wrap)wrap.insertAdjacentHTML('beforeend',vehTplColRowHtml())
-  return
- }
  case 'addKnowTplSecRow':{
   const wrap=$('#knowTplRowsWrap')
   if(wrap)wrap.insertAdjacentHTML('beforeend',knowTplSecRowHtml())
@@ -1151,6 +1140,7 @@ function handle(act,v){
  }
  case 'advanceApprovalStep':{
   const a=byId(id);if(!a)return
+  if(!canReviewDir(a.folder)){toast('当前角色不在该目录审核规则范围内，无法流转审批');return false}
   if(typeof isSelfReviewer==='function'&&isSelfReviewer(a))return toast('禁止自审：自己提交的知识不能由本人审批，请先切换为其他审核人身份')
   const flow=approvalFlowFor(a)
   if((a.approvalStep||1)<flow.steps.length-1){
@@ -1355,7 +1345,18 @@ function handle(act,v){
  case 'viewTopic':return viewTopicModal(v)
  case 'pubTab':view.pubTab=v;view.pubPg=1;break
  case 'cfgSub':view.cfgSub=v;break
- case 'kbCfgSub':view.kbCfgSub=v;break
+ case 'kbCfgSub':
+  if(v==='vehTpl'||v==='dicts')return nav('vehTplMgr',{vehTplMgrTab:v==='dicts'?'dicts':'fields'})
+  view.kbCfgSub=v;break
+ case 'vehTplMgrTab':view.vehTplMgrTab=v==='dicts'?'dicts':'fields';break
+ case 'removeDocTagPath':{
+  if(!view.data)break
+  const rmPath=String(v||'')
+  view.data.tagPaths=(view.data.tagPaths||[]).filter(p=>p!==rmPath)
+  dirty=true;view.data.hasUserModified=true
+  render(true)
+  return
+ }
  case 'trainCfgSub':view.trainCfgSub=v;break
  case 'delCustomFolder':return openDelFolderModal(v)
  case 'addCourseQ':{
@@ -1378,7 +1379,7 @@ function handle(act,v){
  case 'newIndicatorModal':return newIndicatorModal()
  case 'newTypeModal':return newTypeModal()
  case 'goCfgDims':return nav('trainConfig',{trainCfgSub:'rules'})
- case 'pfJump':$('#pf_'+v)?.scrollIntoView({behavior:'smooth',block:'start'});return
+ case 'pfJump':{const el=$('#pf_'+v);if(el){if(el.tagName==='DETAILS')el.open=true;const det=el.closest?.('details');if(det)det.open=true;el.scrollIntoView({behavior:'smooth',block:'start'})}return}
  case 'pfType':if(pfDraft)pfDraft._dirty=true;applyPfType(v);break
  case 'pfSub':if(pfDraft)pfDraft._dirty=true;applyPfType(pfDraft.type,v);break
  case 'pfRefreshRefTopics':if(pfDraft){pfDraft._dirty=true;render(true)};break
@@ -1683,7 +1684,12 @@ function handle(act,v){
  case 'remindSignoffByManager':{const [sid,st='']=String(v||'').split('|');return typeof remindSignoffByManager==='function'?remindSignoffByManager(sid,st):undefined}
  case 'openPushScope':{const [kind,oid]=v.split(':');return openPushScopeModal(kind,oid)}
  case 'feishuDigest':return feishuDigestModal()
- case 'sendFeishuDigest':{db.notices.unshift({text:'已推送飞书待办反馈摘要（'+activeRegionScope()+'）',id:null,page:'ticket'});save();closeModal();render(true);return toast('已模拟推送待办摘要至飞书群')}
+ case 'goTopicsPool':return nav('trainHome',{thMain:'topics'})
+ case 'goPublishQueue':return nav('kp',{kpView:'publish'})
+ case 'goStoreCoachDaily':return nav('storeCoach',{scMain:'daily'})
+ case 'openKbOpsStats':return nav('stats',{statSub:'kbops'})
+ case 'vehBasePickBody':{const inp=document.querySelector('.modal input[name="bodyType"]');if(inp){inp.value=v;inp.dispatchEvent(new Event('input',{bubbles:true}))}return}
+ case 'sendFeishuDigest':{db.notices.unshift({text:'【演示模拟】飞书待办反馈摘要（'+activeRegionScope()+'）',id:null,page:'ticket'});save();closeModal();render(true);return toast('演示模拟：已生成本地摘要消息，未推送至外部飞书群')}
  case 'enSt':view.enSt=v;view.enPg=1;break
  case 'radarBase':view.radarBase=v;break
  case 'coachForPerson':closeModal();return addCoachLogModal(v)
@@ -1761,7 +1767,7 @@ function handle(act,v){
  case 'switchLearnDemo':{
   const raw=String(v??'').trim()
   const target=/^\d+$/.test(raw)?+raw:-1
-  const allowed=!!(people[target]&&(isHQ()||(isManager()&&people[target][2]===managerStore())||(isRegional()&&typeof learnerInRegion==='function'&&learnerInRegion(target))))
+  const allowed=!!(people[target]&&(isHQ()||(isManager()&&managerStores().includes(people[target][2]))||(isRegional()&&typeof learnerInRegion==='function'&&learnerInRegion(target))))
   if(!allowed)return toast('仅可切换权限范围内的学员视角')
   db.person=target;view.learnerFilter='';save()
   toast(`已切换至 ${people[target][0]}（${people[target][1]}）视角`)
@@ -1781,11 +1787,18 @@ function handle(act,v){
  case 'toggleTaskOverdue':view.taskOverdueOnly=!view.taskOverdueOnly;view.taskPg=1;break
  case 'taskJump':{
   const [dest,arg='']=String(v||'').split('|')
-  if(dest==='kbConfig')return nav('kbConfig',{kbCfgSub:arg==='dicts'?'vehTpl':(arg||'knowTpl')})
+  if(dest==='kbConfig'){
+   if(arg==='vehTpl'||arg==='dicts')return nav('vehTplMgr',{vehTplMgrTab:arg==='dicts'?'dicts':'fields'})
+   return nav('kbConfig',{kbCfgSub:arg||'knowTpl'})
+  }
+  if(dest==='vehTplMgr')return nav('vehTplMgr',{vehTplMgrTab:arg||'fields'})
   if(dest==='trainConfig')return nav('trainConfig',{trainCfgSub:arg||'rules'})
   if(dest==='vehAdmin')return nav('vehAdmin',{modelId:arg||''})
   if(dest==='mySignoff')return nav('mySignoff')
-  if(dest==='config')return nav('config',{cfgSub:arg||'taskRules'})
+  if(dest==='config'){
+   if(arg==='vehTpl'||arg==='dicts')return nav('vehTplMgr',{vehTplMgrTab:arg==='dicts'?'dicts':'fields'})
+   return nav('config',{cfgSub:arg||'taskRules'})
+  }
   if(dest==='ticket')return nav('ticket',{sub:'blind',tab:'全部',tkQ:arg?'#'+arg:''})
   if(dest==='ticketSync')return nav('ticket',{sub:'sync'})
   if(dest==='catalogCfg')return nav('catalogCfg',{cfgDirId:arg||''})
@@ -1799,11 +1812,6 @@ function handle(act,v){
  case 'taskNewModal':return openTaskNewModal()
  case 'dictAddModal':return openDictAddModal(v)
  case 'dictToggle':return toggleDictItem(v)
- case 'vehTplNewModal':return openVehTplModal('')
- case 'vehTplEditModal':return openVehTplModal(v)
- case 'vehTplCopy':return copyVehTpl(v)
- case 'vehTplPublish':return publishVehTpl(v)
- case 'vehTplUpgradeTasks':return generateVehTplUpgradeTasks(v)
  case 'knowTplNewModal':return openKnowTplModal('')
  case 'knowTplEditModal':return openKnowTplModal(v)
  case 'knowTplCopy':return copyKnowTpl(v)
@@ -2134,6 +2142,11 @@ document.addEventListener('click',event=>{
 document.addEventListener('submit',e=>{
  e.preventDefault()
  const f=e.target.dataset.f,x=Object.fromEntries(new FormData(e.target))
+ if(['addTagNode','saveTagNodeDetail','addInlineChildTag','addTrainType','addIndicator'].includes(f)&&!isHQ()){toast('仅总部运营可修改该配置');return false}
+ if(f==='dictAdd'&&!isOwner()){toast('仅总部或专业负责人可维护字典');return false}
+ if(f==='taskNew'&&!canCreateManualTask()){toast('仅非一线岗位可新建常规任务');return false}
+ if(f==='taskAssign'&&!isOwner()){toast('仅总部或专业负责人可指派任务');return false}
+ if(f==='taskDismiss'&&!isOwner()){toast('仅总部或专业负责人可忽略任务');return false}
  if(e.target.querySelectorAll?.('input[name="vehicleTypes"]').length){
   x.vehicleTypes=[...e.target.querySelectorAll('input[name="vehicleTypes"]:checked')].map(el=>el.value)
   if((f==='addFieldTplRow'||f==='editFieldTplRow')&&!x.vehicleTypes.length){toast('请至少选择 1 项适用车辆类型');return}
@@ -2205,7 +2218,8 @@ document.addEventListener('submit',e=>{
   db.evalDims=nextDims
   save();render(true);return toast('能力评价维度配置已保存')
  }
- if(f=='saveCfg'){if(!isHQ()||!Number.isInteger(+x.diagCount)||+x.diagCount<1||+x.passScore<1||+x.passScore>100||!Number.isInteger(+x.expWarn)||+x.expWarn<1||(x.limit!==undefined&&x.limit!==''&&(!Number.isInteger(+x.limit)||+x.limit<1)))return toast('请填写正整数题量、预警天数、上限及 1 至 100 分的达标线');db.cfg.passScore=+x.passScore||80;db.cfg.expWarn=+x.expWarn||14;db.cfg.diagCount=+x.diagCount||5;if(x.limit)db.cfg.limit=+x.limit||10;if(x.feishuDigest)db.cfg.feishuDigest=x.feishuDigest;save();render(true);return toast('配置已保存')}
+ if(f=='saveCfg'){if(!isHQ()||!Number.isInteger(+x.diagCount)||+x.diagCount<1||+x.passScore<1||+x.passScore>100||(x.limit!==undefined&&x.limit!==''&&(!Number.isInteger(+x.limit)||+x.limit<1)))return toast('请填写正整数题量、在途上限及 1 至 100 分的达标线');db.cfg.passScore=+x.passScore||80;db.cfg.diagCount=+x.diagCount||5;if(x.limit)db.cfg.limit=+x.limit||10;save();render(true);return toast('配置已保存')}
+ if(f=='saveKbGovCfg'){if(!isHQ()||!Number.isInteger(+x.expWarn)||+x.expWarn<1||!['每日 09:00','每周一 09:00','关闭'].includes(x.feishuDigest))return toast('请填写正整数预警天数并选择有效的摘要频率');db.cfg.expWarn=+x.expWarn;db.cfg.feishuDigest=x.feishuDigest;save();render(true);return toast('知识治理配置已保存（飞书摘要为演示模拟）')}
  if(f=='createSignoff')return createSignoff(x,e.target)
  if(f=='addTopic')return addTopic(x)
  if(f=='addKp')return addKp(x)
@@ -2264,7 +2278,7 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
  if(f=='taskAssign')return assignTask(x.id,x.assignee||'',x.assigneeRole||'')
  if(f=='taskDismiss')return dismissTask(x.id,x.reason||'')
  if(f=='dictAdd')return saveDictAdd(x)
- if(f=='vehTplSave')return saveVehTpl(x,e.target)
+ if(f=='saveDirCustomTpl')return saveDirCustomTemplate(x)
  if(f=='knowTplSave')return saveKnowTpl(x,e.target)
  if(f=='confirmDelFolder')return confirmDelFolder(x)
  if(f=='taskRuleSave')return saveTaskRuleEdit(x)
@@ -2639,6 +2653,7 @@ document.addEventListener('change',e=>{
  if(k==='prjAlertOnly'){view.prjAlertOnly=el.checked;view.prjPg=1;render(true);return}
  if(k==='statKpDomain'){view.statKpDomain=v;view.stKpPg=1;render(true);return}
  if(k==='tkSev'){view.tkSev=v;view.tkPg=1;render(true);return}
+ if(['pubKp','tpPri','remSrc','remSt','drKp','taskPrio'].includes(k)){view[k]=v;view.pubPg=1;view.tpPg=1;view.remPg=1;view.drPg=1;view.taskPg=1;render(true);return}
  if(k==='lecRegion'||k==='lecLevel'||k==='lecStatus'||k==='lecQ'){view[k]=v;render(true);return}
  if(k==='resRegion'||k==='resStatus'||k==='resQ'){view[k]=v;render(true);return}
  if(el.dataset.baPick!=null){
@@ -2856,7 +2871,7 @@ document.addEventListener('change',e=>{
    }
    pfDraft._dirty=true;render(true);return
   }
-  if(el.dataset.pf){pfDraft[el.dataset.pf]=el.type==='checkbox'?el.checked:el.dataset.pf=='finishType'?+v:v;pfDraft._dirty=true;if(['finishType','finishDays','finishTime','start'].includes(el.dataset.pf)){if(pfDraft.finishType==1)pfDraft.finishTime=addDays(pfDraft.start,+pfDraft.finishDays||0);if(typeof pfSyncDraftEnd==='function')pfSyncDraftEnd()}if(el.tagName==='SELECT'||el.type==='checkbox'||el.type==='radio'||el.type==='date')render(true);return}
+  if(el.dataset.pf){pfDraft[el.dataset.pf]=el.type==='checkbox'?el.checked:el.dataset.pf=='finishType'?+v:v;if(el.dataset.pf==='areaNationwide'&&el.checked){pfDraft.regions=[...REGION_LIST];pfDraft.stores=[]}pfDraft._dirty=true;if(['finishType','finishDays','finishTime','start'].includes(el.dataset.pf)){if(pfDraft.finishType==1)pfDraft.finishTime=addDays(pfDraft.start,+pfDraft.finishDays||0);if(typeof pfSyncDraftEnd==='function')pfSyncDraftEnd()}if(el.tagName==='SELECT'||el.type==='checkbox'||el.type==='radio'||el.type==='date')render(true);return}
   if(el.dataset.pfReg){const r=el.dataset.pfReg;pfDraft.regions=el.checked?[...new Set([...pfDraft.regions,r])]:pfDraft.regions.filter(x=>x!=r);pfDraft.areaNationwide=false;pfDraft._dirty=true;render(true);return}
   if(el.dataset.pfStore){const st=el.dataset.pfStore;pfDraft.stores=el.checked?[...new Set([...(pfDraft.stores||[]),st])]:(pfDraft.stores||[]).filter(x=>x!=st);pfDraft._dirty=true;render(true);return}
   if(el.dataset.pfAux){const a=el.dataset.pfAux;pfDraft.goalAux=el.checked?[...new Set([...pfDraft.goalAux,a])]:pfDraft.goalAux.filter(x=>x!=a);pfDraft._dirty=true;render(true);return}
@@ -2883,13 +2898,28 @@ document.addEventListener('change',e=>{
   if(el.id=='lkUnbound'){linkerState.onlyUnbound=el.checked;linkerState.pg=1;renderLinkerModal();return}
  }
  if(el.closest('#editor')&&!k&&['folder','start','end','ref','owner','title','answer'].includes(el.name)){
-  dirty=true;if(view.data)view.data.hasUserModified=true
+  if(el.name==='folder'&&el.value&&!canEditDir(el.value,whoAmI())){
+   toast('当前岗位不在目标目录编写与维护范围内，无法迁入该目录')
+   el.value=view.data?.folder||''
+   return false
+  }
+  dirty=true;if(view.data){view.data.hasUserModified=true;if(el.name==='folder')view.data.folder=el.value}
   if(['start','end','ref'].includes(el.name)){view.data=getDraft();const strip=$('.ed-meta-chips');if(strip){render(true);return}}
   if(typeof scheduleReadiness==='function')scheduleReadiness(true)
   if(typeof scheduleRevBar==='function')scheduleRevBar()
   return
  }
  if(el.dataset.checkNote){const [cid,ck]=el.dataset.checkNote.split('|'),c=(db.storeCases||[]).find(x=>x.id===cid);if(c){c.checks||={};c.checks[ck]||={bad:true,note:''};c.checks[ck].note=el.value.trim();save();toast('已保存异常说明')}return}
+ if(k==='editTagPathChk'){
+  if(view.data){
+   view.data=getDraft()
+   view.data.tagPaths=[...el.closest('#editor').querySelectorAll('input[name="tagPathPick"]:checked')].map(x=>x.value)
+   view.data.hasUserModified=true
+  }
+  dirty=true;render(true)
+  return
+ }
+ if(k==='tagPath'){view.tagPath=v;view.libPg=1;view.mgPg=1;render(true);return}
  if(!k)return
  if(k==='commodityPick'){view._wizSpu=v;if(typeof updateCommodityPreviewDom==='function')updateCommodityPreviewDom(v);return}
  if(k==='commoditySearch'){view._wizSearch=v;if(typeof filterCommoditySelectDom==='function')filterCommoditySelectDom(v);return}

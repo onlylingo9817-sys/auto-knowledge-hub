@@ -415,8 +415,8 @@ function statsRoiViewHtml(actor,vm){
      <td>${r.gradRate!=null?tag(r.gradRate+'%',r.gradRate>=80?'teal':r.gradRate>=60?'blue':'orange'):(r.assessAvg!=null?tag(r.assessAvg+'分','blue'):'<span class="muted">—</span>')}</td>
      <td>${r.signReq?`${tag(r.signRate+'%',r.signRate>=80?'teal':'orange')}`:'<span class="muted">—</span>'}</td>
      <td><b>${r.readPer}</b> 篇</td>
-     <td>${r.comp?`<div>${r.comp.beforeVal}→<b>${r.comp.afterVal}</b>${esc(r.comp.unit)}</div><div>${tag(r.compD.label,r.compD.dirCls)}</div>`:'<span class="muted">未配置槽位</span>'}</td>
-     <td>${r.conv?`<div>${r.conv.beforeVal}%→<b>${r.conv.afterVal}%</b></div><div>${tag(r.convD.label,r.convD.dirCls)}</div>`:'<span class="muted">未配置槽位</span>'}</td>
+     <td>${r.comp?`<div>${r.comp.beforeVal}→<b>${r.comp.afterVal}</b>${esc(r.comp.unit)}</div><div>${tag(r.compD.label,r.compD.dirCls)}</div>`:'<span class="muted">未配置对照指标</span>'}</td>
+     <td>${r.conv?`<div>${r.conv.beforeVal}%→<b>${r.conv.afterVal}%</b></div><div>${tag(r.convD.label,r.convD.dirCls)}</div>`:'<span class="muted">未配置对照指标</span>'}</td>
      <td>${tag(r.quad,r.quadCls)}</td>
     </tr>`).join('')}</tbody>
    </table></div>`:empty('当前筛选暂无门店','请切换象限筛选或大区/省份筛选。')))

@@ -414,9 +414,9 @@ function ticketSlaBadge(t){
  if(!t||t.state==='已解决')return ''
  const due=ticketDueAt(t)
  const diff=Math.ceil((Date.parse(due)-Date.parse(today()))/864e5)
- if(diff<0)return tag(`SLA 已超期 ${Math.abs(diff)} 天（截止 ${due}）`,'red')
- if(diff===0)return tag(`SLA 今日到期（${due}）`,'orange')
- return tag(`SLA 剩 ${diff} 天 · 截止 ${due}`,diff<=1?'orange':'gray')
+ if(diff<0)return tag(`处理已超期 ${Math.abs(diff)} 天（截止 ${due}）`,'red')
+ if(diff===0)return tag(`今日到期（${due}）`,'orange')
+ return tag(`剩 ${diff} 天 · 截止 ${due}`,diff<=1?'orange':'gray')
 }
 function openAssignTicketModal(id){
  if(!isOwner())return toast('仅总部运营或内容维护角色可指派工单负责人')
@@ -427,10 +427,10 @@ function openAssignTicketModal(id){
  const candidates=['hq','tech','support','manager','regional'].filter(k=>roles[k])
  openModal('指派工单负责人 · #'+t.id,`<form data-f="assignTicketSave">
   <input type="hidden" name="id" value="${t.id}">
-  <div class="summary" style="margin-bottom:10px"><b>[${esc(t.kind)}] #${t.id}</b><p style="margin:4px 0 0">${esc(t.msg)}</p><small class="muted">SLA 截止：${esc(ticketDueAt(t))}</small></div>
+  <div class="summary" style="margin-bottom:10px"><b>[${esc(t.kind)}] #${t.id}</b><p style="margin:4px 0 0">${esc(t.msg)}</p><small class="muted">处理截止：${esc(ticketDueAt(t))}</small></div>
   ${field('责任角色 *',`<select name="assigneeRole">${candidates.map(k=>`<option value="${k}" ${curRole===k?'selected':''}>${esc(roles[k][0])}（${esc(roles[k][4])}）</option>`).join('')}</select>`)}
   ${field('责任人名称（选填，留空按角色名）',input('assignee',curName,'例如：林主编 / 技术支持组'))}
-  ${field('调整 SLA 截止日期（选填）',`<input type="date" name="dueAt" value="${esc(ticketDueAt(t))}">`)}
+  ${field('调整处理截止日期（选填）',`<input type="date" name="dueAt" value="${esc(ticketDueAt(t))}">`)}
   <div class="row spacing"><button class="primary">确认指派</button>${btn('close','取消','','outline')}</div>
  </form>`)
 }
@@ -448,7 +448,7 @@ function saveTicketAssign(f){
   if(f.dueAt&&typeof ensureTaskStore==='function'){
    ensureTaskStore().forEach(tk=>{if(tk.objectType==='ticket'&&String(tk.objectId)===String(t.id)&&isTaskOpen(tk))tk.dueAt=f.dueAt})
   }
-  recordNotice(`工单 #${t.id} 已指派给 ${assignee}（SLA 截止 ${ticketDueAt(t)}）`,t.doc||0,'ticket')
+  recordNotice(`工单 #${t.id} 已指派给 ${assignee}（处理截止 ${ticketDueAt(t)}）`,t.doc||0,'ticket')
  }
  if(typeof runTaskMutation==='function')return runTaskMutation(run,()=>{closeModal();render(true);toast(`工单 #${t.id} 已指派给 ${assignee}`)})
  run();save();closeModal();render(true);toast(`工单 #${t.id} 已指派给 ${assignee}`)
@@ -464,7 +464,7 @@ function feishuDigestModal(){
   ;(byOwner[owner]||=[]).push(t)
  })
  const freq=db.cfg?.feishuDigest||'每日 09:00'
- openModal('飞书待办反馈摘要预览',`<div class="summary" style="margin-bottom:10px"><b>🤖 飞书机器人定时摘要（当前频率：${esc(freq)}）</b><p style="margin:4px 0 0">当前视角（${esc(activeRegionScope())}）共有 <b>${pending.length}</b> 条待处理反馈：${tag('P0 紧急 '+p0,p0?'red':'gray')} ${tag('P1 重要 '+p1,p1?'orange':'gray')} ${tag('SLA 超期 '+ov,ov?'red':'gray')}</p></div>`+
+ openModal('飞书待办反馈摘要预览（演示模拟）',`<div class="summary" style="margin-bottom:10px"><div class="row wrap" style="gap:8px"><b>飞书机器人定时摘要预览</b>${tag('演示模拟','orange')}${tag('推送频率：'+freq,'blue')}</div><p class="muted" style="margin:6px 0 0;font-size:12.5px">本预览与推送按钮仅作演示模拟：仅在本系统内生成摘要消息，不触发真实飞书机器人或外部群推送。推送频率可在「知识管理 → 检索与配置」底部调整。</p><p style="margin:6px 0 0">当前视角（${esc(activeRegionScope())}）共有 <b>${pending.length}</b> 条待处理反馈：${tag('P0 紧急 '+p0,p0?'red':'gray')} ${tag('P1 重要 '+p1,p1?'orange':'gray')} ${tag('处理超期 '+ov,ov?'red':'gray')}</p></div>`+
   (Object.keys(byOwner).length?Object.entries(byOwner).map(([owner,list])=>`<div class="subcard spacing"><b>@${esc(owner)}（${list.length} 条待办）</b>${list.map(t=>`<p style="font-size:12.5px;margin:5px 0 0">${tag(ticketSeverity(t),ticketSeverity(t)==='P0'?'red':ticketSeverity(t)==='P1'?'orange':'blue')} ${ticketOverdue(t)?tag('超期','red'):''} #${t.id} · ${esc(t.msg.slice(0,48))} <small class="muted">（截止 ${esc(ticketDueAt(t))}）</small></p>`).join('')}</div>`).join(''):'<p class="muted">当前无待处理反馈，无需推送。</p>')+
   `<div class="row spacing">${pending.length?btn('sendFeishuDigest','立即模拟推送到飞书群','send','primary'):''}${btn('close','关闭','','outline')}</div>`,true)
 }
@@ -487,7 +487,7 @@ function tickets(){
   const list=items.filter(t=>(tab=='全部'||t.state==tab)&&(tkSev==='全部'||t.sev===tkSev)&&(!tkOverOnly||t.ov)&&(!tkQ||norm('#'+t.id+' '+t.id+' '+t.msg+t.kind+t.by+t.sev+t.ownerName).includes(tkQ)))
   const tkDirty=tab!=='全部'||tkSev!=='全部'||tkOverOnly||!!tkQ
   const tkPg=paginate(list,'tkPg',10)
-  body=`<section class="panel"><div class="filters" style="gap:8px;flex-wrap:wrap"><div class="row wrap" style="gap:6px">${filterBar(['全部','待受理','处理中','已解决'],items,tab)}<select data-k="tkSev" aria-label="严重度筛选">${['全部','P0','P1','P2'].map(s=>`<option value="${s}" ${tkSev===s?'selected':''}>${s==='全部'?'全部严重度':s}</option>`).join('')}</select>${btn('toggleTkOverOnly','仅看 SLA 超期','','chip '+(tkOverOnly?'selected':''))}${tkDirty?btn('resetTkFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><form class="inlineform${view.tkQ?' has-clear':''}" data-f="tkSearch">${input('q',view.tkQ||'','搜索盲区、严重度(P0/P1)或负责人')}${view.tkQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="tkQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div><div class="divider"></div>${tkPg.slice.length?tkPg.slice.map(t=>`<div class="record ticket"><div><div class="row wrap">${tag(t.sev,t.sev==='P0'?'red':t.sev==='P1'?'orange':'blue')}${ticketSlaBadge(t)}${statusTag(t.state)}${tag(t.kind,t.kind=='合规风险举报'?'red':t.kind=='搜问盲区'?'orange':'blue')}${tag('负责人：'+t.ownerName,'purple')}<b>#${t.id}</b><small>${esc(t.by)} · ${esc(t.date)}${t.hits>1?' · 求助 '+t.hits+' 次':''}</small></div><p class="pre">${esc(t.msg)}</p>${t.doc&&doc(t.doc)?btn('doc','关联 '+esc(doc(t.doc).title)+' v'+t.v,'book-open','link blueText',t.doc):''}${t.response?'<div class="reply">处理结果 · '+esc(t.response)+'</div>':''}</div><div class="row wrap">${t.state=='已解决'?(t.related?btn('doc','已发布知识','file-check-2','light',t.related):tag('已闭环','teal')):row(t.state=='待受理'?btn('accept','受理','check','light',t.id):'',isOwner()?btn('assignTicketModal','指派负责人','user-round','outline slim',t.id):'',isOwner()?btn('convert','补知识/QA','file-plus-2','light',t.id):'',isHQ()?btn('ticketToTopic','转培训课题池','lightbulb','outline',t.id):'',btn('resolve','回复解决','','outline',t.id))}</div></div>`).join(''):empty('暂无此状态的记录')}${tkPg.barHtml}</section>`
+  body=`<section class="panel"><div class="filters" style="gap:8px;flex-wrap:wrap"><div class="row wrap" style="gap:6px">${filterBar(['全部','待受理','处理中','已解决'],items,tab)}<select data-k="tkSev" aria-label="严重度筛选">${['全部','P0','P1','P2'].map(s=>`<option value="${s}" ${tkSev===s?'selected':''}>${s==='全部'?'全部严重度':s}</option>`).join('')}</select>${btn('toggleTkOverOnly','仅看已超期','','chip '+(tkOverOnly?'selected':''))}${tkDirty?btn('resetTkFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><form class="inlineform${view.tkQ?' has-clear':''}" data-f="tkSearch">${input('q',view.tkQ||'','搜索盲区、严重度(P0/P1)或负责人')}${view.tkQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="tkQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div><div class="divider"></div>${tkPg.slice.length?tkPg.slice.map(t=>`<div class="record ticket"><div><div class="row wrap">${tag(t.sev,t.sev==='P0'?'red':t.sev==='P1'?'orange':'blue')}${ticketSlaBadge(t)}${statusTag(t.state)}${tag(t.kind,t.kind=='合规风险举报'?'red':t.kind=='搜问盲区'?'orange':'blue')}${tag('负责人：'+t.ownerName,'purple')}<b>#${t.id}</b><small>${esc(t.by)} · ${esc(t.date)}${t.hits>1?' · 求助 '+t.hits+' 次':''}</small></div><p class="pre">${esc(t.msg)}</p>${t.doc&&doc(t.doc)?btn('doc','关联 '+esc(doc(t.doc).title)+' v'+t.v,'book-open','link blueText',t.doc):''}${t.response?'<div class="reply">处理结果 · '+esc(t.response)+'</div>':''}</div><div class="row wrap">${t.state=='已解决'?(t.related?btn('doc','已发布知识','file-check-2','light',t.related):tag('已闭环','teal')):row(t.state=='待受理'?btn('accept','受理','check','light',t.id):'',isOwner()?btn('assignTicketModal','指派负责人','user-round','outline slim',t.id):'',isOwner()?btn('convert','补知识/QA','file-plus-2','light',t.id):'',isHQ()?btn('ticketToTopic','转培训课题池','lightbulb','outline',t.id):'',btn('resolve','回复解决','','outline',t.id))}</div></div>`).join(''):empty('暂无此状态的记录')}${tkPg.barHtml}</section>`
  }else if(sub=='health'){
   const likedSet=new Set(db.likes||[])
   const validated=db.docs.filter(a=>canRead(a)&&effective(a)&&!(a.down>0)&&((a.hits||0)>=1500||likedSet.has(a.id))).sort((a,b)=>(b.hits||0)-(a.hits||0)).slice(0,5)
@@ -506,7 +506,7 @@ function tickets(){
    return `<div class="record" style="flex-direction:column;align-items:stretch"><div class="between wrap" style="gap:10px"><div><div class="row wrap">${tag('换版待复核','orange')}${tag('复核负责人：'+own.assignee,'purple')}${openTkCnt?tag(`任务待办 ${openTkCnt} 条`,'blue'):''}<b>${esc(a.title)} · v${esc(a.v)}</b></div><p class="muted">关联知识点：${esc(affKp)} · 待复核：课程 ${ra.courses.length} / 题目 ${ra.questions.length} / 演练 ${ra.drills.length}（总关联课程 ${affCls.length} 门）</p></div><div class="row wrap">${isOwner()?btn('kpDiffOpen',diffOpen?'收起差量查题':'AI 差量查题','sparkles','light slim',String(a.id)):''}${isHQ()||canEdit(a)?btn('assignReviewModal','分派复核人','user-round','outline slim',a.id):''}${reviewActions(a)}</div></div>${diffHtml}</div>`
   }).join(''):empty('暂无待复核的换版知识'))
  }
- return pageHead('反馈与工单','按严重度自动排序处理一线搜问盲区、内容纠错、临期与换版复核。',row(btn('feishuDigest','飞书待办摘要','send','outline'),go('topics','培训课题池','lightbulb','outline'),btn('fb','提交反馈','plus','outline'),isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','primary'):''))+
+ return pageHead('反馈与工单','按严重度自动排序处理一线搜问盲区、内容纠错、临期与换版复核。',row(btn('feishuDigest','飞书待办摘要','send','outline'),btn('goTopicsPool','培训课题池','lightbulb','outline'),btn('fb','提交反馈','plus','outline'),isOwner()?btn('newQa','快速录 QA','message-circle-question-mark','primary'):''))+
  regionScopeBarHtml()+
  `<div class="panel">${row(...tabs.map(([k,label,n])=>btn('hubSub',`${label}${n?' ('+n+')':''}`,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
 }
@@ -515,7 +515,7 @@ function newTopicModal(){
  openModal('提报新培训课题',`<form data-f="addTopic">${field('课题名称 *',input('title','','例如：YU7 露营模式与后备箱空间实测讲解'))}${field('关联知识点 (KP)',`<select name="kp">${db.kps.map(k=>`<option value="${k.id}">${k.id} · ${esc(k.name)}</option>`).join('')}</select>`)}${field('优先级',select('priority',['高','中','低'],'高'))}${field('预期业务指标 *',input('metric','','例如：展厅一次答对率提升至 92%'))}${field('痛点与数据依据 *',area('note','','例如：录音质检或盲区统计反映的问题',3))}<button class="primary full spacing">加入课题池</button></form>`)
 }
 function addTopic(f){
- if(!isOwner())return toast('仅总部运营或内容负责人可新增培训课题')
+ if(!isHQ())return toast('仅总部运营可新增培训课题')
  if(!f.title.trim())return toast('请填写课题名称')
  const maxId=Math.max(0,...db.topicsPool.map(x=>parseInt(String(x.id||'').replace(/^TP-/,''),10)||0))
  db.topicsPool.unshift({id:'TP-'+String(maxId+1).padStart(2,'0'),title:f.title.trim(),src:'总部/门店提报',kp:f.kp,positions:['零售顾问'],metric:f.metric.trim()||'考核一次通过率 ≥ 90%',priority:f.priority,flow:'待评估',projectId:'',note:f.note.trim(),date:today()})
@@ -530,5 +530,5 @@ function ticketToTopic(id){
  db.topicsPool.unshift({id:tpId,title:t.msg.slice(0,36),src:'一线'+t.kind+' #'+t.id,kp:doc(t.doc)?.kps?.[0]||'',positions:[t.pos||'零售顾问'],metric:'一线命中率与掌握度 ≥ 90%',priority:t.kind=='合规风险举报'?'高':'中',flow:'待评估',projectId:'',note:t.msg,date:today()})
  t.state='处理中';t.response='已转入课题池 '+tpId+' 评估立项'
  if(typeof syncTicketTaskStatus==='function')syncTicketTaskStatus(id,'in_progress')
- save();nav('topics',{},true);toast('已转入培训课题池 '+tpId)
+ save();nav('trainHome',{thMain:'topics'},true);toast('已转入培训课题池 '+tpId)
 }

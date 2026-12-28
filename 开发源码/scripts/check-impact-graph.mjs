@@ -4,10 +4,12 @@
 // Default exit code: 0 (so it can be used for daily patrol reports during remediation).
 // With --strict: exit code 1 if any P0 finding exists in the selected scope.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { analyzeProject } from './lib/analyzer.mjs';
+import { analyzeProject, DEFAULT_SOURCE_DIR } from './lib/analyzer.mjs';
 import { buildGraph, sortKeysDeep } from './lib/graph.mjs';
+import { generateGraphArtifacts } from './lib/build.mjs';
 import { runChecks, CATEGORIES } from './lib/detectors.mjs';
 
 export { runChecks, CATEGORIES };
@@ -23,6 +25,12 @@ export function parseCheckArgs(argv) {
     else if (a.startsWith('--category=')) opts.category = a.slice('--category='.length);
   }
   return opts;
+}
+
+export function ensureImpactGraphJson(sourceDir = DEFAULT_SOURCE_DIR) {
+  const jsonPath = path.join(sourceDir, 'impact-graph.json');
+  if (!fs.existsSync(jsonPath)) generateGraphArtifacts({ sourceDir, write: true });
+  return jsonPath;
 }
 
 export function checkSource(options = {}) {
@@ -51,6 +59,7 @@ export function mainCheck(argv = process.argv.slice(2)) {
     return { exitCode: 2 };
   }
 
+  ensureImpactGraphJson();
   const r = checkSource({ category: opts.category });
   const p0Count = r.summary.bySeverity.P0 || 0;
   const exitCode = exitCodeFor(r.summary, opts.strict);

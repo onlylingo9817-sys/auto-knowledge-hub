@@ -198,6 +198,87 @@ function canDraft(a){
  const prior=doc(a.id)
  return (!prior||canEdit(prior))&&(canEdit(a)||a.authorRole===whoAmI())
 }
+function _dirRuleActor(actor){
+ const rk=typeof actor==='string'?actor:(actor&&(actor.role||actor.actor))||whoAmI()
+ const info=roles[rk]||{0:rk,2:0,4:rk}
+ const personIdx=actor&&typeof actor==='object'&&actor.person!=null?+actor.person:(rk===whoAmI()?+db.person:+info[2])
+ return {rk,pos:info[4]||'',label:info[0]||'',personName:people[personIdx]?.[0]||''}
+}
+function _effectiveRawDirRule(dirId){
+ const rules=ensureDirRules()
+ const child=flatFolders().find(f=>f.id===dirId)
+ const own=rules[dirId]
+ if(child){
+  if(own&&(own.customRule||own.editScope!==undefined||own.reviewRoles!==undefined||own.coOwners!==undefined))return {raw:own,rootId:child.parent,own:true}
+  return {raw:rules[child.parent]||DEFAULT_DIR_RULES[child.parent]||{},rootId:child.parent,own:false}
+ }
+ return {raw:own||DEFAULT_DIR_RULES[dirId]||{},rootId:dirId,own:!!own}
+}
+function _dirFieldExplicit(dirId,field){
+ const {raw,rootId}= _effectiveRawDirRule(dirId)
+ const cur=raw[field],dflt=(DEFAULT_DIR_RULES[rootId]||DEFAULT_DIR_RULES.ops||{})[field]
+ if(field==='editScope'){
+  if(Array.isArray(cur))return true
+  if(!cur||typeof cur!=='object')return false
+  return JSON.stringify(normalizePosScope(cur))!==JSON.stringify(normalizePosScope(dflt))
+ }
+ if(field==='reviewRoles'){
+  if(!Array.isArray(cur))return false
+  return JSON.stringify(cur)!==JSON.stringify(dflt||[])
+ }
+ return false
+}
+function _dirCoOwnerHit(dr,info){
+ const coList=Array.isArray(dr?.coOwners)?dr.coOwners:[]
+ return coList.some(x=>{
+  const s=String(x||'').trim()
+  if(!s)return false
+  const short=s.split('（')[0].trim()
+  return s===info.rk||s===info.label||s===info.pos||s===info.personName||(!!info.personName&&short===info.personName)
+ })
+}
+function canEditDir(dirId,actor){
+ const info=_dirRuleActor(actor)
+ if(info.rk==='hq')return true
+ if(!dirId||typeof dirRuleOf!=='function')return true
+ const dr=dirRuleOf(dirId)
+ if(!dr)return true
+ if(_dirCoOwnerHit(dr,info))return true
+ const {raw}=_effectiveRawDirRule(dirId)
+ const esRaw=Array.isArray(raw.editScope)?raw.editScope:dr.editScope
+ const es=dr.editScope
+ if(Array.isArray(esRaw)){
+  if(!esRaw.length)return true
+  return esRaw.some(x=>{const s=String(x).trim();return s===info.pos||s===info.label||s===info.rk})
+ }
+ const hasScope=es&&es.mode==='all'?true:!!(es&&((es.positions||[]).length||(es.types||[]).length||(es.channels||[]).length))
+ if(!hasScope)return true
+ if(es.mode==='all')return true
+ if(!_dirFieldExplicit(dirId,'editScope'))return true
+ const set=resolveScopeSet(es)
+ return set.has(info.pos)||set.has(info.label)||set.has(info.rk)
+}
+function canReviewDir(dirId,actor){
+ const info=_dirRuleActor(actor)
+ if(info.rk==='hq')return true
+ if(!dirId||typeof dirRuleOf!=='function')return true
+ const dr=dirRuleOf(dirId)
+ if(!dr)return true
+ if(_dirCoOwnerHit(dr,info))return true
+ const {raw}=_effectiveRawDirRule(dirId)
+ const rrList=Array.isArray(raw.reviewRoles)?raw.reviewRoles:(Array.isArray(dr.reviewRoles)?dr.reviewRoles:[])
+ if(!rrList.length)return true
+ if(!_dirFieldExplicit(dirId,'reviewRoles'))return true
+ return rrList.some(x=>{
+  const r=String(x||'').trim()
+  if(!r)return false
+  if(r===info.rk||r===info.label||r===info.pos)return true
+  if(r==='目录负责人'){const ownStr=String(dr.owner||'');return (!!info.personName&&ownStr.includes(info.personName))||_dirCoOwnerHit(dr,info)}
+  if(r==='业务复核岗')return info.rk==='regional'||info.rk==='manager'
+  if(r==='技术/客服专业复核')return info.rk==='tech'||info.rk==='support'
+  return false
+ })
+}
 const isPendingEffective=a=>!!a&&!a.archived&&!a.recalled&&!!a.start&&a.start>today()
 const effective=a=>!!a&&!a.archived&&!a.recalled&&(!a.start||a.start<=today())&&(!a.end||a.end>=today())
 const isExpired=a=>!!a&&!a.archived&&!a.recalled&&!!a.end&&a.end<today()
@@ -552,13 +633,14 @@ function visibleTicket(t){
 }
 function guardAction(act,id,t,v){
  if(['edit','archive','confirmArchive','versions','recall','renew30','restoreArchived'].includes(act)&&doc(id)&&!canEdit(doc(id)))return false
+ if(act==='edit'&&doc(id)&&!canEditDir(doc(id).folder,whoAmI()))return false
  if(['customer','consult','helpful','dislike','fav','json','doc'].includes(act)&&!valid(doc(id)))return false
  if(['asPerson'].includes(act)&&!(isHQ()||isManager()||isRegional()))return false
  if(act==='openPerson'){
   if(isExpert())return false
   const op=people[+id]
   if(op){
-   if(isManager()&&op[2]!==managerStore())return false
+   if(isManager()&&!managerStores().includes(op[2]))return false
    if(isRegional()&&!regionMatch(op[3]||'',myRegion()))return false
   }
   if(['sales','testdrive','dcc','delivery','service','parts'].includes(whoAmI())&&+id!==+db.person)return false
@@ -635,7 +717,7 @@ function guardAction(act,id,t,v){
   const target=/^\d+$/.test(raw)?+raw:-1
   if(!people[target])return false
   if(isHQ())return true
-  if(isManager())return people[target][2]===managerStore()
+  if(isManager())return managerStores().includes(people[target][2])
   if(isRegional())return typeof learnerInRegion==='function'?learnerInRegion(target):false
   return false
  }
@@ -661,10 +743,16 @@ function guardAction(act,id,t,v){
    if(!p||!(typeof canBatchAssignProject==='function'&&canBatchAssignProject(p)))return false
   }
  }
- if(['vehTplNew','vehTplNewModal','vehTplEdit','vehTplEditModal','vehTplCopy','vehTplPublish','vehTplUpgradeTasks','knowTplNewModal','knowTplEditModal','knowTplCopy','knowTplPublish','knowTplSave','delCustomFolder','confirmDelFolder','dictAdd','dictAddModal','dictToggle','taskRuleToggle','taskRulePreset','taskRuleEdit','taskRuleEditModal','restoreV7Backup','newNodeKindModal','editNodeKindModal','delNodeKind','newRelMethodModal','editRelMethodModal','delRelMethod','saveProjTplModal','delProjTpl','searchRuleNewModal','searchRuleEditModal','searchRuleToggle','searchRuleDel','newIndicatorModal','toggleIndicator','newTypeModal','editTrainType','delTrainType','openSignCreate','runSearchEvalNow','addProbeToEval','closeProjModal','submitProjectForm','revokeGrad','reset','confirmReset'].includes(act)&&!isHQ())return false
- if(['new','draft','submit','preflight','publish','reject','audit','archive','confirmArchive','restore','versions','edit','convert','convertOld','convertNew','recall','renew30','goVehAdmin','openVehAdminModel','newVehicleWizard','vehWizardPreset','editVehSec','setVehStatus','vehicleReadinessTask','confirmVehStatus','vehOfflineModal','vehDelModal','confirmVehDelete','vehBaseToggleDel','vehSyncCommodity','vehAiUpload','vehCfgLoadSample','vehToggleEditMode','vehEditBase','vehAddTrim','vehDupTrim','vehDelTrim','vehExcelPaste','vehAddCustomRow','vehOpenPublish','vehOpenAudit','vehApprovePublish','vehRejectPublish','vehRollbackVer','vehApplyScheduledNow','vehTplSetting','vehTplSettingTab','newDrillModal','editDrillModal','togglePubDrill','toggleFeatDrill','togglePubClass','toggleFeatClass','verifyTaskOk','verifyTaskNo','remindSignoff','signToProject','assignReviewModal','assignTicketModal','compNew','compEdit','compAiImport','compLoadSample','compExtract','compBackToStep1','compAddObj','compDelObj','compSaveDraft','compSaveOnline','compToggleStatus','compDelete','compSwitchPair','compToggleAddExtra','compAddExtraField','compAiToggleAddExtra','compAiAddExtraRow','compClearOrphan','compTrimAdd','compTrimDel','compTrimDelConfirm','compTrimAnchor','vehToggleRowScope','vehSimNewTrim','vehL1OverrideModal','vehL1Restore','vehAdoptPending','vehSimMasterSync','vehL2EditModal','vehAddL3FieldModal','vehL3Del','vehL3RowEdit','vehL3EditRow','vehL3RowDel','vehL3DelRow','vehL3DelConfirm','vehPromoteCustomField','vehFieldTplMgr','vehFieldTplTab','vehFieldTplDelField','vehFieldTplEditField','vehFieldTplCancelEdit','vehFieldTplToggleAdd','fieldDictAddToggle','fieldDictSaveField','fieldDictEditToggle','fieldDictCancelForm','fieldDictToggleEnable','fieldDictToggleDelConfirm','fieldDictConfirmDel','fieldDictDelCancel','fieldDictVtFilter','fieldDictSrcFilter','fieldDictScopeFilter','fieldDictFilterReset','fieldDictBack','fieldDictGoFromTplSetting','vehInlineClose','vehAnchorModal','openKpAiGen','kpAiGenRun','kpAiGenRegenAll','kpAiGenRegenOne','kpAiGenDropOne','kpAiGenToggleOne','kpAiGenSetAns','kpAiGenToggleDoc','kpAiGenToggleType','kpAiGenCommitPending','kpAiGenConfirmCommit','kpAiGenBack','kpParseOpen','kpParseClose','kpParseSampleFree','kpParseSampleTable','kpParseRun','kpParseToggle','kpParseCommit','kpDiffOpen','kpDiffClose','kpDiffAdopt','kpDiffOpenWorkbench','aiGenDrillScript','newDrillAiModal','pfOpenAiWorkbench','pfPaperSmartParse'].includes(act)&&!isOwner())return false
+ if(['knowTplNewModal','knowTplEditModal','knowTplCopy','knowTplPublish','knowTplSave','delCustomFolder','confirmDelFolder','taskRuleToggle','taskRulePreset','taskRuleEditModal','restoreV7Backup','newNodeKindModal','editNodeKindModal','delNodeKind','newRelMethodModal','editRelMethodModal','delRelMethod','saveProjTplModal','delProjTpl','searchRuleNewModal','searchRuleEditModal','searchRuleToggle','searchRuleDel','newIndicatorModal','toggleIndicator','newTypeModal','newTopicModal','editTrainType','delTrainType','openSignCreate','runSearchEvalNow','addProbeToEval','closeProjModal','submitProjectForm','revokeGrad','reset','confirmReset','enableDirCustomRule','resetDirInherit','rmDirScopeChip','delTagNode','toggleDirCoOwner','setDirFlow','toggleDirReviewRole','setDirViewScope','toggleDirDefScene','toggleDirAuthFlag','openPosPicker','ppConfirm','newTagRoot','newTagChild','newPrimaryFolderModal','addTagNode','saveTagNodeDetail','addInlineChildTag','addTrainType','addIndicator'].includes(act)&&!isHQ())return false
+ if(['new','draft','submit','preflight','publish','reject','audit','archive','confirmArchive','restore','versions','edit','convert','convertOld','convertNew','recall','renew30','goVehAdmin','openVehAdminModel','newVehicleWizard','vehWizardPreset','editVehSec','setVehStatus','vehicleReadinessTask','confirmVehStatus','vehOfflineModal','vehDelModal','confirmVehDelete','vehBaseToggleDel','vehSyncCommodity','vehAiUpload','vehCfgLoadSample','vehToggleEditMode','vehEditBase','vehAddTrim','vehDupTrim','vehDelTrim','vehExcelPaste','vehAddCustomRow','vehOpenPublish','vehOpenAudit','vehApprovePublish','vehRejectPublish','vehRollbackVer','vehApplyScheduledNow','vehTplSetting','vehTplSettingTab','newDrillModal','editDrillModal','togglePubDrill','toggleFeatDrill','togglePubClass','toggleFeatClass','verifyTaskOk','verifyTaskNo','remindSignoff','signToProject','assignReviewModal','assignTicketModal','compNew','compEdit','compAiImport','compLoadSample','compExtract','compBackToStep1','compAddObj','compDelObj','compSaveDraft','compSaveOnline','compToggleStatus','compDelete','compSwitchPair','compToggleAddExtra','compAddExtraField','compAiToggleAddExtra','compAiAddExtraRow','compClearOrphan','compTrimAdd','compTrimDel','compTrimDelConfirm','compTrimAnchor','vehToggleRowScope','vehSimNewTrim','vehL1OverrideModal','vehL1Restore','vehAdoptPending','vehSimMasterSync','vehL2EditModal','vehAddL3FieldModal','vehL3Del','vehL3RowEdit','vehL3EditRow','vehL3RowDel','vehL3DelRow','vehL3DelConfirm','vehPromoteCustomField','vehFieldTplMgr','vehFieldTplTab','vehFieldTplDelField','vehFieldTplEditField','vehFieldTplCancelEdit','vehFieldTplToggleAdd','fieldDictAddToggle','fieldDictCancelForm','fieldDictToggleEnable','fieldDictConfirmDel','fieldDictDelCancel','fieldDictVtFilter','fieldDictSrcFilter','fieldDictScopeFilter','fieldDictFilterReset','fieldDictBack','fieldDictGoFromTplSetting','vehInlineClose','vehAnchorModal','openKpAiGen','kpAiGenRun','kpAiGenRegenAll','kpAiGenRegenOne','kpAiGenDropOne','kpAiGenToggleOne','kpAiGenSetAns','kpAiGenToggleDoc','kpAiGenToggleType','kpAiGenCommitPending','kpAiGenConfirmCommit','kpAiGenBack','kpParseOpen','kpParseClose','kpParseSampleFree','kpParseSampleTable','kpParseRun','kpParseToggle','kpParseCommit','kpDiffOpen','kpDiffClose','kpDiffAdopt','kpDiffOpenWorkbench','aiGenDrillScript','newDrillAiModal','pfOpenAiWorkbench','saveAsDirTemplate','dictAdd','dictAddModal','dictToggle','vehTplMgrTab'].includes(act)&&!isOwner())return false
+ if(['taskAssignModal','taskDismissModal'].includes(act)&&!isHQ())return false
+ if(['taskNewModal','taskNew'].includes(act)&&(isFrontlineL4()||isExpert()))return false
+ if(act==='taskNudge'&&(isFrontlineL4()||isExpert()))return false
+ if(act==='taskAssign'||act==='taskDismiss'){if(!isHQ())return false}
+ if((act==='taskStart'||act==='taskComplete')&&id){const tk=(db.tasks||[]).find(x=>x.id===id);if(tk&&!canOperateTask(tk))return false}
  if(['buildCourse','renewCourse','remind','roster','showSlide','trainFeedback','goTrainDrillAdmin'].includes(act)&&!(isOwner()||isManager()||isRegional()))return false
  if(['reject','audit','publish'].includes(act)&&!canDraft(byId(id)))return false
+ if(['reject','audit','publish'].includes(act)){const rd=byId(id);if(rd&&!canReviewDir(rd.folder,whoAmI()))return false}
  if(['resolve','resolved','accept','convert','convertNew','convertOld'].includes(act)&&(!t||!visibleTicket(t)))return false
  if(['course','readCourse','practice'].includes(act)&&!canStudy(classOf(id)))return false
  if(act=='remind'&&(!active(classOf(id))||classOf(id).published===false))return false

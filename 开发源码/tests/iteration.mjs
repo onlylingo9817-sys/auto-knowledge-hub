@@ -120,8 +120,9 @@ async function run() {
 
   // I04: 知识与检索配置（动态字典 + 车型模板）+ 全局设置（任务规则）
   try {
-    await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'vehTpl' }));
+    await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'dicts' }));
     await page.waitForTimeout(100);
+    assert(await page.evaluate(() => view.p === 'vehTplMgr' && view.vehTplMgrTab === 'dicts'), '旧 kbConfig/dicts 入口应兼容重定向至 vehTplMgr 字典子 Tab');
     await page.click('[data-a="dictAddModal"][data-v="powertrainTypes"]');
     await page.fill('form[data-f="dictAdd"] input[name="id"]', 'phev');
     await page.fill('form[data-f="dictAdd"] input[name="label"]', '插电混动 PHEV');
@@ -180,56 +181,63 @@ async function run() {
 
   // P1-A (方案 I04): 版型列可配置闭环（可视化新增列 -> trimColumnsOf -> formatTrimsText/parseTrimsText -> 渲染与内联编辑）
   try {
-    await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'vehTpl' }));
-    await page.waitForSelector('[data-a="vehTplEditModal"][data-v="tpl-ice"]');
-    await page.click('[data-a="vehTplEditModal"][data-v="tpl-ice"]');
-    await page.waitForSelector('#vehTplRowsWrap');
-    await page.click('[data-a="addVehTplColRow"]');
-    const lastRow = page.locator('#vehTplRowsWrap [data-vt-row]').last();
-    await lastRow.locator('[data-vt-f="label"]').fill('变速箱型号');
-    await lastRow.locator('[data-vt-f="key"]').fill('gearbox');
-    await lastRow.locator('[data-vt-f="ph"]').fill('爱信 8AT');
-    await lastRow.locator('[data-vt-f="required"]').check();
-    await page.click('form[data-f="vehTplSave"] button.primary');
-    await page.waitForTimeout(120);
+    // Item 46 Wave 1：旧车型模板编辑面板已下线，版型列统一在参数字段主表维护并驱动解析/渲染/编辑保存
+    await page.evaluate(() => nav('vehTplMgr', { vehTplMgrTab: 'fields', fieldDictVt: 'all', fieldDictQ: '' }));
+    await page.waitForSelector('[data-a="fieldDictAddToggle"]');
+    await page.click('[data-a="fieldDictAddToggle"]');
+    await page.waitForSelector('form[data-f="addFieldTplRow"]');
+    await page.uncheck('#fieldDictAddForm input[name="vehicleTypes"][value="all"]');
+    await page.check('#fieldDictAddForm input[name="vehicleTypes"][value="ice"]');
+    await page.fill('#fieldDictAddForm input[name="label"]', '变速箱型号');
+    await page.fill('#fieldDictAddForm input[name="ph"]', '爱信 8AT');
+    await page.selectOption('#fieldDictAddForm select[name="scope"]', 'trim');
+    await page.click('#fieldDictAddForm button[type="submit"]');
+    await page.waitForTimeout(150);
 
     const roundTrip = await page.evaluate(() => {
       const v = (db.vehicles || []).find(x => x.name === '燃油示范 SUV');
       const cols = trimColumnsOf(v);
-      const raw = [
-        '2.0T 舒享版\t前置前驱\t2.0T 185kW\t7.1 L/100km\t65L · 95#\t爱信 8AT',
-        '2.0T 豪华版\t前置前驱\t2.0T 185kW\t7.2 L/100km\t65L · 95#\t爱信 8AT',
-        '2.0T 四驱旗舰\t适时四驱\t2.0T 195kW\t7.6 L/100km\t65L · 95#\t采埃孚 8AT'
-      ].join('\n');
+      const gCol = cols.find(c => c.label === '变速箱型号');
+      const vals1 = { name: '2.0T 舒享版', price: '20.99 万', trimStatus: '在售', drive: '前置前驱', fuelCons: '7.1 L/100km', engine: '2.0T 185kW', displacement: '2.0T 185kW', [gCol?.key || 'gearbox']: '爱信 8AT' };
+      const vals2 = { ...vals1, name: '2.0T 豪华版', fuelCons: '7.2 L/100km' };
+      const vals3 = { ...vals1, name: '2.0T 四驱旗舰', drive: '适时四驱', fuelCons: '7.6 L/100km', [gCol?.key || 'gearbox']: '采埃孚 8AT' };
+      const raw = [vals1, vals2, vals3].map(o => cols.map(c => o[c.key] || c.ph || '标配').join('\t')).join('\n');
       const parsed = parseTrimsText(raw, cols);
       const formatted = formatTrimsText(parsed, cols);
-      return { hasGearboxCol: cols.some(c => c.key === 'gearbox'), parsedLen: parsed.length, g2: parsed[2]?.gearbox, formattedLines: formatted.split('\n').length };
+      window.__p1aGearKey = gCol?.key || '';
+      return { gKey: gCol?.key || '', hasGearboxCol: !!gCol, parsedLen: parsed.length, g2: gCol ? readTrimFieldValue(parsed[2], gCol.key) : '', formattedLines: formatted.split('\n').length };
     });
-    assert(roundTrip.hasGearboxCol, 'tpl-ice 应动态包含新增的 gearbox 模板列');
-    assert(roundTrip.parsedLen === 3 && roundTrip.g2 === '采埃孚 8AT', 'parseTrimsText 应按模板列解析 3 行版型与变速箱列');
-    assert(roundTrip.formattedLines === 3, 'formatTrimsText 应按模板列序列化 3 行版型');
+    assert(roundTrip.hasGearboxCol && roundTrip.gKey, '统一字段主表新增变速箱字段后，trimColumnsOf 应按主表单源投影该列');
+    assert(roundTrip.parsedLen === 3 && roundTrip.g2 === '采埃孚 8AT', 'parseTrimsText 应按主表列解析 3 行版型与变速箱列');
+    assert(roundTrip.formattedLines === 3, 'formatTrimsText 应按主表列序列化 3 行版型');
 
+    const gKey = roundTrip.gKey;
     await page.evaluate(() => nav('vehAdmin', { modelId: '燃油示范 SUV', vehEditMode: true, vehTab: 'spec' }));
     await page.waitForSelector('[data-a="vehExcelPaste"]');
     await page.click('[data-a="vehExcelPaste"]');
-    await page.fill('form[data-f="applyExcelPaste"] textarea[name="raw"]', [
-      '2.0T 舒享版\t前置前驱\t2.0T 185kW\t7.1 L/100km\t65L · 95#\t爱信 8AT',
-      '2.0T 豪华版\t前置前驱\t2.0T 185kW\t7.2 L/100km\t65L · 95#\t爱信 8AT',
-      '2.0T 四驱旗舰\t适时四驱\t2.0T 195kW\t7.6 L/100km\t65L · 95#\t采埃孚 8AT'
-    ].join('\n'));
+    const pasteRaw = await page.evaluate(() => {
+      const v = (db.vehicles || []).find(x => x.name === '燃油示范 SUV');
+      const cols = trimColumnsOf(v);
+      const gk = window.__p1aGearKey;
+      const base = { trimStatus: '在售', drive: '前置前驱', fuelCons: '7.1 L/100km', price: '20.99 万' };
+      const mk = (name, over) => cols.map(c => ({ ...base, ...over })[c.key] || (c.key === 'name' ? name : (c.key === gk ? '爱信 8AT' : '标配'))).join('\t');
+      return [mk('2.0T 舒享版', {}), mk('2.0T 豪华版', { fuelCons: '7.2 L/100km' }), mk('2.0T 四驱旗舰', { drive: '适时四驱', fuelCons: '7.6 L/100km', [gk]: '采埃孚 8AT' })].join('\n');
+    });
+    await page.fill('form[data-f="applyExcelPaste"] textarea[name="raw"]', pasteRaw);
     await page.click('form[data-f="applyExcelPaste"] button.primary');
     await page.waitForSelector('.vtm-table');
 
-    const matrixCheck = await page.evaluate(() => {
+    const matrixCheck = await page.evaluate((gk) => {
       const txt = document.querySelector('.vtm-table')?.innerText || '';
-      const inp = document.querySelector('input[data-veh-cell="燃油示范 SUV|2.0T 四驱旗舰|gearbox"]');
+      const inp = document.querySelector(`input[data-veh-cell="燃油示范 SUV|2.0T 四驱旗舰|${gk}"]`);
       if (inp) { inp.value = '采埃孚 8AT Pro'; inp.dispatchEvent(new Event('change', { bubbles: true })); }
       const { target } = vehWorkObj('燃油示范 SUV');
-      const saved = (target?.trims || []).find(t => t.trim === '2.0T 四驱旗舰')?.gearbox;
+      const rowObj = (target?.trims || []).find(t => t.trim === '2.0T 四驱旗舰');
+      const saved = rowObj ? (rowObj[gk] ?? readTrimFieldValue(rowObj, gk)) : undefined;
       return { hasColLabel: txt.includes('变速箱型号'), hasVal: txt.includes('2.0T 四驱旗舰'), saved };
-    });
-    assert(matrixCheck.hasColLabel && matrixCheck.hasVal, '转置参数矩阵应渲染模板自定义列「变速箱型号」与 3 个版型');
-    assert(matrixCheck.saved === '采埃孚 8AT Pro', '模板自定义列内联编辑应正确写回车型档案');
+    }, gKey);
+    assert(matrixCheck.hasColLabel && matrixCheck.hasVal, '转置参数矩阵应渲染主表自定义列「变速箱型号」与 3 个版型');
+    assert(matrixCheck.saved === '采埃孚 8AT Pro', '主表自定义列内联编辑应正确写回车型档案');
     pass('P1-A', '版型列可配闭环（模板列驱动解析/渲染/编辑保存）', `trims=3, gearbox=${matrixCheck.saved}`);
   } catch (e) {
     fail('P1-A', '版型列可配闭环（模板列驱动解析/渲染/编辑保存）', e.message);
@@ -402,7 +410,7 @@ async function run() {
         taskAssignee: task?.assignee,
         taskRole: task?.assigneeRole,
         overdue: ticketOverdue(t),
-        showsOverdue: mainTxt.includes('SLA 已超期'),
+        showsOverdue: mainTxt.includes('处理已超期'),
         showsAssignee: mainTxt.includes('负责人：王合规专员')
       };
     }, tkInfo.id);
@@ -699,7 +707,7 @@ async function run() {
         nav('tasks');
         const tasksRendered = view.p === 'tasks' && !!document.querySelector('.task-kpis');
         const canDict = guardAction('dictAddModal');
-        const canVehTpl = guardAction('vehTplEditModal');
+        const canVehTpl = guardAction('vehFieldTplMgr');
         const canKnowTpl = guardAction('knowTplNewModal');
         const canSearchRule = guardAction('searchRuleNewModal');
         const canRuleToggle = guardAction('taskRuleToggle');
@@ -716,10 +724,10 @@ async function run() {
         report.push({
           rk, canTasks, canMySignoff, tasksRendered, visMods,
           l4ModsOk: isL4 ? (visMods.length === 1 && visMods[0] === 'workhub') : visMods.length === 3,
-          hqOnlyOk: isHqRole === (canConfig && canKbConfig && canTrainConfig && canDict && canVehTpl && canKnowTpl && canSearchRule && canRuleToggle && canRulePreset)
-            && (isHqRole || (!canConfig && !canKbConfig && !canTrainConfig && !canDict && !canVehTpl && !canKnowTpl && !canSearchRule && !canRuleToggle && !canRulePreset)),
-          ownerOnlyOk: isOwnRole === (canManage && canVehAdmin && canPublishPage && canNewVeh && canNewDrill && canAssignRev && canAssignTk)
-            && (isOwnRole || (!canManage && !canVehAdmin && !canPublishPage && !canNewVeh && !canNewDrill && !canAssignRev && !canAssignTk)),
+          hqOnlyOk: isHqRole === (canConfig && canKbConfig && canTrainConfig && canKnowTpl && canSearchRule && canRuleToggle && canRulePreset)
+            && (isHqRole || (!canConfig && !canKbConfig && !canTrainConfig && !canKnowTpl && !canSearchRule && !canRuleToggle && !canRulePreset)),
+          ownerOnlyOk: isOwnRole === (canManage && canVehAdmin && canPublishPage && canNewVeh && canNewDrill && canAssignRev && canAssignTk && canDict && canVehTpl)
+            && (isOwnRole || (!canManage && !canVehAdmin && !canPublishPage && !canNewVeh && !canNewDrill && !canAssignRev && !canAssignTk && !canDict && !canVehTpl)),
           mgmtOk: isMgmtOrOwn === (canProjects && canAccess && canSignoffAdmin)
             && (isMgmtOrOwn || (!canProjects && !canAccess && !canSignoffAdmin))
         });
@@ -1547,7 +1555,7 @@ async function run() {
       }
       // 验证精准跳转：工单直达带 #id、模板直达 kbConfig|vehTpl（兼容旧 config|vehTpl）、目录直达 catalogCfg
       handle('taskJump', 'config|vehTpl');
-      const jumpedVehTpl = view.p === 'kbConfig' && view.kbCfgSub === 'vehTpl';
+      const jumpedVehTpl = view.p === 'vehTplMgr';
       handle('taskJump', 'catalogCfg|prod');
       const jumpedDir = view.p === 'catalogCfg' && view.cfgDirId === 'prod';
       handle('taskJump', 'ticket|1');
@@ -1739,12 +1747,14 @@ async function run() {
       nav('vehAdmin', { modelId: '新一代 SU7' });
       const hasFrontPreview = !!document.querySelector('main [data-a="openModel"][data-v="新一代 SU7"]');
 
-      // 2. 知识治理 -> 知识与检索配置（3 块配置 + 12 条评测集一键跑测）
+      // 2. 知识治理 -> 检索与配置（瘦身为 2 块配置；旧 vehTpl/dicts 兼容重定向至参数字段管理）
       nav('kbConfig', { kbCfgSub: 'knowTpl' });
       const kbTabs = document.querySelectorAll('main [data-a="kbCfgSub"]').length;
       const hasKnowTpl = !!document.querySelector('main [data-a="knowTplNewModal"]');
       nav('kbConfig', { kbCfgSub: 'vehTpl' });
-      const hasVehTplAndDicts = !!document.querySelector('main [data-a="vehTplNewModal"]') && !!document.querySelector('main [data-a="dictAddModal"]');
+      const hasVehTplRedirect = view.p === 'vehTplMgr' && !document.querySelector('main [data-a="vehTplNewModal"]');
+      nav('kbConfig', { kbCfgSub: 'dicts' });
+      const hasVehTplAndDicts = view.p === 'vehTplMgr' && view.vehTplMgrTab === 'dicts' && !!document.querySelector('main [data-a="dictAddModal"]') && hasVehTplRedirect;
       nav('kbConfig', { kbCfgSub: 'searchCfg' });
       handle('runSearchEvalNow', '');
       const evalPassed = view.lastSearchEval?.rate === 100 && view.lastSearchEval?.total >= 12;
@@ -1780,7 +1790,7 @@ async function run() {
     });
     assert(
       iaB.statusChips === 5 && iaB.hasImportBtn && iaB.hasFrontPreview &&
-      iaB.kbTabs === 3 && iaB.hasKnowTpl && iaB.hasVehTplAndDicts && iaB.evalPassed &&
+      iaB.kbTabs === 2 && iaB.hasKnowTpl && iaB.hasVehTplAndDicts && iaB.evalPassed &&
       iaB.hasKpDrillOps &&
       iaB.trTabs === 4 && iaB.hasRulesForm && iaB.hasProjTpl && iaB.hasQRule && iaB.hasTrDict &&
       iaB.shortcutKb && iaB.shortcutTr && iaB.hasTaskRules && iaB.hasRoleMatrix &&
@@ -9515,7 +9525,7 @@ async function run() {
       render(true);
       const addSel = !!document.querySelector('form[data-f="addFieldTplRow"] select[name="scope"]');
       return {
-        mgrHasScopeCol: mgrTxt.includes('归属层级') && mgrTxt.includes('按版型配置 · trim'),
+        mgrHasScopeCol: mgrTxt.includes('归属层级') && mgrTxt.includes('按版型配置'),
         editScopeVal: sel?.value || '',
         editFormHasScope: !!sel,
         tplCfgHasScope: tplCfgTxt.includes('按版型') || tplCfgTxt.includes('scope=trim'),
@@ -13227,6 +13237,1194 @@ async function run() {
 
   } catch (e) {
     fail('ITEM44-CRUD', 'Item 44 总块执行异常', e.message);
+  }
+
+  // ============================================================================
+  // [ITEM46-W1-P0] 全站 14 项 P0 止血清零端到端回归测试（纯追加）
+  // ============================================================================
+  try {
+    const i46StartErr = errors.length;
+    let i46NativeDlg = 0;
+    const i46OnDlg = d => { i46NativeDlg++; d.dismiss(); };
+    page.on('dialog', i46OnDlg);
+    const cleanNav = async (p, extra = {}) => {
+      await page.evaluate(() => { dirty = false; closeModal(); });
+      await page.evaluate(([pg, ex]) => { nav(pg, ex, true); }, [p, extra]);
+    };
+    const ensureHq = async () => {
+      await page.evaluate(() => { dirty = false; closeModal(); if (whoAmI() !== 'hq') switchActor('hq'); nav('home', {}, true); });
+    };
+
+    // 1) task_engine 车型字段修复 + 任务中心一键跳转车型档案（FK-01 / NV-02）
+    try {
+      await ensureHq();
+      const tInfo = await page.evaluate(() => {
+        ensureTaskStore();
+        const rId = 'rule-item46-veh-tpl-test';
+        db.taskRules = db.taskRules.filter(r => r.id !== rId);
+        db.taskRules.push({ id: rId, name: '模板补齐I46验证', trigger: 'vehicle_template.published', taskType: 'vehicle_tpl_upgrade', titlePrefix: '按新模板补齐字段', perImpactVehicle: true, enabled: true, assigneeRule: 'vehicle_owner', dueDays: 3, priority: 'medium' });
+        db.tasks = db.tasks.filter(t => t.ruleId !== rId);
+        const tplId = 'tpl-bev';
+        const beforeIds = new Set(db.tasks.map(t => t.id));
+        emitChangeEvent({ action: 'vehicle_template.published', objectType: 'vehicle_template', objectId: tplId, level: 'major', summary: 'I46模板升级测试', payload: { title: 'I46模板' } });
+        const ts = db.tasks.filter(t => t.ruleId === rId && !beforeIds.has(t.id) || (t.ruleId === rId && t.objectType === 'vehicle'));
+        const bad = ts.filter(t => /undefined/.test(t.title + t.detail + t.objectId) || !t.objectId || t.objectType !== 'vehicle');
+        const btnHtml = ts[0] ? taskJumpBtn(ts[0]) : '';
+        const t0 = ts[0];
+        db.tasks = db.tasks.filter(t => t.ruleId !== rId);
+        db.taskRules = db.taskRules.filter(r => r.id !== rId);
+        if (typeof save === 'function') save();
+        return { count: ts.length, badCount: bad.length, hasBtn: btnHtml.includes('openVehAdminModel') || btnHtml.includes('openModel'), objId: t0?.objectId || '', btnVal: t0?.objectId || '' };
+      });
+      assert(tInfo.count > 0 && tInfo.badCount === 0, `[ITEM46-W1-P0] 车型模板任务标题/详情/objectId 必须真实且不含 undefined: ${JSON.stringify(tInfo)}`);
+      assert(tInfo.hasBtn && tInfo.objId, '[ITEM46-W1-P0] 车型补齐任务必须渲染 taskJumpBtn 跳转按钮');
+      // 用一条带真实 objectId 的车型任务走完整 UI 点击跳转
+      await page.evaluate(objId => {
+        db.tasks.unshift({ id: 'TSK-I46-JUMP', type: 'vehicle_tpl_upgrade', ruleId: 'rule-i46-manual-jump', title: '按新模板补齐字段：' + objId, detail: '请补齐 ' + objId, objectType: 'vehicle', objectId: objId, targetId: '', priority: 'high', assignee: '产品营销负责人', assigneeRole: 'hq', creator: '总部运营', creatorRole: 'hq', status: 'open', dueAt: today(), createdAt: today(), updatedAt: today() });
+        save(); nav('tasks', { taskTab: 'mine' }, true);
+      }, tInfo.objId);
+      await page.click('[data-task-id="TSK-I46-JUMP"] [data-a="openVehAdminModel"], [data-task-id="TSK-I46-JUMP"] [data-a="openModel"]');
+      await page.waitForTimeout(120);
+      const jumpedOk = await page.evaluate(objId => view.p === 'vehAdmin' && view.modelId === objId && (document.querySelector('main')?.innerText || '').includes(objId), tInfo.objId);
+      assert(jumpedOk, '[ITEM46-W1-P0] 点击任务跳转按钮应直达对应车型档案');
+      await page.evaluate(() => { db.tasks = db.tasks.filter(t => t.id !== 'TSK-I46-JUMP'); save(); });
+      pass('ITEM46-W1-P0-TASK-JUMP', 'task_engine 车型任务真实 name/objectId 零 undefined 且 taskJumpBtn 可跳车型档案');
+    } catch (e) {
+      await page.evaluate(() => { db.tasks = (db.tasks || []).filter(t => t.id !== 'TSK-I46-JUMP' && t.ruleId !== 'rule-item46-veh-tpl-test'); db.taskRules = (db.taskRules || []).filter(r => r.id !== 'rule-item46-veh-tpl-test'); }).catch(() => {});
+      fail('ITEM46-W1-P0-TASK-JUMP', 'task_engine 车型任务字段与跳转', e.message);
+    }
+
+    // 2) 4 选项（D）与多选题答案标签全链路零 undefined（NV-01 + kp_projects.js:613）
+    try {
+      await ensureHq();
+      const ansInfo = await page.evaluate(() => {
+        const doc0 = db.docs.find(d => valid(d));
+        const qD = { id: 'DQ-I46-D', kp: 'KP-A01', kps: ['KP-A01'], kb: doc0.id, v: doc0.v, q: 'I46考四选项D正确答案', opts: ['选项甲', '选项乙', '选项丙', '选项丁'], ans: 3, why: '第四项正确' };
+        const qM = { id: 'DQ-I46-M', kp: 'KP-A01', kps: ['KP-A01'], kb: doc0.id, v: doc0.v, q: 'I46考多选AC正确答案', opts: ['选项一', '选项二', '选项三', '选项四'], ans: [0, 2], qType: 'multi', why: '多选AC' };
+        const qDId = qD.id, qMId = qM.id;
+        db.diagQuestions = db.diagQuestions.filter(q => q.id !== qDId && q.id !== qMId);
+        db.diagQuestions.push(qD, qM);
+
+        const lblD = qAnsLabel(qD), lblM = qAnsLabel(qM);
+        const prevLk = linkerState;
+        linkerState = { mode: 'kp_questions', q: '', filter: '全部', onlyUnbound: false, selected: new Set() };
+        const cands = linkerCandidates().filtered.filter(x => x.id === qDId || x.id === qMId);
+        linkerState = prevLk;
+        const candText = cands.map(c => `${c.meta} ${c.snippetHtml} ${c.previewHtml()}`).join(' ');
+        const prevQs = db.diagQuestions.slice();
+        const savedQs = db.diagQuestions.filter(q => q.id === qDId || q.id === qMId);
+        // 渲染组卷选择视图（1733）与已入卷列表（1762）
+        openProjectForm();
+        let projHtml = '', foundExam = false;
+        if (pfDraft && Array.isArray(pfDraft.modules)) {
+          for (let mi = 0; mi < pfDraft.modules.length && !foundExam; mi++) {
+            const nodes = pfDraft.modules[mi].nodes || [];
+            for (let ni = 0; ni < nodes.length; ni++) {
+              if (nodes[ni].k === 'exam') {
+                nodes[ni].paperMode = 'select';
+                nodes[ni].paperQIds = [qDId, qMId];
+                pfDraft.openTile = [mi, ni];
+                foundExam = true; break;
+              }
+            }
+          }
+          if (foundExam) projHtml = projectFormPage();
+        }
+        pfDraft = null; dirty = false; closeModal();
+
+        // 考题编辑弹窗 ans=3 与多选均显示 qAnsLabel 而非 undefined
+        newDiagQModal('KP-A01', qDId);
+        const modalD = document.querySelector('.modal')?.innerText || '';
+        const selD = document.querySelector('.modal select[name="ans"]')?.value || '';
+        closeModal();
+        newDiagQModal('KP-A01', qMId);
+        const modalM = document.querySelector('.modal')?.innerText || '';
+        closeModal();
+
+        db.diagQuestions = db.diagQuestions.filter(q => q.id !== qDId && q.id !== qMId);
+        save();
+        return { lblD, lblM, candHasD: candText.includes('答案 D') || candText.includes('D：'), candHasM: candText.includes('A、C'), candUndef: candText.includes('答案 undefined'), foundExam, projDCount: (projHtml.match(/答案(?:\s*|<[^>]+>)*D/g) || []).length, projMCount: (projHtml.match(/A、C/g) || []).length, projUndef: projHtml.includes('答案 undefined'), modalDHasD: selD === 'D' && modalD.includes('D'), modalMUndef: modalM.includes('undefined'), modalMHasLbl: modalM.includes('A、C') };
+      });
+      // 静态复核源码内不再残留未走 qAnsLabel 的 'ABC'[...ans] 硬编码
+      const fsP = fs;
+      const pathP = path;
+      const filesToCheck = ['kp_projects.js', 'train_pages.js'];
+      let hardcodedLeft = 0;
+      for (const fn of filesToCheck) {
+        const txt = fsP.readFileSync(pathP.resolve(__dirname, '..', fn), 'utf8');
+        hardcodedLeft += (txt.match(/'ABC'\s*\[[^\]\n]*\.ans/g) || []).filter(seg => !seg.includes('qAnsLabel')).length;
+      }
+      assert(ansInfo.lblD === 'D' && ansInfo.lblM === 'A、C', `[ITEM46-W1-P0] qAnsLabel 4选项D/多选输出错误: ${JSON.stringify(ansInfo)}`);
+      assert(ansInfo.candHasD && ansInfo.candHasM && !ansInfo.candUndef, '[ITEM46-W1-P0] 题目关联卡片 meta/snippet 必须显示 D 与 A、C 且无 undefined');
+      assert(ansInfo.projUndef === false && ansInfo.projDCount >= 1 && ansInfo.projMCount >= 1, '[ITEM46-W1-P0] 组卷页答案渲染必须正确显示 D / A、C 且无 undefined');
+      assert(ansInfo.modalDHasD && !ansInfo.modalMUndef && ansInfo.modalMHasLbl, '[ITEM46-W1-P0] 考题编辑弹窗答案必须正确显示 D 与多选标签');
+      assert(hardcodedLeft === 0, '[ITEM46-W1-P0] 源码仍残留硬编码 ABC[.ans]');
+      pass('ITEM46-W1-P0-Q-ANS', '4 选项（D）与多选题答案在卡片/组卷/编辑弹窗均走 qAnsLabel 且零 undefined');
+    } catch (e) {
+      fail('ITEM46-W1-P0-Q-ANS', '考题答案 qAnsLabel 回归', e.message);
+    }
+
+    // 3) kbConfig 2 Tab + 旧入口兼容重定向 + vehTplMgr 2 子 Tab + phev 动态联动 + compare energyKpis（IA-01/DT-01/FK-03/PM-03/UX-01/02）
+    try {
+      await ensureHq();
+      const cfgInfo = await page.evaluate(() => {
+        switchActor('hq');
+        nav('kbConfig', { kbCfgSub: 'knowTpl' }, true);
+        const tabs = [...document.querySelectorAll('main [data-a="kbCfgSub"]')].map(b => ({ k: b.dataset.v, t: b.textContent.trim() }));
+        const redirects = [];
+        nav('kbConfig', { kbCfgSub: 'vehTpl' }, true); redirects.push(view.p === 'vehTplMgr');
+        nav('kbConfig', { kbCfgSub: 'dicts' }, true); redirects.push(view.p === 'vehTplMgr' && view.vehTplMgrTab === 'dicts');
+        nav('config', { cfgSub: 'vehTpl' }, true); redirects.push(view.p === 'vehTplMgr');
+        nav('config', { cfgSub: 'dicts' }, true); redirects.push(view.p === 'vehTplMgr' && view.vehTplMgrTab === 'dicts');
+        handle('taskJump', 'config|vehTpl'); redirects.push(view.p === 'vehTplMgr');
+        handle('taskJump', 'kbConfig|dicts'); redirects.push(view.p === 'vehTplMgr' && view.vehTplMgrTab === 'dicts');
+        nav('vehTplMgr', { vehTplMgrTab: 'fields' }, true);
+        const vtTabs = [...document.querySelectorAll('main [data-a="vehTplMgrTab"]')].map(b => b.textContent.trim());
+
+        // 权限统一 isOwner：tech 可进 vehTplMgr 且 dictAddModal/dictToggle 守卫放行，sales 拦截
+        switchActor('tech');
+        const techOk = maySeePage('vehTplMgr') && guardAction('dictAddModal') && guardAction('dictToggle') && guardAction('vehFieldTplMgr');
+        switchActor('sales');
+        const salesBlocked = !maySeePage('vehTplMgr') && !guardAction('dictAddModal') && !guardAction('dictToggle');
+        switchActor('hq');
+
+        // 在「能源与车身字典」子 Tab 通过真实表单新增 phev
+        nav('vehTplMgr', { vehTplMgrTab: 'dicts' }, true);
+        return { tabs, redirects, vtTabs, techOk, salesBlocked };
+      });
+      assert(cfgInfo.tabs.length === 2 && cfgInfo.tabs[0].k === 'knowTpl' && cfgInfo.tabs[1].k === 'searchCfg', `[ITEM46-W1-P0] kbConfig 必须精确为 knowTpl/searchCfg 2 个 Tab: ${JSON.stringify(cfgInfo.tabs)}`);
+      assert(cfgInfo.redirects.every(Boolean) && cfgInfo.vtTabs.length === 2 && cfgInfo.vtTabs[0] === '参数字段主表' && cfgInfo.vtTabs[1] === '能源与车身字典', '[ITEM46-W1-P0] 旧入口重定向与 vehTplMgr 双子 Tab 未生效');
+      assert(cfgInfo.techOk && cfgInfo.salesBlocked, '[ITEM46-W1-P0] vehTplMgr 与字典操作权限必须统一为 isOwner()');
+
+      // 若 phev 已存在则先移除以便完整走一遍 UI 新增（含其字段与测试车清理）
+      await page.evaluate(() => {
+        ensureDicts();
+        db.dicts.powertrainTypes = db.dicts.powertrainTypes.filter(x => x.id !== 'phev');
+        save();
+      });
+      await page.click('[data-a="dictAddModal"][data-v="powertrainTypes"]');
+      await page.fill('form[data-f="dictAdd"] input[name="id"]', 'phev');
+      await page.fill('form[data-f="dictAdd"] input[name="label"]', '插电混动 PHEV');
+      await page.fill('form[data-f="dictAdd"] input[name="short"]', '插混');
+      await page.fill('form[data-f="dictAdd"] input[name="kpis"]', 'cltc:插混纯电续航:km,combCltc:插混综合续航:km');
+      await page.click('form[data-f="dictAdd"] button.primary');
+      await page.waitForTimeout(100);
+
+      const dynInfo = await page.evaluate(() => {
+        syncFieldVehicleTypeDefs();
+        const inDefs = FIELD_VEHICLE_TYPE_DEFS.some(d => d.id === 'phev');
+        // 字段主表筛选芯片与新增表单多选、设置弹窗 tabs 同步
+        nav('vehTplMgr', { vehTplMgrTab: 'fields' }, true);
+        const chipPhev = !!document.querySelector('.field-dict-vt-chip[data-v="phev"]');
+        openVehTplSettingModal('phev');
+        const modalPhevTab = [...document.querySelectorAll('.modal [data-a="vehTplSettingTab"]')].some(b => b.dataset.v === 'phev');
+        closeModal();
+        view.tplAddingField = 'grp-custom-fields';
+        render(true);
+        const formChkPhev = !!document.querySelector('#fieldDictAddForm input[name="vehicleTypes"][value="phev"]');
+        view.tplAddingField = '';
+
+        // 通过主表新增一个 phev 专属 trim 字段，验证字段主表与 trimColumnsOf 同源
+        const addOk = saveUnifiedVehicleField({ label: '插混专属能量管理策略', vehicleTypes: ['phev'], scope: 'trim', ph: '智能保电' });
+
+        // 对比页：默认 bev+erev 保持原行不退化；加入 phev 车后动态呈现 phev energyKpis 行；修改 bev energyKpis 立即生效
+        const dicts = ensureDicts();
+        const bevDict = dicts.powertrainTypes.find(x => x.id === 'bev');
+        bevDict.energyKpis.push({ k: 'chargeRateCustomI46', label: 'I46定制超充倍率', unit: 'C' });
+        const base = structuredClone(db.vehicles[0]);
+        base.name = 'I46插混测试车'; base.powertrain = 'phev'; base.status = '在售主力';
+        db.vehicles.push(base); ensureVehicles();
+        const baseRow = { ...(base.trims?.[0] || {}), cltc: '220 km', combCltc: '1180 km' };
+        base.trims = [{ ...baseRow, trim: 'I46插混标准版' }];
+        ensureVehicles();
+        const iPhev = variants.findIndex(v => v[0] === 'I46插混测试车' && v[1] === 'I46插混标准版');
+        const iBev = variants.findIndex(v => v[0] === '新一代 SU7');
+        const erevVeh = (db.vehicles || []).find(v => v.powertrain === 'erev');
+        const iErev = variants.findIndex(v => v[0] === erevVeh?.name);
+
+        nav('compare', { cmpCols: [iBev, iErev >= 0 ? iErev : iBev], diff: false, hideEmpty: false, cmpViewMode: 'internal' }, true);
+        const labelsDefault = [...document.querySelectorAll('.cmp-row .cmp-lbl')].map(el => el.innerText || '');
+        const cmpHtmlMixed = (() => {
+          view.cmpCols = [iBev, iPhev]; render(true);
+          return [...document.querySelectorAll('.cmp-row')].map(r => r.innerText).join('\n');
+        })();
+        const labelsMixed = [...document.querySelectorAll('.cmp-row .cmp-lbl')].map(el => el.innerText || '');
+
+        // 清理测试车与测试 kpi / 字段，恢复字段主表与车型数据
+        db.vehicles = db.vehicles.filter(v => v.name !== 'I46插混测试车');
+        bevDict.energyKpis = bevDict.energyKpis.filter(k => k.k !== 'chargeRateCustomI46');
+        ensureVehicles();
+        return { inDefs, chipPhev, modalPhevTab, formChkPhev, addOk, defErevRows: labelsDefault.includes('CLTC 综合续航') && labelsDefault.includes('WLTC 亏电油耗'), mixedHasPhevCltc: labelsMixed.some(l => l.includes('插混纯电续航')), mixedHasPhevComb: labelsMixed.some(l => l.includes('插混综合续航')), customBevKpiShown: labelsMixed.some(l => l.includes('I46定制超充倍率')) === false, // 该列 phev/bev 应渲染自定义 bev kpi，下面单独重验
+          mixedBevCustomLabelPresent: cmpHtmlMixed.includes('I46定制超充倍率'), phevTrimColInSource: listUnifiedVehicleFields().some(f => f.label === '插混专属能量管理策略') };
+      });
+      // 单独验证修改 bev energyKpis 在纯 bev 对比中立即呈现（排除被清理影响）
+      const bevKpiCheck = await page.evaluate(() => {
+        const bevDict = ensureDicts().powertrainTypes.find(x => x.id === 'bev');
+        bevDict.energyKpis.push({ k: 'chargeRateCustomI46', label: 'I46定制超充倍率', unit: 'C' });
+        const iBev = variants.findIndex(v => v[0] === '新一代 SU7');
+        const iBev2 = variants.findIndex((v, i) => i !== iBev && v[0] === '新一代 SU7');
+        nav('compare', { cmpCols: [iBev, iBev2 >= 0 ? iBev2 : iBev], diff: false, hideEmpty: false, cmpViewMode: 'internal' }, true);
+        const hit = [...document.querySelectorAll('.cmp-row .cmp-lbl')].some(el => (el.innerText || '').includes('I46定制超充倍率'));
+        bevDict.energyKpis = bevDict.energyKpis.filter(k => k.k !== 'chargeRateCustomI46');
+        save();
+        return hit;
+      });
+      assert(dynInfo.inDefs && dynInfo.chipPhev && dynInfo.modalPhevTab && dynInfo.formChkPhev && dynInfo.addOk, `[ITEM46-W1-P0] phev 未同步到字段主表筛选/多选/设置弹窗: ${JSON.stringify(dynInfo)}`);
+      assert(dynInfo.defErevRows, '[ITEM46-W1-P0] 默认 BEV/EREV 对比页能源指标行退化');
+      assert(dynInfo.mixedHasPhevCltc && dynInfo.mixedHasPhevComb && dynInfo.mixedBevCustomLabelPresent, `[ITEM46-W1-P0] compare() 未动态消费 phev 或修改后的 energyKpis: ${JSON.stringify(dynInfo)}`);
+      assert(bevKpiCheck, '[ITEM46-W1-P0] 修改 bev energyKpis 后 compare() 未即时呈现');
+      pass('ITEM46-W1-P0-KBCFG-VEHTPL-ENERGY', 'kbConfig 2 Tab、旧入口重定向、vehTplMgr 2 子 Tab 权限统一、phev 与 energyKpis 动态生效');
+    } catch (e) {
+      fail('ITEM46-W1-P0-KBCFG-VEHTPL-ENERGY', 'kbConfig/vehTplMgr/phev/energyKpis 回归', e.message);
+    }
+
+    // 4) tagTrees 编辑器勾选/移除 → 保存 → 详情/列表徽标 + 标签筛选 + 搜索匹配（FK-02）
+    try {
+      await ensureHq();
+      const tagRes = await page.evaluate(async () => {
+        switchActor('hq');
+        const trees = ensureTagTrees();
+        trees.push({ id: 'tag-i46-root', name: '雪豹专测专题', desc: 'I46测试', children: [{ id: 'tag-i46-sub', name: '续航对比', children: [{ id: 'tag-i46-l3', name: '冬季实测', children: [] }] }] });
+        save();
+        const fullPath = '雪豹专测专题 / 续航对比 / 冬季实测';
+        const parentPath = '雪豹专测专题 / 续航对比';
+        // 控制文档（无标签）
+        const ctrl = { id: 987601, title: 'I46无标签对照文档', hits: 0, down: 0, answer: '对照内容', tags: '', blocks: [freshPage('<p>普通对照正文</p>', '核心回答与对客段落')], folder: 'prod-su7', scope: 'staff', cars: ['全车系'], area: '全国', v: '1.0', start: today(), end: '', status: '已发布', date: today(), tpl: 'qa', granularity: 'qa' };
+        db.docs.push(ctrl);
+        edit(null, { folder: 'prod-su7', tpl: 'qa', title: 'I46自定义标签文档' });
+        const cb = document.querySelector(`#editor input[name="tagPathPick"][value="${CSS.escape(fullPath)}"]`);
+        if (!cb) return { fail: 'editor checkbox missing' };
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+        const checkedInDraft = getDraft().tagPaths.includes(fullPath);
+        view.data.title = 'I46自定义标签文档';
+        view.data.answer = '这是一篇带自定义专题标签的测试摘要';
+        view.data.tags = 'I46标签检索词';
+        await saveDraft(false);
+        const draft = db.review.find(a => a.title === 'I46自定义标签文档');
+        const savedPaths = draft?.tagPaths || [];
+        const pubId = 987602;
+        const pub = { ...draft, id: pubId, status: '已发布', v: '1.0', start: today(), end: '', date: today(), recalled: false, archived: false };
+        db.review = db.review.filter(x => x.id !== draft.id);
+        db.docs.unshift(pub);
+        save(); dirty = false; closeModal();
+
+        readDoc(pubId);
+        const detailHtml = document.querySelector('main')?.innerHTML || '';
+        const detailHasBadge = (document.querySelector('.doc-tag-badges')?.textContent || '').includes('冬季实测') || (document.querySelector('main')?.innerText || '').includes(fullPath);
+
+        nav('lib', { tagPath: fullPath, q: '' }, true);
+        const libTxt = document.querySelector('main')?.innerText || '';
+        nav('lib', { tagPath: parentPath, q: '' }, true);
+        const libParentTxt = document.querySelector('main')?.innerText || '';
+        nav('lib', { tagPath: '', q: '' }, true);
+        const libAllTxt = document.querySelector('main')?.innerText || '';
+        nav('manage', { tagPath: fullPath, tab: '全部', words: '' }, true);
+        const mgTxt = document.querySelector('main')?.innerText || '';
+        nav('manage', { tagPath: '雪豹专测专题 / 不存在的路径', tab: '全部' }, true);
+        const mgOtherTxt = document.querySelector('main')?.innerText || '';
+
+        // 搜索/检索纳入标签路径匹配
+        const scoredByTag = scored('雪豹专测专题').some(x => x.a.id === pubId);
+        const fullDocHasTag = fullDocText(pub).includes(fullPath);
+
+        // 移除测试：重新进入编辑器通过 removeDocTagPath 移除标签（不保存，仅验证交互）
+        edit(pubId);
+        handle('removeDocTagPath', fullPath);
+        const afterRemove = (view.data?.tagPaths || []).includes(fullPath);
+        dirty = false; closeModal(); view.p = 'home';
+
+        // 清理测试文档与测试标签树，保留页面展示需要的路径在测试后面截图另建？此处清理数据避免污染后续测试
+        db.docs = db.docs.filter(x => x.id !== pubId && x.id !== 987601);
+        db.tagTrees = db.tagTrees.filter(t => t.id !== 'tag-i46-root');
+        save();
+        return { checkedInDraft, savedPaths, detailHasBadge, libHas: libTxt.includes('I46自定义标签文档'), libCtrlHidden: !libTxt.includes('I46无标签对照文档'), libParentHas: libParentTxt.includes('I46自定义标签文档'), libAllHas: libAllTxt.includes('I46自定义标签文档'), mgHas: mgTxt.includes('I46自定义标签文档'), mgOtherClean: !mgOtherTxt.includes('I46自定义标签文档'), scoredByTag, fullDocHasTag, afterRemove, detailNoRawXss: !detailHtml.includes('undefined') };
+      });
+      assert(tagRes.checkedInDraft && tagRes.savedPaths?.includes('雪豹专测专题 / 续航对比 / 冬季实测'), `[ITEM46-W1-P0] 标签勾选未保存至 doc.tagPaths: ${JSON.stringify(tagRes)}`);
+      assert(tagRes.detailHasBadge && tagRes.libHas && tagRes.libCtrlHidden && tagRes.libParentHas && tagRes.libAllHas, '[ITEM46-W1-P0] 知识详情/列表徽标展示或按标签（含父级路径）筛选未生效');
+      assert(tagRes.mgHas && tagRes.mgOtherClean, '[ITEM46-W1-P0] 知识库管理按自定义标签筛选未生效');
+      assert(tagRes.scoredByTag && tagRes.fullDocHasTag && !tagRes.afterRemove, '[ITEM46-W1-P0] 搜索检索未纳入标签路径或移除标签失效');
+      pass('ITEM46-W1-P0-TAGTREE', 'tagTrees 编辑器勾选保存、详情/列表徽标、父子路径筛选与搜索匹配全链路接通');
+    } catch (e) {
+      await page.evaluate(() => { db.docs = db.docs.filter(x => x.id !== 987602 && x.id !== 987601); db.review = (db.review || []).filter(x => x.title !== 'I46自定义标签文档'); db.tagTrees = (db.tagTrees || []).filter(t => t.id !== 'tag-i46-root'); dirty = false; closeModal(); save(); }).catch(() => {});
+      fail('ITEM46-W1-P0-TAGTREE', 'tagTrees 业务接通回归', e.message);
+    }
+
+    // 5) dirRule editScope / reviewRoles / coOwners 运行时权限与 UI 双重拦截（FK-06）
+    try {
+      await ensureHq();
+      const drRes = await page.evaluate(async () => {
+        const dirId = 'ops-gov';
+        const origRule = db.dirRules[dirId] ? structuredClone(db.dirRules[dirId]) : null;
+        // 测试文档与待审稿件
+        const tDoc = { id: 987611, title: 'I46目录权限测试文档', hits: 0, answer: '权限测试正文', folder: dirId, d: 3, scope: 'joint', internalOnly: true, authorRole: 'support', tpl: 'manual', type: '产品手册', granularity: 'standard', cars: ['全车系'], positions: ['技术专员', '客服专员'], kps: [], blocks: [freshPage('<p>目录权限测试正文</p>', '核心内容')], v: '1.0', date: today(), start: today(), end: '', hits: 0, status: '已发布', ref: '内部测试', past: [] };
+        const tDraft = { ...structuredClone(tDoc), id: 987612, title: 'I46目录权限待审稿', status: '待审核', authorRole: 'tech', submittedBy: 'regional', submittedByPerson: 11, approvalStep: 1, reviewComments: [], v: '1.0' };
+        db.docs.push(tDoc); db.review.push(tDraft);
+
+        db.dirRules[dirId] = {
+          customRule: true,
+          editScope: { mode: 'custom', channels: [], types: [], positions: ['客服专员'] },
+          reviewRoles: ['客服专员'],
+          coOwners: []
+        };
+        save();
+        const out = {};
+        out.pureCanEdit = { hq: canEditDir(dirId, 'hq'), sup: canEditDir(dirId, 'support'), tech: canEditDir(dirId, 'tech') };
+        out.pureCanReview = { hq: canReviewDir(dirId, 'hq'), sup: canReviewDir(dirId, 'support'), tech: canReviewDir(dirId, 'tech') };
+
+        // tech 非授权：UI 提示 + guardAction + edit() 双重拦截
+        switchActor('tech');
+        nav('manage', { tab: '全部', folder: '' }, true);
+        out.uiEditLockHint = (document.querySelector('main')?.innerText || '').includes('目录限编');
+        out.guardEditTech = guardAction('edit', tDoc.id);
+        const editRet = edit(tDoc.id);
+        out.editBlocked = editRet === false && view.p !== 'edit';
+        nav('review', { tab: '待审核' }, true);
+        out.uiReviewLockHint = (document.querySelector('main')?.innerText || '').includes('限指定审核角色');
+        out.guardAuditTech = guardAction('audit', tDraft.id) || guardAction('reject', tDraft.id) || guardAction('publish', tDraft.id);
+        const auditRet = audit(tDraft.id);
+        out.auditModalBlocked = (auditRet === false || !document.querySelector('.modal')) && !document.querySelector('.modal [data-a="publish"]');
+        const stepBefore = tDraft.approvalStep;
+        handle('advanceApprovalStep', tDraft.id);
+        const decRet = await decide(tDraft.id, false);
+        out.flowUnchanged = tDraft.approvalStep === stepBefore && tDraft.status === '待审核' && decRet === false;
+
+        // support 授权：可编辑并保存草稿；同时在编辑器内收紧规则后 saveDraft 首行硬守卫零写入
+        switchActor('support');
+        const edRet = edit(tDoc.id);
+        out.supportCanOpenEdit = view.p === 'edit' && !!document.querySelector('#editor');
+        view.data.title = 'I46目录权限测试文档（support修订）';
+        const titleInp = document.querySelector('#editor input[name="title"]');
+        if (titleInp) titleInp.value = view.data.title;
+        const savedOk = await saveDraft(false);
+        out.supportSaveOk = !!savedOk || db.review.some(x => x.title === 'I46目录权限测试文档（support修订）');
+        // 重新进入编辑器后临时收紧 editScope 至 tech，验证 saveDraft 拦截
+        edit(tDoc.id);
+        db.dirRules[dirId].editScope = { mode: 'custom', channels: [], types: [], positions: ['技术专员'] };
+        const revBefore = db.review.length;
+        const blockSaveRet = await saveDraft(false);
+        out.saveDraftHardBlock = blockSaveRet === false && db.review.length === revBefore;
+        db.dirRules[dirId].editScope = { mode: 'custom', channels: [], types: [], positions: ['客服专员'] };
+        dirty = false; closeModal();
+
+        // coOwners 命中后放行编辑与审核
+        db.dirRules[dirId].coOwners = ['技术专员'];
+        switchActor('tech');
+        const coEditRet = edit(tDoc.id);
+        out.coOwnerCanEdit = canEditDir(dirId, 'tech') && view.p === 'edit' && !!document.querySelector('#editor');
+        dirty = false; closeModal();
+        out.coOwnerCanReview = canReviewDir(dirId, 'tech');
+        db.dirRules[dirId].coOwners = [];
+
+        // reviewRoles 非空配置下 support 可打开审核弹窗，空数组按默认放行
+        switchActor('support');
+        audit(tDraft.id);
+        out.supAuditModalOk = !!document.querySelector('.modal') && document.querySelector('.modal').innerText.includes('审核');
+        closeModal();
+        db.dirRules[dirId].reviewRoles = [];
+        out.emptyReviewPass = canReviewDir(dirId, 'tech') === true;
+        db.dirRules[dirId].reviewRoles = ['客服专员'];
+
+        // 清理测试数据并恢复目录规则
+        db.docs = db.docs.filter(x => x.id !== tDoc.id);
+        db.review = db.review.filter(x => x.id !== tDraft.id && x.id !== tDoc.id && x.title !== 'I46目录权限测试文档（support修订）');
+        if (origRule) db.dirRules[dirId] = origRule; else delete db.dirRules[dirId];
+        switchActor('hq'); dirty = false; closeModal(); nav('home', {}, true);
+        save();
+        return out;
+      });
+      assert(drRes.pureCanEdit.hq && drRes.pureCanEdit.sup && !drRes.pureCanEdit.tech, `[ITEM46-W1-P0] canEditDir editScope 判定错误: ${JSON.stringify(drRes.pureCanEdit)}`);
+      assert(drRes.pureCanReview.hq && drRes.pureCanReview.sup && !drRes.pureCanReview.tech, '[ITEM46-W1-P0] canReviewDir reviewRoles 判定错误');
+      assert(drRes.uiEditLockHint && !drRes.guardEditTech && drRes.editBlocked, '[ITEM46-W1-P0] 非授权角色编辑未被 UI 提示与函数/guardAction 双重拦截');
+      assert(drRes.uiReviewLockHint && !drRes.guardAuditTech && drRes.auditModalBlocked && drRes.flowUnchanged, '[ITEM46-W1-P0] 非授权角色审核/流转/驳回未被 UI 与函数双重拦截或发生写库');
+      assert(drRes.supportCanOpenEdit && drRes.supportSaveOk && drRes.saveDraftHardBlock, '[ITEM46-W1-P0] 授权角色可编辑保存，收紧后 saveDraft 未首行拦截');
+      assert(drRes.coOwnerCanEdit && drRes.coOwnerCanReview && drRes.supAuditModalOk && drRes.emptyReviewPass, '[ITEM46-W1-P0] coOwners 放行或 reviewRoles 空数组默认放行未生效');
+      pass('ITEM46-W1-P0-DIRRULE-PERM', 'dirRule editScope/reviewRoles/coOwners 在编辑、保存、审核、流转入口 UI 与函数双重生效');
+    } catch (e) {
+      await page.evaluate(() => { db.docs = db.docs.filter(x => x.id !== 987611); db.review = (db.review || []).filter(x => x.id !== 987612 && x.id !== 987611 && !(x.title || '').startsWith('I46目录权限测试文档')); delete db.dirRules['ops-gov']; switchActor('hq'); dirty = false; closeModal(); nav('home', {}, true); save(); }).catch(() => {});
+      fail('ITEM46-W1-P0-DIRRULE-PERM', 'dirRule 权限接通回归', e.message);
+    }
+
+    // 6) 知识模板单源合并与 draft 过滤（DT-02 / FK-10）
+    try {
+      await ensureHq();
+      const tplInfo = await page.evaluate(async () => {
+        switchActor('hq');
+        db.knowledgeTemplates = db.knowledgeTemplates.filter(t => !['ktpl-draft-i46', 'ctpl-legacy-i46', 'ktpl-dir-i46'].includes(t.id) && t.name !== '编辑器直存模板I46');
+        db.customTemplates = [{ id: 'ctpl-legacy-i46', name: '历史目录模板I46', folder: 'prod-su7', tpl: 'sop', type: '流程 SOP', blocks: [freshPage('<p>历史模板专属段落</p>', '前置准备')], author: '测试', createdAt: today() }];
+        ensureKnowledgeTemplates();
+        const merged = db.knowledgeTemplates.find(t => t.id === 'ctpl-legacy-i46');
+        const customCleared = Array.isArray(db.customTemplates) && db.customTemplates.length === 0;
+        // 直接 push 一个 draft 模板与 published 模板
+        db.knowledgeTemplates.push({ id: 'ktpl-draft-i46', name: '草稿模板不可见I46', badge: '草稿', color: 'gray', granularity: 'standard', type: '产品手册', reviewCycle: 90, needRich: true, needSteps: false, desc: '草稿', fields: [], sections: [{ label: '草稿节', access: 'inherit', defaultHtml: '<p>草稿</p>' }], builtIn: false, version: 1, status: 'draft' });
+        const allIds = templatesAll().map(t => t.id);
+        const draftInAll = allIds.includes('ktpl-draft-i46');
+        const mergedInAll = allIds.includes('ctpl-legacy-i46');
+        // 新建知识编辑器类型下拉不包含草稿
+        edit(null, { tpl: 'qa', title: 'I46模板下拉验证' });
+        const selIds = [...document.querySelectorAll('#editor select[name="tplSelect"] option')].map(o => o.value);
+        // 编辑器直存模板走 knowledgeTemplates
+        view.data.title = '模板源文档'; view.data.answer = '内容摘要';
+        saveAsDirTemplate('编辑器直存模板I46');
+        const inKnowAfterSave = ensureKnowledgeTemplates().some(t => t.name === '编辑器直存模板I46');
+        const customStillEmpty = !db.customTemplates || db.customTemplates.length === 0;
+        dirty = false; closeModal();
+        // kbConfig → 知识模板配置仍显示草稿供编辑发布
+        const knowPanelHtml = knowTplConfigPanel();
+        const draftInCfg = knowPanelHtml.includes('草稿模板不可见I46');
+        // 幂等性：再次 ensure 不重复合并
+        db.customTemplates = [{ id: 'ctpl-legacy-i46', name: '历史目录模板I46' }];
+        ensureKnowledgeTemplates();
+        const dupCount = db.knowledgeTemplates.filter(t => t.id === 'ctpl-legacy-i46').length;
+        db.knowledgeTemplates = db.knowledgeTemplates.filter(t => !['ktpl-draft-i46', 'ctpl-legacy-i46'].includes(t.id) && t.name !== '编辑器直存模板I46');
+        db.customTemplates = [];
+        save();
+        return { hasMerged: !!merged && Array.isArray(merged.sections) && merged.sections.length > 0, customCleared, draftInAll, mergedInAll, draftInSel: selIds.includes('ktpl-draft-i46'), mergedInSel: selIds.includes('ctpl-legacy-i46'), inKnowAfterSave, customStillEmpty, draftInCfg, dupCount };
+      });
+      assert(tplInfo.hasMerged && tplInfo.customCleared && tplInfo.mergedInAll && !tplInfo.draftInAll && !tplInfo.draftInSel && tplInfo.mergedInSel && tplInfo.dupCount === 1, `[ITEM46-W1-P0] 模板迁移合并或 draft 过滤未生效: ${JSON.stringify(tplInfo)}`);
+      assert(tplInfo.inKnowAfterSave && tplInfo.customStillEmpty && tplInfo.draftInCfg, '[ITEM46-W1-P0] 编辑器存为模板未单写 knowledgeTemplates 或配置页未显示草稿');
+      pass('ITEM46-W1-P0-TPL-SINGLE', 'customTemplates 幂等并入 knowledgeTemplates，draft 仅在配置页可见、新建下拉不可见');
+    } catch (e) {
+      fail('ITEM46-W1-P0-TPL-SINGLE', '知识模板单源回归', e.message);
+    }
+
+    // 7) 10 个新加守卫写函数直调返回 false + 零写库 + UI/guardAction 双层核对（PM-01 / PM-02）
+    try {
+      await ensureHq();
+      const guardInfo = await page.evaluate(() => {
+        const out = {};
+        // 准备守卫测试任务（hq 归属 vs sales 归属）
+        db.tasks = db.tasks.filter(t => !String(t.id).startsWith('TSK-I46-G-'));
+        db.tasks.unshift(
+         { id: 'TSK-I46-G-HQ', type: 'general', ruleId: 'manual-i46-g1', title: '总部归属守卫测试任务', detail: '', objectType: '', objectId: '', targetId: '', priority: 'medium', assignee: '总部运营', assigneeRole: 'hq', creator: '总部运营', creatorRole: 'hq', status: 'open', dueAt: addDays(today(), 3), createdAt: today(), updatedAt: today(), nudges: 0 },
+         { id: 'TSK-I46-G-S', type: 'general', ruleId: 'manual-i46-g2', title: '零售归属任务', detail: '', objectType: '', objectId: '', targetId: '', priority: 'medium', assignee: roles.sales[0], assigneeRole: 'sales', creator: '总部运营', creatorRole: 'hq', status: 'open', dueAt: addDays(today(), 3), createdAt: today(), updatedAt: today(), nudges: 0 }
+        );
+        const snapCfg = () => JSON.stringify({ tagTrees: db.tagTrees, typeDef: db.dicts.typeDef, trainTypes: db.dicts.trainTypes, indicators: db.indicators });
+        const snapTasks = () => JSON.stringify(db.tasks.map(t => [t.id, t.status, t.assignee, t.nudges || 0, t.detail]));
+
+        // 4 个配置写函数以 tech 直调（非 HQ）
+        switchActor('tech');
+        const c0 = snapCfg();
+        const tagId = ensureTagTrees()[0].id;
+        const rSaveTagDetail = saveTagNodeDetail({ tagId, name: '越权改名标签' });
+        const rInlineTag = addInlineChildTag({ parentId: tagId, childName: '越权子标签' });
+        const rAddTrainType = addTrainType({ name: '越权培训类型I46', main: '考试通过率' });
+        const rAddIndicator = addIndicator({ name: '越权指标I46', src: 'X', formula: 'Y', target: '90' });
+        out.cfgGuard = [rSaveTagDetail, rInlineTag, rAddTrainType, rAddIndicator].every(r => r === false) && snapCfg() === c0;
+
+        // 6 个任务函数以 sales（L4 一线且非归属人）直调
+        switchActor('sales');
+        const t0 = snapTasks();
+        const rAssign = assignTask('TSK-I46-G-HQ', '销售甲', 'sales');
+        const rDismiss = dismissTask('TSK-I46-G-HQ', '越权忽略');
+        const rNewTask = saveNewManualTask({ title: '越权新建任务I46' });
+        const rNudge = nudgeTask('TSK-I46-G-HQ');
+        const rStart = startTask('TSK-I46-G-HQ');
+        const rComplete = completeTask('TSK-I46-G-HQ', '越权完成');
+        out.taskGuard = [rAssign, rDismiss, rNewTask, rNudge, rStart, rComplete].every(r => r === false) && snapTasks() === t0;
+        out.guardActionBlocked = !guardAction('taskNudge', 'TSK-I46-G-HQ', null, 'TSK-I46-G-HQ') && !guardAction('taskAssignModal', 'TSK-I46-G-HQ', null, 'TSK-I46-G-HQ') && !guardAction('taskNewModal', '', null, '') && !guardAction('taskAssign', '', null, '');
+        out.guardActionStartNoId = guardAction('taskStart') === true; // I17 兼容
+
+        // 合法归属一线 startTask 可执行、hq assignTask 可执行（确保不误伤合法流程）
+        const ownStartRet = startTask('TSK-I46-G-S');
+        const ownTaskNow = db.tasks.find(t => t.id === 'TSK-I46-G-S')?.status === 'in_progress';
+        switchActor('hq');
+        const hqAssignRet = assignTask('TSK-I46-G-HQ', '技术专员', 'tech');
+        out.legitOk = ownTaskNow && !!hqAssignRet;
+
+        db.tasks = db.tasks.filter(t => !String(t.id).startsWith('TSK-I46-G-'));
+        save(); switchActor('hq');
+        return out;
+      });
+      assert(guardInfo.cfgGuard, '[ITEM46-W1-P0] 4 个配置写函数在非 HQ 直调时必须返回 false 且零写库');
+      assert(guardInfo.taskGuard, '[ITEM46-W1-P0] 6 个任务写函数在非授权角色直调时必须返回 false 且零写库');
+      assert(guardInfo.guardActionBlocked && guardInfo.guardActionStartNoId && guardInfo.legitOk, `[ITEM46-W1-P0] guardAction 与合法角色流转保护异常: ${JSON.stringify(guardInfo)}`);
+      pass('ITEM46-W1-P0-WRITE-GUARDS', '10 个新守卫写函数非授权直调返回 false 零写库，guardAction/UI 双防且合法流程不误伤');
+    } catch (e) {
+      await page.evaluate(() => { db.tasks = (db.tasks || []).filter(t => !String(t.id).startsWith('TSK-I46-G-')); }).catch(() => {});
+      fail('ITEM46-W1-P0-WRITE-GUARDS', '写函数权限守卫回归', e.message);
+    }
+
+    // 8) XSS 注入新接入 tagTrees 路径与 energyKpis 均被 esc() 转义
+    try {
+      await ensureHq();
+      const xssInfo = await page.evaluate(() => {
+        switchActor('hq');
+        window.__xssTT = 0; window.__xssKpi = 0;
+        const payload = '<img src=x onerror="window.__xssTT=1">';
+        ensureTagTrees().push({ id: 'tag-xss-i46', name: payload, children: [] });
+        const xPath = payload;
+        const docX = { id: 987631, title: 'I46 XSS标签文档', answer: 'xss验证', folder: 'prod-su7', scope: 'staff', cars: ['全车系'], tagPaths: [xPath], blocks: [], v: '1.0', start: today(), status: '已发布', date: today(), tpl: 'qa' };
+        db.docs.push(docX);
+        edit(docX.id);
+        const edHtml = document.querySelector('#edField_tagTrees')?.innerHTML || '';
+        dirty = false; closeModal();
+        const badgeHtml = docTagBadgesHtml(docX);
+        const bodyHtml = articleBodyHtml(docX, true);
+
+        // energyKpis XSS：写入字典与 compare 行标签
+        const bev = ensureDicts().powertrainTypes.find(x => x.id === 'bev');
+        bev.energyKpis.push({ k: 'xssKpiI46', label: '<img src=x onerror="window.__xssKpi=1">', unit: 'km' });
+        saveDictAdd({ kind: 'bodyTypes', id: 'xss-bt-i46', label: '<img src=x onerror="window.__xssKpi=2">', powertrain: 'bev' });
+        const dictHtml = dictsConfigPanel();
+        const bevIdx = variants.findIndex(v => v[0] === '新一代 SU7');
+        nav('compare', { cmpCols: [bevIdx, bevIdx + 1 >= 0 ? bevIdx + 1 : 0], diff: false, hideEmpty: false }, true);
+        const cmpHtml = document.querySelector('main')?.innerHTML || '';
+        const cmpImgCount = document.querySelectorAll('.cmp-table img[src="x"]').length;
+
+        // 清理注入数据
+        db.tagTrees = db.tagTrees.filter(t => t.id !== 'tag-xss-i46');
+        db.docs = db.docs.filter(x => x.id !== 987631);
+        bev.energyKpis = bev.energyKpis.filter(k => k.k !== 'xssKpiI46');
+        ensureDicts().bodyTypes = ensureDicts().bodyTypes.filter(b => b.id !== 'xss-bt-i46');
+        save(); nav('home', {}, true);
+        return {
+         edEscaped: edHtml.includes('&lt;img') && !edHtml.includes('<img src=x'),
+         badgeEscaped: badgeHtml.includes('&lt;img') && !badgeHtml.includes('<img src=x'),
+         bodyEscaped: bodyHtml.includes('&lt;img') && !bodyHtml.includes('<img src=x'),
+         dictEscaped: dictHtml.includes('&lt;img') && !dictHtml.includes('<img src=x'),
+         cmpHasEscaped: cmpHtml.includes('&lt;img') && cmpImgCount === 0,
+         flags: [window.__xssTT, window.__xssKpi]
+        };
+      });
+      await page.waitForTimeout(100);
+      assert(xssInfo.edEscaped && xssInfo.badgeEscaped && xssInfo.bodyEscaped && xssInfo.dictEscaped && xssInfo.cmpHasEscaped, `[ITEM46-W1-P0] 新接入 tagTrees/energyKpis 未全部 esc() 转义: ${JSON.stringify(xssInfo)}`);
+      assert(xssInfo.flags.every(f => f === 0), '[ITEM46-W1-P0] XSS payload 被实际执行');
+      pass('ITEM46-W1-P0-XSS', 'tagTrees 路径与 energyKpis 在编辑器/徽标/详情/字典/对比页全部 esc() 转义');
+    } catch (e) {
+      await page.evaluate(() => { db.tagTrees = (db.tagTrees || []).filter(t => t.id !== 'tag-xss-i46'); db.docs = db.docs.filter(x => x.id !== 987631); const d = ensureDicts(); const b = d.powertrainTypes.find(x => x.id === 'bev'); if (b) b.energyKpis = b.energyKpis.filter(k => k.k !== 'xssKpiI46'); d.bodyTypes = d.bodyTypes.filter(x => x.id !== 'xss-bt-i46'); }).catch(() => {});
+      fail('ITEM46-W1-P0-XSS', 'tagTrees/energyKpis XSS 转义回归', e.message);
+    }
+
+    // 9) 培训类型单写 dicts、幂等迁移 customTrainTypes、删除后 reload 不复活（DT-03）
+    try {
+      await ensureHq();
+      // 使用独立浏览器页面验证真实刷新持久化（不干扰主测试页上下文）
+      const p2 = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      const p2Errors = [];
+      p2.on('pageerror', e => p2Errors.push('pageerror: ' + e.message));
+      p2.on('console', m => { if (m.type() === 'error') p2Errors.push('console: ' + m.text()); });
+      let p2Dlg = 0; p2.on('dialog', d => { p2Dlg++; d.dismiss(); });
+      try {
+        await p2.goto(FILE_URL);
+        await p2.waitForSelector('header');
+        const step1 = await p2.evaluate(() => {
+          switchActor('hq');
+          db.customTrainTypes = { 'I46历史迁移训': { main: '考试通过率', aux: ['开口率'], rel: 'B', cycle: 12 } };
+          ensureTrainDicts();
+          const migrated = !!db.dicts.typeDef['I46历史迁移训'] && db.dicts.trainTypes.includes('I46历史迁移训');
+          const legacyCleared = !db.customTrainTypes;
+          const addRet = addTrainType({ name: 'I46单写培训训', main: '考试通过率', aux: '转化率', rel: 'A', cycle: 15, subs: '子类甲' });
+          const singleOnly = db.dicts.typeDef['I46单写培训训'] && db.dicts.trainTypes.includes('I46单写培训训') && !db.customTrainTypes;
+          // 非 HQ 调 addTrainType 返回 false
+          switchActor('tech');
+          const nonHqAdd = addTrainType({ name: '越权训类型' });
+          switchActor('hq');
+          return { migrated, legacyCleared, singleOnly: !!singleOnly, nonHqAdd: nonHqAdd === false, addRet: addRet === true || undefined };
+        });
+        assert(step1.migrated && step1.legacyCleared && step1.singleOnly && step1.nonHqAdd, `[ITEM46-W1-P0] customTrainTypes 迁移清理或 addTrainType 单写失败: ${JSON.stringify(step1)}`);
+
+        const delInfo = await p2.evaluate(() => {
+          switchActor('hq');
+          const d1 = delTrainType('I46历史迁移训');
+          const d2 = delTrainType('I46单写培训训');
+          const goneNow = !db.dicts.typeDef['I46历史迁移训'] && !db.dicts.trainTypes.includes('I46历史迁移训') && !db.dicts.typeDef['I46单写培训训'] && !db.dicts.trainTypes.includes('I46单写培训训');
+          return { d1, d2, goneNow };
+        });
+        assert(delInfo.d1 === true && delInfo.d2 === true && delInfo.goneNow, '[ITEM46-W1-P0] 培训类型删除未即时清理 dicts');
+        await p2.reload();
+        await p2.waitForSelector('header');
+        const afterReload = await p2.evaluate(() => {
+          ensureTrainDicts();
+          return { goneTypes: !trainTypesAll().includes('I46历史迁移训') && !trainTypesAll().includes('I46单写培训训'), goneDef: !typeDefAll()['I46历史迁移训'] && !typeDefAll()['I46单写培训训'], noCustom: !db.customTrainTypes };
+        });
+        assert(afterReload.goneTypes && afterReload.goneDef && afterReload.noCustom, `[ITEM46-W1-P0] 删除后 reload 培训类型复活: ${JSON.stringify(afterReload)}`);
+      } finally {
+        await p2.close();
+      }
+      assert(p2Errors.length === 0 && p2Dlg === 0, `[ITEM46-W1-P0] 培训类型 reload 流程出现控制台错误或原生弹窗: ${p2Errors.join('|')} dlg=${p2Dlg}`);
+      pass('ITEM46-W1-P0-TRAINTYPE-SINGLE', 'addTrainType 单写 db.dicts、历史 customTrainTypes 幂等迁移清理、删除后 reload 不复活');
+    } catch (e) {
+      fail('ITEM46-W1-P0-TRAINTYPE-SINGLE', '培训类型单源持久化回归', e.message);
+    }
+
+    // 10) 三视口零溢出 + 零 console.error/pageerror/原生弹窗综合巡检（独立页面）
+    try {
+      await ensureHq();
+      // 在主页面准备临时 phev + 标签以便溢出检查覆盖动态行
+      await page.evaluate(() => {
+        switchActor('hq');
+        ensureDicts();
+        if (!db.dicts.powertrainTypes.some(x => x.id === 'phev')) {
+          db.dicts.powertrainTypes.push({ id: 'phev', label: '插电混动 PHEV', short: '插混', enabled: true, order: 4, energyKpis: [{ k: 'cltc', label: '插混纯电续航', unit: 'km' }] });
+        }
+        if (!ensureTagTrees().some(t => t.id === 'tag-i46-ov')) {
+          ensureTagTrees().push({ id: 'tag-i46-ov', name: 'I46溢出巡检标签', children: [{ id: 'tag-i46-ov-1', name: '二级长名称标签节点用于移动端折行检查', children: [] }] });
+        }
+        save();
+      });
+      const p3 = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      const p3Errors = [];
+      p3.on('pageerror', e => p3Errors.push('pageerror: ' + e.message));
+      p3.on('console', m => { if (m.type() === 'error') p3Errors.push('console: ' + m.text()); });
+      let p3Dlg = 0; p3.on('dialog', d => { p3Dlg++; d.dismiss(); });
+      const overflows = [];
+      try {
+        await p3.goto(FILE_URL);
+        await p3.waitForSelector('header');
+        const tagP = 'I46溢出巡检标签 / 二级长名称标签节点用于移动端折行检查';
+        for (const [w, h] of [[1440, 900], [1280, 800], [390, 844]]) {
+          await p3.setViewportSize({ width: w, height: h });
+          const routes = [
+            ['kbConfig', { kbCfgSub: 'knowTpl' }],
+            ['kbConfig', { kbCfgSub: 'searchCfg' }],
+            ['vehTplMgr', { vehTplMgrTab: 'fields' }],
+            ['vehTplMgr', { vehTplMgrTab: 'dicts' }],
+            ['lib', { tagPath: tagP }],
+            ['manage', { tagPath: tagP }],
+            ['compare', { diff: false, hideEmpty: false }]
+          ];
+          for (const [pg, ex] of routes) {
+            const ov = await p3.evaluate(([r, e]) => {
+              switchActor('hq');
+              dirty = false; closeModal();
+              nav(r, e, true);
+              return { p: view.p, ov: document.documentElement.scrollWidth - window.innerWidth };
+            }, [pg, ex]);
+            overflows.push(`${w}x${h} ${pg}/${JSON.stringify(ex)} ov=${ov.ov}`);
+            assert(ov.ov <= 0, `[ITEM46-W1-P0] ${w}x${h} 在 ${pg} 出现横向溢出 ${ov.ov}px`);
+          }
+          // 编辑器标签选择器视口检查
+          const edOv = await p3.evaluate(() => {
+            edit(null, { folder: 'prod-su7', tpl: 'qa', title: '溢出巡检草稿' });
+            const ov = document.documentElement.scrollWidth - window.innerWidth;
+            dirty = false; closeModal(); nav('home', {}, true);
+            return ov;
+          });
+          assert(edOv <= 0, `[ITEM46-W1-P0] ${w}x${h} 知识编辑器标签选择器横向溢出 ${edOv}px`);
+        }
+        // 顺手把 phev 与巡检标签清理，恢复共享 localStorage 干净状态
+        await p3.evaluate(() => {
+          ensureDicts();
+          db.dicts.powertrainTypes = db.dicts.powertrainTypes.filter(x => x.id !== 'phev');
+          db.tagTrees = ensureTagTrees().filter(t => t.id !== 'tag-i46-ov');
+          if (typeof syncFieldVehicleTypeDefs === 'function') syncFieldVehicleTypeDefs();
+          db.tasks = (db.tasks || []).filter(t => t.ruleId !== 'rule-i46-manual-jump');
+          save();
+        });
+      } finally {
+        await p3.close();
+      }
+      assert(p3Errors.length === 0 && p3Dlg === 0, `[ITEM46-W1-P0] 三视口巡检出现 console.error/pageerror 或原生弹窗: ${p3Errors.join(' | ')} dlg=${p3Dlg}`);
+      await ensureHq();
+      // 同步清理主页面内存中的 phev 与巡检标签，并落盘一次，确保后续 I18 与外部使用干净
+      await page.evaluate(() => {
+        ensureDicts();
+        db.dicts.powertrainTypes = db.dicts.powertrainTypes.filter(x => x.id !== 'phev');
+        db.tagTrees = (db.tagTrees || []).filter(t => t.id !== 'tag-i46-ov');
+        db.vehicles = db.vehicles.filter(v => v.name !== 'I46插混测试车');
+        db.tasks = (db.tasks || []).filter(t => t.ruleId !== 'rule-i46-manual-jump' && !String(t.id).startsWith('TSK-I46-'));
+        if (typeof syncFieldVehicleTypeDefs === 'function') syncFieldVehicleTypeDefs();
+        if (typeof ensureVehicles === 'function') ensureVehicles();
+        dirty = false; closeModal(); save(); nav('home', {}, true);
+      });
+      assert(errors.length === i46StartErr, `[ITEM46-W1-P0] 主页面新增 console/page 错误: ${errors.slice(i46StartErr).join(' | ')}`);
+      assert(i46NativeDlg === 0, `[ITEM46-W1-P0] 主页面出现原生弹窗 ${i46NativeDlg} 次`);
+      pass('ITEM46-W1-P0-VIEWPORTS', '1440×900 / 1280×800 / 390×844 全链路 0px 溢出、零 console.error/pageerror、零原生弹窗');
+    } catch (e) {
+      try { page.off('dialog', i46OnDlg); } catch {}
+      await ensureHq();
+      fail('ITEM46-W1-P0-VIEWPORTS', '三视口零溢出与零报错巡检', e.message);
+    } finally {
+      try { page.off('dialog', i46OnDlg); } catch {}
+    }
+
+  } catch (e) {
+    try { await ensureHq(); } catch {}
+    fail('ITEM46-W1-P0-OUTER', '[ITEM46-W1-P0] 回归总块未预期异常', e.message);
+  }
+  // [ITEM46-W1-P0] 盲审阻断缺陷修复回归（纯追加：锁标跨列遮挡/搜索框裁切 + 多选题编辑原样保存）
+  try {
+    const pLock = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const lockErrs = [];
+    pLock.on('pageerror', e => lockErrs.push('pageerror: ' + e.message));
+    pLock.on('console', m => { if (m.type() === 'error') lockErrs.push('console: ' + m.text()); });
+    let lockDlg = 0; pLock.on('dialog', d => { lockDlg++; d.dismiss(); });
+    try {
+      await pLock.goto(FILE_URL);
+      await pLock.waitForSelector('header');
+      await pLock.evaluate(() => {
+        ensureDirRules();
+        db.dirRules['ops-spec'] = { customRule: true, editScope: ['客服专员'], reviewRoles: ['客服专员'], coOwners: [] };
+        const base = db.docs.find(d => valid(d));
+        const mk = (id, scope, title, st) => ({ ...structuredClone(base), id, title, folder: 'ops-spec', scope, status: st, v: '1.0', start: today(), end: '', authorRole: 'tech', submittedBy: 'regional', approvalStep: 1, reviewComments: [], archived: false, recalled: false });
+        db.docs.push(mk(98101, 'joint', '限编测试联合文档A', '已发布'), mk(98103, 'joint', '限编测试联合文档B', '已发布'));
+        db.review.unshift(mk(98102, 'joint', '限审测试待审稿A', '待审核'));
+        save();
+      });
+      for (const [w, h] of [[1440, 900], [1280, 800]]) {
+        await pLock.setViewportSize({ width: w, height: h });
+        for (const pg of ['manage', 'review']) {
+          const m = await pLock.evaluate(({ pg, w }) => {
+            switchActor('tech'); dirty = false; closeModal();
+            nav(pg, { tab: pg === 'review' ? '待审核' : '全部', folder: '' }, true);
+            const overlap = (a, b) => { const r1 = a.getBoundingClientRect(), r2 = b.getBoundingClientRect(); const ix = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), iy = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top); return ix > 0 && iy > 0 ? ix * iy : 0; };
+            let maxOverlap = 0, lockBadges = 0, outsideCell = 0, checkedPairs = 0;
+            for (const tr of document.querySelectorAll('table.manage-table tbody tr')) {
+              const st = [...tr.querySelectorAll('.c-status .tag')], ac = [...tr.querySelectorAll('.mg-acts > *')];
+              const acCell = tr.querySelector('.c-actions').getBoundingClientRect();
+              for (const a of st) for (const b of ac) { maxOverlap = Math.max(maxOverlap, overlap(a, b)); checkedPairs++; }
+              for (const b of ac) {
+                if (b.classList.contains('tag')) {
+                  lockBadges++;
+                  const r = b.getBoundingClientRect();
+                  if (r.left < acCell.left - 0.5 || r.right > acCell.right + 0.5) outsideCell++;
+                }
+              }
+            }
+            const searchForm = document.querySelector('.mg-search');
+            const rs = searchForm.getBoundingClientRect();
+            const hit = document.elementFromPoint(rs.left + rs.width / 2, rs.top + rs.height / 2);
+            return { pg, w, maxOverlap, lockBadges, outsideCell, checkedPairs, sLeft: +rs.left.toFixed(1), sRight: +rs.right.toFixed(1), vw: window.innerWidth, hitInsideSearch: !!hit && !!hit.closest('.mg-search'), docOverflow: document.documentElement.scrollWidth - window.innerWidth };
+          }, { pg, w });
+          assert(m.checkedPairs > 0 && m.lockBadges >= 1, `[ITEM46-W1-P0] ${w} ${pg} 未渲染预期限编/限审徽标，测试不能空过: ${JSON.stringify(m)}`);
+          assert(m.maxOverlap === 0 && m.outsideCell === 0, `[ITEM46-W1-P0] ${w} ${pg} 徽标与状态列存在相交重叠或跨出操作列: ${JSON.stringify(m)}`);
+          assert(m.sLeft >= 0 && m.sRight <= m.vw && m.hitInsideSearch && m.docOverflow <= 0, `[ITEM46-W1-P0] ${w} ${pg} 搜索框超出视口/被裁切不可点击: ${JSON.stringify(m)}`);
+          await pLock.click('.mg-search input', { timeout: 5000 });
+        }
+      }
+      assert(lockErrs.length === 0 && lockDlg === 0, `[ITEM46-W1-P0] 锁标/筛选布局验证出现报错或原生弹窗: ${lockErrs.join(' | ')}`);
+      pass('ITEM46-W1-P0-LOCK-LAYOUT', 'tech 在 1440/1280 打开 manage 与 review：锁标 0 重叠且搜索框完整可见可点击');
+    } finally {
+      await pLock.close();
+    }
+  } catch (e) {
+    fail('ITEM46-W1-P0-LOCK-LAYOUT', '锁标重叠与搜索框裁切回归', e.message);
+  }
+
+  try {
+    const pMulti = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const mErrs = [];
+    pMulti.on('pageerror', e => mErrs.push('pageerror: ' + e.message));
+    pMulti.on('console', m => { if (m.type() === 'error') mErrs.push('console: ' + m.text()); });
+    let mDlg = 0; pMulti.on('dialog', d => { mDlg++; d.dismiss(); });
+    try {
+      await pMulti.goto(FILE_URL);
+      await pMulti.waitForSelector('header');
+      await pMulti.evaluate(() => {
+        switchActor('hq');
+        const d = db.docs.find(x => valid(x));
+        db.diagQuestions = db.diagQuestions.filter(q => q.id !== 'DQ-I46-MULTI-KEEP');
+        db.diagQuestions.push({ id: 'DQ-I46-MULTI-KEEP', kp: 'KP-A01', kps: ['KP-A01'], kb: d.id, v: d.v, q: 'I46多选原样保存回归题', opts: ['选项甲', '选项乙', '选项丙', '选项丁'], ans: [0, 2], qType: 'multi', why: '多选原样保存验证' });
+        save();
+        nav('kp', { kpId: 'KP-A01', kpTab: 'q' }, true);
+        handle('editDiagQ', 'KP-A01:DQ-I46-MULTI-KEEP');
+      });
+      const beforeSave = await pMulti.evaluate(() => {
+        const sel = document.querySelector('form[data-f="addDiagQ"] select[name="ans"]');
+        return { value: sel?.value || '', hasComboOption: [...(sel?.options || [])].some(o => o.value === 'A、C'), modalOpen: !!document.querySelector('form[data-f="addDiagQ"]') };
+      });
+      assert(beforeSave.modalOpen && beforeSave.hasComboOption && beforeSave.value === 'A、C', `[ITEM46-W1-P0] 多选题编辑弹窗 select 必须选中 A、C: ${JSON.stringify(beforeSave)}`);
+      await pMulti.click('form[data-f="addDiagQ"] button.primary');
+      await pMulti.waitForTimeout(100);
+      const afterSave = await pMulti.evaluate(() => {
+        const q = db.diagQuestions.find(x => x.id === 'DQ-I46-MULTI-KEEP');
+        const modalClosed = !document.querySelector('form[data-f="addDiagQ"]');
+        const res = { ans: q?.ans, qType: q?.qType, version: q?.version, modalClosed };
+        db.diagQuestions = db.diagQuestions.filter(x => x.id !== 'DQ-I46-MULTI-KEEP');
+        save();
+        return res;
+      });
+      assert(Array.isArray(afterSave.ans) && afterSave.ans.length === 2 && afterSave.ans[0] === 0 && afterSave.ans[1] === 2 && afterSave.qType === 'multi' && afterSave.modalClosed && afterSave.version > 1, `[ITEM46-W1-P0] 多选题不改直接保存后 ans/qType 被篡改: ${JSON.stringify(afterSave)}`);
+      assert(mErrs.length === 0 && mDlg === 0, `[ITEM46-W1-P0] 多选题保存回归出现报错或原生弹窗: ${mErrs.join(' | ')}`);
+      pass('ITEM46-W1-P0-MULTI-ROUNDTRIP', '多选题编辑弹窗 select 选中 A、C，原样提交后 ans=[0,2] 且 qType=multi 不丢失');
+    } finally {
+      await pMulti.close();
+    }
+  } catch (e) {
+    fail('ITEM46-W1-P0-MULTI-ROUNDTRIP', '多选题编辑保存持久化回归', e.message);
+  }
+
+  // [ITEM46-W2-P1P2] Wave 2 架构归位、权限对齐、字典联动与 P2 文案清零回归
+  const w2Errors = [], w2Dialogs = [];
+  const w2OnPageErr = e => w2Errors.push('pageerror: ' + e.message);
+  const w2OnConsole = m => { if (m.type() === 'error') w2Errors.push('console.error: ' + m.text()); };
+  const w2OnDlg = d => { w2Dialogs.push(d.message()); d.dismiss().catch(() => {}); };
+  page.on('pageerror', w2OnPageErr);
+  page.on('console', w2OnConsole);
+  page.on('dialog', w2OnDlg);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { if (whoAmI() !== 'hq') switchActor('hq'); closeModal(); pfDraft = null; dirty = false; });
+
+    // 1. 错放配置归位（expWarn / feishuDigest）与演示模拟标注 + 字典僵尸清理与真联动
+    try {
+      const trainSide = await page.evaluate(() => {
+        switchActor('hq'); closeModal();
+        nav('trainConfig', { trainCfgSub: 'rules' });
+        return {
+          expInTrain: !!document.querySelector('main input[name="expWarn"]'),
+          feishuInTrain: !!document.querySelector('main select[name="feishuDigest"]'),
+          saveCfgForm: !!document.querySelector('main form[data-f="saveCfg"]'),
+          trTabs: document.querySelectorAll('main [data-a="trainCfgSub"]').length
+        };
+      });
+      assert(!trainSide.expInTrain && !trainSide.feishuInTrain && trainSide.saveCfgForm && trainSide.trTabs === 4, `[ITEM46-W2-P1P2] trainConfig 未干净迁出 expWarn/feishuDigest: ${JSON.stringify(trainSide)}`);
+
+      await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'knowTpl' }));
+      await page.waitForSelector('#kbGovSettings form[data-f="saveKbGovCfg"]');
+      const kbSide = await page.evaluate(() => ({
+        expInKb: !!document.querySelector('#kbGovSettings input[name="expWarn"]'),
+        feishuInKb: !!document.querySelector('#kbGovSettings select[name="feishuDigest"]'),
+        govTxt: document.querySelector('#kbGovSettings')?.innerText || '',
+        kbTabs: document.querySelectorAll('main [data-a="kbCfgSub"]').length
+      }));
+      assert(kbSide.expInKb && kbSide.feishuInKb && kbSide.govTxt.includes('演示模拟') && kbSide.kbTabs === 2, `[ITEM46-W2-P1P2] kbConfig 治理卡片或演示模拟标注缺失: ${JSON.stringify(kbSide)}`);
+
+      await page.fill('#kbGovSettings input[name="expWarn"]', '21');
+      await page.selectOption('#kbGovSettings select[name="feishuDigest"]', '每周一 09:00');
+      await page.click('#kbGovSettings form[data-f="saveKbGovCfg"] button.primary');
+      await page.waitForTimeout(120);
+      const savedCfg = await page.evaluate(() => ({ exp: db.cfg.expWarn, freq: db.cfg.feishuDigest }));
+      assert(savedCfg.exp === 21 && savedCfg.freq === '每周一 09:00', `[ITEM46-W2-P1P2] saveKbGovCfg 保存未生效: ${JSON.stringify(savedCfg)}`);
+      await page.click('#kbGovSettings [data-a="feishuDigest"]');
+      await page.waitForSelector('.modal');
+      const digestModalTxt = await page.textContent('.modal');
+      assert(digestModalTxt.includes('演示模拟'), `[ITEM46-W2-P1P2] 飞书摘要弹窗缺演示模拟标注: ${digestModalTxt.slice(0, 120)}`);
+      await page.evaluate(() => {
+        closeModal();
+        db.cfg.expWarn = 14; db.cfg.feishuDigest = '每日 09:00'; save();
+
+        // 僵尸子字典旧 localStorage 残留清理
+        db.dicts.docTypes = [{ id: 'legacy', label: '旧类型' }];
+        db.dicts.knowledgeScenes = [{ id: 'legacy', label: '旧场景' }];
+        db.dicts.authorityLevels = [{ id: 'legacy', label: '旧级别' }];
+        db.dicts.priorities = [{ id: 'legacy', label: '旧优先级' }];
+        const d = ensureDicts();
+        window.__w2ZombieCleaned = ['docTypes', 'knowledgeScenes', 'authorityLevels', 'priorities'].every(k => !(k in d) && !(k in DEFAULT_DICTS));
+
+        // vehicleStatuses 补全与 4 态芯片动态驱动
+        nav('vehAdmin', { modelId: '', vehAdminTab: 'own' });
+        window.__w2OrigVsLabel = d.vehicleStatuses.find(x => x.id === '历史保有')?.label || '';
+      });
+      const vsInfo = await page.evaluate(() => {
+        const d = ensureDicts();
+        const chipTxt1 = [...document.querySelectorAll('main [data-a="setVehAdminStatus"]')].map(b => b.innerText);
+        const his = d.vehicleStatuses.find(x => x.id === '历史保有');
+        if (his) his.label = '历史典藏测试态';
+        render(true);
+        const chipTxt2 = [...document.querySelectorAll('main [data-a="setVehAdminStatus"]')].map(b => b.innerText);
+        if (his) his.label = window.__w2OrigVsLabel;
+        render(true);
+        return { ids: d.vehicleStatuses.map(x => x.id), chipTxt1, chipTxt2, zombieCleaned: !!window.__w2ZombieCleaned, defaultVs: DEFAULT_DICTS.vehicleStatuses.length };
+      });
+      assert(vsInfo.defaultVs === 4 && ['预热草稿', '在售主力', '历史保有', '已下线'].every(x => vsInfo.ids.includes(x)), `[ITEM46-W2-P1P2] vehicleStatuses 未补齐 4 态: ${JSON.stringify(vsInfo)}`);
+      assert(vsInfo.chipTxt1.length === 5 && vsInfo.chipTxt1.some(t => t.includes('已下线')) && vsInfo.chipTxt2.some(t => t.includes('历史典藏测试态')), `[ITEM46-W2-P1P2] vehAdminPage 状态芯片未由字典动态驱动: ${JSON.stringify(vsInfo.chipTxt2)}`);
+      assert(vsInfo.zombieCleaned, '[ITEM46-W2-P1P2] ensureDicts 未清理 4 张僵尸子字典旧残留');
+
+      // bodyTypes 接入 openVehBaseModal：新增立即可见、停用立即消失
+      await page.evaluate(() => {
+        const d = ensureDicts();
+        d.bodyTypes.push({ id: 'bt-i46w2', label: '插混旅行车W2', powertrain: 'bev', enabled: true, order: 99 });
+        closeModal(); openVehBaseModal('新一代 SU7');
+      });
+      await page.waitForSelector('.modal [data-a="vehBasePickBody"]');
+      const btChipSel = '.modal [data-a="vehBasePickBody"][data-v="插混旅行车W2"]';
+      assert(await page.locator(btChipSel).count() === 1, '[ITEM46-W2-P1P2] 新增车身形态未在 openVehBaseModal 立即可见');
+      const btDatalist = await page.evaluate(() => [...document.querySelectorAll('#vehBodyTypeOptions option')].map(o => o.value));
+      assert(btDatalist.includes('插混旅行车W2'), '[ITEM46-W2-P1P2] bodyType datalist 未读取动态 bodyTypes');
+      await page.click(btChipSel);
+      const btVal = await page.evaluate(() => document.querySelector('.modal input[name="bodyType"]')?.value);
+      assert(btVal === '插混旅行车W2', `[ITEM46-W2-P1P2] 点击车身形态建议芯片未写回 input: ${btVal}`);
+      await page.evaluate(() => {
+        const b = ensureDicts().bodyTypes.find(x => x.id === 'bt-i46w2');
+        b.enabled = false;
+        closeModal(); openVehBaseModal('新一代 SU7');
+      });
+      assert(await page.locator(btChipSel).count() === 0, '[ITEM46-W2-P1P2] 停用车身形态后建议项未消失');
+      await page.evaluate(() => {
+        ensureDicts().bodyTypes = ensureDicts().bodyTypes.filter(x => x.id !== 'bt-i46w2');
+        closeModal(); nav('home', {}, true);
+      });
+      pass('ITEM46-W2-GOV-DICT', 'expWarn/feishuDigest 归位 kbConfig 并标演示模拟、僵尸子字典清理、vehicleStatuses/bodyTypes 字典真联动');
+    } catch (e) {
+      await page.evaluate(() => { closeModal(); db.cfg.expWarn = 14; db.cfg.feishuDigest = '每日 09:00'; ensureDicts().bodyTypes = ensureDicts().bodyTypes.filter(x => x.id !== 'bt-i46w2'); nav('home', {}, true); }).catch(() => {});
+      fail('ITEM46-W2-GOV-DICT', '配置归位与字典真联动', e.message);
+    }
+
+    // 2. config 动态评测集条数 + 自定义目录进入知识分布图 + 知识库管理通晒快捷入口
+    try {
+      await page.evaluate(() => { switchActor('hq'); nav('config', { cfgSub: 'taskRules' }); });
+      const numOf = txt => { const m = String(txt).match(/(\d+)\s*条语料评测集/); return m ? +m[1] : -1; };
+      const beforeTxt = await page.textContent('.cfg-shortcuts-grid');
+      const beforeN = numOf(beforeTxt);
+      assert(beforeN > 0 && beforeTxt.includes(beforeN + ' 条语料评测集'), `[ITEM46-W2-P1P2] config 卡片评测集文案异常: ${beforeTxt}`);
+      await page.evaluate(() => {
+        searchEvalAll().push({ id: 'EVAL-I46-W2', q: 'Wave2临时追加评测问题', expect: 'none' });
+        render(true);
+      });
+      const afterN = numOf(await page.textContent('.cfg-shortcuts-grid'));
+      await page.evaluate(() => {
+        db.searchEval = searchEvalAll().filter(x => x.id !== 'EVAL-I46-W2');
+        render(true);
+      });
+      const restoredN = numOf(await page.textContent('.cfg-shortcuts-grid'));
+      assert(afterN === beforeN + 1 && restoredN === beforeN, `[ITEM46-W2-P1P2] 评测集条数未动态 +1 / 恢复: before=${beforeN}, after=${afterN}, restored=${restoredN}`);
+
+      // 自定义一级/二级目录 + 一条自定义目录生效知识
+      await page.evaluate(() => {
+        window.__w2OrigCp = structuredClone(db.customPrimaryFolders || []);
+        window.__w2OrigCf = structuredClone(db.customFolders || []);
+        window.__w2DocBase = structuredClone(live()[0]);
+        db.customPrimaryFolders = [...(db.customPrimaryFolders || []), { id: 'cat-i46w2', name: 'Wave2自定义知识分布目录', d: 3, children: [] }];
+        db.customFolders = [...(db.customFolders || []), { id: 'fld-i46w2', parent: 'cat-i46w2', name: 'Wave2自定义二级目录' }];
+        const cd = { ...structuredClone(window.__w2DocBase), id: 987652, title: 'Wave2自定义目录测试知识', folder: 'fld-i46w2', d: 2 };
+        db.docs.push(cd);
+        nav('stats', { statSub: 'effect' });
+      });
+      await page.waitForSelector('.stat-tab-bar');
+      const chartInfo = await page.evaluate(() => {
+        const bars = [...document.querySelectorAll('main .bar')].map(el => ({ name: el.querySelector('span')?.textContent || '', val: +(el.querySelector('b')?.textContent || 0) }));
+        const hit = bars.find(b => b.name.includes('Wave2自定义知识分布目录'));
+        return { hit: hit || null, tabCount: document.querySelectorAll('.stat-tab-bar [data-a="statSub"]').length, headGroups: [...document.querySelectorAll('.stats-head-grp-label')].map(e => e.textContent) };
+      });
+      assert(chartInfo.hit && chartInfo.hit.val >= 1, `[ITEM46-W2-P1P2] stats effect 知识分布未包含自定义目录: ${JSON.stringify(chartInfo)}`);
+      assert(chartInfo.tabCount === 4 && chartInfo.headGroups.some(t => t.includes('专项视图')) && chartInfo.headGroups.some(t => t.includes('操作')), `[ITEM46-W2-P1P2] stats 头部按钮分组或 4 Tab 契约异常: ${JSON.stringify(chartInfo)}`);
+
+      await page.evaluate(() => {
+        db.customPrimaryFolders = window.__w2OrigCp;
+        db.customFolders = window.__w2OrigCf;
+        db.docs = db.docs.filter(x => x.id !== 987652);
+        delete window.__w2OrigCp; delete window.__w2OrigCf; delete window.__w2DocBase;
+        nav('manage');
+      });
+      await page.waitForSelector('main [data-a="openKbOpsStats"]');
+      await page.click('main [data-a="openKbOpsStats"]');
+      const opsJump = await page.evaluate(() => ({ p: view.p, sub: view.statSub, txt: document.querySelector('main')?.innerText || '' }));
+      assert(opsJump.p === 'stats' && opsJump.sub === 'kbops' && opsJump.txt.includes('知识运营'), `[ITEM46-W2-P1P2] manage 知识运营通晒快捷入口跳转失败: ${JSON.stringify(opsJump)}`);
+      pass('ITEM46-W2-DYN-DIR-EVAL', 'config 评测集条数动态读取、自定义目录进知识分布图、manage 知识运营通晒快捷入口与 stats 分组');
+    } catch (e) {
+      await page.evaluate(() => { db.customPrimaryFolders = window.__w2OrigCp || db.customPrimaryFolders; db.customFolders = window.__w2OrigCf || db.customFolders; db.docs = db.docs.filter(x => x.id !== 987652); db.searchEval = (db.searchEval || []).filter(x => x.id !== 'EVAL-I46-W2'); nav('home', {}, true); }).catch(() => {});
+      fail('ITEM46-W2-DYN-DIR-EVAL', '动态评测集与自定义目录统计', e.message);
+    }
+
+    // 3. 多店店长 openPerson / switchLearnDemo、tech/support 任务边界、addTopic 权限与 config 顶栏高亮、纯函数概览
+    try {
+      const multiStore = await page.evaluate(() => {
+        switchActor('hq');
+        const mgrPrimaryStore = people[roles.manager[2]][2];
+        const idx2 = people.findIndex(p => p[2] && p[2] !== mgrPrimaryStore);
+        const st2 = people[idx2][2];
+        const origExtra = roles.manager[6];
+        roles.manager[6] = [st2];
+        try {
+          switchActor('manager');
+          const gOpen = guardAction('openPerson', String(idx2));
+          handle('openPerson', String(idx2));
+          const modalTxt = document.querySelector('.modal')?.innerText || '';
+          const gSwitch = guardAction('switchLearnDemo', String(idx2), null, String(idx2));
+          closeModal();
+          switchActor('hq');
+          roles.manager[6] = origExtra;
+          return { idx2, st2, gOpen, openedName: modalTxt.includes(people[idx2][0]), gSwitch, backActor: whoAmI() };
+        } catch (err) {
+          roles.manager[6] = origExtra; closeModal();
+          return { err: err.message };
+        }
+      });
+      assert(!multiStore.err && multiStore.gOpen && multiStore.openedName && multiStore.gSwitch && multiStore.backActor === 'hq', `[ITEM46-W2-P1P2] 多店店长访问第 2 家店员工被误拦: ${JSON.stringify(multiStore)}`);
+
+      const permInfo = await page.evaluate(() => {
+        const out = {};
+        switchActor('tech');
+        out.techTaskNewGuard = guardAction('taskNewModal');
+        out.techNudgeGuard = guardAction('taskNudge', 'TSK-NOPE');
+        out.techAssignGuard = guardAction('taskAssignModal', 'TSK-NOPE');
+        out.techCreateManual = canCreateManualTask();
+        const beforeTopics = db.topicsPool.length;
+        addTopic({ title: '越权课题测试', kp: 'KP-P01', priority: '中', metric: 'x', note: 'x' });
+        out.techAddTopicBlocked = db.topicsPool.length === beforeTopics;
+        switchActor('hq');
+        nav('tasks');
+        out.hqTaskNewGuard = guardAction('taskNewModal');
+        out.hqCreateManual = canCreateManualTask();
+        nav('config', { cfgSub: 'data' });
+        const gear = document.querySelector('header [data-a="go"][data-v="config"]');
+        out.gearActive = !!gear?.classList.contains('active');
+        out.topActive = [...document.querySelectorAll('.topnav button.active')].map(b => b.innerText);
+        out.sideTxt = document.querySelector('aside')?.innerText || '';
+        out.sideActive = [...document.querySelectorAll('aside button.active')].map(b => b.innerText).join('|');
+        const actorBefore = db.actor;
+        const html = rolePermOverviewHtml();
+        out.actorUnchanged = db.actor === actorBefore && html.includes('11 角色权限与前后台隔离概览');
+        out.topModulesTrainLen = TOP_MODULES.find(m => m.id === 'train')?.items.length;
+        out.moduleOfConfig = moduleOfPage('config');
+        nav('home', {}, true);
+        return out;
+      });
+      assert(!permInfo.techTaskNewGuard && !permInfo.techNudgeGuard && !permInfo.techAssignGuard && !permInfo.techCreateManual && permInfo.techAddTopicBlocked && permInfo.hqTaskNewGuard && permInfo.hqCreateManual, `[ITEM46-W2-P1P2] tech/support 任务权限收紧或 addTopic 对齐异常: ${JSON.stringify(permInfo)}`);
+      assert(permInfo.gearActive && permInfo.topActive.length === 0 && permInfo.sideTxt.includes('全局独立设置') && !permInfo.sideActive.includes('知识库管理') && permInfo.actorUnchanged && permInfo.topModulesTrainLen === 6 && permInfo.moduleOfConfig === 'gov', `[ITEM46-W2-P1P2] config 齿轮激活/侧栏独立或纯函数概览异常: ${JSON.stringify(permInfo)}`);
+      pass('ITEM46-W2-PERM-SCOPE', '多店店长跨店员工档案/演示切换放行、tech/support 任务权限收紧、addTopic 对齐 isHQ、config 高亮与纯函数概览');
+    } catch (e) {
+      await page.evaluate(() => { closeModal(); if (whoAmI() !== 'hq') switchActor('hq'); nav('home', {}, true); }).catch(() => {});
+      fail('ITEM46-W2-PERM-SCOPE', '权限范围与 config 高亮', e.message);
+    }
+
+    // 4. pfJump 展开 #pf_adv、areaNationwide 勾选框读写与分页筛选器重置
+    try {
+      await page.evaluate(() => { switchActor('hq'); openProjectForm({}); });
+      await page.waitForSelector('#pf_cover');
+      await page.evaluate(() => { document.querySelector('#pf_adv').open = false; });
+      await page.click('[data-a="pfJump"][data-v="adv"]');
+      const advOpen = await page.evaluate(() => document.querySelector('#pf_adv')?.open === true);
+      assert(advOpen, '[ITEM46-W2-P1P2] pfJump 点击进阶评估后 #pf_adv 未自动展开');
+
+      const nationBox = page.locator('input[data-pf="areaNationwide"]');
+      assert(await nationBox.count() === 1, '[ITEM46-W2-P1P2] projectFormPage 缺少全国勾选框');
+      if (await nationBox.isChecked()) await nationBox.uncheck();
+      let pfState = await page.evaluate(() => ({ v: pfDraft.areaNationwide, checked: document.querySelector('input[data-pf="areaNationwide"]').checked }));
+      assert(pfState.v === false && pfState.checked === false, `[ITEM46-W2-P1P2] 全国取消勾选未写回 areaNationwide: ${JSON.stringify(pfState)}`);
+      await nationBox.check();
+      pfState = await page.evaluate(() => ({ v: pfDraft.areaNationwide, checked: document.querySelector('input[data-pf="areaNationwide"]').checked, allReg: REGION_LIST.every(r => pfDraft.regions.includes(r)) }));
+      assert(pfState.v === true && pfState.checked === true && pfState.allReg, `[ITEM46-W2-P1P2] 全国勾选未写回 areaNationwide/大区: ${JSON.stringify(pfState)}`);
+      // 取消某大区自动回到非全国
+      await page.evaluate(() => { pfDraft._dirty = false; pfDraft = null; dirty = false; closeModal(); });
+
+      const filterResets = await page.evaluate(() => {
+        const fire = (sel, val) => {
+          const s = document.querySelector(sel);
+          if (!s) return false;
+          s.value = val; s.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        };
+        const out = {};
+        nav('kp', { kpView: 'publish' });
+        view.pubPg = 4;
+        out.pubFired = fire('select[data-k="pubKp"]', '全部');
+        out.pubPg = view.pubPg;
+
+        nav('trainHome', { thMain: 'topics' });
+        view.tpPg = 3;
+        out.tpFired = fire('select[data-k="tpPri"]', '高');
+        out.tpPg = view.tpPg; out.tpPri = view.tpPri;
+
+        nav('tasks');
+        view.taskPg = 5;
+        out.taskFired = fire('select[data-k="taskPrio"]', 'high');
+        out.taskPg = view.taskPg; out.taskPrio = view.taskPrio;
+        nav('home', {}, true);
+        return out;
+      });
+      assert(filterResets.pubFired && filterResets.pubPg === 1 && filterResets.tpFired && filterResets.tpPg === 1 && filterResets.tpPri === '高' && filterResets.taskFired && filterResets.taskPg === 1 && filterResets.taskPrio === 'high', `[ITEM46-W2-P1P2] 分页筛选器切换未重置页码为 1: ${JSON.stringify(filterResets)}`);
+      pass('ITEM46-W2-FORM-NAV-FILTER', 'pfJump 自动展开 #pf_adv、全国勾选框正确读写 areaNationwide、分页筛选器切换重置页码');
+    } catch (e) {
+      await page.evaluate(() => { if (typeof pfDraft !== 'undefined' && pfDraft) pfDraft._dirty = false; pfDraft = null; dirty = false; closeModal(); nav('home', {}, true); }).catch(() => {});
+      fail('ITEM46-W2-FORM-NAV-FILTER', '项目表单与筛选分页回归', e.message);
+    }
+
+    // 5. 全站关键页面文本零指定黑话/错别字 + 受保护契约不变
+    try {
+      const jargonScan = await page.evaluate(() => {
+        switchActor('hq'); closeModal();
+        const badWords = ['交时生效', '需Owner', 'SLA 超期', '外部 IAM', 'PII', '未配置槽位', 'scope=trim'];
+        const found = [];
+        const scan = (label, txt) => { for (const w of badWords) if (txt.includes(w)) found.push(label + ':' + w); };
+        const visit = (label, fn) => { fn(); render(true); scan(label, document.querySelector('main')?.innerText || ''); };
+
+        visit('ticket', () => nav('ticket', { sub: 'blind' }));
+        nav('ticket', { sub: 'blind' }); handle('feishuDigest', '');
+        scan('feishuDigestModal', document.querySelector('.modal')?.innerText || ''); closeModal();
+        visit('trainHome.topics', () => nav('trainHome', { thMain: 'topics' }));
+        visit('trainHome.home', () => nav('trainHome', { thMain: 'home' }));
+        visit('kp.publish', () => nav('kp', { kpView: 'publish' }));
+        visit('stats.kbops', () => nav('stats', { statSub: 'kbops' }));
+        visit('stats.effect', () => nav('stats', { statSub: 'effect' }));
+        visit('stats.roi', () => nav('stats', { statSub: 'roi' }));
+        visit('config.rules', () => nav('config', { cfgSub: 'taskRules' }));
+        visit('config.data', () => nav('config', { cfgSub: 'data' }));
+        visit('kbConfig.knowTpl', () => nav('kbConfig', { kbCfgSub: 'knowTpl' }));
+        visit('kbConfig.searchCfg', () => nav('kbConfig', { kbCfgSub: 'searchCfg' }));
+        visit('trainConfig.rules', () => nav('trainConfig', { trainCfgSub: 'rules' }));
+        visit('manage', () => nav('manage'));
+        openProjectForm({});
+        pfDraft.type = '新人训'; pfDraft._dirty = false; render(true);
+        scan('projectForm.newbie', document.querySelector('main')?.innerText || '');
+        pfDraft = null; dirty = false;
+
+        const contracts = {
+          trainItems: TOP_MODULES.find(m => m.id === 'train')?.items.length,
+          schemaVersion: db.schemaVersion,
+          defaultStores: DEFAULT_STORES.length,
+          kps: db.kps.length,
+          people: people.length,
+          classesStrArr: db.projects.every(p => Array.isArray(p.classes) && p.classes.every(c => typeof c === 'string'))
+        };
+        nav('home', {}, true);
+        return { found, contracts };
+      });
+      assert(jargonScan.found.length === 0, `[ITEM46-W2-P1P2] 页面仍残留指定黑话/错别字: ${JSON.stringify(jargonScan.found)}`);
+      const c = jargonScan.contracts;
+      assert(c.trainItems === 6 && c.schemaVersion === 8 && c.defaultStores === 7 && c.kps === 32 && c.people === 12 && c.classesStrArr, `[ITEM46-W2-P1P2] 受保护契约被破坏: ${JSON.stringify(c)}`);
+      pass('ITEM46-W2-JARGON-CONTRACT', '全站关键页面与弹窗零指定黑话/错别字，TOP_MODULES/schema/stores/kps/people/classes 契约完好');
+    } catch (e) {
+      await page.evaluate(() => { if (typeof pfDraft !== 'undefined' && pfDraft) pfDraft._dirty = false; pfDraft = null; dirty = false; closeModal(); nav('home', {}, true); }).catch(() => {});
+      fail('ITEM46-W2-JARGON-CONTRACT', '文案清零与受保护契约回归', e.message);
+    }
+
+    // 6. 三视口（1440 / 1280 / 390）0px 溢出 + 0 console.error/pageerror/原生弹窗
+    try {
+      for (const w of [1440, 1280, 390]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        await page.evaluate(() => { switchActor('hq'); closeModal(); });
+        const viewsToCheck = [
+          ['kbConfig', { kbCfgSub: 'knowTpl' }],
+          ['kbConfig', { kbCfgSub: 'searchCfg' }],
+          ['stats', { statSub: 'kbops' }],
+          ['stats', { statSub: 'effect' }],
+          ['stats', { statSub: 'people' }],
+          ['config', { cfgSub: 'taskRules' }],
+          ['config', { cfgSub: 'data' }],
+          ['manage'],
+          ['trainConfig', { trainCfgSub: 'rules' }]
+        ];
+        for (const [pName, extra] of viewsToCheck) {
+          const ov = await page.evaluate(({ pName, extra }) => {
+            pfDraft = null; dirty = false;
+            nav(pName, extra, true);
+            return { overflow: document.documentElement.scrollWidth - window.innerWidth, label: view.p + ':' + (view.statSub || view.kbCfgSub || view.cfgSub || '') };
+          }, { pName, extra });
+          assert(ov.overflow <= 0, `[ITEM46-W2-P1P2] ${w}px 视口页面溢出: ${ov.label} overflow=${ov.overflow}`);
+        }
+        const pfOv = await page.evaluate(() => {
+          openProjectForm({}); pfDraft._dirty = false;
+          const overflow = document.documentElement.scrollWidth - window.innerWidth;
+          pfDraft = null; dirty = false;
+          return overflow;
+        });
+        assert(pfOv <= 0, `[ITEM46-W2-P1P2] ${w}px 视口 projectFormPage 溢出: ${pfOv}`);
+
+        await page.evaluate(() => { nav('vehAdmin', { modelId: '', vehAdminTab: 'own' }, true); openVehBaseModal('新一代 SU7'); });
+        const modalFit = await page.evaluate(() => {
+          const m = document.querySelector('.modal');
+          const r = m?.getBoundingClientRect();
+          return { overflow: document.documentElement.scrollWidth - window.innerWidth, right: r?.right || 0, vw: window.innerWidth };
+        });
+        assert(modalFit.overflow <= 0 && modalFit.right <= modalFit.vw + 1, `[ITEM46-W2-P1P2] ${w}px 视口车型主档弹窗溢出: ${JSON.stringify(modalFit)}`);
+        await page.evaluate(() => closeModal());
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { pfDraft = null; dirty = false; switchActor('hq'); nav('home', {}, true); });
+      assert(w2Errors.length === 0 && w2Dialogs.length === 0, `[ITEM46-W2-P1P2] 存在 console/pageerror 或原生弹窗: ${JSON.stringify({ w2Errors, w2Dialogs })}`);
+      pass('ITEM46-W2-VIEWPORTS', '1440/1280/390 三视口 Wave 2 相关页面与弹窗 0px 溢出，全程 0 console.error/pageerror/原生弹窗');
+    } catch (e) {
+      await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+      await page.evaluate(() => { pfDraft = null; dirty = false; closeModal(); switchActor('hq'); nav('home', {}, true); }).catch(() => {});
+      fail('ITEM46-W2-VIEWPORTS', '三视口与零报错零弹窗回归', `${e.message} | errors=${JSON.stringify(w2Errors)} dialogs=${JSON.stringify(w2Dialogs)}`);
+    }
+  } finally {
+    page.off('pageerror', w2OnPageErr);
+    page.off('console', w2OnConsole);
+    page.off('dialog', w2OnDlg);
   }
 
   // I18: 零控制台报错

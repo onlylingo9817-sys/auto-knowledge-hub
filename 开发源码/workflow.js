@@ -30,12 +30,6 @@ function prepareAssets(){
   r.targets=remTargets(r,ids[r.id])
  }
  if(typeof ensureTrainDicts==='function')ensureTrainDicts()
- if(db.customTrainTypes){
-  for(const [name,def] of Object.entries(db.customTrainTypes)){
-   TYPE_DEF[name]=def
-   if(!TRAIN_TYPES.includes(name))TRAIN_TYPES.push(name)
-  }
- }
  db.revision??=0
  db.attemptLog??=[]
 }

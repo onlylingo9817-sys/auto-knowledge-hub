@@ -810,7 +810,7 @@ function statsCorpusIngestPanelHtml(){
     <label>红线触发次数<input type="number" name="redlineHits" min="0" max="99" value="0"></label>
     <label>业务结果提示（示例）<select name="outcomeHint"><option value="neutral">持平</option><option value="up">向好</option><option value="down">偏弱</option></select></label>
    </div>
-   <label style="display:block;margin-top:10px">脱敏原话摘录 *<textarea name="excerpt" rows="2" placeholder="输入脱敏后的关键原话摘录（禁止包含客户手机号/车牌等 PII）" required></textarea></label>
+   <label style="display:block;margin-top:10px">脱敏原话摘录 *<textarea name="excerpt" rows="2" placeholder="输入脱敏后的关键原话摘录（禁止包含客户手机号、车牌等个人敏感信息）" required></textarea></label>
    <div class="row wrap" style="gap:8px;margin-top:10px">
     <button type="submit" class="primary slim">导入结果并即时刷新</button>
     <button type="button" class="outline slim" data-a="toggleCorpusIngest">取消</button>

@@ -718,7 +718,8 @@ aside .side-pair button:hover,aside .side-pair button.active{background:#fff0e6;
 .c-exp-line.is-err{color:#da4639}
 .c-status-row{gap:3px;flex-wrap:wrap}
 .c-actions{text-align:right}
-.mg-acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex-wrap:nowrap}
+.mg-acts{display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap}
+.cms-table.manage-table .mg-acts .tag{white-space:nowrap;flex-shrink:0}
 .mg-main-act{min-width:46px;height:30px;min-height:30px;padding:5px 7px;font-size:12px;white-space:nowrap;justify-content:center;flex:none}
 .mg-more-btn{width:26px;height:30px;border-radius:7px;color:#8390a3;flex:none}
 .mg-more-btn svg{width:16px;height:16px}
@@ -756,7 +757,7 @@ aside .side-pair button:hover,aside .side-pair button.active{background:#fff0e6;
 .mg-search{flex:1 1 220px;min-width:200px;max-width:280px;width:auto;margin-left:auto}
 .mg-search input{min-width:0;width:100%;padding:8px 30px 8px 10px;font-size:12px}
 .mg-search button{right:8px}
-@media(max-width:1360px){
+@media(max-width:1640px){
  .mg-filter-row{flex-wrap:wrap}
  .mg-filter-fields{flex:1 1 100%;flex-wrap:wrap;row-gap:6px;max-width:100%}
  .mg-search{flex:1 1 220px;min-width:200px;max-width:280px}
@@ -3383,3 +3384,12 @@ mark.ai-hl{background:#ffe599;color:#4a2f00;padding:0 3px;border-radius:3px;font
  .vf-qa-acc-head{flex-direction:column;align-items:stretch}
  .veh-qa-ops{justify-content:flex-start}
 }
+
+header .mini.active{background:#205af1;color:#fff;border-radius:10px;box-shadow:0 0 0 3px #d7e3ff}
+header .mini.active svg{stroke:#fff}
+.stats-head-actions{display:flex;flex-wrap:wrap;gap:10px 16px;justify-content:flex-end;max-width:100%}
+.stats-head-group{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 10px;border-radius:12px;background:#f6f8fc;border:1px solid #e6ebf5}
+.stats-head-ops{background:#fff;border-style:dashed}
+.stats-head-grp-label{font-size:12px;font-weight:600;color:#566985;white-space:nowrap}
+.veh-bodytype-sugg .chip{cursor:pointer}
+@media(max-width:900px){.stats-head-actions{justify-content:flex-start;width:100%}.stats-head-group{width:100%;align-items:flex-start;flex-direction:column;gap:6px}}

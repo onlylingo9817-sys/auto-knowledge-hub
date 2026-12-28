@@ -69,7 +69,7 @@ function computeImpact(event){
  }else if(objectType==='vehicle_template'){
   const tplId=String(objectId||'')
   const vehs=(db.vehicles||[]).filter(v=>v.templateId===tplId)
-  impact.vehicles=vehs.map(v=>({id:v.id||v.model,model:v.model,templateVersion:v.templateVersion||1}))
+  impact.vehicles=vehs.map(v=>({id:v.name||v.id,model:v.name||v.id,name:v.name||v.id,templateVersion:v.templateVersion||1}))
   impact.summary=`关联车型 ${impact.vehicles.length} 款`
  }else if(objectType==='doc'){
   const a=doc(objectId)
@@ -184,11 +184,12 @@ function applyTaskRules(event,impact){
   if(r.perImpactVehicle){
    if(impact.vehicles.length){
     impact.vehicles.forEach(v=>{
+     const vName=v.name||v.id||''
      const res=createTaskRecord({
       type:r.taskType,ruleId:r.id,eventId:event.id,
-      title:`${r.titlePrefix||'模板升级补齐'}：${v.model}`,
-      detail:`${event.summary||'车型模板已升级'}。请按新模板补齐「${v.model}」缺失字段并核验就绪度。`,
-      objectType:'vehicle',objectId:v.model,targetId:String(event.objectId||''),
+      title:`${r.titlePrefix||'模板升级补齐'}：${vName}`,
+      detail:`${event.summary||'车型模板已升级'}。请按新模板补齐「${vName}」缺失字段并核验就绪度。`,
+      objectType:'vehicle',objectId:vName,targetId:String(event.objectId||''),
       priority:r.priority||'medium',assignee:baseAssignee.assignee,assigneeRole:baseAssignee.assigneeRole,
       creator:event.actorName,creatorRole:event.actor,dueAt
      })
@@ -333,9 +334,24 @@ function runTaskMutation(fn,onDone){
  fn();save();onDone&&onDone()
 }
 
+function canOperateTask(t){
+ if(!t)return false
+ if(isHQ())return true
+ const me=whoAmI(),myName=roles[me]?.[0]||'',personName=people[db.person]?.[0]||''
+ if(t.assigneeRole&&t.assigneeRole===me)return true
+ if(t.assigneeId!=null&&(String(t.assigneeId)===String(db.person)||String(t.assigneeId)===me))return true
+ if(t.assignee&&(t.assignee===myName||t.assignee===personName))return true
+ if(Array.isArray(t.extraRoles)&&t.extraRoles.includes(me))return true
+ if(isManager()&&(!t.store||managerStores().includes(t.store)))return true
+ if(isRegional()&&(!t.region||t.region===myRegion()))return true
+ return false
+}
+function canNudgeTask(){return !isFrontlineL4()&&!['tech','support'].includes(whoAmI())}
+
 function startTask(id){
  const t=ensureTaskStore().find(x=>x.id===id)
  if(!t||!isTaskOpen(t))return toast('任务不存在或已关闭')
+ if(!canOperateTask(t)){toast('仅任务执行责任人或负责人可操作该任务');return false}
  return runTaskMutation(()=>{
   t.status='in_progress';t.updatedAt=today()
  },()=>{render(true);toast('任务已开始处理')})
@@ -344,6 +360,7 @@ function startTask(id){
 function completeTask(id,evidence){
  const t=ensureTaskStore().find(x=>x.id===id)
  if(!t||!isTaskOpen(t))return toast('任务不存在或已关闭')
+ if(!canOperateTask(t)){toast('仅任务执行责任人或负责人可完成任务');return false}
  if(typeof isManualGeneralTask==='function'&&!isManualGeneralTask(t))return toast('业务派生任务需前往源业务页处理，完成后自动核销')
  const evText=(evidence||'').trim()
  if(!evText)return toast('请填写完成说明或核验依据')
@@ -354,6 +371,7 @@ function completeTask(id,evidence){
 }
 
 function assignTask(id,assignee,assigneeRole){
+ if(!isHQ()){toast('仅总部运营可指派任务');return false}
  const t=ensureTaskStore().find(x=>x.id===id)
  if(!t||!isTaskOpen(t))return toast('任务不存在或已关闭')
  const who=(assignee||'').trim()
@@ -367,6 +385,7 @@ function assignTask(id,assignee,assigneeRole){
 function nudgeTask(id){
  const t=ensureTaskStore().find(x=>x.id===id)
  if(!t||!isTaskOpen(t))return toast('任务已关闭，无需催办')
+ if(!canNudgeTask()){toast('仅非一线岗位可催办任务');return false}
  return runTaskMutation(()=>{
   t.nudges=(t.nudges||0)+1;t.lastNudgeAt=today();t.updatedAt=today()
   recordNotice(`【催办】请尽快处理任务：${t.title}（截止 ${t.dueAt}）`,0,'tasks')
@@ -374,6 +393,7 @@ function nudgeTask(id){
 }
 
 function dismissTask(id,reason){
+ if(!isHQ()){toast('仅总部运营可忽略任务');return false}
  const t=ensureTaskStore().find(x=>x.id===id)
  if(!t||!isTaskOpen(t))return toast('任务不存在或已关闭')
  const r=(reason||'').trim()

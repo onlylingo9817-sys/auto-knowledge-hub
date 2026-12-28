@@ -268,11 +268,29 @@ function ensureKnowledgeTemplates(){
   if(db)db.knowledgeTemplates=structuredClone(DEFAULT_KNOWLEDGE_TEMPLATES)
   else return structuredClone(DEFAULT_KNOWLEDGE_TEMPLATES)
  }
+ if(db&&Array.isArray(db.customTemplates)&&db.customTemplates.length){
+  db.customTemplates.forEach((ct,ci)=>{
+   if(!ct||!ct.name)return
+   const baseId=String(ct.id||('ktpl-c-'+Date.now().toString(36)+'-'+ci))
+   if(db.knowledgeTemplates.some(t=>t.id===baseId||t.customTpl&&t.name===ct.name&&t.createdAt===ct.createdAt))return
+   const blocks=Array.isArray(ct.blocks)?structuredClone(ct.blocks):null
+   const sections=(Array.isArray(ct.sections)&&ct.sections.length?ct.sections:null)||(blocks&&blocks.length?blocks.map(b=>({label:b.label||'正文',access:typeof rulesOf==='function'?(rulesOf(b)[0]||'inherit'):'inherit',defaultHtml:b.html||'<p></p>'})):null)||[{label:'正文骨架',access:'inherit',defaultHtml:'<p></p>'}]
+   db.knowledgeTemplates.push({
+    id:baseId,name:String(ct.name),badge:ct.badge||'自定义',icon:ct.icon||'file-text',color:ct.color||'purple',
+    granularity:ct.granularity||'standard',type:ct.type||'产品手册',reviewCycle:ct.reviewCycle||90,
+    needRich:true,needSteps:false,desc:ct.desc||'自定义目录模板（已并入统一知识模板库）',
+    fields:Array.isArray(ct.fields)?structuredClone(ct.fields):[],sections,
+    blocks,folder:ct.folder||'',baseTplId:ct.tpl||'manual',author:ct.author||'',createdAt:ct.createdAt||today(),
+    builtIn:false,customTpl:true,version:ct.version||1,status:ct.status==='draft'?'draft':'published'
+   })
+  })
+  db.customTemplates=[]
+ }
  return db.knowledgeTemplates
 }
 function templatesAll(){
  const list=typeof db!=='undefined'&&db?ensureKnowledgeTemplates():DEFAULT_KNOWLEDGE_TEMPLATES
- const active=list.filter(t=>t.status!=='archived')
+ const active=list.filter(t=>t.status!=='draft'&&t.status!=='archived')
  return active.length?active:TEMPLATE_LIST
 }
 function tplById(id){
@@ -888,7 +906,7 @@ const EXTRA_DOCS=[
  {id:132,d:0,tpl:'policy',folder:'sales-td',granularity:'standard',type:'合规红线',title:'试驾突发事故、违章与紧急避险处置规范',m:'通用',cars:['全车系'],positions:['试驾专员','门店店长'],kps:['KP-T04'],v:'1.0',hits:410,tags:'试驾事故 突发避险 刮擦 违章 紧急上报 试驾安全',answer:'试驾中发生刮擦、事故或违章时，必须坚持“人车安全第一、现场取证留痕、第一时间上报店长/主管、严禁私了隐瞒”。先开启双闪并放置三角警示牌，确认人员无伤后再配合交警与保险流程。',steps:['安全避险｜靠边停车、开启双闪、放置三角牌，优先保障客户与同行人员安全。','取证上报｜拍摄事故全景与局部细节，留存行车记录仪视频，5 分钟内电话上报门店店长。','安抚交接｜全程保持冷静专业，不与第三方争执，由店长接手理赔与客户回程安排。'],say:'您先别着急，人员安全最重要。请您先在安全区域稍候，我马上开启双闪、做好现场保护并联系店长和保险协同处理。',redline:'严禁隐瞒轻微刮擦不走上报流程；严禁在现场与第三方发生争执；严禁私下垫付或口头承诺免责。',tplData:{eligibility:'所有带教试驾及动态体验过程中发生突发事故、刮擦、故障或违章的场景。',exceptions:'涉及人员受伤或重大道路交通事故，立即拨打 120 / 122 并在保护现场后同步上报总部安全组。',enforcement:'门店店长须在 2 小时内完成内部事故初报与行车记录封存。'},ref:'试驾安全与应急处置手册 T-04',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:133,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'授权渠道合规、价格红线与禁止飞单管理规范',m:'通用',cars:['全车系'],positions:['门店店长','零售顾问'],kps:['KP-C03'],v:'1.0',hits:380,tags:'授权渠道 价格红线 飞单 私下返现 窜货 促销海报',answer:'所有直营与授权门店必须严格执行全国统一官方价格与权益口径，严禁私下返现、赠送未授权精品、跨区窜货飞单或使用未经总部审核的自制促销物料。',steps:['透明报价｜所有报价与权益须与小米汽车官方订单页一致，不得口头承诺额外折让。','物料审核｜对外投放的海报、直播话术及优惠说明须经总部品牌/法务审核备案。','违规上报｜发现疑似飞单或私下返利行为，须立即通过合规渠道上报总部运营部核查。'],say:'我们的车辆售价和当期官方权益全国统一、公开透明，您可以直接在官方 App 核对每一项配置和补贴明细。',redline:'严禁口头承诺私下返现或送未授权精品；严禁跨区域飞单窜货；严禁使用未审核的自制促销海报。',tplData:{eligibility:'全国直营门店及授权经销体系全部销售、门店管理岗位。',exceptions:'官方专项区域活动或经总部书面审批的清库/试驾车处置政策除外。',enforcement:'一经核实违规飞单或私下返现，按渠道管理红线予以扣罚直至终止授权。'},ref:'渠道合规与价格红线管理规范 C-03',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:134,d:2,tpl:'policy',folder:'after-diag',granularity:'standard',type:'合规红线',title:'新能源高压电安全、维修工位与钣喷 EHS 环保规范',m:'通用',cars:['全车系'],positions:['技术专员','备件专员','门店店长'],kps:['KP-A03'],v:'1.0',hits:360,tags:'高压电安全 断电验电 上锁挂牌 绝缘防护 钣喷 EHS 危废',answer:'开展高压系统检修前必须严格执行“资质核验、断电等待、绝缘验电、上锁挂牌（LOTO）”四步法，全程穿戴合格绝缘防护具；钣喷及维保作业产生的废机油、废电池、漆渣须分类入危废间并登记台账。',steps:['资质与防护｜作业前确认高压作业资质有效，检查绝缘手套、绝缘鞋与护目镜完好并穿戴齐全。','断电验电｜断开维修开关并等待放电，使用经检定的万用表验电确认零电压后执行上锁挂牌。','危废闭环｜废油液、废动力电池包、含漆耗材严禁混放，日清日结入危废库并留存转运联单。'],say:'本次涉及高压系统检修，我们将严格按断电验电和上锁挂牌流程完成双人复核后方可作业，确保人员与车辆安全。',redline:'严禁未按规断电验电即作业；严禁无高压资质或防护具不全上岗；严禁危废混放或私自倾倒。',tplData:{eligibility:'售后服务中心、销交服综合中心及钣喷中心相关技术与仓储管理岗位。',exceptions:'无例外。涉及动力电池热失控预警须立即疏散并启动消防应急预案。',enforcement:'门店店长及 EHS 专员每周巡检一次工位与危废台账，红线违章立即停工整改。'},ref:'售后高压电安全与 EHS 环保操作规程 A-03',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'服务支持部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
- {id:135,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'客户隐私保护、信息安全与飞书协作合规规范',m:'通用',cars:['全车系'],positions:ALL_POS_NAMES,kps:['KP-O04'],v:'1.0',hits:490,tags:'客户隐私 PII 脱敏 信息安全 飞书合规 外泄 账号回收',answer:'全员必须严守客户个人敏感信息（手机号、身份证、车架号、住址）最小化采集与脱敏原则；严禁在公共群发送未脱敏表格或截图外传内部受控文档，离职/转岗人员须当日收回飞书及业务系统权限。',steps:['脱敏传输｜跨部门协作或群内沟通涉及客户信息时，手机号保留前三后四、身份证与车架号须打码脱敏。','权限控制｜内部政策红线与未发布资料严禁截图发给客户或上传外部网盘，飞书文档严格按岗位授权。','离职回收｜门店店长在人员异动/离职当日发起账号与群聊权限回收工单并确认完成。'],say:'为了保护您的隐私安全，我们仅会在官方系统内按业务必需范围采集和留存您的资料，不会向任何无关第三方泄露。',redline:'严禁截图将内部受控/红线备注发给客户；严禁把含完整车架号或身份证的表格发至公共群；严禁离职人员账号未及时回收。',tplData:{eligibility:'小米汽车销交服全域全岗位员工及驻店协作人员。',exceptions:'仅在客户本人授权或依法配合监管/司法机关核验时，按合规流程提供必要信息。',enforcement:'信息安全违规定性为一级合规红线，涉事门店及责任人纳入季度合规问责。'},ref:'客户隐私与飞书信息安全管理规范 O-04',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {id:135,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'客户隐私保护、信息安全与飞书协作合规规范',m:'通用',cars:['全车系'],positions:ALL_POS_NAMES,kps:['KP-O04'],v:'1.0',hits:490,tags:'客户隐私 个人敏感信息 脱敏 信息安全 飞书合规 外泄 账号回收',answer:'全员必须严守客户个人敏感信息（手机号、身份证、车架号、住址）最小化采集与脱敏原则；严禁在公共群发送未脱敏表格或截图外传内部受控文档，离职/转岗人员须当日收回飞书及业务系统权限。',steps:['脱敏传输｜跨部门协作或群内沟通涉及客户信息时，手机号保留前三后四、身份证与车架号须打码脱敏。','权限控制｜内部政策红线与未发布资料严禁截图发给客户或上传外部网盘，飞书文档严格按岗位授权。','离职回收｜门店店长在人员异动/离职当日发起账号与群聊权限回收工单并确认完成。'],say:'为了保护您的隐私安全，我们仅会在官方系统内按业务必需范围采集和留存您的资料，不会向任何无关第三方泄露。',redline:'严禁截图将内部受控/红线备注发给客户；严禁把含完整车架号或身份证的表格发至公共群；严禁离职人员账号未及时回收。',tplData:{eligibility:'小米汽车销交服全域全岗位员工及驻店协作人员。',exceptions:'仅在客户本人授权或依法配合监管/司法机关核验时，按合规流程提供必要信息。',enforcement:'信息安全违规定性为一级合规红线，涉事门店及责任人纳入季度合规问责。'},ref:'客户隐私与飞书信息安全管理规范 O-04',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:136,d:0,tpl:'qa',folder:'prod-yu7',granularity:'qa',type:'高频 QA',title:'YU7 家庭空间对比与选配 Q&A',m:'YU7',cars:['YU7'],positions:['零售顾问','DCC专员','试驾专员'],kps:['KP-P02'],v:'1.0',hits:740,tags:'YU7 家庭空间 前备箱 后排座椅 选配对比 露营 婴儿车',answer:'接待家庭客户时，优先结合 141 L 电动前备箱、后排乘坐宽度与放倒储物能力做场景演示，再根据通勤里程与雨雪四驱需求对比标准版（后驱）、Pro 与 Max（四驱）。',steps:['确认用车场景｜询问日常几人出行、是否有儿童安全座椅或婴儿车装载需求。','实车体验动线｜依次打开 141 L 电动前备箱与后排空间，现场感受进出与腿部余量。','选配建议｜单城通勤可重点看标准版后驱，高频高速或湿滑路面家庭客户可对比 Pro/Max 四驱。'],say:'如果平时全家周末出行比较多，我们可以先把婴儿车或登机箱放进前备箱和后备厢实际试试，再结合您的通勤里程一起看后驱和四驱怎么选更合适。',redline:'严禁在未核对当前车型批次前口头承诺未发布的改款配置或选装包赠品。',tplData:{condition:'适用于面向家庭出行客群讲解小米 YU7 空间表现与版本选配的高频问答场景。'},ref:'小米 YU7 家庭选车与选配答疑手册',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'一线盲区沉淀',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:137,d:0,tpl:'manual',folder:'prod-ultra',granularity:'material',type:'产品手册',title:'SU7 Ultra 赛道选装与交付注意事项',m:'SU7 Ultra',cars:['SU7 Ultra'],positions:['零售顾问','试驾专员','交付专员'],kps:['KP-P02'],v:'1.0',hits:685,tags:'SU7 Ultra 赛道选装 碳纤维尾翼 高性能胎 交付验收 碳陶刹车',answer:'SU7 Ultra 涉及高性能轮胎、碳纤维尾翼及赛道选装组件时，销售下订与交付验车均须逐项核对选装清单，明确不同轮胎与尾翼组合对应的标称续航口径及日常养护提示。',steps:['核对选装清单｜下单与交付前逐项确认轮胎类型、碳纤维尾翼与制动套件选装状态。','提示续航差异｜向客户清晰区分长续航胎与高性能胎组合下的标称续航口径。','交付使用交代｜说明低底盘通过性、高性能胎低温抓地特性与正规赛道体验安全要求。'],say:'这台 SU7 Ultra 的轮胎和尾翼选装组合会直接影响标称续航和日常驾驶感受，我们在下单与交付时会逐项为您核对清单，并提醒日常通行与养护要点。',redline:'严禁承诺公共道路可开展极限赛道驾驶测试；严禁忽略轮胎/尾翼选装直接套用最高续航值。',tplData:{batch:'SU7 Ultra 现款公开选装与交付指引',highlights:'覆盖高性能胎、碳纤维尾翼组合续航核对、低底盘通过性提示与交付点检确认项。'},ref:'SU7 Ultra 产品选装与交付规范',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:138,d:0,tpl:'script',folder:'sales-comp',granularity:'qa',type:'销售话术',title:'800V 高压快充与冬季低温续航安抚话术',m:'新一代 SU7',cars:['新一代 SU7','YU7'],positions:['零售顾问','DCC专员','试驾专员'],kps:['KP-P01'],v:'1.0',hits:810,tags:'800V 高压快充 冬季补能 低温续航 安抚话术 电池预热',answer:'面对客户担心冬季快充变慢或低温续航下降，先肯定关注点，再结合实际桩端功率、电池热管理预热策略与日常通勤习惯做通俗说明，不承诺固定充电分钟数或固定续航折扣。',steps:['共情接住｜认可北方/冬季客户对补能效率的关切。','解释条件｜说明快充功率受充电桩最大输出、电池温度与起始电量共同影响。','给出习惯建议｜建议利用 App 远程预热或车机导航至快充站自动预热，提升冬季补能体验。'],say:'冬天低温下电池活性确实会受到影响，补能速度也会同时取决于充电桩功率和电池温度。平时出发前可以用 App 提前预热座舱和电池，或者导航去快充站途中自动预热，体验会顺畅很多。',redline:'严禁承诺“任何第三方快充桩都能 15 分钟充满”；严禁虚报冬季零下环境固定续航公里数。',tplData:{objection:'“听说冬天电车不仅掉电快，快充也特别慢，会不会耽误赶路？”',strategy:'用通俗语言说明桩端功率+电池温度双要素，引导体验远程预热与导航预热功能。',nextAction:'邀请客户进车机查看充电地图与热管理预热入口，并预约实际路线体验。'},ref:'冬季补能与续航异议应答卡 2026',area:'全国',end:'',date:'2026-12-13',reviewCycle:90,nextReviewAt:'2027-03-13',owner:'销售培训组',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{北京:'北方冬季室外停放建议重点介绍出发前 App 预约加热与地库补能方案。'},roleNotes:{},past:[],down:0},
@@ -1075,7 +1093,7 @@ const DEFAULT_XIAOMI_KPS=[
  {id:'KP-O01',status:'active',name:'门店晨会带教与知识纠错治理',domain:'门店运营、带教与合规',bizLine:'通/管',scope:'执行每日 10 分钟晨会宣贯、60 秒对练（不点名考核）及一线知识盲区闭环提报',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:80,level:'core',prepPriority:'知识·课程 P0',owner:'总部运营部',subPoints:['晨会 10 分钟不点名考核','公共群客户隐私脱敏规范','盲区/错题闭环提报']},
  {id:'KP-O02',status:'planned',name:'新媒体蓝V、线上口碑与舆情升级',domain:'门店运营、带教与合规',bizLine:'通/管',scope:'规范门店抖音/小红书蓝V认证与留资合规，及时处理高德/百度差评与舆情升级',cars:['全车系'],positions:['门店店长','零售顾问'],storeTypes:['experience','integrated','delivery','service'],channelScope:'split',passScore:85,level:'core',prepPriority:'知识·QA P1',owner:'总部运营部',subPoints:['员工用个人号冒充官方号发布未审内容','评论区硬刚差评引发二次舆情','未按时限上报公关/总部']},
  {id:'KP-O03',status:'planned',name:'30 天入店辅导与门店红黑榜复盘',domain:'门店运营、带教与合规',bizLine:'管',scope:'掌握摸底诊断、定整改项（PDCA）、30 天陪跑与结项汇报方法，区分门店业态',cars:['全车系'],positions:['门店店长'],storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:75,level:'elective',prepPriority:'课程·模板 P1',owner:'总部运营部',subPoints:['跳过摸底直接套通用模板整改','整改项无责任人/无验收日期','给交付/服务店套销售体检项']},
- {id:'KP-O04',status:'active',name:'客户隐私保护、信息安全与飞书合规',domain:'门店运营、带教与合规',bizLine:'通',scope:'严守 PII（手机号/身份证/车架号）最小化采集与脱敏规范，严禁外泄内部文档',cars:['全车系'],positions:ALL_POS_NAMES,storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['截图将内部密级/红线备注发客户','表格存完整车架号/身份证发公共群','离职人员账号未回收']}
+ {id:'KP-O04',status:'active',name:'客户隐私保护、信息安全与飞书合规',domain:'门店运营、带教与合规',bizLine:'通',scope:'严守个人敏感信息（手机号/身份证/车架号）最小化采集与脱敏规范，严禁外泄内部文档',cars:['全车系'],positions:ALL_POS_NAMES,storeTypes:['experience','integrated','delivery','service','bodyshop'],channelScope:'all',passScore:90,level:'redline',prepPriority:'知识·必签 P0',owner:'总部运营部',subPoints:['截图将内部密级/红线备注发客户','表格存完整车架号/身份证发公共群','离职人员账号未回收']}
 ]
 DEFAULT_XIAOMI_KPS.forEach(k=>{if(!Array.isArray(k.bizLines))k.bizLines=kpBizLinesOf(k)})
 
@@ -1159,14 +1177,14 @@ function initial(){
  // V6/V7 学习项目全流程（培训类型/子类、报名制/指派制、对照方式、下发周期、6 态状态机）
  const projects=[
   {id:'PRJ-01',name:'新一代 SU7 口径对齐与异议攻防速通训',topicId:'TP-01',kps:['KP-P01','KP-S01'],positions:['零售顾问','DCC专员','试驾专员'],areas:['全国'],goal:{name:'展厅续航口径一次答对率',unit:'%',base:68,target:92,current:89,dir:'高'},modules:['微知识QA学习','KP场景测验','双轮接待陪练','线下门店晨会通关'],hasOffline:true,classPub:true,classes:['华东 1 班（上海静安）','华北 1 班（北京朝阳）'],approver:'门店店长',status:'进行中',due:'2026-12-22',trend:{before:[64,66,68,67],after:[74,81,86,89],control:[65,66,67,69]},conclusion:'',log:['2026-12-10 总部由课题 TP-01 立项发布','2026-12-11 发布分班并开放一线报名（名额 2 人，满员自动进入候补）'],type:'新品训',sub:'',signup:'报名制',roster:'按覆盖角色',quota:2,rel:'E',cycle:21,start:'2026-12-10'},
-  {id:'PRJ-02',name:'新车交付零差错与异常阻断实操认证营',topicId:'TP-04',kps:['KP-D01','KP-D02'],positions:['交付专员','门店店长'],areas:['全国'],goal:{name:'交付验车一次无差错率',unit:'%',base:82,target:96,current:97,dir:'高'},modules:['标准SOP阅读','场景判断测验','交付模拟单实操','线下实车验车考核'],hasOffline:true,classPub:true,classes:['交付实操 1 班'],approver:'总部运营',status:'待结项',due:'2026-12-18',trend:{before:[80,81,82,82],after:[88,92,95,97],control:[81,82,81,83]},conclusion:'',log:['2026-12-05 总部发起交付认证营','2026-12-13 参训门店一次无差错率达 97%，已达标'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(MID)',quota:40,maxSignupAttempts:2,stages:structuredClone(DEFAULT_NEWBIE_STAGES),rel:'B',cycle:30,start:'2026-12-05'},
+  {id:'PRJ-02',name:'新车交付零差错与异常阻断实操认证营',topicId:'TP-04',kps:['KP-D01','KP-D02'],positions:['交付专员','门店店长'],areas:['全国'],goal:{name:'交付验车一次无差错率',unit:'%',base:82,target:96,current:97,dir:'高'},modules:['标准SOP阅读','场景判断测验','交付模拟单实操','线下实车验车考核'],hasOffline:true,classPub:true,classes:['交付实操 1 班'],approver:'总部运营',status:'待结项',due:'2026-12-18',trend:{before:[80,81,82,82],after:[88,92,95,97],control:[81,82,81,83]},conclusion:'',log:['2026-12-05 总部发起交付认证营','2026-12-13 参训门店一次无差错率达 97%，已达标'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(工号)',quota:40,maxSignupAttempts:2,stages:structuredClone(DEFAULT_NEWBIE_STAGES),rel:'B',cycle:30,start:'2026-12-05'},
   {id:'PRJ-03',name:'试驾辅助驾驶红线复训（含录音回放）',topicId:'TP-03',kps:['KP-T01'],positions:['试驾专员','零售顾问'],areas:['全国'],goal:{name:'禁说词出现率',unit:'%',base:12,target:4,current:5,dir:'低'},modules:['红线口径重学','禁用词 3 题','录音回放复盘'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'已结项',due:'2026-12-05',trend:{before:[12,11,12,12],after:[9,7,6,5],control:[11,12,11,12]},conclusion:'结项：禁说词出现率 5%，达成目标，推广为试驾必修',log:['2026-11-20 由课题 TP-03 立项','2026-12-05 结项：禁说词出现率降至 5%'],type:'进阶训',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'D',cycle:30,start:'2026-11-20'},
   {id:'PRJ-04',name:'11 月国地补叠加口径与红线专项',topicId:'TP-02',kps:['KP-S01'],positions:['零售顾问','DCC专员','交付专员','门店店长'],areas:['全国'],goal:{name:'地补口径关键词开口率',unit:'%',base:41,target:78,current:63,dir:'高'},modules:['国地补口径 1 页纸','口径判断 5 题','客户要“打包票”演练','晨会宣讲 1 次'],hasOffline:false,classPub:false,classes:[],approver:'门店店长',status:'进行中',due:'2026-12-20',trend:{before:[38,40,41,41],after:[52,58,61,63],control:[39,41,40,42]},conclusion:'',log:['2026-12-06 由课题 TP-02 立项','2026-12-11 下发至 14 家门店','2026-12-13 完成率 74%'],type:'专题训',sub:'政策类',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:10,start:'2026-12-06'},
   {id:'PRJ-05',name:'锁单权益与改配边界 · 促单合规',topicId:'',kps:['KP-S01'],positions:['零售顾问','DCC专员'],areas:['全国'],goal:{name:'权益边界行为出现率',unit:'%',base:52,target:80,current:71,dir:'高'},modules:['权益条款速读','改配影响判断作业','权益边界 6 题'],hasOffline:false,classPub:false,classes:[],approver:'门店店长',status:'进行中',due:'2026-12-28',trend:{before:[50,51,52,52],after:[60,66,69,71],control:[51,52,51,53]},conclusion:'',log:['2026-12-08 总部创建项目并下发','2026-12-13 完成 41%'],type:'专题训',sub:'技能类·探需',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-12-08'},
   {id:'PRJ-06',name:'OTA 与座舱排查 · 服务一线提速',topicId:'TP-06',kps:['KP-A01'],positions:['服务顾问','备件专员'],areas:['全国'],goal:{name:'首查即定位行为出现率',unit:'%',base:44,target:75,current:58,dir:'高'},modules:['OTA 排查路径','排查顺序 4 题','客户催推送演练'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2026-12-25',trend:{before:[42,43,44,44],after:[50,54,57,58],control:[43,44,43,45]},conclusion:'',log:['2026-12-02 总部创建项目','2026-12-13 完成 58%'],type:'专题训',sub:'短板类',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-12-02'},
   {id:'PRJ-07',name:'备件加急与三包索赔 · 承诺边界',topicId:'TP-08',kps:['KP-B01'],positions:['备件专员','服务顾问'],areas:['全国'],goal:{name:'到货承诺规范率',unit:'%',base:60,target:90,current:66,dir:'高'},modules:['调拨时效与三包','判定 3 题'],hasOffline:false,classPub:false,classes:[],approver:'总部运营',status:'进行中',due:'2026-12-24',trend:{before:[58,59,60,60],after:[62,64,65,66],control:[59,60,59,61]},conclusion:'',log:['2026-11-30 总部创建项目','2026-12-13 完成 52%'],type:'专题训',sub:'技能类·探需',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'A',cycle:21,start:'2026-11-30'},
   {id:'PRJ-08',name:'12 月新品交付体验统一（YU7 / Ultra）',topicId:'',kps:['KP-P02'],positions:['零售顾问','试驾专员'],areas:['全国'],goal:{name:'新品验收通过率',unit:'%',base:61,target:88,current:61,dir:'高'},modules:['清河大学报名','YU7 / Ultra 卖点速通','新品参数 10 题','线下班次实操'],hasOffline:true,classPub:false,classes:['新品 1 班（杭州）','新品 2 班（深圳）'],approver:'总部运营',status:'未生效',due:'2027-01-20',trend:{before:[60,61,61,61],after:[60,61,61,61],control:[61,61,60,61]},conclusion:'',log:['2026-12-12 项目创建，等待下发周期开始'],type:'新品训',sub:'',signup:'报名制',roster:'清河大学报名',quota:60,rel:'E',cycle:21,start:'2026-12-26'},
-  {id:'PRJ-09',name:'新人第 1 周：展厅接待与三分钟讲车',topicId:'',kps:['KP-P01','KP-D01'],positions:['零售顾问'],areas:['西安'],staffTag:'新人（入职≤90天）',goal:{name:'新人首月开单率',unit:'%',base:71,target:82,current:76,dir:'高'},modules:['展厅接待流程','线下班次：三分钟讲车','入门 20 题','带训师傅签字'],hasOffline:true,classPub:true,classes:['新人 23 期（西安）'],approver:'门店店长',status:'进行中',due:'2026-12-15',trend:{before:[69,70,71,71],after:[72,74,75,76],control:[70,71,70,72]},conclusion:'',log:['2026-11-15 新人 23 期开班','2026-12-13 进入评估中，首月开单率 76%'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(MID)',quota:30,maxSignupAttempts:2,stages:structuredClone(DEFAULT_NEWBIE_STAGES),rel:'B',cycle:30,start:'2026-11-15'},
+  {id:'PRJ-09',name:'新人第 1 周：展厅接待与三分钟讲车',topicId:'',kps:['KP-P01','KP-D01'],positions:['零售顾问'],areas:['西安'],staffTag:'新人（入职≤90天）',goal:{name:'新人首月开单率',unit:'%',base:71,target:82,current:76,dir:'高'},modules:['展厅接待流程','线下班次：三分钟讲车','入门 20 题','带训师傅签字'],hasOffline:true,classPub:true,classes:['新人 23 期（西安）'],approver:'门店店长',status:'进行中',due:'2026-12-15',trend:{before:[69,70,71,71],after:[72,74,75,76],control:[70,71,70,72]},conclusion:'',log:['2026-11-15 新人 23 期开班','2026-12-13 进入评估中，首月开单率 76%'],type:'新人训',sub:'',signup:'报名制',roster:'导入名单(工号)',quota:30,maxSignupAttempts:2,stages:structuredClone(DEFAULT_NEWBIE_STAGES),rel:'B',cycle:30,start:'2026-11-15'},
   {id:'PRJ-10',name:'入店辅导：西安经开店转化率提升',topicId:'',kps:['KP-S01','KP-P01'],positions:['零售顾问','试驾专员','门店店长'],areas:['西安'],goal:{name:'试驾→锁单率',unit:'%',base:11.7,target:15,current:13.4,dir:'高'},modules:['驻店陪访 2 天','现场双人演练','复盘要点回看'],hasOffline:true,classPub:false,classes:['经开店驻店辅导'],approver:'区域老师',status:'进行中',due:'2026-12-14',trend:{before:[11.2,11.5,11.6,11.7],after:[12.1,12.7,13.1,13.4],control:[11.5,11.6,11.5,11.8]},conclusion:'',log:['2026-12-01 区域老师进店','2026-12-11 返场复盘，试驾→锁单率 13.4%'],type:'入店辅导',sub:'',signup:'指派制',roster:'按覆盖角色',quota:0,rel:'F',cycle:14,start:'2026-12-01'},
   {id:'PRJ-11',name:'SU7 / YU7 销交服冬季专项通关营',topicId:'',kps:['KP-P01','KP-P02','KP-D02'],positions:['零售顾问','DCC专员','试驾专员','交付专员','服务顾问','备件专员','门店店长'],areas:['全国'],goal:{name:'冬季场景一次答对率',unit:'%',base:72,target:92,current:84,dir:'高'},modules:['冬季补能微知识','YU7 空间与选配测验','交付延误关怀演练','线下分班实操'],hasOffline:true,classPub:true,classes:['华东冬季 1 班（上海静安）','华北冬季 1 班（北京朝阳）','西南冬季 1 班（成都太古里）'],approver:'门店店长',status:'进行中',due:'2027-01-10',trend:{before:[70,71,72,72],after:[76,79,82,84],control:[71,72,72,73]},conclusion:'',log:['2026-12-12 总部立项发布冬季专项通关营','2026-12-13 开放全国分班报名（名额 12 人，支持满员候补）'],type:'专题训',sub:'强竞品',signup:'报名制',roster:'按覆盖角色',quota:12,rel:'A',cycle:28,start:'2026-12-12'},
   {id:'PRJ-12',name:'华东/华北新车试驾安全复训营',topicId:'',kps:['KP-T01','KP-T04'],positions:['试驾专员','零售顾问','门店店长'],areas:['华东','华北'],goal:{name:'试驾合规零红线违规率',unit:'%',base:91,target:100,current:96,dir:'高'},modules:['雨雪安全发车 SOP','突发事故应急 4 题','路线变更演练','先报名后建班实训'],hasOffline:true,classPub:false,classPlanMode:'after_signup',classes:[],approver:'区域老师',status:'进行中',due:'2027-01-08',trend:{before:[90,91,91,91],after:[93,94,95,96],control:[90,91,92,91]},conclusion:'',log:['2026-12-14 发起先报名后分班试驾复训营（0 班次待建班）'],type:'进阶训',sub:'',signup:'报名制',roster:'按覆盖角色',quota:20,rel:'B',cycle:25,start:'2026-12-14'},
@@ -1357,7 +1375,7 @@ function initial(){
   {id:'DQ-10',kp:'KP-T04',kps:['KP-T04'],kb:132,v:'1.0',reviewStatus:'confirmed',q:'试驾途中发生轻微刮擦事故，试驾专员的第一步规范动作是？',opts:['私下与对方协商赔付以免影响门店考核','开启双闪并做好安全避险，优先保障人员安全并取证后 5 分钟内上报店长','先带客户回店再找时间补拍现场照片'],ans:1,why:'试驾突发事故必须人车安全优先、现场取证留痕并立即上报店长，严禁私了隐瞒。'},
   {id:'DQ-11',kp:'KP-C03',kps:['KP-C03'],kb:133,v:'1.0',reviewStatus:'confirmed',q:'面对客户要求私下返现或赠送未授权精品促单时，正确做法是？',opts:['先口头答应促成锁单，后续门店内部协调','明确拒绝并坚持官方统一透明报价与权益，严禁私下返现与飞单','用未经审核的自制促销海报做口头承诺'],ans:1,why:'直营与授权门店须严守全国统一价格与权益红线，禁止私下返现、飞单及使用未审物料。'},
   {id:'DQ-12',kp:'KP-A03',kps:['KP-A03'],kb:134,v:'1.0',reviewStatus:'confirmed',q:'开展新能源高压系统维修作业前，以下哪项操作符合 EHS 安全规范？',opts:['断电后无需验电即可直接拆解作业','穿戴合格绝缘防护具，执行断电、验电确认零电压并上锁挂牌（LOTO）','将废动力电池包与普通生活垃圾同处暂存'],ans:1,why:'高压作业必须严格执行资质核验、断电验电与上锁挂牌，危废须分类入库登记。'},
-  {id:'DQ-13',kp:'KP-O04',kps:['KP-O04'],kb:135,v:'1.0',reviewStatus:'confirmed',q:'在飞书群内同步客户跟进进展时，以下哪种做法符合隐私合规要求？',opts:['直接发出含完整手机号、身份证号和车架号的 Excel 表','对手机号、身份证和车架号做脱敏打码，仅按业务必需范围共享','把内部受控政策红线截图直接发给客户自证'],ans:1,why:'必须严守 PII 最小化与脱敏原则，严禁外泄未脱敏客户信息及内部受控文档。'},
+  {id:'DQ-13',kp:'KP-O04',kps:['KP-O04'],kb:135,v:'1.0',reviewStatus:'confirmed',q:'在飞书群内同步客户跟进进展时，以下哪种做法符合隐私合规要求？',opts:['直接发出含完整手机号、身份证号和车架号的 Excel 表','对手机号、身份证和车架号做脱敏打码，仅按业务必需范围共享','把内部受控政策红线截图直接发给客户自证'],ans:1,why:'必须严守个人敏感信息最小化与脱敏原则，严禁外泄未脱敏客户信息及内部受控文档。'},
   {id:'DQ-14',kp:'KP-A02',kps:['KP-A02'],kb:115,v:'1.0',reviewStatus:'confirmed',q:'车主咨询首次保养周期与可预约项目时，规范答复依据是？',opts:['按所有车型统一写死 1 万公里','在小米汽车 App 或官方服务渠道核对当前车辆专属保养计划与可约时段','直接口头报出其他车型的费用'],ans:1,why:'不同里程与年限对应的专属保养计划以 App 及官方渠道实际显示为准。'},
   {id:'DQ-15',kp:'KP-O04',kps:['KP-O04'],kb:142,v:'1.0',reviewStatus:'confirmed',q:'面对外部人员索要内部红线政策截图时，以下哪种处置符合「截屏五不准」？',opts:['打码姓名后即可外传给客户','坚决拒绝对外截屏内部受控文档、未发布政策与红线备注，仅引导查阅官方公开说明','通过个人微信私发'],ans:1,why:'严禁对外截屏内部受控文档与红线备注，防止信息安全风险。'},
   {id:'DQ-16',kp:'KP-D02',kps:['KP-D02'],kb:143,v:'1.0',reviewStatus:'confirmed',q:'交付系统提示排期顺延后，交付专员的规范响应顺序是？',opts:['等客户主动催问后再临时解释','先于客户主动同步已确认原因、新时间窗与下次沟通节点，必要时升级主管评估关怀','先口头承诺三天内一定能交车稳住客户'],ans:1,why:'交付延误须前置透明沟通、留痕并按标准评估关怀，严禁无依据承诺日期。'},
@@ -1505,32 +1523,8 @@ const DEFAULT_DICTS={
  vehicleStatuses:[
   {id:'预热草稿',label:'预热草稿',color:'orange',enabled:true,order:1},
   {id:'在售主力',label:'在售主力',color:'teal',enabled:true,order:2},
-  {id:'历史保有',label:'历史保有',color:'gray',enabled:true,order:3}
- ],
- docTypes:[
-  {id:'高频 QA',label:'高频 QA',enabled:true,order:1},
-  {id:'产品手册',label:'产品手册',enabled:true,order:2},
-  {id:'流程 SOP',label:'流程 SOP',enabled:true,order:3},
-  {id:'政策通知',label:'政策通知',enabled:true,order:4},
-  {id:'销售话术',label:'销售话术',enabled:true,order:5},
-  {id:'服务指引',label:'服务指引',enabled:true,order:6},
-  {id:'合规红线',label:'合规红线',enabled:true,order:7},
-  {id:'培训课件',label:'培训课件',enabled:true,order:8}
- ],
- knowledgeScenes:[
-  {id:'ai',label:'AI 搜问',enabled:true,order:1},
-  {id:'study',label:'学习与培训',enabled:true,order:2},
-  {id:'retail_topic',label:'零售专题',enabled:true,order:3}
- ],
- authorityLevels:[
-  {id:'official',label:'官方标准',enabled:true,order:1},
-  {id:'standard',label:'常规参考',enabled:true,order:2},
-  {id:'experience',label:'一线经验',enabled:true,order:3}
- ],
- priorities:[
-  {id:'high',label:'高优',color:'red',enabled:true,order:1},
-  {id:'medium',label:'中优',color:'orange',enabled:true,order:2},
-  {id:'low',label:'常规',color:'gray',enabled:true,order:3}
+  {id:'历史保有',label:'历史保有',color:'gray',enabled:true,order:3},
+  {id:'已下线',label:'已下线',color:'gray',enabled:true,order:4}
  ],
  trainTypes:structuredClone(TRAIN_TYPES),
  trainSubs:structuredClone(TRAIN_SUBS),
@@ -1615,14 +1609,19 @@ function ensureTrainDicts(){
  if(!Array.isArray(db.dicts.nodeKinds)||!db.dicts.nodeKinds.length)db.dicts.nodeKinds=structuredClone(NODE_KINDS)
  if(!db.dicts.questionGenRule||typeof db.dicts.questionGenRule!=='object')db.dicts.questionGenRule=structuredClone(DEFAULT_DICTS.questionGenRule)
  if(!Array.isArray(db.dicts.searchRules))db.dicts.searchRules=structuredClone(DEFAULT_DICTS.searchRules)
- // 兼容历史 customTrainTypes
- if(db.customTrainTypes){
+ // 历史 customTrainTypes 幂等并入字典后即清除，彻底停止双写与复活
+ if(db.customTrainTypes&&typeof db.customTrainTypes==='object'){
   Object.entries(db.customTrainTypes).forEach(([name,def])=>{
+   if(!name||!def||typeof def!=='object')return
    if(!db.dicts.typeDef[name])db.dicts.typeDef[name]=structuredClone(def)
    if(!db.dicts.trainTypes.includes(name))db.dicts.trainTypes.push(name)
   })
+  clearLegacyCustomTrainTypes()
  }
  return db.dicts
+}
+function clearLegacyCustomTrainTypes(){
+ if(typeof db!=='undefined'&&db&&db.customTrainTypes)delete db.customTrainTypes
 }
 function trainTypesAll(){return ensureTrainDicts().trainTypes}
 function trainSubsAll(){return ensureTrainDicts().trainSubs}
@@ -2140,6 +2139,10 @@ const DEFAULT_TASK_RULES=[
 
 function normalizeLegacyPowertrain(v){
  const raw=String(v?.powertrain||'').trim().toLowerCase()
+ let ptList=DEFAULT_DICTS.powertrainTypes
+ try{if(db&&Array.isArray(db.dicts?.powertrainTypes))ptList=db.dicts.powertrainTypes}catch{}
+ const hitDict=ptList.find(p=>p&&String(p.id).toLowerCase()===raw)
+ if(hitDict)return hitDict.id
  if(raw==='bev'||raw.includes('纯电'))return 'bev'
  if(raw==='erev'||raw.includes('增程'))return 'erev'
  if(raw==='ice'||raw.includes('燃油'))return 'ice'
@@ -2526,6 +2529,42 @@ function ensureVehicleFieldTemplates(d){
   })
   g.fields=cleaned
  })
+ // 历史自定义车型模板中「非内置默认列、无删除墓碑」的自定义版型列安全并入字段主表（幂等）
+ const legacyTpls=Array.isArray(target.vehicleTemplates)?target.vehicleTemplates:[]
+ const defaultCols=DEFAULT_VEHICLE_TEMPLATES.flatMap(t=>t.trimColumns||[])
+ const isDefaultCol=c=>defaultCols.some(d=>d.key===c.key||d.label===c.label||(TRIM_FIELD_ALIASES[d.key]||d.key)===(TRIM_FIELD_ALIASES[c.key]||c.key))
+ const delTomb=new Set(Array.isArray(target._deletedVehicleFieldKeys)?target._deletedVehicleFieldKeys:[])
+ const l1Fields=ensureVehicleL1Fields(target)
+ legacyTpls.forEach(t=>{
+  if(!t||!Array.isArray(t.trimColumns))return
+  t.trimColumns.forEach(c=>{
+   if(!c||!c.key||c.key==='name'||c.key==='trim'||c.scope==='series')return
+   if(c.key==='seatVent'||c.key==='seat_vent'||c.key==='seat_vent_massage'||isSeatMassageField(c))return
+   if(isDefaultCol(c))return
+   const canon=TRIM_FIELD_ALIASES[c.key]||c.key
+   if(delTomb.has(c.key)||delTomb.has(canon))return
+   const nl=normScopeLabel(c.label||'')
+   const existsIn=(arr)=>arr.some(f=>f&&(f.key===c.key||f.key===canon||(TRIM_FIELD_ALIASES[f.key]||f.key)===canon||(nl&&normScopeLabel(f.label)===nl)))
+   if(existsIn(l1Fields))return
+   if(target.vehicleFieldTemplates.some(g=>(g.fields||[]).some(f=>existsIn([f]))))return
+   let host=null
+   if(t.powertrain==='bev')host=target.vehicleFieldTemplates.find(g=>g.id==='grp-bev')
+   else if(t.powertrain==='erev')host=target.vehicleFieldTemplates.find(g=>g.id==='grp-erev')
+   else if(t.powertrain==='ice')host=target.vehicleFieldTemplates.find(g=>g.id==='grp-ice')
+   if(!host&&t.powertrain==='ice'){
+    host={id:'grp-ice',name:'燃油 ICE',powertrain:'ice',desc:'燃油动力版型补充字段（承接历史自定义列）',match:{powertrain:['ice']},fields:[]}
+    target.vehicleFieldTemplates.push(host)
+   }
+   if(!host)host=target.vehicleFieldTemplates.find(g=>g.id==='grp-custom-fields')||target.vehicleFieldTemplates[0]
+   if(!host)return
+   const ptId=t.powertrain==='bev'||t.powertrain==='erev'||t.powertrain==='ice'?t.powertrain:null
+   host.fields.push({
+    key:String(c.key),label:c.label||c.key,scope:'trim',scopeManual:true,
+    unit:c.unit||'',caliber:c.caliber||'',ph:c.ph||'',required:!!c.required,
+    vehicleTypes:ptId?[ptId]:['all'],enabled:true,layer:'L2'
+   })
+  })
+ })
  return target.vehicleFieldTemplates
 }
 function vehicleMatchesTemplateGroup(veh,g){
@@ -2547,14 +2586,29 @@ function matchingFieldTemplateGroups(veh,d){
 }
 
 /* ========== Item 43：单一「参数字段主表」统一读写与投影（兼容 db.vehicleFieldTemplates 底层存储） ========== */
-const FIELD_VEHICLE_TYPE_DEFS=[
- {id:'bev',label:'纯电 BEV',color:'blue'},
- {id:'erev',label:'增程 EREV',color:'purple'},
- {id:'ice',label:'燃油 ICE',color:'orange'},
- {id:'perf',label:'性能版',color:'red'},
- {id:'suv_mpv',label:'SUV / MPV',color:'teal'},
- {id:'all',label:'全部通用',color:'gray'}
-]
+function enabledPowertrainTypeDefs(){
+ let src=DEFAULT_DICTS.powertrainTypes
+ try{if(db&&Array.isArray(db.dicts?.powertrainTypes)&&db.dicts.powertrainTypes.length)src=db.dicts.powertrainTypes}catch{}
+ return src.filter(p=>p&&p.id&&p.enabled!==false)
+}
+function buildFieldVehicleTypeDefs(){
+ const baseColors={bev:'blue',erev:'purple',ice:'orange'}
+ const palette=['blue','purple','orange','teal','green','pink']
+ const pts=enabledPowertrainTypeDefs()
+ const dyn=pts.filter(p=>!['perf','suv_mpv','all'].includes(p.id)).map((p,i)=>({id:p.id,label:p.label||p.id,color:baseColors[p.id]||palette[i%palette.length]}))
+ const seen=new Set(dyn.map(d=>d.id))
+ const extras=[
+  {id:'perf',label:'性能版',color:'red'},
+  {id:'suv_mpv',label:'SUV / MPV',color:'teal'}
+ ].filter(d=>!seen.has(d.id))
+ return [...dyn,...extras,{id:'all',label:'全部通用',color:'gray'}]
+}
+const FIELD_VEHICLE_TYPE_DEFS=buildFieldVehicleTypeDefs()
+function syncFieldVehicleTypeDefs(){
+ const next=buildFieldVehicleTypeDefs()
+ FIELD_VEHICLE_TYPE_DEFS.splice(0,FIELD_VEHICLE_TYPE_DEFS.length,...next)
+ return FIELD_VEHICLE_TYPE_DEFS
+}
 function normalizeOneFieldVehicleType(t){
  const s=String(t??'').trim().toLowerCase().replace(/\s+/g,'')
  if(!s)return ''
@@ -2564,14 +2618,15 @@ function normalizeOneFieldVehicleType(t){
  if(s==='ice'||s==='燃油'||s==='燃油ice')return 'ice'
  if(s==='perf'||s==='performance'||s==='性能'||s==='性能版')return 'perf'
  if(s==='suv_mpv'||s==='suv'||s==='mpv'||s==='suv/mp'||s==='suv/mpv'||s==='suv·mpv'||s==='suvmpv')return 'suv_mpv'
- return ''
+ const dyn=enabledPowertrainTypeDefs().find(p=>String(p.id).toLowerCase()===s||String(p.short||'').toLowerCase()===s||String(p.label||'').toLowerCase()===s)
+ return dyn?dyn.id:''
 }
 function normalizeFieldVehicleTypes(raw){
  if(raw===true)return ['all']
  const arr=Array.isArray(raw)?raw:(typeof raw==='string'?raw.split(/[,，、\s]+/).filter(Boolean):(raw?[raw]:[]))
  const mapped=new Set(arr.map(normalizeOneFieldVehicleType).filter(Boolean))
  if(mapped.has('all'))return ['all']
- const order=['bev','erev','ice','perf','suv_mpv']
+ const order=[...enabledPowertrainTypeDefs().map(p=>p.id).filter(id=>!['perf','suv_mpv','all'].includes(id)),'perf','suv_mpv']
  return order.filter(id=>mapped.has(id))
 }
 function defaultVehicleTypesForGroup(g){
@@ -2626,14 +2681,15 @@ function fieldVehicleTypesOf(field,group){
 }
 function fieldVehicleTypeLabel(t){
  if(t==='all')return '全部通用'
+ syncFieldVehicleTypeDefs()
  return FIELD_VEHICLE_TYPE_DEFS.find(d=>d.id===t)?.label||String(t||'')
 }
 function vehicleHasFieldTypeTag(veh,tag){
  if(!veh||!tag)return false
  if(tag==='all')return true
- if(tag==='bev'||tag==='erev'||tag==='ice'){
+ if(tag!=='perf'&&tag!=='suv_mpv'){
   const ptRaw=String(veh.powertrain||'').trim().toLowerCase()
-  const pt=ptRaw.includes('增程')||ptRaw==='erev'?'erev':ptRaw.includes('燃油')||ptRaw==='ice'?'ice':(ptRaw==='bev'||ptRaw.includes('纯电')?'bev':(typeof powertrainOfBodyType==='function'?powertrainOfBodyType(veh.bodyType):'bev'))
+  const pt=typeof powertrainMeta==='function'&&veh.powertrain?powertrainMeta(veh.powertrain).id:(ptRaw.includes('增程')||ptRaw==='erev'?'erev':ptRaw.includes('燃油')||ptRaw==='ice'?'ice':(ptRaw==='bev'||ptRaw.includes('纯电')?'bev':(typeof powertrainOfBodyType==='function'?powertrainOfBodyType(veh.bodyType):'bev')))
   return pt===tag
  }
  if(tag==='perf'||tag==='suv_mpv'){

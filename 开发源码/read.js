@@ -8,6 +8,33 @@ function docMatchesPos(a,pos){
  if(!a.positions?.length)return true
  return a.positions.includes(pos)
 }
+function tagTreeFlatOptions(){
+ const trees=Array.isArray(db.tagTrees)?db.tagTrees:ensureTagTrees()
+ const out=[]
+ const walk=(nodes,prefix,depth)=>{
+  ;(nodes||[]).forEach(n=>{
+   if(!n||!n.name)return
+   const full=prefix?prefix+' / '+n.name:n.name
+   out.push({id:n.id,path:full,name:n.name,level:depth})
+   walk(n.children,full,depth+1)
+  })
+ }
+ walk(trees,'',1)
+ return out
+}
+function docTagPaths(a){
+ const list=Array.isArray(a?.tagPaths)?a.tagPaths.filter(x=>typeof x==='string'&&x.trim()):[]
+ if(a?.tagPath&&typeof a.tagPath==='string'&&!list.includes(a.tagPath))list.push(a.tagPath)
+ return list
+}
+function docMatchesTagPath(a,filter){
+ if(!filter||filter==='全部专题标签')return true
+ return docTagPaths(a).some(p=>p===filter||p.startsWith(filter+' / '))
+}
+function docTagBadgesHtml(a){
+ const tps=docTagPaths(a)
+ return tps.length?`<span class="doc-tag-badges" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;max-width:100%">${tps.map(p=>tag('🏷 '+p,'teal')).join('')}</span>`:''
+}
 
 // 过期与熔断政策显式拦截检测（绝不静默消失！）
 function findBlockedDocs(q){
@@ -39,6 +66,8 @@ function readableSegments(a){
  if(a.regionNotes)Object.entries(a.regionNotes).forEach(([c,v])=>segs.push({field:c+'贴士',text:v}))
  if(Array.isArray(a.similarQs)&&a.similarQs.length)segs.push({field:'相似问法',text:a.similarQs.join('；')})
  if(a.tags)segs.push({field:'相似问',text:a.tags})
+ const tagPaths=docTagPaths(a)
+ if(tagPaths.length)segs.push({field:'专题标签',text:tagPaths.join('；')})
  return segs
 }
 
@@ -112,6 +141,7 @@ function scored(q,scope={}){
   (!scope.folder||a.folder==scope.folder||flatFolders().find(f=>f.id==a.folder)?.parent==scope.folder)&&
   (!scope.onlyPublic||!!release(a))&&
   (!scope.onlyRedline||!!a.redline)&&
+  docMatchesTagPath(a,scope.tagPath)&&
   (scope.d==null||scope.d<0||scope.d==a.d)&&
   (!region||a.area=='全国'||a.area==region||a.regionNotes?.[region])&&
   (!scope.area||scope.area=='全部地区'||a.area=='全国'||a.area==scope.area||region==a.area)
@@ -349,7 +379,7 @@ function searchOrigCards(hits,q){
  if(!hits.length)return empty('未检索到有效知识','可调整关键词或提交反馈',btn('gap','提交内容缺失','message-square-plus','primary',q))
  return hits.map(({a,hitField,snippetHtml})=>{
   const isOpen=!!expanded[a.id]
-  return `<div class="origcard" id="orig-${a.id}"><div class="between wrap"><div class="row">${tag(tplOf(a).badge,tplOf(a).color)}${tag(authorityMeta(a).badge,authorityMeta(a).color)}${tag('命中：'+hitField,'orange')}${scopeTag(a)}<b>${highlightText(a.title,q)}</b></div><div class="row">${btn('toggleOrig',isOpen?'收起正文':'展开正文',isOpen?'chevron-up':'chevron-down','outline slim',a.id)}${btn('doc','打开详情','arrow-up-right','light slim',a.id)}</div></div><div class="meta"><span>${esc(folderName(a.folder))}</span><i></i><span>场景：${esc(scenesLabelText(a))}</span><i></i><span>岗位：${esc(posShort(a))}</span><i></i><span>v${esc(a.v)} · ${esc(a.date)}</span></div><p class="excerpt">${snippetHtml||highlightText(a.answer,q)}</p>${a.redline?`<div class="redline-mini">合规红线：${highlightText(a.redline,q)}</div>`:''}${isOpen?`<div class="origexpand">${richRead(a)}</div>`:''}</div>`
+  return `<div class="origcard" id="orig-${a.id}"><div class="between wrap"><div class="row wrap">${tag(tplOf(a).badge,tplOf(a).color)}${tag(authorityMeta(a).badge,authorityMeta(a).color)}${tag('命中：'+hitField,'orange')}${scopeTag(a)}<b>${highlightText(a.title,q)}</b>${docTagBadgesHtml(a)}</div><div class="row">${btn('toggleOrig',isOpen?'收起正文':'展开正文',isOpen?'chevron-up':'chevron-down','outline slim',a.id)}${btn('doc','打开详情','arrow-up-right','light slim',a.id)}</div></div><div class="meta"><span>${esc(folderName(a.folder))}</span><i></i><span>场景：${esc(scenesLabelText(a))}</span><i></i><span>岗位：${esc(posShort(a))}</span><i></i><span>v${esc(a.v)} · ${esc(a.date)}</span></div><p class="excerpt">${snippetHtml||highlightText(a.answer,q)}</p>${a.redline?`<div class="redline-mini">合规红线：${highlightText(a.redline,q)}</div>`:''}${isOpen?`<div class="origexpand">${richRead(a)}</div>`:''}</div>`
  }).join('')
 }
 
@@ -360,7 +390,7 @@ function library(){
  const useAi=db.cfg?.useAi!==false
  const basePool=includeArchived?db.docs.filter(a=>canRead(a)&&a.s!='draft'):live()
  const effectiveM=sr&&ctx.m&&ctx.m!='全部车型'?ctx.m:m
- let hitList=scored(q,{m:effectiveM,pos,type,gran,scene:sceneFilter,folder,onlyPublic,onlyRedline,d,pool:basePool})
+ let hitList=scored(q,{m:effectiveM,pos,type,gran,scene:sceneFilter,folder,onlyPublic,onlyRedline,d,pool:basePool,tagPath:view.tagPath})
  if(fav||recent){const ids=fav?db.fav:db.recent;hitList=ids.map(id=>hitList.find(x=>x.a.id==id)).filter(Boolean)}
  if(sort=='最多浏览')hitList.sort((a,b)=>b.a.hits-a.a.hits)
  if(sort=='最新发布')hitList.sort((a,b)=>b.a.date.localeCompare(a.a.date))
@@ -391,7 +421,7 @@ function library(){
   contentBody=(skipDupBanner?'':blockedBannerHtml(q))+searchTools+(useAi?(!view.ans?.id||cited>=0?answerBox(view.ans,true):'<p>原引用已更新或不在当前筛选范围，请重新检索。</p>'):'')+relatedVehicleQuickCardHtml(q,view.ans,hitList)+`<section class="panel lib"><div class="between listbar" style="margin-top:0;border-top:0"><b>命中原文依据列表 <small>共 ${hitList.length} 条 · 点击「展开正文」就地核验</small></b>${pick('sort',['相关度','最新发布','最多浏览'],sort,'排序')}</div>${searchOrigCards(srPg.slice,q)}${srPg.barHtml}</section>`
  }else{
   const libSortOpts=[...(q?['相关度']:[]),fav?'收藏顺序':recent?'浏览顺序':'最新发布','最多浏览']
-  contentBody=`<div class="liblayout ${view.mobTreeOpen?'mob-tree-open':''}"><button type="button" class="outline slim mob-tree-toggle" data-a="toggleMobTree">${ic('list-tree',14)} ${view.mobTreeOpen?'收起目录筛选':'目录筛选'}${folder?'（已选：'+esc(folderName(folder))+'）':''}</button>${catalogTreePanel({selected:folder,docsPool:basePool})}<section class="panel lib"><div class="filters"><div class="row wrap">${['全部粒度','qa','standard','material'].map(k=>btn('filterGran',k=='全部粒度'?'全部粒度':GRANULARITIES[k].short,'','chip '+(gran==k?'selected':''),k)).join('')}${[{id:'',label:'全部场景'},...KNOWLEDGE_SCENES].map(s=>btn('filterScene',s.label,'','chip '+(sceneFilter==s.id?'selected':''),s.id)).join('')}${btn('togglePublic','💬 可对客','','chip '+(onlyPublic?'selected':''))}${btn('toggleRedline','⚠️ 含红线','','chip '+(onlyRedline?'selected':''))}${btn('toggleIncludeArchived','📦 含历史归档','','chip '+(includeArchived?'selected':''))}</div><div class="row wrap">${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${pick('type',['全部类型',...Object.keys(types)],type,'按类型筛选')}${(gran!=='全部粒度'||sceneFilter||onlyPublic||onlyRedline||includeArchived||folder||(m&&m!=='全部车型')||(pos&&pos!=='全部岗位')||(type&&type!=='全部类型')||!!q)?btn('resetLibFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div></div><div class="between listbar"><div class="row wrap" style="gap:6px;align-items:center"><span>${folderTrail()}</span><small class="muted">共 ${items.length} 条${includeArchived?'（含历史归档）':'（仅生效中）'}</small></div>${pick('sort',libSortOpts,sort,'排序')}</div>${listDocs(pg.slice,q)}${pg.barHtml}</section></div>`
+  contentBody=`<div class="liblayout ${view.mobTreeOpen?'mob-tree-open':''}"><button type="button" class="outline slim mob-tree-toggle" data-a="toggleMobTree">${ic('list-tree',14)} ${view.mobTreeOpen?'收起目录筛选':'目录筛选'}${folder?'（已选：'+esc(folderName(folder))+'）':''}</button>${catalogTreePanel({selected:folder,docsPool:basePool})}<section class="panel lib"><div class="filters"><div class="row wrap">${['全部粒度','qa','standard','material'].map(k=>btn('filterGran',k=='全部粒度'?'全部粒度':GRANULARITIES[k].short,'','chip '+(gran==k?'selected':''),k)).join('')}${[{id:'',label:'全部场景'},...KNOWLEDGE_SCENES].map(s=>btn('filterScene',s.label,'','chip '+(sceneFilter==s.id?'selected':''),s.id)).join('')}${btn('togglePublic','💬 可对客','','chip '+(onlyPublic?'selected':''))}${btn('toggleRedline','⚠️ 含红线','','chip '+(onlyRedline?'selected':''))}${btn('toggleIncludeArchived','📦 含历史归档','','chip '+(includeArchived?'selected':''))}</div><div class="row wrap">${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${pick('type',['全部类型',...Object.keys(types)],type,'按类型筛选')}<select style="width:150px;max-width:100%" aria-label="按专题标签筛选" data-k="tagPath">${['全部专题标签',...tagTreeFlatOptions().map(o=>o.path)].map(k=>`<option value="${esc(k)}" ${(view.tagPath||'全部专题标签')===k?'selected':''}>${esc(k)}</option>`).join('')}</select>${(gran!=='全部粒度'||sceneFilter||onlyPublic||onlyRedline||includeArchived||folder||(m&&m!=='全部车型')||(pos&&pos!=='全部岗位')||(type&&type!=='全部类型')||(view.tagPath&&view.tagPath!=='全部专题标签')||!!q)?btn('resetLibFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div></div><div class="between listbar"><div class="row wrap" style="gap:6px;align-items:center"><span>${folderTrail()}</span><small class="muted">共 ${items.length} 条${includeArchived?'（含历史归档）':'（仅生效中）'}</small></div>${pick('sort',libSortOpts,sort,'排序')}</div>${listDocs(pg.slice,q)}${pg.barHtml}</section></div>`
  }
  return heads+modeBar+searchForm(q)+contentBody
 }
@@ -481,6 +511,7 @@ function articleBodyHtml(a,inlineWiki=false){
  return `<article class="panel article"><div class="between wrap">${row(tag(tpl.badge,tpl.color),tag(authorityMeta(a).label,authorityMeta(a).color),tag(folderName(a.folder),'blue'),scopeTag(a),importBadge)}<div class="row">${favBtn(a)}${inlineWiki?btn('doc','全屏打开','maximize-2','outline slim',a.id):''}${canEdit(a)?(a.archived?btn('restoreArchived','恢复为草稿','rotate-ccw','outline slim',a.id):row(btn('edit','去知识管理编辑 ↗','arrow-up-right','outline slim',a.id),btn('recall','熔断下架','triangle-alert','danger slim',a.id))):''}</div></div>
  <h1>${esc(a.title)}</h1>
  <div class="muted">KB-${a.id} · ${esc(tpl.name)} · ${esc(a.owner)} · 车型：${esc((a.cars||[a.m]).join('/'))} · ${esc(effSpan)} · v${esc(a.v)} · 下次复核：${esc(a.nextReviewAt||'—')} · ${a.hits} 次浏览${a.down?' · 👎 '+a.down:''}</div>
+ ${docTagPaths(a).length?`<div class="row wrap" style="gap:6px;align-items:center;margin-top:8px"><small class="muted">专题标签：</small>${docTagBadgesHtml(a)}</div>`:''}
  ${isStale(a)?`<div class="warn"><div class="between wrap"><span>本知识已超过计划复核日（${esc(a.nextReviewAt)}），请确认口径是否仍然有效。</span>${canEdit(a)?btn('confirmFresh','确认仍有效','check','outline slim',a.id):''}</div></div>`:''}
  ${topSummary}
  ${bodyHtml}
@@ -503,7 +534,7 @@ function article(){
  const histBanner=isHist?`<div class="dangerbox" style="margin-bottom:14px"><b>${a.recalled?'🚨 历史熔断下架文档':'⚠️ 历史过期 / 已归档文档'}</b><p style="margin-top:4px">${a.recalled?'该文档已熔断下架（'+esc(a.recallReason)+'），仅供内部追溯查阅，严禁对客引用！':'该文档已过期或归档，仅供内部查阅老款/历史口径，请勿作为当前政策向客户承诺。'}</p></div>`:''
  return crumb+histBanner+`<div class="split">${articleBodyHtml(a,false)}
  <div class="column">
- ${section('适用条件与来源',`<dl>${[['知识编号','KB-'+a.id],['知识类型',tpl.name],['应用场景',scenesLabelText(a)],['权威度',authorityMeta(a).label],...(projRefs.length?[['消费去向','学堂项目：'+projRefs.map(p=>p.id+' '+p.name).join('、')]]:[]),['归属目录',folderName(a.folder)],['适用车型',(a.cars||[a.m]).join(' / ')],['可见与适用岗位',posSummary(a)],['生效时间',a.start||'立即生效'],['失效时间',a.end||'长期有效'],['权威依据',a.importInfo?(a.importInfo.kind==='feishu'?'飞书文档 · '+a.importInfo.name:a.importInfo.name):(a.ref||'—')]].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${citeLinks(a.id)}${canEdit(a)?row(btn('versions','版本记录','history','outline',a.id),isExpiring(a)?btn('renew30','续期 30 天','calendar-clock','light',a.id):'',isHQ()&&!isRestricted(a)&&!a.internalOnly&&authorityOf(a)!=='experience'&&!release(a)?btn('publicEdit','制作对外卡片','plus','outline',a.id):''):''}`)}
+ ${section('适用条件与来源',`<dl>${[['知识编号','KB-'+a.id],['知识类型',tpl.name],['应用场景',scenesLabelText(a)],['权威度',authorityMeta(a).label],...(projRefs.length?[['消费去向','学堂项目：'+projRefs.map(p=>p.id+' '+p.name).join('、')]]:[]),['归属目录',folderName(a.folder)],...(docTagPaths(a).length?[['专题标签',docTagPaths(a).join('；')]]:[]),['适用车型',(a.cars||[a.m]).join(' / ')],['可见与适用岗位',posSummary(a)],['生效时间',a.start||'立即生效'],['失效时间',a.end||'长期有效'],['权威依据',a.importInfo?(a.importInfo.kind==='feishu'?'飞书文档 · '+a.importInfo.name:a.importInfo.name):(a.ref||'—')]].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${citeLinks(a.id)}${canEdit(a)?row(btn('versions','版本记录','history','outline',a.id),isExpiring(a)?btn('renew30','续期 30 天','calendar-clock','light',a.id):'',isHQ()&&!isRestricted(a)&&!a.internalOnly&&authorityOf(a)!=='experience'&&!release(a)?btn('publicEdit','制作对外卡片','plus','outline',a.id):''):''}`)}
  ${section(`同目录知识 (${sameFolderDocs.length+1})`,sameFolderDocs.slice(0,5).map(x=>btn('doc',esc(x.title)+ic('chevron-right',16),'','lineitem',x.id)).join('')||'<p class="muted">该目录下暂无其他条目</p>',sub?btn('openFolderInLib','查看本目录全部 →','','link blueText',sub.id):'')}
  ${section('相似问与检索词',`<div class="row spacing">${(a.tags||'').split(/\s+/).filter(Boolean).map(x=>tag(x)).join('')}</div>${isHQ()&&!isRestricted(a)?btn('json','查看结构化数据','scan-text','link blueText',a.id):''}`)}
  </div></div>`

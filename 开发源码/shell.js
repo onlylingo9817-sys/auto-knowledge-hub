@@ -154,14 +154,18 @@ function paginate(items,pageKey='pg',defaultSize=10){
 }
 
 function side(){
- const curModId=moduleOfPage(view.p)
+ const curModId=moduleOfPage(view.p),isGlobalCfg=view.p==='config'
  const curMod=TOP_MODULES.find(m=>m.id==curModId)||TOP_MODULES[0]
  const visMods=visibleTopModules()
  let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',kpAiGen:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[view.p]||view.p
  const visItems=curMod.items.filter(([p])=>maySeePage(p))
- const mobileSwitch=visMods.length>1?`<div class="side-mod-switch">${visMods.map(m=>btn('switchModule',m.label,m.icon,m.id==curModId?'active':'',m.id)).join('')}</div>`:''
+ const mobileSwitch=visMods.length>1?`<div class="side-mod-switch">${visMods.map(m=>btn('switchModule',m.label,m.icon,m.id==curModId&&!isGlobalCfg?'active':'',m.id)).join('')}</div>`:''
  const renderNavBtn=([p,icon])=>{const n=badgeFor(p);return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,names[p])}
- const navBody=Array.isArray(curMod.groups)&&curMod.groups.length
+ const globalCfgNav=`<small class="nav-sub-label first">全局独立设置（顶栏齿轮）</small><p class="muted" style="font-size:12px;padding:0 10px 8px;margin:0;line-height:1.5">不隶属于知识管理或培训管理</p>`+
+  btn('cfgSub',`<span>自动化任务流转规则</span>`,'list-checks',(view.cfgSub||'taskRules')==='taskRules'?'active':'','taskRules','自动化任务流转规则')+
+  btn('cfgSub',`<span>系统状态与角色权限</span>`,'shield-check',view.cfgSub==='data'?'active':'','data','系统状态与角色权限')+
+  `<div class="nav-sub-sep"></div>`+btn('go',`<span>返回知识库管理</span>`,'arrow-left','','manage','返回知识库管理')
+ const navBody=isGlobalCfg?globalCfgNav:Array.isArray(curMod.groups)&&curMod.groups.length
   ? curMod.groups.map((g,gi)=>{
      const gItems=visItems.filter(([p])=>g.items.includes(p))
      if(!gItems.length)return ''
@@ -234,8 +238,16 @@ function nav(p,extra={},replace=false){
   if(!maySeePage('training')){p='home';extra={}}
   else{p='storeCoach';extra={scMain:'daily',...extra}}
  }
+ if(p==='kbConfig'&&(extra?.kbCfgSub==='vehTpl'||extra?.kbCfgSub==='dicts')){
+  const targetSub=extra.kbCfgSub==='dicts'?'dicts':'fields'
+  p='vehTplMgr';extra={...extra,vehTplMgrTab:targetSub};delete extra.kbCfgSub
+ }
+ if(p==='config'&&(extra?.cfgSub==='vehTpl'||extra?.cfgSub==='dicts')){
+  const targetSub=extra.cfgSub==='dicts'?'dicts':'fields'
+  p='vehTplMgr';extra={...extra,vehTplMgrTab:targetSub};delete extra.cfgSub
+ }
  if(p==='config'&&extra?.cfgSub){
-  const kbMap={knowTpl:'knowTpl',searchCfg:'searchCfg',vehTpl:'vehTpl',dicts:'vehTpl'}
+  const kbMap={knowTpl:'knowTpl',searchCfg:'searchCfg'}
   const trMap={rules:'rules',dims:'rules',typeDef:'trainDict',projTpl:'projTpl',qRule:'qRule',trainDict:'trainDict'}
   if(kbMap[extra.cfgSub]){p='kbConfig';extra={...extra,kbCfgSub:kbMap[extra.cfgSub]};delete extra.cfgSub}
   else if(trMap[extra.cfgSub]){p='trainConfig';extra={...extra,trainCfgSub:trMap[extra.cfgSub]};delete extra.cfgSub}
@@ -288,7 +300,7 @@ function searchForm(s='',hero=false){
 
 function roleQuickTools(){
  const r=whoAmI()
- if(r=='manager')return [['storeCoach','building-2','入店辅导'],['training','award','晨会带教'],['projects','briefcase-business','报名审批'],['stats','chart-no-axes-combined','效果大盘']]
+ if(r=='manager')return [['storeCoach','building-2','入店辅导'],['coachDaily','award','晨会带教'],['projects','briefcase-business','报名审批'],['stats','chart-no-axes-combined','效果大盘']]
  if(r=='testdrive')return [['doc:127','triangle-alert','试驾红线'],['compare','git-compare-arrows','车型对比'],['coach','messages-square','接待陪练'],['learn','gauge','诊断与学习']]
  if(r=='delivery')return [['doc:102','book-open','交付 SOP'],['models','car-front','车型库'],['learn','gauge','诊断与学习'],['coach','messages-square','接待陪练']]
  if(r=='service'||r=='parts')return [['trouble','wrench','服务排查'],['lib','library-big','知识目录'],['coach','messages-square','接待陪练'],['learn','gauge','诊断与学习']]
@@ -389,7 +401,7 @@ function managerCockpitHtml(){
     <div class="mgr-col-body">${myCase&&m
      ?`<small class="muted" style="display:block">${esc(m.name)}：<b>${m.base}${m.unit} → ${m.current}${m.unit}</b>（目标 ${m.target}${m.unit}）</small><small class="muted" style="display:block;margin-top:3px">辅导周期：${esc(myCase.startDate)} ~ ${esc(myCase.dueDate)}</small>`
      :'<small class="muted">可随时开启 10 分钟晨会投屏带教或记录巡店观察</small>'}</div>
-    <div class="mgr-col-acts">${myCase?btn('openCoachCase','打开入店辅导','building-2','outline slim',myCase.id):btn('go','打开入店辅导','building-2','outline slim','storeCoach')}${huddleCourse?btn('showSlide','开启 10 分钟晨会','circle-play','primary slim',huddleCourse.id+'-0'):btn('go','开启 10 分钟晨会','circle-play','primary slim','training')}</div>
+    <div class="mgr-col-acts">${myCase?btn('openCoachCase','打开入店辅导','building-2','outline slim',myCase.id):btn('go','打开入店辅导','building-2','outline slim','storeCoach')}${huddleCourse?btn('showSlide','开启 10 分钟晨会','circle-play','primary slim',huddleCourse.id+'-0'):btn('goStoreCoachDaily','开启 10 分钟晨会','circle-play','primary slim','')}</div>
    </div>
   </div>
  </section>`
@@ -403,14 +415,14 @@ function home(){
  return `<div class="home-top-stack">${heroSec}${signoffBannerHtml()}${managerCockpitHtml()}${typeof homeTasksCardHtml==='function'?homeTasksCardHtml():''}</div>`+`
  <div class="zones">${depts.map((n,i)=>`<button class="zone z${i}" data-a="zone" data-v="${i}"><div><b>${n}专区 ${ic('chevron-right',17)}</b><span>${zones[i]} · ${live().filter(a=>a.d==i).length} 条</span></div>${art(i)}</button>`).join('')}</div>
  <div class="homegrid"><section class="panel feed"><div class="sectionhead"><div class="tabs">${[isHQ()||isManager()?'最新发布':'本岗推荐','热门知识','最近浏览','★ 我的收藏'].map((t,i)=>btn('homeTab',t,'',i===homeTab?'chosen':'',i)).join('')}</div>${btn('all','进入二级目录库'+ic('chevron-right',15),'','link subtle')}</div>${listDocs(lists[homeTab].slice(0,7))}</section>
- <div class="column">${section('本岗快捷工具',`<div class="tools">${tools.map(([p,icon,label],i)=>{const isDoc=p.startsWith('doc:');return `<button data-a="${isDoc?'doc':'go'}" data-v="${isDoc?p.slice(4):p}"><i class="tile ${['blue','teal','orange','purple'][i]}">${ic(icon,22)}</i>${label}</button>`}).join('')}</div>`,'','quick')}
+ <div class="column">${section('本岗快捷工具',`<div class="tools">${tools.map(([p,icon,label],i)=>{const isDoc=p.startsWith('doc:');return `<button data-a="${isDoc?'doc':p==='coachDaily'?'goStoreCoachDaily':'go'}" data-v="${isDoc?p.slice(4):p==='coachDaily'?'':p}"><i class="tile ${['blue','teal','orange','purple'][i]}">${ic(icon,22)}</i>${label}</button>`}).join('')}</div>`,'','quick')}
  ${learningWidget()}${section('热门提问 '+ic('flame',18,'fire'),popular.slice(hotPage*5,hotPage*5+5).map((s,i)=>`<button class="rank" data-a="ask" data-v="${s}"><em>0${i+1}</em><span>${s}</span>${ic('chevron-right',15)}</button>`).join(''),btn('switchHot','换一批','refresh-cw','link subtle'),'trending')}</div></div>`
 }
 
 function listDocs(items,q=''){
  return items.length?items.map(a=>{
   const tpl=tplOf(a),hit=q?extractHitSnippet(a,q):null
-  return `<div class="docrow"><button class="doc" data-a="doc" data-v="${a.id}"><i class="tile ${palette[Math.max(0,Object.keys(types).indexOf(a.type))%palette.length]}">${ic(types[a.type]||'book-open',21)}</i><div><div class="doctitle"><b>${q?highlightText(a.title,q):esc(a.title)}</b>${tag(tpl.badge,tpl.color)}${a.redline?tag('红线','red'):''}${isRestricted(a)?tag(scopeNames[a.scope],'purple'):a.date==today()?tag('新','blue'):''}</div><div class="meta"><span>${esc(folderName(a.folder))}</span><i></i><span>${esc((a.cars||[a.m]).slice(0,2).join('/'))}</span><i></i><span>${esc(a.type)}</span><i></i><span>${esc(a.date)}</span></div>${hit?`<div class="hit-snippet"><span class="hit-field">${esc(hit.field)}</span><span>${hit.html}</span></div>`:''}</div></button><span class="views">${ic('eye',15)}${a.hits.toLocaleString('en-US')}</span>${favBtn(a)}</div>`
+  return `<div class="docrow"><button class="doc" data-a="doc" data-v="${a.id}"><i class="tile ${palette[Math.max(0,Object.keys(types).indexOf(a.type))%palette.length]}">${ic(types[a.type]||'book-open',21)}</i><div><div class="doctitle"><b>${q?highlightText(a.title,q):esc(a.title)}</b>${tag(tpl.badge,tpl.color)}${a.redline?tag('红线','red'):''}${isRestricted(a)?tag(scopeNames[a.scope],'purple'):a.date==today()?tag('新','blue'):''}</div>${typeof docTagBadgesHtml==='function'?docTagBadgesHtml(a):''}<div class="meta"><span>${esc(folderName(a.folder))}</span><i></i><span>${esc((a.cars||[a.m]).slice(0,2).join('/'))}</span><i></i><span>${esc(a.type)}</span><i></i><span>${esc(a.date)}</span></div>${hit?`<div class="hit-snippet"><span class="hit-field">${esc(hit.field)}</span><span>${hit.html}</span></div>`:''}</div></button><span class="views">${ic('eye',15)}${a.hits.toLocaleString('en-US')}</span>${favBtn(a)}</div>`
  }).join(''):empty('暂无相关知识','可调整筛选条件或提交反馈',btn('fb','提交反馈','message-square-plus','outline'))
 }
 

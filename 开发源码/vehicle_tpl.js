@@ -5,6 +5,11 @@ function ensureDicts(){
  db.dicts.powertrainTypes||=structuredClone(DEFAULT_DICTS.powertrainTypes)
  db.dicts.bodyTypes||=structuredClone(DEFAULT_DICTS.bodyTypes)
  db.dicts.vehicleStatuses||=structuredClone(DEFAULT_DICTS.vehicleStatuses)
+ for(const st of DEFAULT_DICTS.vehicleStatuses){
+  if(!db.dicts.vehicleStatuses.some(x=>x.id===st.id))db.dicts.vehicleStatuses.push(structuredClone(st))
+ }
+ for(const legacyKey of ['docTypes','knowledgeScenes','authorityLevels','priorities'])delete db.dicts[legacyKey]
+ if(typeof syncFieldVehicleTypeDefs==='function')syncFieldVehicleTypeDefs()
  return db.dicts
 }
 
@@ -54,9 +59,34 @@ function templateOfVehicle(v){
 }
 
 function trimColumnsOf(veh){
- const tpl=templateOfVehicle(veh)
- if(tpl?.trimColumns?.length)return tpl.trimColumns
- return DEFAULT_VEHICLE_TEMPLATES[0].trimColumns
+ ensureVehicleFieldTemplates(db)
+ const nameCol={key:'name',label:'版型名',required:true,ph:'例：标准版 / 长续航版',scope:'trim'}
+ if(typeof listUnifiedVehicleFields!=='function')return [nameCol,...(DEFAULT_VEHICLE_TEMPLATES[0].trimColumns||[]).slice(1)]
+ const ptId=veh?(typeof powertrainMeta==='function'?powertrainMeta(veh.powertrain||powertrainOfBodyType(veh.bodyType)).id:(veh.powertrain||'bev')):''
+ const all=listUnifiedVehicleFields().filter(f=>f&&f.key&&f.key!=='name'&&f.key!=='trim'&&f.enabled!==false&&f.scope==='trim')
+ const matched=veh&&typeof fieldMatchesVehicle==='function'?all.filter(f=>fieldMatchesVehicle(f,veh)):all
+ const seenCanon=new Set(),seenLbl=new Set(),out=[]
+ const aliasMap=typeof TRIM_COL_ALIAS!=='undefined'?TRIM_COL_ALIAS:(typeof TRIM_FIELD_ALIASES!=='undefined'?TRIM_FIELD_ALIASES:{})
+ matched.forEach(f=>{
+  const canon=(aliasMap&&aliasMap[f.key])||f.key
+  const lbl=vehicleParamLabel(f.key,(f.labelByPt&&ptId&&f.labelByPt[ptId])||f.label)
+  const nl=String(lbl||'').trim().toLowerCase().replace(/\s+/g,'')
+  if(!lbl||seenCanon.has(canon)||seenCanon.has(f.key)||(nl&&seenLbl.has(nl)))return
+  seenCanon.add(canon);seenCanon.add(f.key);if(nl)seenLbl.add(nl)
+  out.push({key:f.key,label:lbl,required:!!f.required||f.key==='price',ph:f.ph||f.placeholder||(f.unit?`单位：${f.unit}`:''),scope:'trim',unit:f.unit||'',layer:f.layer||'L2',fromFieldDict:true})
+ })
+ // 兼容尚未纳入字段主表的历史版型列（如智驾硬件/底盘悬架系统列）：仅当主表未覆盖其规范键与标签时附加，主表启停/删除/归属始终优先
+ const tpl=veh&&typeof templateOfVehicle==='function'?templateOfVehicle(veh):null
+ const legacyCols=(tpl?.trimColumns?.length?tpl.trimColumns:(DEFAULT_VEHICLE_TEMPLATES[0].trimColumns||[])).filter(c=>c&&c.key&&c.key!=='name'&&c.key!=='trim'&&fieldScopeOf(c,'trim')!=='series')
+ legacyCols.forEach(c=>{
+  const canon=(aliasMap&&aliasMap[c.key])||c.key
+  const lbl=vehicleParamLabel(c.key,c.label)
+  const nl=String(lbl||'').trim().toLowerCase().replace(/\s+/g,'')
+  if(!lbl||seenCanon.has(canon)||seenCanon.has(c.key)||(nl&&seenLbl.has(nl)))return
+  seenCanon.add(canon);seenCanon.add(c.key);if(nl)seenLbl.add(nl)
+  out.push({key:c.key,label:lbl,required:!!c.required,ph:c.ph||'',scope:'trim',unit:c.unit||'',layer:'L2',fromTemplateCompat:true})
+ })
+ return [nameCol,...out]
 }
 
 /* ---------- 配置中心 Tab: 字典管理 ---------- */
@@ -95,13 +125,13 @@ function dictsConfigPanel(){
 }
 
 function openDictAddModal(kind){
- if(!isHQ())return toast('仅总部运营可维护字典')
+ if(!isOwner())return toast('仅总部或专业负责人可维护字典')
  const pts=ensureDicts().powertrainTypes
  if(kind==='bodyTypes'){
   openModal('新增车身形态字典',`<form data-f="dictAdd">
    <input type="hidden" name="kind" value="bodyTypes">
    <div class="grid2">
-    ${field('编码（唯一英文）*',input('id','','例如：phev-mpv'))}
+    ${field('字典标识（唯一）*',input('id','','例如：phev-mpv'))}
     ${field('形态名称 *',input('label','','例如：插混 MPV'))}
    </div>
    ${field('默认关联能源类型',`<select name="powertrain">${pts.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('')}</select>`)}
@@ -112,23 +142,23 @@ function openDictAddModal(kind){
  openModal('新增能源类型字典',`<form data-f="dictAdd">
   <input type="hidden" name="kind" value="powertrainTypes">
   <div class="grid2">
-   ${field('编码（唯一英文）*',input('id','','例如：phev'))}
+   ${field('字典标识（唯一）*',input('id','','例如：phev'))}
    ${field('显示名称 *',input('label','','例如：插混 PHEV'))}
   </div>
   <div class="grid2">
    ${field('简称 *',input('short','','例如：插混'))}
-   ${field('核心指标（逗号分隔，格式 key:名称:单位）',input('kpis','cltc:纯电续航:km,combCltc:综合续航:km,fuelCons:亏电油耗:L/100km',''))}
+   ${field('核心指标（逗号分隔，每项按「标识:名称:单位」填写）',input('kpis','cltc:纯电续航:km,combCltc:综合续航:km,fuelCons:亏电油耗:L/100km',''))}
   </div>
   <div class="row spacing"><button class="primary">保存并生效</button>${btn('close','取消','','outline')}</div>
  </form>`)
 }
 
 function saveDictAdd(f){
- if(!isHQ())return toast('仅总部运营可维护字典')
+ if(!isOwner())return toast('仅总部或专业负责人可维护字典')
  const kind=f.kind||'powertrainTypes'
  const id=(f.id||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'')
  const label=(f.label||'').trim()
- if(!id||!label)return toast('请填写有效的英文编码和显示名称')
+ if(!id||!label)return toast('请填写有效的字典标识和显示名称')
  const dicts=ensureDicts()
  const arr=dicts[kind]||[]
  if(arr.some(x=>x.id===id))return toast('该编码已存在：'+id)
@@ -147,7 +177,7 @@ function saveDictAdd(f){
 }
 
 function toggleDictItem(v){
- if(!isHQ())return toast('仅总部运营可维护字典')
+ if(!isOwner())return toast('仅总部或专业负责人可维护字典')
  const [kind,id]=String(v||'').split(':')
  const arr=ensureDicts()[kind]||[]
  const item=arr.find(x=>x.id===id)
@@ -157,187 +187,7 @@ function toggleDictItem(v){
  },()=>{render(true);toast(`${item.label} 已${item.enabled?'启用':'停用'}`)})
 }
 
-/* ---------- 配置中心 Tab: 车型模板 ---------- */
-function vehTplConfigPanel(){
- const tpls=ensureVehicleTemplates()
- const vehs=db.vehicles||[]
- return section('车型模板配置（驱动新建向导、版型矩阵与就绪度校验）',
-  `<p class="muted" style="margin-top:0">按能源类型维护车型字段结构与版型列；模板发布新版本后，可一键向使用该模板的存量车型派发「模板升级补齐」任务。</p>
-  <div class="column" style="gap:10px">${tpls.map(t=>{
-   const used=vehs.filter(v=>v.templateId===t.id)
-   const outdated=used.filter(v=>(v.templateVersion||1)<(t.version||1))
-   return `<div class="panel" style="padding:14px">
-    <div class="between wrap" style="gap:8px">
-     <div class="row wrap" style="gap:6px">
-      <b style="font-size:15px">${esc(t.name)}</b>
-      ${tag(powertrainMeta(t.powertrain).label,'blue')}
-      ${tag('v'+(t.version||1),'teal')}
-      ${t.status==='published'?tag('已发布','teal'):tag('草稿','orange')}
-      ${t.isDefault?tag('默认模板','purple'):''}
-     </div>
-     <div class="row wrap" style="gap:6px">
-      ${btn('vehTplEditModal','编辑模板','pencil-line','outline slim',t.id)}
-      ${btn('vehTplCopy','复制','copy','outline slim',t.id)}
-      ${btn('vehTplPublish','发布新版本','upload','outline slim',t.id)}
-      ${used.length?btn('vehTplUpgradeTasks',`生成补齐任务 (${used.length})`,'clipboard-check','outline slim',t.id):''}
-     </div>
-    </div>
-    ${t.desc?`<p class="muted" style="margin:6px 0 8px">${esc(t.desc)}</p>`:''}
-    <div class="row wrap" style="gap:6px;margin-bottom:6px">
-     <small class="muted">版型列（scope=trim）：</small>
-     ${(t.trimColumns||[]).map(c=>tag(c.label+(c.required?'*':'')+(fieldScopeOf(c,'trim')==='series'?' · 车系':' · 版型'),'gray')).join('')}
-    </div>
-    <div class="between wrap muted" style="font-size:12px">
-     <span>模块：${(t.modules||[]).map(m=>m.label).join(' · ')}（必填项 ${(t.requiredFields||[]).length} 个）</span>
-     <span>已绑定车型：<b>${used.length}</b> 款${outdated.length?`（其中 <b style="color:#d93025">${outdated.length}</b> 款版本滞后）`:''}</span>
-    </div>
-   </div>`
-  }).join('')}</div>`,
-  btn('vehTplNewModal','新建车型模板','plus','primary slim'))
-}
-
-function vehTplColRowHtml(c={key:'',label:'',required:false,ph:'',scope:'trim'}){
- const sc=fieldScopeOf(c,'trim')
- return `<div class="tpl-edit-row" data-vt-row="1">
-  <input type="text" data-vt-f="label" value="${esc(c.label||'')}" placeholder="列名称（如：驱动形式）" style="flex:1.2;min-width:110px">
-  <input type="text" data-vt-f="key" value="${esc(c.key||'')}" placeholder="字段标识（如：drive）" style="flex:1;min-width:95px">
-  <select data-vt-f="scope" style="width:110px;flex:none" title="字段归属层级">
-   <option value="trim" ${sc==='trim'?'selected':''}>按版型 trim</option>
-   <option value="series" ${sc==='series'?'selected':''}>车系共性 series</option>
-  </select>
-  <input type="text" data-vt-f="ph" value="${esc(c.ph||'')}" placeholder="填报示例" style="flex:1.2;min-width:100px">
-  <label class="row" style="gap:4px;font-size:12px;flex:none"><input type="checkbox" data-vt-f="required" ${c.required?'checked':''}>必填</label>
-  <button type="button" class="link err slim" data-a="delTplEditRow" title="删除此列">删除</button>
- </div>`
-}
-function openVehTplModal(tplId=''){
- if(!isHQ())return toast('仅总部运营可维护车型模板')
- const tpls=ensureVehicleTemplates()
- const t=tplId?tpls.find(x=>x.id===tplId):null
- const pts=ensureDicts().powertrainTypes.filter(x=>x.enabled!==false)
- const cols=t?.trimColumns?.length?t.trimColumns:DEFAULT_VEHICLE_TEMPLATES[0].trimColumns
- const colsText=cols.map(c=>`${c.key}|${c.label}|${c.required?'1':'0'}|${c.ph||''}|${fieldScopeOf(c,'trim')}`).join('\n')
- const reqText=(t?.requiredFields||['power.platform','power.battery','smart.cabin','sales.pitch']).join(', ')
- openModal(t?'编辑车型模板 · '+t.name:'新建车型模板',`<form data-f="vehTplSave">
-  <input type="hidden" name="id" value="${esc(t?.id||'')}">
-  <div class="grid2">
-   ${field('模板名称 *',input('name',t?.name||'','例如：插混 SUV 专用模板'))}
-   ${field('适用能源类型 *',`<select name="powertrain">${pts.map(p=>`<option value="${esc(p.id)}" ${(t?.powertrain||'bev')===p.id?'selected':''}>${esc(p.label)}</option>`).join('')}</select>`)}
-  </div>
-  ${field('模板说明',input('desc',t?.desc||'','简要说明适用车型范围与口径要点'))}
-  <div class="field">
-   <div class="between wrap" style="margin-bottom:6px"><span>版型配置列（可视化逐行编辑）*</span>${btn('addVehTplColRow','+ 新增一列','plus','outline slim')}</div>
-   <div id="vehTplRowsWrap" class="column" style="gap:6px">${cols.map(vehTplColRowHtml).join('')}</div>
-   <details style="margin-top:8px"><summary class="muted" style="font-size:12px;cursor:pointer">批量文本模式（高级）</summary><div style="margin-top:6px">${area('trimCols',colsText,'name|版型名|1|标准版',4)}</div></details>
-  </div>
-  ${field('就绪度必填字段（逗号分隔）',input('requiredFields',reqText,'power.platform, power.battery, smart.cabin, sales.pitch'))}
-  <label class="row spacing"><input type="checkbox" name="isDefault" ${t?.isDefault?'checked':''}>设为该能源类型的默认模板</label>
-  <div class="row spacing"><button class="primary">保存模板</button>${btn('close','取消','','outline')}</div>
- </form>`,true)
-}
-
-function saveVehTpl(f,formEl){
- if(!isHQ())return toast('仅总部运营可维护车型模板')
- const name=(f.name||'').trim()
- if(!name)return toast('请填写模板名称')
- const origColsText=(formEl?.querySelector('textarea[name="trimCols"]')?.defaultValue||'').trim()
- const curColsText=(f.trimCols||'').trim()
- const textModified=!!curColsText&&curColsText!==origColsText
- let cols=[]
- if(!textModified&&formEl&&formEl.querySelectorAll('[data-vt-row]').length){
-  cols=[...formEl.querySelectorAll('[data-vt-row]')].map((r,idx)=>{
-   const label=(r.querySelector('[data-vt-f="label"]')?.value||'').trim()
-   const key=(r.querySelector('[data-vt-f="key"]')?.value||'').trim()||('col_'+(idx+1))
-   const ph=(r.querySelector('[data-vt-f="ph"]')?.value||'').trim()
-   const required=!!r.querySelector('[data-vt-f="required"]')?.checked
-   const rawScope=(r.querySelector('[data-vt-f="scope"]')?.value||'').trim()
-   const scope=rawScope==='series'||rawScope==='trim'?rawScope:fieldScopeOf({key,label},'trim')
-   return label?{key,label,required,ph,scope}:null
-  }).filter(Boolean)
- }
- if(!cols.length){
-  cols=(f.trimCols||'').split('\n').map(l=>l.trim()).filter(Boolean).map(line=>{
-   const [key,label,req='0',ph='',rawScope='']=line.split('|').map(x=>x.trim())
-   const scope=rawScope==='series'||rawScope==='trim'?rawScope:fieldScopeOf({key,label},'trim')
-   return {key:key||'col',label:vehicleParamLabel(key,label||key),required:req==='1'||req==='true',ph,scope}
-  })
- }
- if(!cols.length)return toast('请至少配置 1 个版型矩阵列')
- const reqFields=(f.requiredFields||'').split(/[,，\s]+/).map(s=>s.trim()).filter(Boolean)
- const pt=f.powertrain||'bev'
- const tpls=ensureVehicleTemplates()
- const existing=f.id?tpls.find(x=>x.id===f.id):null
- return runTaskMutation(()=>{
-  if(f.isDefault){
-   tpls.forEach(x=>{if(x.powertrain===pt)x.isDefault=false})
-  }
-  if(existing){
-   existing.name=name;existing.powertrain=pt;existing.desc=(f.desc||'').trim()
-   existing.trimColumns=cols;existing.requiredFields=reqFields;existing.isDefault=!!f.isDefault
-  }else{
-   const baseMods=structuredClone((templateOfPowertrain(pt)||DEFAULT_VEHICLE_TEMPLATES[0]).modules)
-   tpls.push({
-    id:'tpl-'+pt+'-'+Date.now().toString(36).slice(-4),
-    name,powertrain:pt,version:1,status:'published',isDefault:!!f.isDefault,
-    desc:(f.desc||'').trim(),trimColumns:cols,requiredFields:reqFields,modules:baseMods
-   })
-  }
- },()=>{closeModal();render(true);toast('车型模板已保存')})
-}
-
-function copyVehTpl(id){
- if(!isHQ())return toast('仅总部运营可复制模板')
- const tpls=ensureVehicleTemplates()
- const src=tpls.find(x=>x.id===id)
- if(!src)return toast('未找到模板')
- return runTaskMutation(()=>{
-  const dup=structuredClone(src)
-  dup.id=src.id+'-copy-'+Date.now().toString(36).slice(-3)
-  dup.name=src.name+'（副本）'
-  dup.version=1;dup.isDefault=false;dup.status='draft'
-  tpls.push(dup)
- },()=>{render(true);toast('已复制模板：'+src.name)})
-}
-
-function publishVehTpl(id){
- if(!isHQ())return toast('仅总部运营可发布模板版本')
- const tpls=ensureVehicleTemplates()
- const t=tpls.find(x=>x.id===id)
- if(!t)return toast('未找到模板')
- let createdCount=0
- return runTaskMutation(()=>{
-  t.version=(t.version||1)+1
-  t.status='published'
-  const res=emitChangeEvent({
-   action:'vehicle_template.published',
-   objectType:'vehicle_template',
-   objectId:t.id,
-   level:'major',
-   summary:`车型模板「${t.name}」升级发布至 v${t.version}`,
-   payload:{title:t.name+' v'+t.version}
-  })
-  createdCount=res.tasks.length
- },()=>{render(true);toast(`模板已发布至 v${t.version}`+(createdCount?`，已自动生成 ${createdCount} 条升级补齐任务`:''))})
-}
-
-function generateVehTplUpgradeTasks(id){
- if(!isHQ())return toast('仅总部运营可派发模板补齐任务')
- const tpls=ensureVehicleTemplates()
- const t=tpls.find(x=>x.id===id)
- if(!t)return toast('未找到模板')
- let createdCount=0
- return runTaskMutation(()=>{
-  const res=emitChangeEvent({
-   action:'vehicle_template.published',
-   objectType:'vehicle_template',
-   objectId:t.id,
-   level:'major',
-   summary:`手动触发车型模板「${t.name} v${t.version}」存量车型补齐核验`,
-   payload:{title:t.name+' v'+t.version}
-  })
-  createdCount=res.tasks.length
- },()=>{render(true);toast(createdCount?`已生成 ${createdCount} 条模板补齐任务`:'相关车型均已有进行中的补齐任务（已自动去重）')})
-}
+/* ---------- 车型字段主表与能源/车身字典统一归口「车型与竞品 → 参数字段管理」(vehTplMgr) ---------- */
 
 /* ---------- 配置中心 Tab: 自动化任务规则 ---------- */
 const TASK_TRIGGER_LABELS={

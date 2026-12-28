@@ -27,14 +27,14 @@ function learnerInRegion(idx){
 function learnerOptions(){
  const all=people.map((x,i)=>({idx:i,label:x[0]+' · '+x[1]}))
  if(isHQ())return all
- if(isManager())return all.filter(o=>people[o.idx][2]===managerStore())
+ if(isManager())return all.filter(o=>managerStores().includes(people[o.idx][2]))
  if(isRegional())return all.filter(o=>learnerInRegion(o.idx))
  return []
 }
 function ensureLearnerInScope(){
  if(isHQ())return
  const p=people[db.person]
- if(isManager()&&(!p||p[2]!==managerStore())){
+ if(isManager()&&(!p||!managerStores().includes(p[2]))){
   const fb=roles.manager?.[2]
   if(fb!=null&&people[fb]){db.person=fb;save()}
  }else if(isRegional()&&(!p||!learnerInRegion(db.person))){
@@ -1247,7 +1247,7 @@ function makeCourse(f){
    if(typeof syncDocReviewTaskDone==='function')syncDocReviewTaskDone(a.id,'review_course',old.id,`已复核并生成新版课程「${c.title}」（基于 KB-${a.id} v${a.v}）`)
   }
   db.classes.unshift(c);recordNotice('新课程已定稿待上架 · '+c.title,null,'publish')
- },()=>{nav('publish');toast('课程已定稿，请在「上架发布」确认上架')})
+ },()=>{nav('kp',{kpView:'publish'},true);toast('课程已定稿，请在「上架发布」确认上架')})
 }
 function learnLinks(a){
  if(!valid(a))return ''

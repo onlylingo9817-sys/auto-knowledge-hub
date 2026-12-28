@@ -217,7 +217,7 @@ function kpPage(){
    const pendBar=pendQs.length&&isOwner()?`<div class="warn" style="margin-bottom:10px"><div class="between wrap" style="gap:8px"><span>⏳ 当前有 <b>${pendQs.length}</b> 道自动生成题目待人工确认入库（确认前不进入随机诊断抽题）</span>${btn('confirmAllKpQs','一键全部确认入库','check','primary slim',kp.id)}</div></div>`:''
    tabContent=parsePanelHtml+diffBannerHtml+pendBar+(pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="min-width:250px">场景题干与解析</th><th style="width:180px">标准答案</th><th style="width:88px">依据</th><th style="width:170px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map((q,i)=>{
     const tpBadge=typeof qTypeLabel==='function'?tag(qTypeLabel(q),qTypeTagColor(q)):''
-    const ansTxt=typeof qAnsLabel==='function'?qAnsLabel(q):'ABC'[q.ans]
+    const ansTxt=qAnsLabel(q)
     const ansPrev=Array.isArray(q.ans)?q.ans.map(x=>q.opts[x]?.slice(0,8)).filter(Boolean).join('/'):String(q.opts[q.ans]||'').slice(0,16)
     return `<tr><td><div class="row wrap" style="gap:6px">${tpBadge}${q.reviewStatus==='pending'?tag('待确认','orange'):''}<b>${(pg.page-1)*pg.size+i+1}. ${esc(q.q)}</b></div><div class="muted" style="font-size:12px;margin-top:3px">解析：${esc(q.why)}</div></td><td><span class="tag teal">${esc(ansTxt)} · ${esc(ansPrev)}</span></td><td>${btn('doc','KB-'+q.kb,'book-open','link blueText',q.kb)}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${isOwner()&&q.reviewStatus==='pending'?btn('confirmKpQ','确认入库','check','primary slim',q.id):''}${isOwner()?btn('editDiagQ','编辑','','link blueText',kp.id+':'+q.id):''}${isOwner()?btn('unbindKpQ','解绑','','link subtle',kp.id+':'+q.id):''}</div></td></tr>`
    }).join('')}</tbody></table></div>${pg.barHtml}`
@@ -413,13 +413,15 @@ function linkerCandidates(){
  }else if(mode=='kp_questions'){
   all=db.diagQuestions.filter(q=>assetCurrent(q)&&canEdit(doc(q.kb))).map(item=>{
    const a=doc(item.kb)
+   const ansIdxArr=typeof qAnsArray==='function'?qAnsArray(item):(Array.isArray(item.ans)?item.ans:[item.ans])
+   const ansOptTxt=ansIdxArr.map(ai=>item.opts?.[ai]||'').filter(Boolean).join('、')
    return {
     id:item.id,title:item.q,badge:item.kp||'未归属',badgeColor:'purple',
-    meta:`${item.id} · 依据 KB-${item.kb} · 答案 ${'ABC'[item.ans]}`,
+    meta:`${item.id} · 依据 KB-${item.kb} · 答案 ${qAnsLabel(item)}`,
     filterKey:item.kp||'未归属',
     searchText:item.id+item.q+item.why+item.opts.join(' ')+'KB'+item.kb,
-    snippetField:'答案与解析',snippetHtml:highlightText(`${'ABC'[item.ans]}：${item.opts[item.ans]} · ${item.why}`.slice(0,90),q),
-    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(item.id,'purple')}${a?tag('KB-'+a.id+' '+a.title.slice(0,18),'blue'):''}</div><h4>${esc(item.q)}</h4>${item.opts.map((o,i)=>`<p style="margin:3px 0">${i==item.ans?'<b>✓ ':'· '}${'ABC'[i]}. ${esc(o)}${i==item.ans?'</b>':''}</p>`).join('')}<p class="muted" style="margin-top:6px">解析：${esc(item.why)}</p></div>`
+    snippetField:'答案与解析',snippetHtml:highlightText(`${qAnsLabel(item)}：${ansOptTxt||'—'} · ${item.why}`.slice(0,90),q),
+    previewHtml:()=>`<div class="lk-prev-body"><div class="row">${tag(item.id,'purple')}${a?tag('KB-'+a.id+' '+a.title.slice(0,18),'blue'):''}</div><h4>${esc(item.q)}</h4>${item.opts.map((o,i)=>`<p style="margin:3px 0">${ansIdxArr.includes(i)?'<b>✓ ':'· '}${'ABCDEF'[i]||String(i+1)}. ${esc(o)}${ansIdxArr.includes(i)?'</b>':''}</p>`).join('')}<p class="muted" style="margin-top:6px">解析：${esc(item.why)}</p></div>`
    }
   })
  }else if(mode=='kp_drills'){
@@ -610,21 +612,38 @@ function saveEditKp(f){
 function newDiagQModal(kpId,qid=''){
  const docs=live().filter(a=>typeof canReviewOrEdit==='function'?canReviewOrEdit(a):canEdit(a)),existing=qid?db.diagQuestions.find(x=>x.id==qid):null
  if(!docs.length||qid&&!docs.some(x=>x.id===existing?.kb))return toast('请先核对维护权限和依据状态')
- openModal(existing?'编辑考题 · '+existing.id:'新增考题 · '+kpId,`<form data-f="addDiagQ"><input type="hidden" name="kp" value="${esc(kpId||existing?.kp||db.kps[0]?.id)}"><input type="hidden" name="qid" value="${esc(qid)}">${field('关联依据知识',`<input type="search" class="sel-filter-inp" data-k="kbSelectFilter" placeholder="搜索知识编号 / 标题 / 车型…" autocomplete="off" aria-label="筛选依据知识"><select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" data-q="${esc(norm('KB-'+d.id+' '+d.title+' '+(d.cars||[d.m]).join(' ')))}" value="${d.id}" ${(existing?.kb||docs[0]?.id)==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}${field('场景题干 *',area('q',existing?.q||'','例如：客户询问 20 寸轮毂续航时应如何回应？',2))}${field('选项 A *',input('o0',existing?.opts?.[0]||''))}${field('选项 B *',input('o1',existing?.opts?.[1]||''))}${field('选项 C *',input('o2',existing?.opts?.[2]||''))}${field('正确选项',select('ans',['A','B','C'],'ABC'[existing?.ans||0]))}${field('解析与依据 *',area('why',existing?.why||'','说明为什么选该项',2))}<button class="primary full spacing">${existing?'保存修改':'保存并挂入知识点'}</button></form>`,true)
+ const ansLbl=existing?(qTypeOf(existing)==='bool'?('ABCDEF'[qAnsArray(existing)[0]]||'A'):qAnsLabel(existing)):'A'
+ const selOpts=[...new Set([ansLbl,'A','B','C','D',...ansLbl.split('、')].filter(Boolean))]
+ openModal(existing?'编辑考题 · '+existing.id:'新增考题 · '+kpId,`<form data-f="addDiagQ"><input type="hidden" name="kp" value="${esc(kpId||existing?.kp||db.kps[0]?.id)}"><input type="hidden" name="qid" value="${esc(qid)}">${field('关联依据知识',`<input type="search" class="sel-filter-inp" data-k="kbSelectFilter" placeholder="搜索知识编号 / 标题 / 车型…" autocomplete="off" aria-label="筛选依据知识"><select name="kb">${docs.map(d=>`<option data-version="${esc(d.v)}" data-q="${esc(norm('KB-'+d.id+' '+d.title+' '+(d.cars||[d.m]).join(' ')))}" value="${d.id}" ${(existing?.kb||docs[0]?.id)==d.id?'selected':''}>KB-${d.id} v${esc(d.v)} · ${esc(d.title)}</option>`).join('')}</select>`)}${field('场景题干 *',area('q',existing?.q||'','例如：客户询问 20 寸轮毂续航时应如何回应？',2))}${field('选项 A *',input('o0',existing?.opts?.[0]||''))}${field('选项 B *',input('o1',existing?.opts?.[1]||''))}${field('选项 C *',input('o2',existing?.opts?.[2]||''))}${field('选项 D（选填，4 选项题填写）',input('o3',existing?.opts?.[3]||''))}${field('正确选项',select('ans',selOpts,ansLbl))}<p class="muted" style="margin:-4px 0 6px;font-size:12px">当前答案标签：${esc(ansLbl)}${Array.isArray(existing?.ans)?'（多选题）':''}</p>${field('解析与依据 *',area('why',existing?.why||'','说明为什么选该项',2))}<button class="primary full spacing">${existing?'保存修改':'保存并挂入知识点'}</button></form>`,true)
 }
 function addDiagQ(f){
  if(!reviewedSource(f.kb))return toast("请核对知识依据和维护权限")
- if(!f.q.trim()||!f.o0.trim()||!f.o1.trim()||!f.o2.trim())return toast('请填写完整题干和 3 个选项')
+ if(!f.q.trim()||!(f.o0||'').trim()||!(f.o1||'').trim()||!(f.o2||'').trim())return toast('请填写完整题干和前 3 个选项')
+ const opts=[f.o0,f.o1,f.o2,f.o3].map(s=>(s||'').trim())
+ while(opts.length>3&&!opts[opts.length-1])opts.pop()
+ let ans
+ const rawAns=String(f.ans??'A').trim()
+ if(rawAns.includes('、')){
+  const arr=rawAns.split('、').map(s=>'ABCDEF'.indexOf(s.trim())).filter(i=>i>=0)
+  ans=arr.length>1?arr:(arr[0]??0)
+ }else{
+  const idx='ABCDEF'.indexOf(rawAns)
+  ans=idx>=0?idx:0
+ }
  if(f.qid){
   const q=db.diagQuestions.find(x=>x.id==f.qid)
   if(!q||!(typeof canReviewOrEdit==='function'?canReviewOrEdit(doc(q.kb)):canEdit(doc(q.kb))))return toast('原题来源不可维护')
   if(q){
-   q.version=(q.version||1)+1;q.reviewedBy=whoAmI();q.reviewedAt=today();q.kb=+f.kb;q.v=doc(f.kb).v;q.q=f.q.trim();q.opts=[f.o0.trim(),f.o1.trim(),f.o2.trim()];q.ans='ABC'.indexOf(f.ans);q.why=f.why.trim()||'请对照原文依据'
+   q.version=(q.version||1)+1;q.reviewedBy=whoAmI();q.reviewedAt=today();q.kb=+f.kb;q.v=doc(f.kb).v;q.q=f.q.trim();q.opts=opts;q.ans=ans
+   if(Array.isArray(ans))q.qType='multi';else if(q.qType==='multi')delete q.qType
+   q.why=f.why.trim()||'请对照原文依据'
    if(typeof syncDocReviewTaskDone==='function')syncDocReviewTaskDone(q.kb,'review_question',q.id,`已复核诊断题 ${q.id} 并同步至 KB-${q.kb} v${q.v}`)
   }
   save();closeModal();render(true);toast('已保存考题修改');return
  }
- db.diagQuestions.push({id:'DQ-'+(db.diagQuestions.length+1),kp:f.kp,kps:[f.kp],kb:+f.kb,v:doc(f.kb).v,q:f.q.trim(),opts:[f.o0.trim(),f.o1.trim(),f.o2.trim()],ans:'ABC'.indexOf(f.ans),why:f.why.trim()||'请对照原文依据'})
+ const rec={id:'DQ-'+(db.diagQuestions.length+1),kp:f.kp,kps:[f.kp],kb:+f.kb,v:doc(f.kb).v,q:f.q.trim(),opts,ans,why:f.why.trim()||'请对照原文依据'}
+ if(Array.isArray(ans))rec.qType='multi'
+ db.diagQuestions.push(rec)
  save();closeModal();render(true);toast('已新增考题并挂载至 '+f.kp)
 }
 
@@ -1646,7 +1665,7 @@ function openPersonModal(idx){
  const p=people[idx]
  if(!p)return
  if(['tech','support'].includes(whoAmI()))return toast('当前角色仅可查看省 / 店聚合统计，不开放个人明细')
- if(isManager()&&p[2]!==managerStore())return toast('仅可查看本店员工档案')
+ if(isManager()&&!managerStores().includes(p[2]))return toast('仅可查看管理门店内员工档案')
  if(isRegional()&&!regionMatch(p[3]||'',myRegion()))return toast('仅可查看本大区人员档案')
  if(['sales','testdrive','dcc','delivery','service','parts'].includes(whoAmI())&&+idx!==+db.person)return toast('仅可查看本人档案')
  const rdy=calcReadiness(idx)
@@ -1686,7 +1705,7 @@ function openPersonModal(idx){
 
 function buildKbOpsRows(catFilter='全部',days=0){
  const cutoff=days?new Date(Date.parse(today())-days*864e5).toISOString().slice(0,10):''
- return BASE_CATALOG.filter(g=>catFilter==='全部'||g.id===catFilter).map(g=>{
+ return catalogTree().filter(g=>catFilter==='全部'||g.id===catFilter).map(g=>{
   const fIds=new Set(g.children.map(c=>c.id))
   const allDocs=db.docs.filter(a=>fIds.has(a.folder)&&(!cutoff||a.date>=cutoff))
   const liveDocs=allDocs.filter(effective)
@@ -1742,12 +1761,12 @@ function statsPage(){
   body=`<div class="kpis">
    <section class="panel"><div class="muted">生效知识总量</div><h1>${sumPub}</h1><small>跨 ${rows.length} 个归口目录</small></section>
    <section class="panel"><div class="muted">累计阅读 / 点踩</div><h1>${sumHits}</h1><small>点踩反馈 ${sumDown} 次</small></section>
-   <section class="panel"><div class="muted">临期 / 待复核</div><h1 style="color:${sumExp?'#d97706':'#0a9382'}">${sumExp}</h1><small>需Owner及时续期复核</small></section>
+   <section class="panel"><div class="muted">临期 / 待复核</div><h1 style="color:${sumExp?'#d97706':'#0a9382'}">${sumExp}</h1><small>需负责人及时续期复核</small></section>
    <section class="panel"><div class="muted">必签已知悉 / 逾期</div><h1>${avgSign==null?'—':avgSign+'%'}</h1><small>${overdueCnt?overdueCnt+' 项任务逾期':'暂无逾期任务'}</small></section>
   </div>`+
   section('周度知识运营与部门通晒看板',`<div class="between wrap" style="margin-bottom:12px;gap:8px">
    <div class="row wrap" style="gap:8px">
-    <select data-k="opsCat" style="width:auto">${[['全部','全部一级目录'],...BASE_CATALOG.map(g=>[g.id,g.name])].map(([v,l])=>`<option value="${v}" ${opsCat===v?'selected':''}>${esc(l)}</option>`).join('')}</select>
+    <select data-k="opsCat" style="width:auto">${[['全部','全部一级目录'],...catalogTree().map(g=>[g.id,g.name])].map(([v,l])=>`<option value="${v}" ${opsCat===v?'selected':''}>${esc(l)}</option>`).join('')}</select>
     <select data-k="opsDays" style="width:auto">${[[0,'全部时间'],[7,'近 7 天更新'],[30,'近 30 天更新']].map(([v,l])=>`<option value="${v}" ${opsDays===v?'selected':''}>${l}</option>`).join('')}</select>
    </div>
    ${btn('exportKbOpsCsv','导出通晒报表 (CSV)','file-spreadsheet','primary slim')}
@@ -1791,7 +1810,7 @@ function statsPage(){
    [activeRegionScope()+'平均就绪度',avgRdy?avgRdy+' 分':'—',grads+' / '+denomScope.length+' 项项目结业','gauge']
   ]
   const projFocus=db.projects.find(p=>p.id==view.statProj)||db.projects[0]
-  const countByCat=BASE_CATALOG.map(g=>({name:g.name,n:live().filter(a=>g.children.some(c=>c.id==a.folder)).length}))
+  const countByCat=catalogTree().map(g=>({name:g.name,n:live().filter(a=>g.children.some(c=>c.id==a.folder)).length}))
   const allMis=Object.entries(db.mistakes||{}).filter(([pIdx])=>personInScope(+pIdx)).flatMap(([,list])=>list).filter(m=>!m.fixed)
   const misByKp=db.kps.map(k=>({k,n:allMis.filter(m=>m.kp==k.id).length})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n)
   body=`<div class="kpis">${kpis.map(([t,num,s,ico],i)=>`<section class="panel"><div class="between">${t}<i class="tile ${palette[i]}">${ic(ico)}</i></div><h1>${num}</h1><small>${s}</small></section>`).join('')}</div>`+
@@ -1942,7 +1961,18 @@ function statsPage(){
   )+
   section('群体 5 维双圈能力雷达与均值对比',`<div class="between wrap" style="margin-bottom:10px"><small class="muted">对比当前筛选人员与全国 / ${isMgr?'本店':'本区'}实战均值，快速定位门店薄弱人（主轨能力分与副轨合规灯号解耦）</small><div class="row">${radarBaseBtns}</div></div><div class="radar-grid">${renderDualRadarSvg(grpRadar,{w:300,h:255,r:88,baseLabel})}${dimScoreTableHtml(grpRadar,baseLabel)}</div>`,isHQ()?btn('goCfgDims','调整维度权重','settings-2','link blueText'):'')
  }
- return pageHead('学情与效果','按省份 / 门店 / 人员三级下钻与项目效果走势追踪学情，阅读与活跃口径按角色自动隔离。',row(isHQ()?btn('toggleCorpusIngest','导入语料结果','upload','outline slim'):'',maySeePage('topics')?go('topics','课题池','lightbulb','outline slim'):'',['hq','regional','manager','tech','support'].includes(actor)?btn('statSub','按知识点','network',sub==='kp'?'light slim':'outline slim','kp'):'',['hq','regional','manager'].includes(actor)?btn('statSub','训战 ROI 对照','trending-up',sub==='roi'?'light slim':'outline slim','roi'):'',isHQ()?btn('statSub','知识运营通晒','chart-column-big',sub==='kbops'?'light slim':'outline slim','kbops'):'',maySeePage('projects')?go('projects','学习项目','briefcase-business','outline slim'):''))+
+ const statsViewBtns=[
+  ['hq','regional','manager','tech','support'].includes(actor)?btn('statSub','按知识点','network',sub==='kp'?'primary slim':'outline slim','kp'):'',
+  ['hq','regional','manager'].includes(actor)?btn('statSub','训战 ROI 对照','trending-up',sub==='roi'?'primary slim':'outline slim','roi'):'',
+  isHQ()?btn('statSub','知识运营通晒','chart-column-big',sub==='kbops'?'primary slim':'outline slim','kbops'):''
+ ].filter(Boolean).join('')
+ const statsOpBtns=[
+  isHQ()?btn('toggleCorpusIngest','导入语料结果','upload','outline slim'):'',
+  maySeePage('trainHome')?btn('goTopicsPool','课题池','lightbulb','outline slim'):'',
+  maySeePage('projects')?go('projects','学习项目','briefcase-business','outline slim'):''
+ ].filter(Boolean).join('')
+ const statsHeadActions=`<div class="stats-head-actions"><div class="stats-head-group"><span class="stats-head-grp-label">专项视图（页内切换）</span><div class="row wrap" style="gap:6px">${statsViewBtns}</div></div><div class="stats-head-group stats-head-ops"><span class="stats-head-grp-label">操作 / 跨页跳转</span><div class="row wrap" style="gap:6px">${statsOpBtns}</div></div></div>`
+ return pageHead('学情与效果','按省份 / 门店 / 人员三级下钻与项目效果走势追踪学情，阅读与活跃口径按角色自动隔离。',statsHeadActions)+
  (typeof statsCorpusIngestPanelHtml==='function'?statsCorpusIngestPanelHtml():'')+
  regionScopeBarHtml()+
  tabBar+
