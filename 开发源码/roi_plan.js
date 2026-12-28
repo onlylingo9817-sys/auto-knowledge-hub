@@ -308,7 +308,7 @@ function statsRoiViewHtml(actor,vm){
    ${badgeReal}<span>左侧培训指标（结业率、考试通过率、必签率、阅读覆盖、演练/辅导记录、KP 诊断）源自系统真实计算。</span>
   </div>
   <div class="row wrap" style="gap:8px;align-items:center">
-   ${badgeDemo}<span>右侧客诉单量、试驾→锁单转化率等外部业务指标为外部业务参考（示例）（生产态对接 CRM / DMS / 客诉 BI）。相关性对照仅供参考，非唯一因果归因。</span>
+   ${badgeDemo}<span>右侧客诉单量、试驾→锁单转化率等外部业务指标为外部业务参考（示例 · 生产态对接 CRM / DMS / 客诉 BI）。相关性对照仅供参考，非唯一因果归因。</span>
   </div>
  </div>`
 
@@ -328,17 +328,21 @@ function statsRoiViewHtml(actor,vm){
   </div>
  </div></div>`
 
+ const roiScopeVal=typeof activeRegionScope==='function'?activeRegionScope():'全国'
+ const roiCh=typeof activeChannelScope==='function'?activeChannelScope():'全部'
+ const roiChLbl=roiCh==='全部'?'全渠道':roiCh==='direct'?'直营':'授权'
+ const roiScopeBar=roiTab==='topic'?`<div class="panel roi-scope-bar" style="padding:8px 14px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div class="row wrap" style="gap:6px;align-items:center">${tag('当前口径：'+(roiScopeVal==='全国'?'全国':roiScopeVal+'大区')+' · '+roiChLbl,'purple')}<small class="muted">专题对照指标随上方组织与渠道范围联动</small></div>${roiScopeVal!=='全国'||roiCh!=='全部'?btn('setRegionScope','一键重置全国','rotate-ccw','outline slim','全国'):''}</div>`:''
+
  let content=''
  if(roiTab==='topic'){
   content=groups.length?`<div class="roi-topic-grid">${groups.map(g=>`
    <section class="panel roi-topic-card">
     <div class="between wrap" style="gap:8px;margin-bottom:10px">
      <div class="row wrap" style="gap:6px">
-      ${g.projId?tag(g.projId,'purple'):''}
       <b>${esc(g.topic)}</b>
       ${g.proj?tag(flowLabel(g.proj),flowCls(g.proj)):''}
      </div>
-     <small class="muted">覆盖 ${g.storeCount} 店 · ${g.coveredPeople} 人次${g.schBudget?` · 排期预算 ${fmtYuan(g.schBudget)}`:''}</small>
+     <small class="muted">${g.projId?esc(g.projId)+' · ':''}覆盖 ${g.storeCount} 店 · ${g.coveredPeople} 人次${g.schBudget?` · 排期预算 ${fmtYuan(g.schBudget)}`:''}</small>
     </div>
     <div class="roi-pair-grid">
      <div class="roi-side roi-side-real">
@@ -461,7 +465,7 @@ function statsRoiViewHtml(actor,vm){
    </table></div>`:empty('暂无示例指标','点击上方按钮新增外部业务参考（示例）数据。')))
  }
 
- return honestyBanner+kpiHtml+subNav+content
+ return honestyBanner+kpiHtml+subNav+roiScopeBar+content
 }
 
 function roiSlotFormHtml(item){
@@ -533,12 +537,12 @@ function getScopedResources(actor=whoAmI()){
  return all
 }
 
-function projectsResourcesTabHtml(){
+function projectsResourcesTabHtml(forceTab=null){
  const actor=whoAmI()
  if(!canViewResourcesTab(actor)){
   return empty('无权访问讲师与排期资源','当前角色仅可查看公开项目与日历负载。')
  }
- const rTab=['plan','lecturers','resources'].includes(view.resTab)?view.resTab:'plan'
+ const rTab=forceTab||(['plan','lecturers','resources','load'].includes(view.resTab)?view.resTab:'plan')
  const allSch=Array.isArray(db.trainingSchedules)?db.trainingSchedules:[]
  const allLec=Array.isArray(db.lecturers)?db.lecturers:[]
  const allRes=Array.isArray(db.resources)?db.resources:[]
@@ -551,11 +555,12 @@ function projectsResourcesTabHtml(){
 
  const subNav=`<div class="panel roi-subnav"><div class="between wrap" style="gap:8px">
   <div class="row wrap" style="gap:6px">
-   ${[['plan',`年度计划与预算 (${scopedSch.length}${scopedConfCount?' · '+scopedConfCount+' 冲突':''})`],['lecturers',`认证内训师 (${scopedLec.length})`],['resources',`教室与试驾车 (${scopedRes.length})`]].map(([k,l])=>btn('resTab',l,'','chip '+(rTab===k?'selected':''),k)).join('')}
+   ${[['plan',`排期与预算 (${scopedSch.length}${scopedConfCount?' · '+scopedConfCount+' 冲突':''})`],['lecturers',`认证内训师 (${scopedLec.length})`],['resources',`教室与试驾车 (${scopedRes.length})`],['load','门店负荷']].map(([k,l])=>btn('resTab',l,'','chip '+(rTab===k?'selected':''),k)).join('')}
   </div>
   <small class="muted">${actor==='hq'?'总部可全局维护预算、讲师、资源与排期':actor==='regional'?'已锁定本大区（'+(typeof myRegion==='function'?myRegion():'')+'）维护权限':'门店店长只读视图'}</small>
  </div></div>`
 
+ if(rTab==='load')return subNav+(typeof projectLoadSubHtml==='function'?projectLoadSubHtml():'')
  if(rTab==='lecturers')return subNav+lecturersSubHtml(actor,scopedLec,allSch,conf)
  if(rTab==='resources')return subNav+resourcesSubHtml(actor,scopedRes,allSch,conf)
  return subNav+planSubHtml(actor,scopedSch,allLec,allRes,conf)
@@ -575,7 +580,8 @@ function planSubHtml(actor,scopedSch,allLec,allRes,conf){
   const rOk=regFilter==='全部'||!regFilter||s.region===regFilter
   const stOk=planStatus==='全部'||s.status===planStatus
   const lec=lecMap.get(s.lecturerId)
-  const kwOk=!planQ||norm((s.title||'')+' '+(s.projId||'')+' '+(s.store||'')+' '+(s.region||'')+' '+(lec?.name||s.lecturerId||'')).includes(planQ)
+  const rNamesTxt=(s.resourceIds||[]).map(rid=>resMap.get(rid)?.name||'').join(' ')
+  const kwOk=!planQ||norm((s.title||'')+' '+(s.projId||'')+' '+(s.store||'')+' '+(s.region||'')+' '+(lec?.name||s.lecturerId||'')+' '+rNamesTxt).includes(planQ)
   const cOk=!conflictOnly||!!conf.byScheduleId[s.id]?.length
   return qOk&&rOk&&stOk&&kwOk&&cOk
  }).sort((a,b)=>String(a.startDate||'').localeCompare(String(b.startDate||'')))
@@ -722,7 +728,14 @@ function planSubHtml(actor,scopedSch,allLec,allRes,conf){
    }).join('')}</tbody>
   </table></div>`:empty('暂无匹配排期','请调整筛选条件或新增排期。')))
 
- return toolbar+kpis+budgetForm+ganttHtml+qBarsHtml+tableHtml
+ const planFilterChip=planQ?`<div class="plan-active-filter" style="margin-bottom:8px"><button type="button" class="chip selected" data-a="clearPlanScheduleFilter" title="点击一键清除讲师/资源/关键词筛选">${esc(view.planFilterLabel||('关键词：'+view.planQ))} · 点击清除 ×</button></div>`:''
+ return planFilterChip+toolbar+kpis+budgetForm+ganttHtml+qBarsHtml+tableHtml
+}
+
+function projClassOptionsForSchedule(projId,curClassName=''){
+ const proj=(db.projects||[]).find(p=>p.id===projId)
+ const cls=Array.isArray(proj?.classes)?proj.classes.filter(c=>typeof c==='string'):[]
+ return `<option value="">不指定（按排期标题/班次匹配）</option>`+cls.map(c=>`<option value="${esc(c)}" ${curClassName===c?'selected':''}>${esc(c)}</option>`).join('')
 }
 
 function scheduleInlineFormHtml(actor,item,allLec,allRes){
@@ -744,7 +757,8 @@ function scheduleInlineFormHtml(actor,item,allLec,allRes){
   <div id="planConflictPreview">${scheduleConflictPreviewHtml(prev)}</div>
   <div class="roi-form-grid">
    <label class="field"><span>排期标题 *</span><input type="text" name="title" required value="${esc(item?.title||'')}" placeholder="如：冬季续航专项华东 2 班"></label>
-   <label class="field"><span>绑定学习项目（可选）</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="projId" placeholder="筛选项目编号/名称…" autocomplete="off"><select name="projId"><option value="">不绑定</option>${(db.projects||[]).map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>绑定学习项目（可选）</span><input type="search" class="sel-filter-inp" data-k="roiOptFilter" data-target="projId" placeholder="筛选项目编号/名称…" autocomplete="off"><select name="projId" data-plan-proj-sel="1"><option value="">不绑定</option>${(db.projects||[]).map(p=>`<option value="${esc(p.id)}" ${item?.projId===p.id?'selected':''}>${esc(p.id+' · '+p.name)}</option>`).join('')}</select></label>
+   <label class="field"><span>对应项目班次（可选）</span><select name="className" data-plan-class-sel="1">${projClassOptionsForSchedule(item?.projId||'',item?.className||'')}</select></label>
    <label class="field"><span>开始日期 *</span><input type="date" name="startDate" required value="${esc(defStart)}" data-plan-live="1"></label>
    <label class="field"><span>结束日期 *</span><input type="date" name="endDate" required value="${esc(defEnd)}" data-plan-live="1"></label>
    <label class="field"><span>所属大区 *</span><select name="region" ${actor==='regional'?'disabled':''}>${(typeof REGION_LIST!=='undefined'?REGION_LIST:['华东','华北','华南','华中','西南','西北','东北']).map(r=>`<option value="${esc(r)}" ${defRegion===r?'selected':''}>${esc(r)}</option>`).join('')}</select>${actor==='regional'?`<input type="hidden" name="region" value="${esc(defRegion)}">`:''}</label>
@@ -1055,6 +1069,7 @@ function saveSchedule(f,formEl){
  const rec={
   id:id||('SCH-'+String(Date.now()).slice(-6)),
   projId:(f.projId||'').trim(),
+  className:(f.className||'').trim(),
   title,
   quarter:quarterOfDate(startDate),
   startDate,endDate,

@@ -13,6 +13,7 @@ const TASK_TYPE_META={
  asset_publish:{label:'定稿上架',color:'blue',icon:'cloud-upload'},
  train_approve:{label:'报名审批',color:'orange',icon:'users'},
  train_remedial:{label:'补训核销',color:'red',icon:'clipboard-check'},
+ train_remedial_supervise:{label:'补训督办',color:'orange',icon:'clipboard-check'},
  train_close:{label:'项目结项',color:'teal',icon:'award'},
  train_kp_gap:{label:'备料缺口',color:'orange',icon:'network'},
  review_course:{label:'课程复核',color:'purple',icon:'book-marked'},
@@ -77,7 +78,7 @@ function taskJumpBtn(t,asPrimary=false){
    }
    return btn('openDiag','去定向复测','gauge',cls,r.kp||'')
   }
-  return btn('goProjSub','去补训核销','award',cls,'remedial')
+  return btn('goProjSub',t.supervise?'去补训督办':'去补训核销','award',cls,'remedial')
  }
  if(t.objectType==='enrollment'){
   const e=(db.enrollments||[]).find(x=>x.id===t.objectId),p=e?db.projects.find(x=>x.id===e.projId):null

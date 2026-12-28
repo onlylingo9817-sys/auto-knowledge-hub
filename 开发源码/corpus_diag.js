@@ -1214,7 +1214,7 @@ function statsPersonPageHtml(actor,vm,opts={}){
  const pkSelect=selfMode?'':`<label class="pp-pk-label"><span class="muted">找同事 PK</span><select data-k="personPkIdx" aria-label="选择同事对比"><option value="">不对比</option>${pkCands.map(ci=>`<option value="${ci}" ${pkIdx===ci?'selected':''}>${esc(people[ci][0])} · ${esc(people[ci][1])}</option>`).join('')}</select></label>`
  const heroActions=selfMode
   ?`<div class="pp-hero-actions"><span class="muted" style="font-size:12px">仅展示本人成长数据与匿名基准对比，不含同事排名或内部评价</span><div class="row wrap" style="gap:8px">${btn('openDiag','查漏补缺测','gauge','outline slim','')}${go('coach','去情景演练','messages-square','primary slim')}</div></div>`
-  :`<div class="pp-hero-actions">${pkSelect}<div class="row wrap" style="gap:8px;align-items:center">${canCoachManage()?btn('coachForPerson','入店辅导','notebook-pen','outline slim',idx):''}${canCoachManage()?btn('newRemForPerson','指派补训','plus','primary slim',idx):''}${canCoachManage()?btn('asPerson','切换学员视角','arrow-right','outline slim',idx):''}</div></div>`
+  :`<div class="pp-hero-actions">${pkSelect}<div class="row wrap" style="gap:8px;align-items:center">${typeof personCoachActionBtnsHtml==='function'?personCoachActionBtnsHtml(idx):''}</div></div>`
  const headerHtml=`<section class="panel pp-hero">
   <div class="pp-hero-stack">
    <div class="pp-hero-top">

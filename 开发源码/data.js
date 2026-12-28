@@ -461,6 +461,7 @@ const BASE_CATALOG=[
  {id:'ops',name:'运营与合规',d:3,children:[
   {id:'ops-store',name:'门店晨会与运营规范'},
   {id:'ops-spec',name:'客服回访与技术复盘'},
+  {id:'ops-comp',name:'渠道与信息安全合规'},
   {id:'ops-gov',name:'知识治理与培训规范'}
  ]}
 ]
@@ -918,7 +919,7 @@ const EXTRA_DOCS=[
 ]
 
 /* ========== 3. 初始化统一融合数据库 ========== */
-// 培训类型默认值（配置中心维护）：类型决定默认目标指标、对照方式与观察周期
+// 培训类型默认值（培训配置维护）：类型决定默认目标指标、对照方式与观察周期
 const TRAIN_TYPES=['新品训','专题训','新人训','进阶训','入店辅导']
 const TRAIN_SUBS={'专题训':['强竞品','政策类','技能类·约试驾','技能类·探需','短板类']}
 const TYPE_DEF={
@@ -3799,8 +3800,19 @@ async function startApp(callback){
 }
 
 const doc=id=>db.docs.find(a=>a.id==id),valid=a=>canRead(a)&&effective(a),live=()=>db.docs.filter(valid),byId=id=>db.review.find(a=>a.id==id)
-function recordNotice(text,id,page){db.notices.unshift({text,id,page,actor:whoAmI()})}
-function notify(text,id,page){recordNotice(text,id,page);save()}
+// 通知显式接收人支持：opt 可传 {recipient: people索引, targetRole, targetRoles:[], targetStore, scMain}（同时兼容传单个 recipient 数字）
+function recordNotice(text,id,page,opt=null){
+ const o=(typeof opt==='number')?{recipient:opt}:(opt&&typeof opt==='object'?opt:{})
+ const n={text,id,page,actor:whoAmI()}
+ if(o.recipient!==undefined&&o.recipient!==null&&o.recipient!=='')n.recipient=+o.recipient
+ if(o.targetRole)n.targetRole=o.targetRole
+ if(Array.isArray(o.targetRoles)&&o.targetRoles.length)n.targetRoles=[...o.targetRoles]
+ if(o.targetStore)n.targetStore=o.targetStore
+ if(o.scMain)n.scMain=o.scMain
+ db.notices.unshift(n)
+ return n
+}
+function notify(text,id,page,opt=null){recordNotice(text,id,page,opt);save()}
 const topics=['新一代 SU7 续航','20寸轮毂续航','10月免息','试驾安全红线']
 const popular=['SU7 Pro 续航是多少？','新一代 SU7 选装 20寸轮毂续航还能按 902 说吗？','10月免息 3年0息还能用吗？','小米 YU7 和新一代 SU7 怎么选？','提车前需要准备哪些资料？','手机钥匙怎么激活？','OTA 没收到推送怎么办？','试驾前必须核验什么？','备件加急调拨超期怎么安抚？','辅助驾驶能说自动驾驶吗？']
 
@@ -3811,7 +3823,7 @@ const names={
  detail:'知识详情',edit:'编辑知识',compare:'车型对比',check:'模拟交付实操',trouble:'服务排查',
  zone:'业务专区',recent:'最近浏览',inbox:'消息中心',guide:'演示指南',search:'搜索结果',
  kp:'知识点与备料',kpAiGen:'智能出题工作台',projects:'学习项目',projectForm:'新建学习项目',signoff:'必签管理',mySignoff:'我的必签',
- trainHome:'培训总览',topics:'课题池',publish:'上架发布',kbConfig:'检索与配置',trainConfig:'培训配置',config:'全局设置',tasks:'任务中心'
+ trainHome:'培训总览',topics:'课题池',publish:'上架发布',kbConfig:'检索与配置',trainConfig:'培训配置',config:'全局设置',tasks:'任务中心',kbOps:'知识运营通晒'
 }
 
 // 顶部一级模块导航（工作台 / 知识管理 / 培训管理） + 左侧按模块分流（前后台彻底分离，L4 一线仅见工作台）
@@ -3831,7 +3843,7 @@ const TOP_MODULES=[
 
 function moduleOfPage(p){
  if(p==='config')return 'gov'
- const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',kpAiGen:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[p]||p
+ const mapped=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',inbox:'home',guide:'home',plan:'home',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',kpAiGen:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin',kbOps:'manage'})[p]||p
  for(const m of TOP_MODULES){if(m.items.some(([k])=>k==mapped))return m.id}
  return 'workhub'
 }

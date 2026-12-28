@@ -62,7 +62,7 @@ function coachingPage(){
   const q=norm(view.drQ||''),kpF=view.drKp||'全部'
   const list=allDrills().filter(d=>availableCase(d)&&(kpF=='全部'||(d.kps||[]).includes(kpF))&&(!q||norm(d.title+d.label+d.role+(d.kps||[]).join('')).includes(q)))
   return pageHead('情景演练','按真实客户异议进行多轮 AI 口语陪练与评分点评。',row(learnerControl(),maySeePage('kp')?btn('goTrainDrillAdmin','去培训后台维护演练 ↗','arrow-up-right','outline slim',''):''))+
-  `<div class="panel"><div class="between wrap"><div class="row"><select data-k="drKp" aria-label="按知识点筛选"><option value="全部" ${kpF=='全部'?'selected':''}>全部知识点</option>${db.kps.map(k=>`<option value="${k.id}" ${kpF==k.id?'selected':''}>${k.id} · ${esc(k.name)}</option>`).join('')}</select></div><form class="inlineform" data-f="drSearch">${input('q',view.drQ||'','搜索演练标题或场景')}<button aria-label="搜索">${ic('search')}</button></form></div></div>`+
+  `<div class="panel"><div class="between wrap"><div class="row wrap" style="gap:6px;align-items:center"><select data-k="drKp" aria-label="按知识点筛选"><option value="全部" ${kpF=='全部'?'selected':''}>全部知识点</option>${db.kps.map(k=>`<option value="${k.id}" ${kpF==k.id?'selected':''}>${k.id} · ${esc(k.name)}</option>`).join('')}</select>${(kpF!=='全部'||view.drQ)?btn('resetDrFilters','重置筛选','rotate-ccw','link filter-reset-btn'):''}</div><form class="inlineform${view.drQ?' has-clear':''}" data-f="drSearch">${input('q',view.drQ||'','搜索演练标题或场景')}${view.drQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="drQ" aria-label="清空">×</button>`:''}<button aria-label="搜索">${ic('search')}</button></form></div></div>`+
   (list.length?`<div class="catalog">${list.map(coachCard).join('')}</div>`:empty('暂无匹配的情景演练'))+
   section('我的演练与点评',coachHistory())
  }
@@ -150,5 +150,5 @@ function coachReply(f){
  if(!r)return toast('演练记录不存在')
  if(!canCoachManage()||(typeof personInScope==='function'&&!personInScope(r.person)))return toast('仅可点评当前管理范围内学员的演练')
  if(!String(f.reply||'').trim())return toast('请填写带教意见')
- r.reply=String(f.reply).trim();notify(people[r.person][0]+' 的演练已收到店长点评',null,'coach');closeModal();render(true);toast('点评已保存')
+ r.reply=String(f.reply).trim();notify(people[r.person][0]+' 的演练已收到店长点评',null,'coach',{recipient:r.person});closeModal();render(true);toast('点评已保存')
 }

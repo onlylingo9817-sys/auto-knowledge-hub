@@ -84,6 +84,7 @@ function markProjectDocRead(docId){
  const pr=projProgress(e),ids=[...new Set([...(pr.readDocs||[]).map(Number),+docId])]
  pr.readDocs=ids
  e.actions??=[];e.actions.push({action:'read_doc',value:String(docId),actor:whoAmI(),person:db.person,at:new Date().toISOString()})
+ if(typeof tryProjectAutoGrad==='function')tryProjectAutoGrad(e,p)
  return true
 }
 function markProjectExtDone(projId){
@@ -107,6 +108,7 @@ function markProjectDrillDone(projId,drillId,score,passed){
  pr.drills=[...new Set([...(pr.drills||[]),drillId])]
  e.actions??=[];e.actions.push({action:'drill_done',value:`${drillId}:${score}`,actor:whoAmI(),person:db.person,at:new Date().toISOString()})
  p.log??=[];p.log.unshift(`${today()} ${e.name} 完成项目关联情景演练 ${drillId}（${score} 分）`)
+ if(typeof tryProjectAutoGrad==='function')tryProjectAutoGrad(e,p)
  return true
 }
 function nextSeqId(list,prefix,pad=2){
@@ -217,6 +219,7 @@ function syncProjectAssignments(p,notify=false){
 }
 function enrollmentAllowed(e,p,action){
  if(!e||!p||e.grad)return false
+ if(isManager()&&!enrollmentInScope(e))return false
  if(isRegional()&&!enrollmentInScope(e))return false
  if(isRegional()&&!projectScopeMatch(p,e.person))return false
  if(isRegional()&&!regionMatch(e.city||people[e.person]?.[3],myRegion()))return false
@@ -267,8 +270,9 @@ function learnerEnrollment(e,p){
  const cancelBtn=canRequestCancel(e,p)?btn('reqCancelEnroll','申请取消','','outline slim',e.id):''
  if(enrollmentAllowed(e,p,'sign'))return row(btn('signInProj','本人签到','check','primary slim',e.id),cancelBtn)
  const offlineTag=p.hasOffline&&e.status==='已通过'&&!e.grad?(e.signed?tag('已签到','teal'):p.classPub?tag(e.cls?'待签到':'待分班','gray'):tag(e.cls?`已分班（${e.cls}）· 待开班通知`:'已通过 · 待分班','orange')):''
- if(e.status==='已通过'&&!e.grad&&projectOpen(p)&&e.person===db.person&&((p.paperQIds||[]).length||(p.kps||[]).length||(p.nodeConfig&&p.nodeConfig.examEnabled)))return row(offlineTag,btn('openProjExam','在线考试','file-check-2','primary slim',p.id+'|'+e.id),cancelBtn)
- return row(tag(e.grad?'已结业':e.status,e.grad?'teal':'blue'),offlineTag,cancelBtn)
+ if(e.status==='已通过'&&!e.grad&&projectOpen(p)&&e.person===db.person&&p.nodeConfig?.examEnabled!==false&&((p.paperQIds||[]).length||p.nodeConfig?.examEnabled))return row(offlineTag,btn('openProjExam','在线考试','file-check-2','primary slim',p.id+'|'+e.id),cancelBtn)
+ const examPassedPending=e.status==='已通过'&&!e.grad&&e.examPassed?tag('考试已过 · 待补齐学习任务','orange'):''
+ return row(tag(e.grad?'已结业':e.status,e.grad?'teal':'blue'),offlineTag,examPassedPending,cancelBtn)
 }
 function openCancelEnrollModal(id){
  const e=db.enrollments.find(x=>x.id===id),p=db.projects.find(x=>x.id===e?.projId)
@@ -312,6 +316,7 @@ function questionPosMatch(q,person=db.person){
 }
 function openProjectExamModal(projId,enrollId){
  const p=db.projects.find(x=>x.id===projId),e=db.enrollments.find(x=>x.id===enrollId)
+ if(p&&p.nodeConfig?.examEnabled===false)return toast('该项目未开启在线考试')
  if(!p||!e||e.person!==db.person||e.status!=='已通过'||e.grad||!projectOpen(p)||!projectScopeMatch(p,db.person))return toast('当前项目状态或覆盖范围暂不支持在线考试')
  const rt=projExamRetakeInfo(e,p)
  if(rt.blocked)return toast(`已达本项目补考次数上限（允许补考 ${rt.maxRetake} 次），请联系培训管理员`)
@@ -333,9 +338,48 @@ function openProjectExamModal(projId,enrollId){
  }
  if(!qs.length)return toast('该项目暂未配置有效考题，请联系总部补充')
  projExamState={projId,enrollId,person:db.person,startedAt:new Date().toISOString(),qs:structuredClone(qs)}
- openModal('项目在线考核 · '+p.name,`<form data-f="submitProjExam"><p class="muted" style="margin-top:0">共 ${qs.length} 题，及格线 ${projExamPassScore(p)} 分${rt.limited?`（允许补考 ${rt.maxRetake} 次）`:''}。提交后按项目及格线与参与测评知识点达标线核算成绩。</p>${qs.map((q,i)=>`<div class="question"><h4>${i+1}. ${esc(q.q)}</h4>${q.opts.map((o,j)=>`<label class="choice"><input type="radio" name="pe_${esc(q.id)}" value="${j}"><span>${esc(o)}</span></label>`).join('')}<small class="muted">关联 ${esc(q.kp||(p.kps||[])[0]||'KP')} · KB-${q.kb}</small></div>`).join('')}<button class="primary full spacing">提交答卷并计分</button></form>`,true)
+ openModal('项目在线考核 · '+p.name,`<form data-f="submitProjExam"><p class="muted" style="margin-top:0">共 ${qs.length} 题，及格线 ${projExamPassScore(p)} 分${rt.limited?`（允许补考 ${rt.maxRetake} 次）`:''}。提交后按项目及格线与参与测评知识点达标线核算成绩。</p>${qs.map((q,i)=>{
+  const tp=typeof qTypeOf==='function'?qTypeOf(q):(Array.isArray(q.ans)?'multi':'single')
+  const isMulti=tp==='multi'
+  const tpBadge=typeof qTypeLabel==='function'&&tp!=='single'?tag(qTypeLabel(q),qTypeTagColor(q))+' ':(isMulti?tag('多选','purple')+' ':'')
+  return `<div class="question" data-qtype="${esc(tp)}"><h4>${i+1}. ${tpBadge}${esc(q.q)}</h4>${q.opts.map((o,j)=>`<label class="choice"><input type="${isMulti?'checkbox':'radio'}" name="pe_${esc(q.id)}" value="${j}"><span>${esc(o)}</span></label>`).join('')}${isMulti?'<small class="muted" style="display:block;margin-top:4px">提示：本题为多选题，请选择全部正确选项</small>':''}<small class="muted">关联 ${esc(q.kp||(p.kps||[])[0]||'KP')} · KB-${q.kb}</small></div>`
+ }).join('')}<button class="primary full spacing">提交答卷并计分</button></form>`,true)
 }
-function submitProjectExam(f){
+function projectRequiredDrillIds(p){
+ const nc=p?.nodeConfig||{}
+ if((nc.drillIds||[]).length)return [...new Set(nc.drillIds)]
+ return [...new Set((nc.modules||[]).flatMap(m=>m.nodes||[]).filter(n=>n.k==='drill'&&n.rel!=='无').flatMap(n=>n.drillIds||[]))]
+}
+function projectGradGates(p,e){
+ const pr=e?projProgress(e):{readDocs:[],drills:[]}
+ const readSet=new Set((pr.readDocs||[]).map(Number))
+ const docs=[...new Set((p?.learnDocIds||[]).map(Number).filter(Boolean))]
+ const unreadDocs=docs.filter(id=>!readSet.has(id)).map(id=>({id,title:doc(id)?.title||('KB-'+id)}))
+ const drillIds=projectRequiredDrillIds(p)
+ const drillSet=new Set(pr.drills||[])
+ const undoneDrills=drillIds.filter(id=>!drillSet.has(id))
+ const needSign=!!(p?.hasOffline&&p?.classPub)
+ const unsigned=needSign&&!e?.signed
+ return {unreadDocs,undoneDrills,needSign,unsigned,ok:!unreadDocs.length&&!undoneDrills.length&&!unsigned}
+}
+function projectGateTipText(g){
+ const parts=[]
+ if(g.unreadDocs.length)parts.push(`${g.unreadDocs.length} 篇必学资料未读（${g.unreadDocs.slice(0,2).map(d=>d.title.slice(0,10)).join('、')}）`)
+ if(g.undoneDrills.length)parts.push(`${g.undoneDrills.length} 个必填情景演练未完成`)
+ if(g.unsigned)parts.push('线下签到未完成')
+ return parts.join('、')
+}
+function tryProjectAutoGrad(e,p){
+ if(!e||!p||e.grad||e.status!=='已通过'||!e.examPassed)return false
+ const g=projectGradGates(p,e)
+ if(!g.ok)return false
+ e.grad=true;e.gradAt=today()
+ e.actions??=[]
+ e.actions.push({action:'auto_grad',value:p.id,actor:whoAmI(),person:e.person,at:new Date().toISOString()})
+ syncProjectGoal(p)
+ return true
+}
+function submitProjectExam(f,fd){
  const st=projExamState
  if(!st||st.person!==db.person)return toast('考试会话已失效，请重新打开')
  const p=db.projects.find(x=>x.id===st.projId),e=db.enrollments.find(x=>x.id===st.enrollId)
@@ -353,15 +397,19 @@ function submitProjectExam(f){
  }
  const results=[]
  for(const q of st.qs){
-  const ans=f['pe_'+q.id]
-  if(!q.opts.some((_,i)=>String(i)===ans))return toast('请完成全部题目后再提交')
-  results.push({q,ans:+ans,ok:+ans===q.ans})
+  const isMulti=typeof qTypeOf==='function'?qTypeOf(q)==='multi':Array.isArray(q.ans)
+  const rawAns=isMulti?(fd?fd.getAll('pe_'+q.id):(Array.isArray(f['pe_'+q.id])?f['pe_'+q.id]:(f['pe_'+q.id]!=null&&f['pe_'+q.id]!==''?[f['pe_'+q.id]]:[]))):f['pe_'+q.id]
+  const answered=typeof qIsAnswered==='function'?qIsAnswered(q,rawAns):q.opts.some((_,i)=>String(i)===String(rawAns))
+  if(!answered)return toast('请完成全部题目后再提交')
+  const ok=typeof isQAnswerCorrect==='function'?isQAnswerCorrect(q,rawAns):(+rawAns===q.ans)
+  const storedAns=isMulti?[...new Set((Array.isArray(rawAns)?rawAns:String(rawAns).split(',')).map(x=>+x).filter(Number.isInteger))].sort((a,b)=>a-b):+rawAns
+  results.push({q,ans:storedAns,ok})
  }
  const right=results.filter(r=>r.ok).length
  const score=Math.round(100*right/Math.max(1,results.length))
  const passScore=projExamPassScore(p)
  const overallPassed=score>=passScore
- let finalPassed=false
+ let finalPassed=false,didAutoGrad=false
  return commitWorkflow(()=>{
   const groups=new Map()
   for(const r of results){
@@ -388,12 +436,15 @@ function submitProjectExam(f){
   }
   finalPassed=overallPassed&&(groups.size>0?kpAllPassed:false)
   e.score=score
-  if(finalPassed){e.grad=true;syncProjectGoal(p)}
+  e.examPassed=!!finalPassed
+  if(finalPassed)didAutoGrad=tryProjectAutoGrad(e,p)
   e.actions??=[]
-  e.actions.push({action:'online_exam',value:String(score),passed:finalPassed,actor:whoAmI(),person:db.person,at:new Date().toISOString()})
+  e.actions.push({action:'online_exam',value:String(score),passed:finalPassed,grad:e.grad,actor:whoAmI(),person:db.person,at:new Date().toISOString()})
  },()=>{
   projExamState=null;closeModal();render(true)
-  toast(finalPassed?`考核通过！得分 ${score} 分，已自动结业并同步核销补训`:`本次得分 ${score} 分（未达 ${passScore} 分或参与测评知识点未全部达标），错题已生成补训，请巩固后重考`)
+  if(finalPassed&&didAutoGrad)toast(`考核通过！得分 ${score} 分，已自动结业并同步核销补训`)
+  else if(finalPassed)toast(`考试已通过 ${score} 分！尚有 ${projectGateTipText(projectGradGates(p,e))}，全部完成后自动结业`)
+  else toast(`本次得分 ${score} 分（未达 ${passScore} 分或参与测评知识点未全部达标），错题已生成补训，请巩固后重考`)
  })
 }
 function revokeProjectGrad(id){
@@ -402,7 +453,7 @@ function revokeProjectGrad(id){
  if(!e||!e.grad)return toast('该报名记录当前不是已结业状态')
  const p=db.projects.find(x=>x.id===e.projId)
  return commitWorkflow(()=>{
-  e.grad=false;e.score=null
+  e.grad=false;e.score=null;e.examPassed=false;e.gradAt=''
   e.actions??=[]
   e.actions.push({action:'revokeGrad',value:'撤销结业',actor:whoAmI(),person:db.person,at:new Date().toISOString()})
   if(p){p.log??=[];p.log.unshift(`${today()} ${roles[whoAmI()][0]}撤销 ${e.name} 的结业状态`)}
@@ -502,7 +553,7 @@ function enrollmentChange(id,action,value){
   }
   if(action==='grade'){
    const projPass=projExamPassScore(p)
-   e.score=+value;e.grad=e.score>=projPass
+   e.score=+value;e.grad=e.score>=projPass;e.gradAt=e.grad?today():''
    const pKps=[...new Set((p.kps||[]).filter(Boolean))]
    if(pKps.length){
     const items=(p.paperQIds||[]).map(qid=>db.diagQuestions.find(q=>q.id===qid)).filter(Boolean).map(q=>({id:q.id,questionVersion:q.version||1,kb:q.kb,v:q.v,answer:null,ok:e.grad}))
@@ -516,6 +567,7 @@ function enrollmentChange(id,action,value){
    }
    if(e.grad)syncProjectGoal(p)
   }
+  if(action==='sign'||action==='adminSign'){if(tryProjectAutoGrad(e,p))msg+='，项目学习考核已全部达标自动结业'}
   e.actions??=[]
   e.actions.push({action,value,actor:whoAmI(),person:db.person,at:new Date().toISOString()})
  },()=>{closeModal();render(true);toast(msg)})

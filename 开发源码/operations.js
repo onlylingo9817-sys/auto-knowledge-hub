@@ -3322,9 +3322,8 @@ function vehCompNewFromDetail(carName){
  const mn=String(carName||'').trim()
  if(!mn)return false
  const wasEdit=!!view.vehEditMode
- openCompEditModal('')
  vehCompReturnCtx={modelId:mn,vehTab:'comp',vehEditMode:wasEdit}
- if(compModalState){compModalState.targetVehicles=[mn];compModalState.activePairKey=mn;render(true)}
+ openCompAddWizardModal(mn)
  return true
 }
 function vehCompEditFromDetail(v){
@@ -3333,9 +3332,8 @@ function vehCompEditFromDetail(v){
  const carName=(parts.length>1?parts[0]:view.modelId)||'',cid=parts.length>1?parts.slice(1).join('|'):parts[0]
  if(!carName||!cid)return false
  const wasEdit=!!view.vehEditMode
- openCompEditModal(cid)
  vehCompReturnCtx={modelId:carName,vehTab:'comp',vehEditMode:wasEdit}
- render(true)
+ openCompEditModal(cid,{keepReturnCtx:true})
  return true
 }
 function backFromCompEditor(){
@@ -3580,14 +3578,14 @@ function renderVehDrawerHtml(){
 }
 
 // ============================================================
-// 模块三：车型详情页（默认纯净查询态 + 单一「维护档案」开关 + 5 个固定 Tab + 精简右侧 2 卡）
+// 模块三：车型详情页（默认纯净查询态 + 单一「维护档案」开关 + 6 个固定 Tab + 精简右侧 2 卡）
 // ============================================================
 const VEH_TABS=[
- {id:'spec',label:'版型与参数',icon:'gauge'},
- {id:'sell',label:'卖点与话术',icon:'messages-square'},
- {id:'delivery',label:'选装与试驾',icon:'sliders-horizontal'},
- {id:'service',label:'维保与备件',icon:'wrench'},
- {id:'kb',label:'关联知识与 KP',icon:'library-big'},
+ {id:'spec',label:'版型参数',icon:'gauge'},
+ {id:'sell',label:'卖点话术',icon:'messages-square'},
+ {id:'delivery',label:'选装试驾',icon:'sliders-horizontal'},
+ {id:'service',label:'维保备件',icon:'wrench'},
+ {id:'kb',label:'知识/KP',icon:'library-big'},
  {id:'comp',label:'竞品对标',icon:'git-compare-arrows'}
 ]
 
@@ -3715,7 +3713,7 @@ function renderVehicleDetail(m,adminMode=false){
   </div>
  </div>`:''
 
- // 5. 5 个固定 Tab
+ // 5. 6 个固定 Tab
  const tabBar=`<div class="veh-tab-bar">${VEH_TABS.map(tb=>{
   let cnt=''
   if(tb.id==='spec')cnt=` (${veh?.trims?.length||0})`
@@ -3938,7 +3936,7 @@ function catalog(){
   </section>`
  }
 
- const ptChips=[['all',`全部 (${visibleModels.length})`],...ptList.map(pt=>[pt.id,`${pt.label} (${visibleModels.filter(m=>ptIdOf(m)===pt.id).length})`])]
+ const ptChips=[['all',`全部 (${visibleModels.length})`],...ptList.map(pt=>[pt.id,`${pt.label} (${visibleModels.filter(m=>ptIdOf(m)===pt.id).length})`]).filter(([pid])=>pid!=='all'&&visibleModels.some(m=>ptIdOf(m)===pid))]
 
  return pageHead('车型库','一线纯查阅车型库：快速查参数、对比版型差异、核对卖点话术与合规红线。',
   isOwner()?btn('goVehAdmin','去车型后台管理','arrow-up-right','outline slim',''):''
@@ -3958,6 +3956,18 @@ function catalog(){
  renderVehCmpBar()
 }
 
+// 单车纠错工单口径：仅统计显式点名本车（cars 含本车非全车系，或 m 为本车专属车型）的工单，排除全车系/通用文档
+function ticketSpecificCarMatch(t,m){
+ if(!t||!m)return false
+ if(t.car===m||t.vehicleModel===m||t.targetModel===m)return true
+ const a=t.doc?doc(t.doc):null
+ if(!a)return false
+ const cars=(Array.isArray(a.cars)?a.cars:[]).filter(c=>c&&c!=='全车系'&&c!=='通用')
+ if(cars.includes(m))return true
+ if(a.m&&a.m!=='通用'&&a.m!=='全车系')return a.m===m
+ return false
+}
+
 function vehAdminPage(){
  ensureVehicles()
  if(view.modelId&&VEHICLE_PROFILES[view.modelId]){
@@ -3972,11 +3982,8 @@ function vehAdminPage(){
  </div>`
  if(adminTab==='comp'){
   const backBar=vehCompReturnCtx?.modelId?`<div class="panel veh-comp-ctx-bar" style="padding:10px 14px;margin-bottom:10px"><div class="between wrap" style="gap:8px"><span>正在管理「<b>${esc(vehCompReturnCtx.modelId)}</b>」的对标竞品</span>${btn('vehCompBackTab6','返回该车型 · 竞品对标','arrow-left','primary slim',vehCompReturnCtx.modelId)}</div></div>`:''
-  return backBar+pageHead('车型与竞品','竞品参考独立存于竞品库，绝不混入商品中台自家车型档案；支持 AI 一键抽取、运营二次确认与 30 天保鲜期监控。',
-   row(
-    btn('compNew','+ 新建竞品','','outline slim',''),
-    btn('compAiImport','✨ AI 一键导入','sparkles','primary slim','')
-   )
+  return backBar+pageHead('车型与竞品','竞品参考独立存于竞品库，绝不混入商品中台自家车型档案；统一从「添加竞品」向导按常见快选、AI 解析或空白新建维护，支持二次确认与 30 天保鲜期监控。',
+   isOwner()?btn('compNew','添加竞品','','primary slim',''):''
   )+topTabs+renderCompetitorAdminTab()
  }
  const stFilter=view.vehAdminStatus||'all'
@@ -4011,7 +4018,7 @@ function vehAdminPage(){
   const catSt=vehCatalogStatus(p)
   const docCount=live().filter(a=>docMatchesCar(a,m)).length
   const kpCount=vehicleKpsFor(m).length
-  const openTickets=(db.tickets||[]).filter(t=>t.state!=='已解决'&&doc(t.doc)&&docMatchesCar(doc(t.doc),m)).length
+  const openTickets=(db.tickets||[]).filter(t=>t.state!=='已解决'&&ticketSpecificCarMatch(t,m)).length
   const pHit=hitMap[m]
   const cardDraftCnt=veh?.draft?computeVehDiffs(veh,veh.draft).diffs.length:0
   const cardStatusTag=veh?.reviewMeta?.status==='待审核'?tag('待审核','orange'):veh?.reviewMeta?.status==='已退回'?tag('已退回','red'):cardDraftCnt?tag('草稿未发','purple'):veh?.scheduledRelease?tag('定时待发','blue'):''
@@ -4047,7 +4054,7 @@ function vehAdminPage(){
    ${pHit?`<div class="veh-param-hit">命中参数：<b>${esc(pHit)}</b></div>`:''}
    ${isOff&&p?.offlineReason?`<div class="muted" style="font-size:12px;margin-bottom:6px">下线原因：${esc(p.offlineReason)}</div>`:''}
    <div class="veh-card-foot">
-    <small class="muted">知识 ${docCount} · KP ${kpCount}${openTickets?` · <b style="color:#dc2626">纠错 ${openTickets}</b>`:''}</small>
+    <small class="muted">知识 ${docCount} · KP ${kpCount}${openTickets?` · <button type="button" data-a="vehOpenCarTickets" data-v="${esc(m)}" class="veh-ticket-jump" style="color:#dc2626;font-weight:700;padding:0;background:none;border:0;font-size:inherit;cursor:pointer;text-decoration:underline" title="查看本车专属纠错工单">纠错 ${openTickets}</button>`:''}</small>
     <div class="row wrap" style="gap:6px">
      ${btn('vehSyncCommodity','同步中台','refresh-cw','light slim',m)}
      ${statusBtns}
@@ -4062,8 +4069,8 @@ function vehAdminPage(){
 
  return pageHead('车型与竞品','对接商品中台主数据与知识库运营层，集中完成车型引入、参数同步、双轨上下线与版本维护。',
   row(
-   btn('vehFieldTplMgr','参数字段管理','layers','outline slim',''),
-   btn('vehTplSetting','参数补录与中台映射','settings-2','soft slim','bev'),
+   btn('vehFieldTplMgr','参数字段与字典','layers','primary slim',''),
+   btn('vehTplSetting','批量导入 / 中台映射','settings-2','outline slim','bev'),
    btn('newVehicleWizard',`从商品中台引入车型${unimportedCnt?' ('+unimportedCnt+' 待引入)':''}`,'plus','primary slim','')
   )
  )+topTabs+renderPromoteBannerHtml('')+
@@ -4634,7 +4641,7 @@ function compare(){
   ? `• 【竞品参考】${specs[k].compTitle||specs[k].name}（${specs[k].trimStatusLabel||'竞品参考'}，采集于 ${specs[k].comp?.collectedAt||'—'}）：${specs[k].gen}，${specs[k].rangePrimary}，${specs[k].battery}。`
   : `• ${fullVariant(variants[ci])}（${specs[k].ptLabel} · ${specs[k].batch}）：${specs[k].rangePrimary}（${specs[k].cond}），${specs[k].drive}，${specs[k].adas}。`).join('\n')
  const copySummary=`车型核心对比摘要\n${summaryLines}\n注：不同批次、轮毂及选装条件会影响标称续航/油耗，竞品数据为参考快照，报价与政策请以对方官网最新公告为准。`
- const colGrid=`grid-template-columns:168px repeat(${cols.length},minmax(180px,1fr))`
+ const colGrid=`grid-template-columns:var(--cmp-first-col,168px) repeat(${cols.length},minmax(var(--cmp-min-col,180px),1fr))`
  const activePreset=CMP_PRESETS.find(p=>{const pc=resolvePresetCols(p);return pc.length===cols.length&&pc.every((x,i)=>x===cols[i])})?.id||''
  const renderSec=sec=>{
   const rows=filterRows(sec.rows)
@@ -4677,7 +4684,7 @@ function compare(){
    const colTitle=sp.isComp?(sp.compTitle||competitorDisplayName(sp.comp)):allCars[ci]
    const compHdr=sp.isComp?`<div class="cmp-col-ref"><span class="cmp-ref-pill">竞品参考</span>${sp.trim?`<span class="cmp-ref-pill cmp-trim-pill">${esc(sp.trimStatus||'在售')}</span>`:''}<small class="muted">采集于 ${esc(sp.comp?.collectedAt||'—')}</small>${sp.fresh?.state==='stale'?`<div class="cmp-stale-mini">⚠ 已超 ${esc(sp.comp?.freshDays||30)} 天待更新</div>`:''}</div>`:''
    const isPicking=view.cmpPicker?.open&&view.cmpPicker?.mode==='replace'&&view.cmpPicker?.colPos===pos
-   return `<div class="cmp-col-hd ${sp.isComp?'is-comp-col':''} ${isPicking?'is-picking':''}"><div class="between" style="gap:4px;margin-bottom:6px">${tag(sp.ptLabel,sp.pt==='erev'?'purple':sp.pt==='ice'?'orange':'blue')}${cols.length>2?`<button type="button" class="kpp-clr" data-a="cmpRemove" data-v="${pos}" title="移除此列">×</button>`:''}</div>${compHdr}<button type="button" class="cmp-col-trigger ${isPicking?'active':''}" data-a="cmpPickerOpen" data-v="replace:${pos}" title="点击切换本列车型"><span class="cmp-col-trigger-txt">${esc(colTitle||'选择车型')}</span><span class="cmp-col-trigger-ico">${ic('chevron-down',14)}</span></button><select data-k="cmpCol" data-col="${pos}" class="cmp-col-native-sync" tabindex="-1" aria-hidden="true"><optgroup label="自家车型">${allowedIdx.map(vi=>`<option value="${vi}" ${!isCompCol(ci)&&vi===ci?'selected':''}>${esc(allCars[vi])}</option>`).join('')}</optgroup>${onlineComps.length?`<optgroup label="已上线竞品参考">${onlineComps.map(c=>`<option value="cmp:${esc(c.id)}" ${ci==='cmp:'+c.id?'selected':''}>[竞品] ${esc(competitorDisplayName(c))}</option>`).join('')}</optgroup>`:''}</select>${!sp.isComp&&sp.priceRange&&sp.priceRange!=='待定价'?`<div class="cmp-anchor-mini">参考价：${esc(sp.trimPrice||sp.priceRange)}</div>`:''}${sp.isComp&&sp.trim?`<div class="cmp-anchor-mini">单版型参考价：${esc(sp.trimPrice||sp.gen)}</div>`:''}${anchor?`<div class="cmp-anchor-mini">${sp.isComp?'对齐版型':'主力锚点'}：${esc(anchor)}</div>`:''}</div>`
+   return `<div class="cmp-col-hd ${sp.isComp?'is-comp-col':''} ${isPicking?'is-picking':''}"><div class="between" style="gap:4px;margin-bottom:6px">${tag(sp.ptLabel,sp.pt==='erev'?'purple':sp.pt==='ice'?'orange':'blue')}${cols.length>2?`<button type="button" class="kpp-clr" data-a="cmpRemove" data-v="${pos}" title="移除此列">×</button>`:''}</div>${compHdr}<button type="button" class="cmp-col-trigger ${isPicking?'active':''}" data-a="cmpPickerOpen" data-v="replace:${pos}" title="点击切换本列车型"><span class="cmp-col-trigger-txt">${esc(colTitle||'选择车型')}</span><span class="cmp-col-trigger-ico">${ic('chevron-down',14)}</span></button><select data-k="cmpCol" data-col="${pos}" class="cmp-col-native-sync" tabindex="-1" aria-hidden="true"><optgroup label="自家车型">${allowedIdx.map(vi=>`<option value="${vi}" ${!isCompCol(ci)&&vi===ci?'selected':''}>${esc(allCars[vi])}</option>`).join('')}</optgroup>${onlineComps.length?`<optgroup label="已上线竞品参考">${onlineComps.map(c=>`<option value="cmp:${esc(c.id)}" ${ci==='cmp:'+c.id?'selected':''}>[竞品] ${esc(competitorDisplayName(c))}</option>`).join('')}</optgroup>`:''}</select>${!sp.isComp&&sp.priceRange&&sp.priceRange!=='待定价'?`<div class="cmp-anchor-mini">参考价：${esc(sp.trimPrice||sp.priceRange)}</div>`:''}${sp.isComp&&sp.trim?`<div class="cmp-anchor-mini">单版型参考价：${esc(sp.trimPrice||sp.gen)}</div>`:''}${anchor&&((!sp.isComp&&String(variants[ci]?.[1]||'')===String(anchor))||(sp.isComp&&String(sp.trim||'')===String(anchor)))?`<div class="cmp-anchor-mini cmp-anchor-star">★ 主力锚点</div>`:''}</div>`
   }).join('')}</div>`+
   coreSections.map(renderSec).join('')+
   (moreCount?`<div class="cmp-more-bar">${btn('cmpToggleMore',showMore?`收起更多参数（${moreCount} 项）`:`展开更多参数（${moreCount} 项）`,showMore?'chevron-up':'chevron-down','outline slim','')}</div>`:'')+
@@ -4739,7 +4746,13 @@ function onlineCompetitorsFor(modelName){
  return allCompetitors().filter(c=>c.status==='online'&&Array.isArray(c.targetVehicles)&&c.targetVehicles.includes(modelName))
 }
 function compPowerLabel(pt){
- return pt==='ice'?'燃油 ICE':pt==='erev'?'增程 EREV':'纯电 BEV'
+ const key=String(pt||'bev')
+ try{
+  const defs=(typeof ensureDicts==='function'?ensureDicts().powertrainTypes:null)||db?.dicts?.powertrainTypes||[]
+  const hit=defs.find(d=>d&&d.id===key)
+  if(hit?.label)return hit.label
+ }catch{}
+ return key==='ice'?'燃油 ICE':key==='erev'?'增程 EREV':key==='phev'?'插混 PHEV':key==='bev'?'纯电 BEV':(key.toUpperCase()||'纯电 BEV')
 }
 function compFreshTag(c){
  const fr=competitorFreshness(c)
@@ -4837,7 +4850,7 @@ function renderCompetitorAdminTab(){
  </div>`
 }
 function renderVehicleCompTab(m,veh,v0,list){
- const mgrBar=isOwner()?`<div class="veh-tab6-mgr-bar panel" style="padding:10px 14px;margin-bottom:10px"><div class="between wrap" style="gap:8px"><div><b style="font-size:13.5px">本车竞品对标管理</b><small class="muted" style="margin-left:8px">管理关联到「${esc(m)}」的竞品档案与上线状态</small></div><div class="row wrap" style="gap:6px">${btn('vehCompManage','管理本车对标竞品','settings-2','outline slim',m)}${btn('vehCompAddFor','+ 新增竞品','plus','primary slim',m)}</div></div></div>`:''
+ const mgrBar=isOwner()?`<div class="veh-tab6-mgr-bar panel" style="padding:10px 14px;margin-bottom:10px"><div class="between wrap" style="gap:8px"><div><b style="font-size:13.5px">本车竞品对标管理</b><small class="muted" style="margin-left:8px">管理关联到「${esc(m)}」的竞品档案与上线状态</small></div><div class="row wrap" style="gap:6px">${btn('vehCompManage','管理本车对标竞品','settings-2','outline slim',m)}${btn('vehCompAddFor','添加竞品','','primary slim',m)}</div></div></div>`:''
  if(!list.length){
   return section('竞品对标参考',mgrBar+empty('当前车型暂无已上线的竞品对标参考','运营人员可在「知识管理 → 车型与竞品 → 竞品对标」中维护并上线。',isOwner()?btn('vehCompManage','前往竞品对标后台','arrow-up-right','outline slim',m):''))
  }
@@ -4970,6 +4983,8 @@ const COMP_AI_SAMPLES={
 版型：Pro / Max
 动力：增程 EREV
 参考价：24.98万 - 27.98万
+Pro：指导价 24.98万；纯电续航 212km；综合续航 1390km；亏电油耗 6.9 L/100km；油箱 60 L；电池 36.8 kWh；驱动 双电机四驱；智驾 AD Pro 高速辅助驾驶；零百加速 5.4 s
+Max：指导价 27.98万；纯电续航 212km；综合续航 1390km；亏电油耗 6.9 L/100km；油箱 60 L；电池 36.8 kWh；驱动 双电机四驱；智驾 AD Max 激光雷达高阶智驾；零百加速 5.4 s
 公开权益：官网公开限时金融与充电权益（演示示例，以官网为准）
 续航：纯电 212km / 综合 1390km
 补能：增程可油可电，支持快充
@@ -4988,6 +5003,8 @@ const COMP_AI_SAMPLES={
 版型：长续航 Max / 超长续航 Max
 动力：纯电 BEV
 参考价：18.68万 - 21.88万
+长续航 Max：指导价 18.68万；纯电续航 602km；电池 60.7 kWh；高压 800V 高压平台；快充 800V 高压快充；驱动 单电机后驱；智驾 纯视觉高阶智驾；零百加速 5.9 s
+超长续航 Max：指导价 21.88万；纯电续航 710km；电池 77 kWh；高压 800V 高压平台；快充 800V 高压快充；驱动 单电机后驱；智驾 纯视觉高阶智驾；零百加速 5.6 s
 公开权益：官网公开选装与金融方案（演示示例，以官网为准）
 续航：602km / 710km
 补能：800V 高压快充
@@ -5003,6 +5020,484 @@ const COMP_AI_SAMPLES={
 来源：官网公开配置公告（演示示例）`
 }
 let compModalState=null
+const COMP_DEFAULT_REDLINE='严禁贬损竞品安全性或虚构未公开降价传闻；报价与政策必须说明「以对方官网最新公告为准」。'
+function blankCompTrim(trimName='主销版型'){
+ return {trim:trimName,price:'',trimStatus:'在售',drive:'',cltc:'',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'',battery:'',hv_platform:'',charge:'',fast_charge_10_80:'',adas:'',cockpit:'',space:''}
+}
+const COMP_PRESET_POOL=[
+ {
+  key:'modely_hw',brand:'Tesla',name:'Model Y 焕新版',powerType:'bev',
+  priceRange:'26.35万 - 31.35万',publicPromo:'官方公开金融方案（以对方官网最新公告为准）',
+  specs:{cltc:'593 km / 719 km',charge:'400V 超充网络（峰值约 250 kW）',cockpit:'15.4 英寸中控屏 · 后排 8 英寸触控屏',adas:'HW4 辅助驾驶硬件（基础辅助驾驶标配）',space:'4797×1920×1624mm'},
+  anchorTrim:'长续航全轮驱动版',
+  trims:[
+   {trim:'后轮驱动版',price:'26.35 万',trimStatus:'在售',drive:'单电机后驱',cltc:'593 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'5.9 s',battery:'62.5 kWh 电池包',hv_platform:'400V 平台',charge:'峰值约 170 kW 直流快充',fast_charge_10_80:'约 28 分钟',adas:'HW4 基础辅助驾驶',cockpit:'15.4 英寸中控屏 · 后排触控屏',space:'4797×1920×1624mm'},
+   {trim:'长续航全轮驱动版',price:'31.35 万',trimStatus:'在售',drive:'双电机四驱',cltc:'719 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'4.3 s',battery:'78.4 kWh 电池包',hv_platform:'400V 平台',charge:'峰值约 250 kW 超充',fast_charge_10_80:'约 26 分钟',adas:'HW4 基础辅助驾驶',cockpit:'15.4 英寸中控屏 · 后排触控屏',space:'4797×1920×1624mm'}
+  ],
+  prosUs:['800V 高压架构补能效率与日常电耗表现均衡','智能座舱生态流转与连续语音交互体验更贴近本土习惯','操控响应与底盘质感兼顾日常舒适'],
+  prosThem:['全球销量与保有量基数大，二手流通认知度高','超充站点覆盖广，长途补能路径成熟'],
+  objections:[{q:'Model Y 焕新版续航和补能网络都很成熟，为什么要考虑我们的纯电车？',a:'Model Y 焕新版在能耗和补能网络上的确积累了成熟口碑。如果您日常城市通勤居多，可以重点对比两车的充电速度、座舱交互和手机生态联动；建议带常用路线来试驾体验，按真实体感选择。'}],
+  redline:COMP_DEFAULT_REDLINE
+ },
+ {
+  key:'zeekr7x',brand:'极氪',name:'极氪 7X',powerType:'bev',
+  priceRange:'22.99万 - 26.99万',publicPromo:'官方限时选装基金与金融礼遇（以官网公告为准）',
+  specs:{cltc:'605 km / 780 km',charge:'800V 高压快充',cockpit:'8295 座舱芯片 · AR-HUD 抬头显示',adas:'激光雷达 + 高阶辅助驾驶硬件',space:'4825×1930×1666mm'},
+  anchorTrim:'后驱智驾版',
+  trims:[
+   {trim:'后驱智驾版',price:'22.99 万',trimStatus:'在售',drive:'单电机后驱',cltc:'605 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'5.8 s',battery:'75 kWh 磷酸铁锂电池',hv_platform:'800V 高压平台',charge:'800V 超快充',fast_charge_10_80:'约 15 分钟',adas:'激光雷达辅助驾驶',cockpit:'8295 芯片 · AR-HUD',space:'4825×1930×1666mm'},
+   {trim:'长续航后驱智驾版',price:'24.99 万',trimStatus:'在售',drive:'单电机后驱',cltc:'780 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'5.7 s',battery:'100 kWh 三元锂电池',hv_platform:'800V 高压平台',charge:'800V 超快充',fast_charge_10_80:'约 15 分钟',adas:'激光雷达辅助驾驶',cockpit:'8295 芯片 · AR-HUD',space:'4825×1930×1666mm'},
+   {trim:'四驱智驾版',price:'26.99 万',trimStatus:'在售',drive:'双电机四驱',cltc:'705 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'3.8 s',battery:'100 kWh 三元锂电池',hv_platform:'800V 高压平台',charge:'800V 超快充',fast_charge_10_80:'约 15 分钟',adas:'激光雷达辅助驾驶',cockpit:'8295 芯片 · AR-HUD',space:'4825×1930×1666mm'}
+  ],
+  prosUs:['同价位高压平台与补能效率对比充分','人车家互联与车机应用生态更顺滑','后排空间与储物灵活性可满足家庭场景'],
+  prosThem:['800V 架构下版本矩阵丰富','车内用料与舒适配置堆料扎实'],
+  objections:[{q:'极氪 7X 也是全系 800V，配置看着差不多，怎么选？',a:'两车都把 800V 和高配置作为亮点，建议别只看配置表清单，拉齐到具体版型对比电池容量、真实续航与座舱交互细节；同时邀请您带着家人分别坐进后排体验空间和座椅舒适度。'}],
+  redline:COMP_DEFAULT_REDLINE
+ },
+ {
+  key:'aitom7',brand:'问界',name:'问界 M7',powerType:'erev',
+  priceRange:'24.98万 - 32.98万',publicPromo:'官方公开限时购车礼遇（以官网公告为准）',
+  specs:{cltc:'200 km / 240 km',charge:'增程可油可电 · 支持直流快充',cockpit:'鸿蒙智能座舱 · 15.6 英寸中控屏',adas:'高阶辅助驾驶方案（按版型区分硬件）',space:'5020×1945×1760mm'},
+  anchorTrim:'Ultra 五座四驱版',
+  trims:[
+   {trim:'Pro 五座后驱版',price:'24.98 万',trimStatus:'在售',drive:'单电机后驱增程',cltc:'200 km',combCltc:'1300 km',fuelCons:'6.5 L/100km',tankVolume:'60 L',zero_to_100:'7.8 s',battery:'38.5 kWh 电池包',hv_platform:'400V 增程平台',charge:'直流快充（30%-80% 约 25 分钟）',fast_charge_10_80:'—',adas:'基础辅助驾驶',cockpit:'15.6 英寸中控屏 · 鸿蒙座舱',space:'5020×1945×1760mm'},
+   {trim:'Ultra 五座四驱版',price:'30.98 万',trimStatus:'在售',drive:'双电机四驱增程',cltc:'240 km',combCltc:'1350 km',fuelCons:'6.8 L/100km',tankVolume:'60 L',zero_to_100:'4.8 s',battery:'42 kWh 电池包',hv_platform:'400V 增程平台',charge:'直流快充（30%-80% 约 20 分钟）',fast_charge_10_80:'—',adas:'激光雷达高阶辅助驾驶',cockpit:'15.6 英寸中控屏 · 鸿蒙座舱',space:'5020×1945×1760mm'}
+  ],
+  prosUs:['纯电日常通勤能耗与静谧性优势','800V 快充与城市补能便利性','年轻化造型与运动操控取向'],
+  prosThem:['可油可电，长途补能灵活','家庭座舱生态与手机互联口碑'],
+  objections:[{q:'问界 M7 增程跑长途不用找充电桩，不是更省心吗？',a:'增程在长途无桩场景确实更灵活。如果您家里或单位能装充电桩、90% 是城市通勤，纯电的日常电费、静谧和平顺体验会更省心；建议您按一年实际长途次数来评估，两种方案各有适合的人群。'}],
+  redline:COMP_DEFAULT_REDLINE
+ },
+ {
+  key:'lixiangl6',brand:'理想',name:'理想 L6',powerType:'erev',
+  priceRange:'24.98万 - 27.98万',publicPromo:'官方限时金融贴息方案（以官网最新公告为准）',
+  specs:{cltc:'212 km',charge:'增程可油可电，支持快充',cockpit:'双联屏 + 8295P 芯片，家庭舒适座舱',adas:'Pro 为 AD Pro / Max 为 AD Max',space:'4925×1960×1735mm'},
+  anchorTrim:'Max',
+  trims:[
+   {trim:'Pro',price:'24.98 万',trimStatus:'在售',drive:'双电机四驱增程',cltc:'212 km',combCltc:'1390 km',fuelCons:'6.9 L/100km',tankVolume:'60 L',zero_to_100:'5.4 s',battery:'36.8 kWh 电池包',hv_platform:'400V 增程平台',charge:'支持直流快充',fast_charge_10_80:'—',adas:'AD Pro 高速辅助驾驶',cockpit:'双联屏 + 8295P 芯片',space:'4925×1960×1735mm'},
+   {trim:'Max',price:'27.98 万',trimStatus:'在售',drive:'双电机四驱增程',cltc:'212 km',combCltc:'1390 km',fuelCons:'6.9 L/100km',tankVolume:'60 L',zero_to_100:'5.4 s',battery:'36.8 kWh 电池包',hv_platform:'400V 增程平台',charge:'支持直流快充',fast_charge_10_80:'—',adas:'AD Max 激光雷达高阶智驾',cockpit:'双联屏 + 8295P 芯片 · 冷暖箱',space:'4925×1960×1735mm'}
+  ],
+  prosUs:['城市日常纯电驾驶质感与补能成本更低','操控响应与底盘运动风格更鲜明','人车家生态与手机应用无缝衔接'],
+  prosThem:['增程长途无里程焦虑','家庭舒适配置与大五座空间口碑好'],
+  objections:[{q:'理想 L6 双电机四驱加增程，动力强还没有续航焦虑，怎么对比？',a:'理想 L6 在动力和长途适应性上很有竞争力。如果您主要在城市使用，纯电车型在低扭响应之外还能提供更平顺安静的座舱和更低的使用成本；我们可以按您的通勤里程和节假日出行频率一起算笔账。'}],
+  redline:COMP_DEFAULT_REDLINE
+ },
+ {
+  key:'nioes6',brand:'蔚来',name:'蔚来 ES6',powerType:'bev',
+  priceRange:'33.80万 - 39.60万',publicPromo:'官方换电权益与金融服务方案（以官网公告为准）',
+  specs:{cltc:'500 km / 625 km',charge:'可充可换 · 换电约 3 分钟',cockpit:'15.6 英寸中控屏 · 全景数字座舱',adas:'激光雷达 + 高算力芯片辅助驾驶',space:'4854×1995×1703mm'},
+  anchorTrim:'100kWh 版',
+  trims:[
+   {trim:'75kWh 版',price:'33.80 万',trimStatus:'在售',drive:'双电机四驱',cltc:'500 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'4.5 s',battery:'75 kWh 电池包（可换电）',hv_platform:'400V 平台',charge:'直流快充 + 换电网络',fast_charge_10_80:'约 30 分钟',adas:'激光雷达辅助驾驶',cockpit:'15.6 英寸中控屏 · NOMI 交互',space:'4854×1995×1703mm'},
+   {trim:'100kWh 版',price:'39.60 万',trimStatus:'在售',drive:'双电机四驱',cltc:'625 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'4.5 s',battery:'100 kWh 电池包（可换电）',hv_platform:'400V 平台',charge:'直流快充 + 换电网络',fast_charge_10_80:'约 35 分钟',adas:'激光雷达辅助驾驶',cockpit:'15.6 英寸中控屏 · NOMI 交互',space:'4854×1995×1703mm'}
+  ],
+  prosUs:['高压平台快充效率与日常补能灵活性','整车智能生态与硬件配置诚意','更亲民的价格门槛与性价比'],
+  prosThem:['换电模式补能速度快','服务体系与社区口碑成熟'],
+  objections:[{q:'蔚来 ES6 可以换电，补能焦虑少很多，怎么回应？',a:'换电确实是很有特色的补能方式，适合附近有换电站的客户。您也可以结合日常快充便利性和预算看：如果家充方便或超充覆盖完善，日常补能同样高效，同时购车预算和配置性价比也是重要参考。'}],
+  redline:COMP_DEFAULT_REDLINE
+ },
+ {
+  key:'zhijier7',brand:'智界',name:'智界 R7',powerType:'bev',
+  priceRange:'25.98万 - 31.98万',publicPromo:'官方公开选装权益（以官网公告为准）',
+  specs:{cltc:'667 km / 802 km',charge:'800V 高压快充',cockpit:'鸿蒙座舱 · 15.6 英寸中控屏',adas:'高阶辅助驾驶系统',space:'4956×1981×1634mm'},
+  anchorTrim:'Max 后驱版',
+  trims:[
+   {trim:'Pro 后驱版',price:'25.98 万',trimStatus:'在售',drive:'单电机后驱',cltc:'667 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'5.9 s',battery:'82 kWh 电池包',hv_platform:'800V 高压平台',charge:'800V 高压快充',fast_charge_10_80:'约 20 分钟',adas:'高阶辅助驾驶',cockpit:'鸿蒙智能座舱',space:'4956×1981×1634mm'},
+   {trim:'Max 后驱版',price:'29.98 万',trimStatus:'在售',drive:'单电机后驱',cltc:'802 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'5.4 s',battery:'100 kWh 电池包',hv_platform:'800V 高压平台',charge:'800V 高压快充',fast_charge_10_80:'约 20 分钟',adas:'激光雷达高阶辅助驾驶',cockpit:'鸿蒙智能座舱',space:'4956×1981×1634mm'},
+   {trim:'Ultra 四驱版',price:'31.98 万',trimStatus:'在售',drive:'双电机四驱',cltc:'736 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'3.9 s',battery:'100 kWh 电池包',hv_platform:'800V 高压平台',charge:'800V 高压快充',fast_charge_10_80:'约 20 分钟',adas:'激光雷达高阶辅助驾驶',cockpit:'鸿蒙智能座舱',space:'4956×1981×1634mm'}
+  ],
+  prosUs:['轿跑造型与驾控调校的运动感','人车家全场景智能设备联动','底盘舒适配置与操控平衡'],
+  prosThem:['鸿蒙座舱交互流畅','长续航版本续航参数亮眼'],
+  objections:[{q:'智界 R7 续航能到 800 多公里，又配鸿蒙座舱，有什么优势比？',a:'智界 R7 的长续航和座舱体验确实不错。选车建议把「标称续航」和「日常真实能耗、补能速度」放在一起看，另外如果您家中已有我们的手机与智能家居设备，生态互联的日常便利度也很值得现场体验。'}],
+  redline:COMP_DEFAULT_REDLINE
+ },
+ {
+  key:'avatr07',brand:'阿维塔',name:'阿维塔 07',powerType:'erev',
+  priceRange:'21.99万 - 27.99万',publicPromo:'官方公开购车权益（以官网公告为准）',
+  specs:{cltc:'230 km / 240 km',charge:'增程版支持快充 · 满油满电长续航',cockpit:'35.4 英寸远端屏 · 鸿蒙座舱',adas:'华为乾崑辅助驾驶方案（按版型配置）',space:'4825×1980×1620mm'},
+  anchorTrim:'Max 增程版',
+  trims:[
+   {trim:'Pro+ 增程版',price:'21.99 万',trimStatus:'在售',drive:'单电机后驱增程',cltc:'230 km',combCltc:'1150 km',fuelCons:'6.1 L/100km',tankVolume:'45 L',zero_to_100:'7.3 s',battery:'39.05 kWh 电池包',hv_platform:'400V 增程平台',charge:'直流快充',fast_charge_10_80:'—',adas:'乾崑辅助驾驶基础版',cockpit:'35.4 英寸远端屏 · 鸿蒙座舱',space:'4825×1980×1620mm'},
+   {trim:'Max 增程版',price:'23.99 万',trimStatus:'在售',drive:'单电机后驱增程',cltc:'230 km',combCltc:'1150 km',fuelCons:'6.1 L/100km',tankVolume:'45 L',zero_to_100:'6.6 s',battery:'39.05 kWh 电池包',hv_platform:'400V 增程平台',charge:'直流快充',fast_charge_10_80:'—',adas:'乾崑激光雷达高阶辅助驾驶',cockpit:'35.4 英寸远端屏 · 鸿蒙座舱',space:'4825×1980×1620mm'},
+   {trim:'Ultra 增程版',price:'27.99 万',trimStatus:'在售',drive:'双电机四驱增程',cltc:'220 km',combCltc:'1050 km',fuelCons:'6.5 L/100km',tankVolume:'45 L',zero_to_100:'4.9 s',battery:'39.05 kWh 电池包',hv_platform:'400V 增程平台',charge:'直流快充',fast_charge_10_80:'—',adas:'乾崑激光雷达高阶辅助驾驶',cockpit:'35.4 英寸远端屏 · 零重力座椅',space:'4825×1980×1620mm'}
+  ],
+  prosUs:['日常通勤纯电体验与低使用成本','原创轿跑设计与人车家生态互联','高价值智能硬件标配诚意'],
+  prosThem:['入门门槛较低且增程可油可电','内饰屏幕视觉科技感强'],
+  objections:[{q:'阿维塔 07 增程二十一万多就能买，价格门槛低，怎么比？',a:'阿维塔 07 增程版的价格确实有吸引力。对比时建议把购车预算与后续能源开销一起看：如果您有固定充电条件，纯电车后续每公里电费更低，保养项目也更少，开两三年下来总成本差距很直观。'}],
+  redline:COMP_DEFAULT_REDLINE
+ },
+ {
+  key:'xiaopengg6',brand:'小鹏',name:'小鹏 G6',powerType:'bev',
+  priceRange:'17.68万 - 19.88万',publicPromo:'官方公开金融与置换补贴（以官网公告为准）',
+  specs:{cltc:'625 km / 725 km',charge:'800V 高压快充',cockpit:'15.6 英寸中控屏 + 8295P 芯片',adas:'图灵 AI 纯视觉辅助驾驶',space:'4758×1920×1650mm'},
+  anchorTrim:'超长续航 Max',
+  trims:[
+   {trim:'长续航 Plus',price:'17.68 万',trimStatus:'在售',drive:'单电机后驱',cltc:'625 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'6.3 s',battery:'68.5 kWh 电池包',hv_platform:'800V 高压平台',charge:'5C 超充电池快充',fast_charge_10_80:'约 12 分钟',adas:'图灵 AI 基础辅助驾驶',cockpit:'15.6 英寸中控屏 · 8295P',space:'4758×1920×1650mm'},
+   {trim:'超长续航 Max',price:'19.88 万',trimStatus:'在售',drive:'单电机后驱',cltc:'725 km',combCltc:'',fuelCons:'',tankVolume:'',zero_to_100:'5.9 s',battery:'80.8 kWh 电池包',hv_platform:'800V 高压平台',charge:'5C 超充电池快充',fast_charge_10_80:'约 12 分钟',adas:'图灵 AI 高阶辅助驾驶',cockpit:'15.6 英寸中控屏 · 8295P',space:'4758×1920×1650mm'}
+  ],
+  prosUs:['同级少有的运动操控与底盘质感','手机与车机无缝互联体验','品牌旗舰级性能与充电体验下放'],
+  prosThem:['入门价格门槛低且续航扎实','纯视觉辅助驾驶标配率高'],
+  objections:[{q:'小鹏 G6 不到 20 万就有 800V 和长续航，性价比不是更高吗？',a:'小鹏 G6 在价格续航比上确实有竞争力。如果您对驾驶质感、底盘用料和智能座舱生态联动有更高要求，建议同场试驾对比弯道支撑、转向手感和车机流畅度，结合自己对驾驶品质的需求来定。'}],
+  redline:COMP_DEFAULT_REDLINE
+ }
+]
+function findExistingCompForPreset(p){
+ if(!p)return null
+ const disp=competitorDisplayName(p)
+ return allCompetitors().find(c=>c.name===p.name||(c.brand===p.brand&&c.name===p.name)||competitorDisplayName(c)===disp)||null
+}
+function compPowertrainDefs(){
+ try{
+  const all=(typeof ensureDicts==='function'?ensureDicts().powertrainTypes:null)||db?.dicts?.powertrainTypes||[]
+  const list=all.filter(p=>p&&p.id&&p.enabled!==false).slice().sort((a,b)=>(a.order||99)-(b.order||99))
+  if(list.length)return list
+ }catch{}
+ return [{id:'bev',label:'纯电 BEV'},{id:'erev',label:'增程 EREV'},{id:'ice',label:'燃油 ICE'}]
+}
+let compWizardState=null
+function syncCompWizFromDom(){
+ if(!compWizardState)return
+ const b=document.getElementById('compWizBrand'),n=document.getElementById('compWizName'),pt=document.getElementById('compWizPowerType'),q=document.getElementById('compWizPoolQ')
+ if(b)compWizardState.blankBrand=b.value
+ if(n)compWizardState.blankName=n.value
+ if(pt)compWizardState.blankPowerType=pt.value
+ if(q)compWizardState.poolQ=q.value
+}
+function compWizTargetTagsHtml(ids){
+ const arr=Array.isArray(ids)?ids.filter(Boolean):[]
+ return arr.length?arr.map(mn=>`<span class="tag blue" style="margin:2px 4px 2px 0">${esc(mn)}</span>`).join(''):'<span class="muted" style="font-size:12px">暂未选择对标自家车型</span>'
+}
+function updateCompWizVehSelection(){
+ if(!compWizardState)return
+ compWizardState.selectedVehIds=$$('[data-comp-wiz-veh]').filter(el=>el.checked).map(el=>el.dataset.compWizVeh)
+ const union=unionFieldsForVehicles(compWizardState.selectedVehIds)
+ const cntEl=document.getElementById('compWizAlignCount')
+ if(cntEl)cntEl.textContent=String(union.length)
+ const l1=union.filter(u=>u.layer==='L1').length,l2=union.filter(u=>u.layer==='L2').length,l3=union.filter(u=>u.layer==='L3').length
+ const subEl=document.getElementById('compWizAlignBreakdown')
+ if(subEl)subEl.textContent=`通用核心 ${l1} 项 · 车型模板 ${l2} 项 · 本车专属 ${l3} 项`
+ const tagsEl=document.getElementById('compWizSelectedTags')
+ if(tagsEl)tagsEl.innerHTML=compWizTargetTagsHtml(compWizardState.selectedVehIds)
+}
+function filterCompWizPoolCards(){
+ if(!compWizardState)return
+ const qEl=document.getElementById('compWizPoolQ')
+ if(qEl)compWizardState.poolQ=qEl.value
+ const pt=compWizardState.poolPt||'all'
+ const q=String(compWizardState.poolQ||'').trim().toLowerCase()
+ let visibleCnt=0
+ $$('[data-comp-pool-card]').forEach(card=>{
+  const okPt=pt==='all'||card.dataset.pt===pt
+  const hay=(card.dataset.search||'').toLowerCase()
+  const okQ=!q||hay.includes(q)
+  card.hidden=!(okPt&&okQ)
+  if(okPt&&okQ)visibleCnt++
+ })
+ const emptyEl=document.getElementById('compWizPoolEmpty')
+ if(emptyEl)emptyEl.hidden=visibleCnt>0
+}
+function renderCompWizModalBody(){
+ const body=document.querySelector('#overlay .modal .modal-body')
+ if(!body||!compWizardState)return
+ const st=body.scrollTop
+ body.innerHTML=compWizBodyHtml()
+ body.scrollTop=st
+ filterCompWizPoolCards()
+}
+function setCompWizMode(mode){
+ if(!['pool','ai','blank'].includes(mode))return false
+ if(typeof isOwner!=='function'||!isOwner()){toast('无权操作');return false}
+ syncCompWizFromDom()
+ compWizardState.mode=mode
+ renderCompWizModalBody()
+ return true
+}
+function setCompWizPoolPt(pt){
+ if(!compWizardState)return false
+ compWizardState.poolPt=pt||'all'
+ $$('[data-a="compWizPoolPt"]').forEach(b=>b.classList.toggle('selected',b.dataset.v===compWizardState.poolPt))
+ filterCompWizPoolCards()
+ return true
+}
+function pickCompWizPoolPreset(key){
+ if(!compWizardState)return false
+ const p=COMP_PRESET_POOL.find(x=>x.key===key)
+ if(!p)return false
+ if(findExistingCompForPreset(p)){toast(`「${competitorDisplayName(p)}」已在竞品库中，可点击卡片上的「去编辑」维护`);return false}
+ compWizardState.presetKey=key
+ $$('.cmp-pool-card[data-comp-pool-card]').forEach(c=>c.classList.toggle('is-picked',c.dataset.compPoolCard===key))
+ return true
+}
+function makeCompEditorState(seed={},opts={}){
+ const isNew=opts.isNew!==false
+ const targets=(Array.isArray(opts.targetVehicles)&&opts.targetVehicles.length?opts.targetVehicles:(seed.targetVehicles?.length?seed.targetVehicles:[models[0]])).filter(Boolean)
+ const base={
+  step:2,isNew,fromAi:!!opts.fromAi,id:'',
+  brand:'',name:'',trim:'',anchorTrim:'',positionNote:'',powerType:'bev',priceRange:'',publicPromo:'',
+  specs:{cltc:'',charge:'',cockpit:'',adas:'',space:''},
+  trims:[],_trimsDirty:false,
+  targetVehicles:targets,
+  prosUs:[],prosThem:[],objections:[{q:'',a:''}],
+  pairLinks:{},activePairKey:targets[0]||'__default__',
+  stdFields:{},extraHighlights:[],manualExtraOpen:false,aiExtraOpen:false,
+  redline:COMP_DEFAULT_REDLINE,sourceLabel:'官网公开参数页（公开资料整理）',sourceUrl:'',collectedAt:today(),freshDays:30,
+  status:'draft',reviewStatus:'pending_review',fieldSources:{},
+  ...seed
+ }
+ base.targetVehicles=[...targets]
+ if(!base.activePairKey||(base.activePairKey!=='__default__'&&!base.targetVehicles.includes(base.activePairKey)))base.activePairKey=base.targetVehicles[0]||'__default__'
+ base.trims=normalizeCompTrims(seed.trims||base.trims)
+ if(opts.defaultTrimIfEmpty&&!base.trims.length)base.trims=[blankCompTrim(opts.defaultTrimName||'主销版型')]
+ const names=base.trims.map(t=>String(t.trim||'').trim()).filter(Boolean)
+ if(names.length&&!base.trim)base.trim=names.join(' / ')
+ if(!base.anchorTrim||!base.trims.some(t=>String(t.trim).trim()===base.anchorTrim))base.anchorTrim=names[0]||''
+ if(!base.priceRange){const r=compTrimPriceRange(base.trims);if(r)base.priceRange=r}
+ const clonedStd=seed.stdFields&&Object.keys(seed.stdFields).length?structuredClone(seed.stdFields):hydrateCompStdFields({...base,stdFields:{}})
+ base.stdFields=hydrateCompStdFields({...base,stdFields:clonedStd})
+ if(base.priceRange&&base.stdFields.priceRange&&!String(base.stdFields.priceRange.value||'').trim())base.stdFields.priceRange.value=base.priceRange
+ base.picks={brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true,...(seed.picks||{})}
+ return base
+}
+function buildCompStateFromPreset(p,targets){
+ const cloned=structuredClone(p)
+ const seed={
+  ...cloned,id:'',isNew:true,fromAi:false,
+  trim:cloned.trims.map(t=>t.trim).join(' / '),
+  sourceLabel:cloned.sourceLabel||'官网公开参数页（公开资料整理）',
+  sourceUrl:'',collectedAt:today(),freshDays:30,
+  status:'draft',reviewStatus:'pending_review',
+  fieldSources:{brand:'manual',name:'manual',trim:'manual',priceRange:'manual',specs:'manual',objections:'manual'}
+ }
+ delete seed.extraStd
+ const st=makeCompEditorState(seed,{isNew:true,fromAi:false,targetVehicles:targets})
+ st.anchorTrim=p.anchorTrim&&st.trims.some(t=>t.trim===p.anchorTrim)?p.anchorTrim:(st.trims[0]?.trim||'')
+ return st
+}
+function launchCompWizardEditorState(st){
+ closeModal()
+ compModalState=st
+ nav('cmpEdit',{compId:st.isNew?'':(st.id||'')})
+}
+function useCompWizPoolPreset(key){
+ if(typeof isOwner!=='function'||!isOwner()){toast('仅总部或内容负责人可维护竞品对标');return false}
+ syncCompWizFromDom()
+ const p=COMP_PRESET_POOL.find(x=>x.key===key)||COMP_PRESET_POOL.find(x=>x.key===compWizardState?.presetKey)
+ if(!p)return false
+ const existing=findExistingCompForPreset(p)
+ if(existing){toast(`「${competitorDisplayName(p)}」已在竞品库中，可点击「去编辑」直接维护`);return false}
+ const targets=(compWizardState?.selectedVehIds||[]).filter(Boolean)
+ if(!targets.length){toast('请至少勾选 1 款对标的自家车型');return false}
+ const st=buildCompStateFromPreset(p,targets)
+ launchCompWizardEditorState(st)
+ toast(`已带入「${competitorDisplayName(p)}」${p.trims.length} 个版型参数骨架，请核对后保存`)
+ return true
+}
+function confirmCompWizard(){
+ if(typeof isOwner!=='function'||!isOwner()){toast('仅总部或内容负责人可维护竞品对标');return false}
+ if(!compWizardState)return false
+ syncCompWizFromDom()
+ const w=compWizardState
+ const targets=(w.selectedVehIds||[]).filter(Boolean)
+ if(!targets.length){toast('请至少勾选 1 款对标的自家车型');return false}
+ if(w.mode==='ai'){
+  closeModal()
+  openCompAiImportModal(targets,{fromWizard:true})
+  return true
+ }
+ if(w.mode==='blank'){
+  const brand=String(w.blankBrand||'').trim(),name=String(w.blankName||'').trim()
+  if(!brand)return toast('请填写竞品品牌')
+  if(!name)return toast('请填写竞品车系名称')
+  const disp=competitorDisplayName({brand,name})
+  if(allCompetitors().some(c=>c.name===name||competitorDisplayName(c)===disp)){toast(`竞品「${disp}」已在库中，请直接在列表点击「编辑」维护`);return false}
+  const pt=String(w.blankPowerType||compPowertrainDefs()[0]?.id||'bev').trim()
+  const trim0=blankCompTrim('主销版型')
+  const st=makeCompEditorState({
+   isNew:true,fromAi:false,brand,name,powerType:pt,positionNote:'',
+   trim:'主销版型',anchorTrim:'主销版型',trims:[trim0],
+   targetVehicles:targets,sourceLabel:'公开官网配置页整理'
+  },{isNew:true,targetVehicles:targets,defaultTrimIfEmpty:true,defaultTrimName:'主销版型'})
+  launchCompWizardEditorState(st)
+  toast(`已生成「${disp}」空白骨架（1 个初始版型），请补充参数后保存`)
+  return true
+ }
+ return useCompWizPoolPreset(w.presetKey)
+}
+function openCompAddWizardModal(preselectModel=''){
+ if(typeof isOwner!=='function'||!isOwner()){toast('仅总部或内容负责人可维护竞品对标');return false}
+ const poolFirst=COMP_PRESET_POOL.find(p=>!findExistingCompForPreset(p))||COMP_PRESET_POOL[0]
+ const presetTarget=preselectModel?String(preselectModel).trim():(vehCompReturnCtx?.modelId||'')
+ const defaultTarget=presetTarget&&models.includes(presetTarget)?presetTarget:(models.includes('YU7')?'YU7':models[0])
+ compWizardState={
+  mode:'pool',
+  selectedVehIds:defaultTarget?[defaultTarget]:[],
+  presetKey:poolFirst?.key||'',
+  poolPt:'all',poolQ:'',
+  blankBrand:'',blankName:'',blankPowerType:compPowertrainDefs()[0]?.id||'bev'
+ }
+ openModal('添加竞品',compWizBodyHtml(),true)
+ $('.modal')?.classList.add('xlwide','cmp-wiz-modal')
+ return true
+}
+function editExistingCompFromWizard(id){
+ if(typeof isOwner!=='function'||!isOwner()){toast('仅总部或内容负责人可维护竞品对标');return false}
+ const existing=id?allCompetitors().find(c=>c.id===id):null
+ if(!existing){toast('未找到该竞品记录');return false}
+ const keepCtx=!!vehCompReturnCtx?.modelId
+ closeModal()
+ openCompEditModal(existing.id,{keepReturnCtx:keepCtx})
+ return true
+}
+function compWizPoolCardHtml(p,w){
+ const existing=findExistingCompForPreset(p)
+ const picked=!existing&&w.presetKey===p.key
+ const ptColor=p.powerType==='erev'?'purple':p.powerType==='ice'?'orange':'blue'
+ const disp=competitorDisplayName(p)
+ const searchStr=[disp,p.brand,p.name,compPowerLabel(p.powerType),...(p.trims||[]).map(t=>t.trim)].join(' ').toLowerCase()
+ const trimPreview=(p.trims||[]).slice(0,3).map(t=>`<span class="cmp-pool-trim-chip">${esc(t.trim)} · ${esc(t.price)}</span>`).join('')
+ return `<div class="cmp-pool-card ${picked?'is-picked':''} ${existing?'is-existing':''}" data-comp-pool-card="${esc(p.key)}" data-pt="${esc(p.powerType)}" data-search="${esc(searchStr)}">
+  <div class="between" style="gap:6px;align-items:flex-start">
+   <div class="row wrap" style="gap:6px;align-items:center;min-width:0">
+    <b class="cmp-pool-name">${esc(disp)}</b>
+    <span class="tag ${ptColor}" style="font-size:10.5px">${esc(compPowerLabel(p.powerType))}</span>
+    ${existing?'<span class="tag orange">已在库</span>':'<span class="tag teal">常见热门</span>'}
+   </div>
+   <b class="cmp-pool-price">${esc(p.priceRange)}</b>
+  </div>
+  <div class="cmp-pool-trims">${trimPreview}</div>
+  <div class="cmp-pool-spec">续航参考：${esc(p.specs?.cltc||'—')} · ${esc(p.trims?.length||0)} 个版型参数骨架</div>
+  <div class="between wrap" style="margin-top:8px;gap:6px">
+   ${picked?'<small class="cmp-pool-picked-tip">已选中，可在下方一键带入或点右侧直接进入</small>':(existing?`<small class="muted" style="font-size:11.5px">库内已有同名档案，防止重复创建</small>`:'<small class="muted" style="font-size:11.5px">自带 2–3 个主流版型与应对话术</small>')}
+   <div class="row" style="gap:6px;flex:none">
+    ${existing
+     ?`${btn('compWizEditExisting','去编辑','pencil-line','outline slim',existing.id)}`
+     :`${btn('compWizPoolPick',picked?'已选中':'选中','',picked?'light slim':'outline slim',p.key)}${btn('compWizPoolUse','选用并微调','','primary slim',p.key)}`}
+   </div>
+  </div>
+ </div>`
+}
+function compWizBodyHtml(){
+ const w=compWizardState
+ if(!w)return ''
+ const mode=w.mode||'pool'
+ const modes=[
+  {id:'pool',ico:'car-front',title:'常见竞品快选',rec:'推荐',desc:'内置热门纯电与增程竞品预设池，自动带出多版型参数与应对话术骨架'},
+  {id:'ai',ico:'scan-text',title:'AI 粘贴解析导入',rec:'',desc:'粘贴官网配置单或选用多版型示例文本，自动解析版型与统一参数'},
+  {id:'blank',ico:'file-text',title:'空白手工新建',rec:'',desc:'输入品牌、车系与动力类型，生成含初始版型的干净骨架手工填写'}
+ ]
+ const union=unionFieldsForVehicles(w.selectedVehIds||[])
+ const l1=union.filter(u=>u.layer==='L1').length,l2=union.filter(u=>u.layer==='L2').length,l3=union.filter(u=>u.layer==='L3').length
+ const ptDefs=compPowertrainDefs()
+ const poolPts=[...new Set(COMP_PRESET_POOL.map(p=>p.powerType))]
+ const ptChips=[{id:'all',label:'全部'},...ptDefs.filter(p=>poolPts.includes(p.id)).map(p=>({id:p.id,label:p.label})),...poolPts.filter(id=>!ptDefs.some(p=>p.id===id)).map(id=>({id,label:compPowerLabel(id)}))]
+ let panelHtml=''
+ if(mode==='pool'){
+  panelHtml=`<div class="cmp-wiz-panel" id="compWizPoolPanel">
+   <div class="between wrap" style="gap:8px;margin-bottom:8px">
+    <div class="row wrap" style="gap:6px">${ptChips.map(c=>`<button type="button" class="chip ${(w.poolPt||'all')===c.id?'selected':''}" data-a="compWizPoolPt" data-v="${esc(c.id)}">${esc(c.label)}</button>`).join('')}</div>
+    <input type="text" id="compWizPoolQ" value="${esc(w.poolQ||'')}" placeholder="搜竞品名 / 版型 / 动力关键词…" style="width:min(260px,100%);padding:6px 10px;font-size:12.5px">
+   </div>
+   <div class="cmp-wiz-pool-grid">${COMP_PRESET_POOL.map(p=>compWizPoolCardHtml(p,w)).join('')}</div>
+   <div class="empty" id="compWizPoolEmpty" hidden style="padding:20px 10px">没有匹配该筛选条件的预设竞品，可切换动力筛选或改用「空白手工新建」</div>
+  </div>`
+ }else if(mode==='ai'){
+  panelHtml=`<div class="cmp-wiz-panel cmp-wiz-ai-panel" id="compWizAiPanel">
+   <div class="row wrap" style="gap:8px;align-items:flex-start">
+    <div style="font-size:22px;color:#2563eb">${ic('sparkles',22)}</div>
+    <div style="flex:1;min-width:220px">
+     <b style="font-size:13.5px;color:#1e3a8a">粘贴公开配置单 → 自动解析多版型 → 横向矩阵二次确认</b>
+     <p class="muted" style="margin:6px 0;font-size:12.5px;line-height:1.65">进入第 1 步后可直接粘贴竞品官网参数、权益说明或上传 .txt / .csv 文本，也可一键填入内置「理想 L6（增程双版型）」或「小鹏 P7+（纯电双版型）」示例。AI 会按您上方勾选的自家车型自动对齐参数字段并集，解析出的全部版型将在第 2 步以横向矩阵呈现，入库前可自由增删改版型与参数。</p>
+    </div>
+   </div>
+  </div>`
+ }else{
+  const curPt=w.blankPowerType||ptDefs[0]?.id||'bev'
+  const opts=ptDefs.slice()
+  if(curPt&&!opts.some(p=>p.id===curPt))opts.push({id:curPt,label:compPowerLabel(curPt)})
+  panelHtml=`<div class="cmp-wiz-panel" id="compWizBlankPanel">
+   <div class="cmp-wiz-blank-grid">
+    <div class="field" style="margin:0"><span>竞品品牌 *</span><input type="text" id="compWizBrand" value="${esc(w.blankBrand||'')}" placeholder="如 特斯拉 / 理想 / 极氪"></div>
+    <div class="field" style="margin:0"><span>车系名称 *</span><input type="text" id="compWizName" value="${esc(w.blankName||'')}" placeholder="如 Model Y 焕新版 / 理想 L6"></div>
+    <div class="field" style="margin:0"><span>动力类型 *（读取系统动力字典）</span><select id="compWizPowerType" style="width:100%">${opts.map(p=>`<option value="${esc(p.id)}" ${curPt===p.id?'selected':''}>${esc(p.label||compPowerLabel(p.id))}</option>`).join('')}</select></div>
+   </div>
+   <p class="muted" style="margin:8px 0 0;font-size:12px">提交后将生成 1 个默认初始版型的空白骨架并进入编辑页，您可在横向矩阵中继续添加、复制版型或设置主推对比版。</p>
+  </div>`
+ }
+ const confirmLabel=mode==='ai'?'进入 AI 粘贴解析':mode==='blank'?'生成空白骨架并进入编辑':'带入所选骨架并微调'
+ return `<div id="compAddWizard" class="cmp-wiz-root" data-mode="${mode}">
+  <div class="cmp-wiz-modes">${modes.map(m=>`<button type="button" class="cmp-wiz-mode-card ${mode===m.id?'active':''}" data-a="compWizMode" data-v="${m.id}"><div class="row wrap" style="gap:6px;align-items:center">${ic(m.ico,16)}<b>${m.title}</b>${m.rec?`<span class="cmp-wiz-rec">${m.rec}</span>`:''}</div><p>${m.desc}</p></button>`).join('')}</div>
+  <div class="cmp-wiz-target-box">
+   <div class="between wrap" style="gap:8px;margin-bottom:6px">
+    <b style="font-size:13px">关联对标自家车型 *（可多选）</b>
+    <span class="cmp-wiz-align-pill" id="compWizAlignPill">将自动对齐 <b id="compWizAlignCount">${union.length}</b> 项我方统一参数字段 <small id="compWizAlignBreakdown">（通用核心 ${l1} · 车型模板 ${l2} · 本车专属 ${l3}）</small></span>
+   </div>
+   <div class="cmp-target-grid">${models.map(mn=>`<label class="cmp-target-chk"><input type="checkbox" data-comp-wiz-veh="${esc(mn)}" ${(w.selectedVehIds||[]).includes(mn)?'checked':''}><span>${esc(mn)}</span></label>`).join('')}</div>
+   <div id="compWizSelectedTags" class="row wrap" style="margin-top:4px;gap:2px">${compWizTargetTagsHtml(w.selectedVehIds)}</div>
+  </div>
+  ${panelHtml}
+  <div class="cmp-wiz-foot">
+   <small class="muted">下一步进入编辑页核对，点击保存后才会正式写入竞品库</small>
+   <div class="row wrap" style="gap:8px">${btn('close','取消','','outline')}<button type="button" class="primary" data-a="compWizConfirm" id="compWizConfirmBtn">${confirmLabel}</button></div>
+  </div>
+ </div>`
+}
+function parseCompAiTrims(text,cand){
+ const raw=String(text||'')
+ const kv={}
+ const lines=raw.split(/\r?\n/)
+ lines.forEach(line=>{const m=line.match(/^([^：:]{1,14})[：:]\s*(.+)$/);if(m)kv[m[1].trim()]=m[2].trim()})
+ let names=String(cand.trim||'').split(/[\/／、,，]+/).map(s=>s.trim()).filter(Boolean)
+ if(!names.length)names=['主销版型']
+ names=names.slice(0,8)
+ const priceRangeStr=String(cand.priceRange||'')
+ const rangeNums=[...priceRangeStr.matchAll(/(\d+(?:\.\d+)?)\s*万/g)].map(m=>parseFloat(m[1])).filter(n=>Number.isFinite(n)&&n>0)
+ const numUnit=(s,unit,def='')=>{
+  const m=String(s||'').match(/(\d+(?:\.\d+)?)\s*(km|kWh|L\/100km|L|s|分钟|万)?/i)
+  if(!m)return def
+  return unit?`${m[1]} ${unit}`:(m[2]?`${m[1]} ${m[2]}`:m[1])
+ }
+ const subKvOf=s=>{
+  const o={}
+  String(s||'').split(/[；;\n]/).forEach(part=>{
+   const idx=part.search(/[：:]/)
+   if(idx>0)o[part.slice(0,idx).trim()]=part.slice(idx+1).trim()
+   else{const m2=part.trim().match(/^([^\d\s]+?)\s+(\d.*)$/);if(m2)o[m2[1]]=m2[2]}
+  })
+  return o
+ }
+ const subPick=(o,keys)=>{for(const k of keys){if(o[k])return o[k]}const found=Object.keys(o).find(k=>keys.some(w=>k.includes(w)));return found?o[found]:''}
+ return names.map((tn,i)=>{
+  let detail=kv[tn]||''
+  if(!detail){const ln=lines.find(l=>l.startsWith(tn)&&/[：:]/.test(l));if(ln)detail=ln.replace(/^[^：:]*[：:]\s*/,'')}
+  const sk=subKvOf(detail)
+  const priceRaw=subPick(sk,['指导价','官方指导价','价格','售价','参考价'])
+  let price=numUnit(priceRaw,'万','')
+  if(!price){
+   if(rangeNums.length>=2){const a=rangeNums[0],b=rangeNums[rangeNums.length-1];const val=names.length===1?a:(a+(b-a)*i/(names.length-1));price=`${Math.round(val*100)/100} 万`}
+   else if(priceRaw)price=priceRaw
+  }
+  const cltcRaw=subPick(sk,['CLTC纯电续航','纯电续航','CLTC续航','续航'])||(cand.powerType==='bev'?String(cand.specs?.cltc||'').split(/[\/／]/)[i]||cand.specs?.cltc:'')||String(cand.specs?.cltc||'').split(/[\/／]/)[0]
+  const combRaw=subPick(sk,['综合续航','满油满电续航'])||(cand.powerType==='erev'?String(cand.specs?.cltc||'').split(/综合/)[1]||'' :'')
+  const t={
+   ...blankCompTrim(tn),
+   price,
+   drive:subPick(sk,['驱动形式','驱动'])||(cand.powerType==='bev'?(i===0?'单电机后驱':'双电机四驱'):'双电机四驱增程'),
+   cltc:numUnit(cltcRaw,'km'),
+   combCltc:cand.powerType==='erev'||cand.powerType==='phev'?numUnit(combRaw,'km'):'',
+   fuelCons:subPick(sk,['亏电油耗','综合油耗','油耗'])||'',
+   tankVolume:numUnit(subPick(sk,['油箱容积','油箱']),'L'),
+   battery:subPick(sk,['电池容量','电池包','电池'])||'',
+   hv_platform:subPick(sk,['高压平台','高压架构'])||(cand.powerType==='bev'?(String(cand.specs?.charge||'').match(/\d{3,4}\s*V/)?.[0]?String(cand.specs.charge).match(/\d{3,4}\s*V/)[0]+' 平台':''):'400V 增程平台'),
+   charge:subPick(sk,['快充','补能'])||cand.specs?.charge||'',
+   fast_charge_10_80:numUnit(subPick(sk,['10%-80% 快充','10-80% 快充','快充时长']),'分钟'),
+   adas:subPick(sk,['智驾方案','辅助驾驶','智驾'])||cand.specs?.adas||'',
+   cockpit:subPick(sk,['座舱','车机'])||cand.specs?.cockpit||'',
+   space:subPick(sk,['车身尺寸','尺寸'])||cand.specs?.space||'',
+   zero_to_100:numUnit(subPick(sk,['零百加速']),'s')
+  }
+  return t
+ })
+}
 function extractCompetitorCandidate(raw,sourceFile=''){
  const text=String(raw||'').trim()
  const kv={}
@@ -5058,11 +5553,14 @@ function extractCompetitorCandidate(raw,sourceFile=''){
   picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}
  }
 }
-function openCompAiImportModal(){
- if(!isOwner())return toast('仅总部或内容负责人可执行 AI 导入')
- const initTargets=models.includes('YU7')?['YU7']:[models[0]]
- compModalState={step:1,raw:'',sourceFile:'',step1Targets:[...initTargets]}
- nav('cmpAiImport',{step:1})
+function openCompAiImportModal(initTargets,opts={}){
+ if(!isOwner()){toast('仅总部或内容负责人可执行 AI 导入');return false}
+ const defTargets=Array.isArray(initTargets)&&initTargets.length?initTargets:(models.includes('YU7')?['YU7']:[models[0]]).filter(Boolean)
+ compModalState={step:1,raw:'',sourceFile:'',step1Targets:[...defTargets],targetsFromWizard:!!opts.fromWizard}
+ closeModal()
+ if(view.p!=='cmpAiImport')nav('cmpAiImport',{step:1})
+ else render(true)
+ return true
 }
 function loadCompAiSample(key){
  const ta=$('#compAiRaw')
@@ -5070,13 +5568,19 @@ function loadCompAiSample(key){
  ta.value=COMP_AI_SAMPLES[key]||COMP_AI_SAMPLES.l6
  if(compModalState){
   compModalState.raw=ta.value
-  compModalState.sourceFile=key==='p7p'?'小鹏P7+_公开公告示例.txt':'理想L6_公开公告示例.txt'
+  compModalState.sourceFile=key==='p7p'?'小鹏P7+_多版型公开公告.txt':'理想L6_多版型公开公告.txt'
  }
- const pref=key==='p7p'?['新一代 SU7']:['YU7']
- $$('[data-comp-s1-target]').forEach(el=>{el.checked=pref.includes(el.dataset.compS1Target)})
- if(compModalState)compModalState.step1Targets=[...pref]
- renderCompStep1UnionPreview(pref)
- toast('已填入示例公告文本，点击「AI 智能提取候选」进入第 2 步核对')
+ if(!compModalState?.targetsFromWizard){
+  const pref=key==='p7p'?['新一代 SU7']:['YU7']
+  $$('[data-comp-s1-target]').forEach(el=>{el.checked=pref.includes(el.dataset.compS1Target)})
+  if(compModalState)compModalState.step1Targets=[...pref]
+  renderCompStep1UnionPreview(pref)
+ }else{
+  const sel=$$('[data-comp-s1-target]').filter(el=>el.checked).map(el=>el.dataset.compS1Target)
+  if(compModalState)compModalState.step1Targets=sel
+  renderCompStep1UnionPreview(sel)
+ }
+ toast('已填入多版型示例文本（含 2 个版型明细），点击「AI 智能提取候选」进入第 2 步核对版型矩阵')
 }
 function runCompAiExtract(){
  if(!isOwner())return toast('无权操作')
@@ -5087,20 +5591,22 @@ function runCompAiExtract(){
  const cand=extractCompetitorCandidate(raw,compModalState?.sourceFile||'粘贴文本')
  if(s1Targets.length)cand.targetVehicles=s1Targets
  const {unionRows,extraHighlights}=buildAiUnionExtraction(cand,cand.targetVehicles,raw)
+ const trims=normalizeCompTrims(parseCompAiTrims(raw,cand))
+ const anchor=trims[0]?.trim||cand.trim||''
  compModalState={
   step:2,...cand,
-  anchorTrim:cand.trim||'',
+  trims,anchorTrim:anchor,_trimsDirty:false,
   unionRows,extraHighlights,
-  pairLinks:{},activePairKey:'__default__',
-  stdFields:{}
+  pairLinks:{},activePairKey:cand.targetVehicles?.[0]||'__default__',
+  stdFields:hydrateCompStdFields({...cand,trims}),
+  targetsFromWizard:!!compModalState?.targetsFromWizard
  }
- // 严格按第 2 步勾选落库：此处不再提前预写入 st.stdFields，提取结果仅暂存于 st.unionRows
  if(view.p!=='cmpAiImport')nav('cmpAiImport',{step:2})
  else render(true)
 }
 function normalizeCompTrims(arr){
  return (Array.isArray(arr)?arr:[]).map(t=>{
-  const base={trim:'',price:'',trimStatus:'在售',drive:'',cltc:'',combCltc:'',fuelCons:'',battery:'',hv_platform:'',charge:'',adas:'',cockpit:''}
+  const base=blankCompTrim('')
   const src=t&&typeof t==='object'?t:{}
   const out={...base}
   Object.keys(src).forEach(k=>{out[k]=src[k]})
@@ -5134,8 +5640,7 @@ function applyCompTrimDerivedToState(st,{syncDom=false}={}){
   })
  }
  if(trims.length&&!trims.some(t=>String(t.trim).trim()===String(st.anchorTrim||'').trim())){
-  const defAnchor=st.isNew?'':(DEFAULT_COMPETITORS.find(d=>d.id===st.id)?.anchorTrim||'')
-  st.anchorTrim=trims.some(t=>t.trim===defAnchor)?defAnchor:String(trims[0].trim).trim()
+  st.anchorTrim=String(trims[0].trim).trim()
  }
  if(syncDom){
   const setVal=(sel,v)=>{const el=document.querySelector(sel);if(el)el.value=v}
@@ -5144,52 +5649,120 @@ function applyCompTrimDerivedToState(st,{syncDom=false}={}){
   setVal('[data-comp-std-val="charge"]',st.specs?.charge||'')
   setVal('[data-comp-std-val="cockpit"]',st.specs?.cockpit||'')
   setVal('[data-comp-std-val="adas"]',st.specs?.adas||'')
-  const anchorInp=document.querySelector('[data-comp-f="anchorTrim"]');if(anchorInp)anchorInp.value=st.anchorTrim||''
   const trimInp=document.querySelector('[data-comp-f="trim"]');if(trimInp)trimInp.value=st.trim||''
   const prEl=document.getElementById('compTrimPriceRange');if(prEl)prEl.textContent=st.priceRange||'—'
   const anEl=document.getElementById('compTrimAnchor');if(anEl)anEl.textContent=st.anchorTrim||'—'
  }
 }
-function buildCompTrimsEditorHtml(st){
+function compTrimMatrixGroups(pt){
+ const key=String(pt||'bev')
+ const tail={title:'智驾、座舱与空间',fields:[
+  {key:'adas',label:'智驾方案 / 硬件',ph:'如 激光雷达 + 高阶智驾'},
+  {key:'cockpit',label:'座舱 / 车机',ph:'如 15.6 英寸屏 · 8295 芯片'},
+  {key:'space',label:'车身尺寸',ph:'如 4956×1981×1634mm'}
+ ]}
+ const priceGrp={title:'价格与销售状态',fields:[
+  {key:'price',label:'官方指导价',req:true,ph:'如 26.35 万'},
+  {key:'trimStatus',label:'销售状态',type:'select'}
+ ]}
+ let energyFields
+ if(key==='ice'){
+  energyFields=[
+   {key:'drive',label:'驱动形式',ph:'如 前置后驱'},
+   {key:'displacement',label:'发动机排量',ph:'如 2.0T'},
+   {key:'fuelCons',label:'WLTC 综合油耗',ph:'如 7.2 L/100km'},
+   {key:'tankVolume',label:'油箱容积',ph:'如 65 L'},
+   {key:'zero_to_100',label:'零百加速',ph:'如 6.5 s'}
+  ]
+ }else if(key==='erev'||key==='phev'||/增程|插混/i.test(compPowerLabel(key))){
+  energyFields=[
+   {key:'drive',label:'驱动形式',ph:'如 双电机四驱'},
+   {key:'cltc',label:'CLTC 纯电续航',ph:'如 240 km'},
+   {key:'combCltc',label:'综合续航',ph:'如 1350 km'},
+   {key:'fuelCons',label:'亏电油耗',ph:'如 6.8 L/100km'},
+   {key:'tankVolume',label:'油箱容积',ph:'如 60 L'},
+   {key:'zero_to_100',label:'零百加速',ph:'如 5.4 s'},
+   {key:'battery',label:'电池容量 / 电池包',ph:'如 42 kWh 电池包'},
+   {key:'hv_platform',label:'高压平台架构',ph:'如 400V 增程平台'},
+   {key:'charge',label:'快充 / 补能',ph:'如 直流快充 30%-80% 约 20 分钟'},
+   {key:'fast_charge_10_80',label:'10%-80% 快充时长',ph:'如 25 分钟'}
+  ]
+ }else{
+  energyFields=[
+   {key:'drive',label:'驱动形式',ph:'如 双电机四驱'},
+   {key:'cltc',label:'CLTC 续航',ph:'如 719 km'},
+   {key:'zero_to_100',label:'零百加速',ph:'如 4.3 s'},
+   {key:'battery',label:'电池容量 / 电池包',ph:'如 78.4 kWh 电池包'},
+   {key:'hv_platform',label:'高压平台架构',ph:'如 800V 高压平台'},
+   {key:'charge',label:'快充 / 补能',ph:'如 800V 超充 · 峰值 250 kW'},
+   {key:'fast_charge_10_80',label:'10%-80% 快充时长',ph:'如 16 分钟'}
+  ]
+ }
+ return [priceGrp,{title:key==='ice'?'动力与能耗':'动力、续航与补能',fields:energyFields},tail]
+}
+function compTrimMatrixFieldCount(st){return compTrimMatrixGroups(st?.powerType).reduce((s,g)=>s+g.fields.length,0)}
+function compTrimCompleteness(st){
+ const fields=compTrimMatrixGroups(st?.powerType).flatMap(g=>g.fields.map(f=>f.key))
+ const trims=Array.isArray(st?.trims)?st.trims:[]
+ const total=trims.length*(fields.length+1)
+ if(!total)return {pct:0,filled:0,total:0}
+ let filled=0
+ trims.forEach(t=>{
+  if(String(t?.trim||'').trim())filled++
+  fields.forEach(k=>{const v=String(t?.[k]??'').trim();if(v&&v!=='—'&&v!=='待核实')filled++})
+ })
+ return {pct:Math.round(filled*100/total),filled,total}
+}
+function buildCompTrimMatrixHtml(st){
  const trims=Array.isArray(st.trims)?st.trims:[]
  const canEdit=typeof isOwner==='function'&&isOwner()
- const isErev=st.powerType==='erev'
- const fieldHtml=(t,i,f,label,ph='')=>`<label class="cmp-trim-field"><span>${esc(label)}</span><input type="text" data-comp-trim-idx="${i}" data-comp-trim-f="${f}" value="${esc(t?.[f]||'')}" placeholder="${esc(ph)}" ${!canEdit?'disabled':''}></label>`
- const statusHtml=(t,i)=>`<label class="cmp-trim-field"><span>销售状态</span><select data-comp-trim-idx="${i}" data-comp-trim-f="trimStatus" ${!canEdit?'disabled':''}>${TRIM_STATUS_VALUES.map(v=>`<option value="${v}" ${String(t?.trimStatus||'在售')===v?'selected':''}>${v}</option>`).join('')}</select></label>`
- return `<div class="cmp-trims-box" id="compTrimsBox">
-  <div class="between wrap" style="gap:8px;margin-bottom:8px">
-   <div>
-    <b style="font-size:13.5px">竞品版型子表（单版型对单版型 PK · ${trims.length} 个版型）</b>
-    <div class="muted" style="font-size:12px;margin-top:2px">每个版型独立维护价格 / 续航 / 驱动 / 电池 / 高压平台 / 补能 / 智驾 / 座舱参数；保存后对比页按单版型精准对标。当前汇总参考价：<b id="compTrimPriceRange">${esc(st.priceRange||'—')}</b> · 主力锚点：<b id="compTrimAnchor">${esc(st.anchorTrim||'—')}</b></div>
+ const groups=compTrimMatrixGroups(st.powerType)
+ const isMainAt=i=>{
+  const a=String(st.anchorTrim||'').trim()
+  const nm=String(trims[i]?.trim||'').trim()
+  if(nm&&a)return nm===a
+  return i===0
+ }
+ const mainName=trims.find((_,i)=>isMainAt(i))?.trim||st.anchorTrim||'—'
+ const headHtml=trims.map((t,i)=>{
+  const isMain=isMainAt(i)
+  return `<th class="cmp-mx-trim-col ${isMain?'is-main':''}" data-comp-trim-col="${i}">
+   <div class="between" style="gap:4px;margin-bottom:5px"><small class="muted">版型 ${i+1}</small>${isMain?'<span class="cmp-mx-main-pill">主推中</span>':''}</div>
+   <input type="text" class="cmp-mx-trim-name" data-comp-trim-idx="${i}" data-comp-trim-f="trim" value="${esc(t?.trim||'')}" placeholder="版型名称 *" aria-label="版型 ${i+1} 名称" ${!canEdit?'disabled':''}>
+   <div class="cmp-mx-head-acts">
+    ${canEdit?`<button type="button" role="radio" aria-checked="${isMain?'true':'false'}" class="cmp-mx-main-btn ${isMain?'is-on':''}" data-a="compTrimAnchor" data-v="${i}" title="设为默认对标主推版型"><span class="cmp-mx-dot"></span><span>${isMain?'主推对比版':'设为主推'}</span></button>`:`<span class="tag ${isMain?'blue':'gray'}">${isMain?'主推对比版':'普通版型'}</span>`}
    </div>
-   ${canEdit?btn('compTrimAdd','添加版型','plus','outline slim',''):''}
+   ${canEdit?`<div class="cmp-mx-col-btns">${btn('compTrimCopy','复制版型','','outline slim cmp-mx-btn',String(i))}${btn('compTrimDel','删除版型','','danger slim cmp-mx-btn',String(i))}</div>`:''}
+  </th>`
+ }).join('')
+ const bodyHtml=groups.map(g=>`<tr class="cmp-mx-grp-tr"><td colspan="${trims.length+1}" class="cmp-mx-grp-td">${esc(g.title)}</td></tr>`+g.fields.map(f=>`<tr data-comp-matrix-field="${esc(f.key)}">
+  <th class="cmp-mx-label-col"><span>${esc(f.label)}</span>${f.req?'<i class="cmp-req-star">*</i>':''}</th>
+  ${trims.map((t,i)=>{
+   const val=t?.[f.key]??''
+   const cell=isMainAt(i)?'is-main-cell':''
+   if(f.type==='select')return `<td class="${cell}"><select class="cmp-mx-cell-inp" data-comp-trim-idx="${i}" data-comp-trim-f="${esc(f.key)}" ${!canEdit?'disabled':''}>${TRIM_STATUS_VALUES.map(s=>`<option value="${s}" ${String(val||'在售')===s?'selected':''}>${s}</option>`).join('')}</select></td>`
+   return `<td class="${cell}"><input type="text" class="cmp-mx-cell-inp" data-comp-trim-idx="${i}" data-comp-trim-f="${esc(f.key)}" value="${esc(val)}" placeholder="${esc(f.ph||'')}" ${!canEdit?'disabled':''}></td>`
+  }).join('')}
+ </tr>`).join('')).join('')
+ return `<div class="cmp-trims-box cmp-matrix-box" id="compTrimsBox">
+  <div class="between wrap cmp-mx-toolbar" style="gap:10px;margin-bottom:8px">
+   <div style="min-width:0">
+    <div class="row wrap" style="gap:8px;align-items:center"><b style="font-size:14.5px;color:#1e293b">横向多版型对比矩阵</b><span class="tag blue" id="compTrimCountBadge">${trims.length} 个版型</span></div>
+    <div class="muted" style="font-size:12px;margin-top:3px">每列对应一个版型，左列参数按动力类型自动切换；支持直接改版型名、复制版型微调、设为主推对比版（至少保留 1 个版型）。</div>
+   </div>
+   ${canEdit?`<div class="row wrap" style="gap:8px;align-items:center;flex:none">${btn('compTrimAdd','添加版型','','primary slim cmp-add-trim-btn','')}</div>`:''}
   </div>
-  <div class="cmp-trim-cards">${trims.length?trims.map((t,i)=>{
-    const isAnchor=String(t?.trim||'').trim()&&String(t.trim).trim()===String(st.anchorTrim||'').trim()
-    return `<div class="cmp-trim-card ${isAnchor?'is-anchor':''}" data-comp-trim-card="${i}">
-     <div class="cmp-trim-card-hd">
-      <div class="cmp-trim-card-title">版型 #${i+1}${isAnchor?'<span class="cmp-trim-anchor-badge">当前锚点</span>':''}</div>
-      <div class="cmp-trim-card-acts">
-       ${canEdit?btn('compTrimAnchor',isAnchor?'当前锚点':'设为锚点',isAnchor?'check':'target',isAnchor?'light slim':'outline slim',String(i)):''}
-       ${canEdit?btn('compTrimDel','删除','trash-2','outline slim',String(i)):''}
-      </div>
-     </div>
-     <div class="cmp-trim-fields">
-      ${fieldHtml(t,i,'trim','版型名 *','如：长续航全轮驱动版')}
-      ${fieldHtml(t,i,'price','官方指导价 *','如：27.19 万')}
-      ${statusHtml(t,i)}
-      ${fieldHtml(t,i,'drive','驱动形式','如：双电机四驱')}
-      ${fieldHtml(t,i,'cltc',isErev?'CLTC 纯电续航':'CLTC 续航','如：713 km')}
-      ${isErev?fieldHtml(t,i,'combCltc','综合续航（增程）','如：1350 km'):''}
-      ${isErev?fieldHtml(t,i,'fuelCons','亏电油耗（增程）','如：6.8 L/100km（WLTC 亏电）'):''}
-      ${fieldHtml(t,i,'battery','电池包','如：78.4 kWh 电池包')}
-      ${fieldHtml(t,i,'hv_platform','高压平台','如：800V 高压平台')}
-      ${fieldHtml(t,i,'charge','快充 / 补能','如：800V 高压快充')}
-      ${fieldHtml(t,i,'adas','智驾硬件','如：激光雷达 + 高阶智驾')}
-      ${fieldHtml(t,i,'cockpit','座舱 / 车机','如：15.4 英寸中控屏 · AMD Ryzen 车机')}
-     </div>
-    </div>`
-  }).join(''):`<div class="cmp-trim-empty">暂无版型子表，点击右上角「添加版型」维护单版型参数</div>`}</div>
+  <div class="cmp-mx-summary-bar">
+   <span>车系汇总指导价：<b id="compTrimPriceRange">${esc(st.priceRange||'—')}</b></span>
+   <span>主推对比版型：<b id="compTrimAnchor">${esc(mainName)}</b></span>
+   <span class="muted">提示：修改指导价后自动刷新汇总区间；保存后同步到车型对比页与详情竞品页。</span>
+  </div>
+  <div class="cmp-trim-matrix-wrap" id="compTrimMatrixWrap">
+   <table class="cmp-trim-matrix-tbl" id="compTrimMatrixTbl">
+    <thead><tr><th class="cmp-mx-label-col cmp-mx-corner">对比指标 \\ 版型</th>${headHtml}</tr></thead>
+    <tbody>${bodyHtml}</tbody>
+   </table>
+  </div>
  </div>`
 }
 function syncCompTrimFieldFromEl(el){
@@ -5204,32 +5777,82 @@ function syncCompTrimFieldFromEl(el){
  if(f==='trim'&&oldName&&String(st.anchorTrim||'').trim()===oldName)st.anchorTrim=val.trim()
  if(f==='trim'||f==='price'||f==='trimStatus')applyCompTrimDerivedToState(st,{syncDom:true})
 }
+function renderCompPageKeepMatrixScroll(focusTrimIdx=null,forceEnd=false){
+ const prevWrap=document.querySelector('.cmp-trim-matrix-wrap')
+ const prevLeft=prevWrap?prevWrap.scrollLeft:0
+ const y=window.scrollY
+ render(true)
+ setTimeout(()=>{
+  const wrap=document.querySelector('.cmp-trim-matrix-wrap')
+  if(wrap){
+   if(focusTrimIdx!=null){
+    const col=wrap.querySelector(`[data-comp-trim-col="${focusTrimIdx}"]`)
+    if(col){const delta=col.getBoundingClientRect().left-wrap.getBoundingClientRect().left;wrap.scrollLeft=Math.max(0,prevLeft+delta+col.offsetWidth-wrap.clientWidth+24)}
+   }else if(forceEnd)wrap.scrollLeft=wrap.scrollWidth
+   else wrap.scrollLeft=prevLeft
+  }
+  window.scrollTo(0,y)
+  if(focusTrimIdx!=null){const inp=document.querySelector(`[data-comp-trim-idx="${focusTrimIdx}"][data-comp-trim-f="trim"]`);if(inp)inp.focus({preventScroll:true})}
+ },0)
+}
+function uniqueCompTrimName(trims,base){
+ const used=new Set((trims||[]).map(t=>String(t.trim||'').trim()).filter(Boolean))
+ const clean=String(base||'新版型').trim()||'新版型'
+ if(!used.has(clean))return clean
+ let n=2
+ while(used.has(`${clean} ${n}`))n++
+ return `${clean} ${n}`
+}
 function addCompTrim(){
- if(!isOwner())return toast('仅总部或内容负责人可维护竞品版型')
- if(!compModalState)return
+ if(!isOwner()){toast('仅总部或内容负责人可维护竞品版型');return false}
+ if(!compModalState)return false
  syncCompModalStateFromDom()
  compModalState.trims=normalizeCompTrims(compModalState.trims)
- compModalState.trims.push({trim:'新版型',price:'',trimStatus:'在售',drive:'',cltc:'',combCltc:'',fuelCons:'',battery:'',hv_platform:'',charge:'',adas:'',cockpit:''})
+ const nm=uniqueCompTrimName(compModalState.trims,'新版型')
+ compModalState.trims.push(blankCompTrim(nm))
  compModalState._trimsDirty=true
  applyCompTrimDerivedToState(compModalState)
- render(true)
- toast('已添加竞品版型，请完善参数后保存')
+ renderCompPageKeepMatrixScroll(compModalState.trims.length-1)
+ toast(`已添加竞品版型「${nm}」，请补充指导价与参数`)
+ return true
 }
-function delCompTrimPrompt(idx){
- if(!isOwner())return toast('仅总部或内容负责人可维护竞品版型')
- if(!compModalState)return
- syncCompModalStateFromDom()
- const tr=normalizeCompTrims(compModalState.trims)[+idx]
- if(!tr)return toast('未找到该竞品版型')
- compModalState._pendingTrimDel=String(idx)
- const nm=String(tr.trim||'未命名版型').trim()
- openModal('确认删除竞品版型',`<p>确认删除版型「${esc(nm)}」？删除后保存竞品时生效，且不会在后续迁移中自动恢复。</p><div class="row spacing">${btn('compTrimDelConfirm','确认删除','trash-2','danger',String(idx))}${btn('close','取消','','outline','')}</div>`)
-}
-function confirmDelCompTrim(idx){
- if(!isOwner())return toast('仅总部或内容负责人可维护竞品版型')
- if(!compModalState)return
+function copyCompTrim(idx){
+ if(!isOwner()){toast('仅总部或内容负责人可维护竞品版型');return false}
+ if(!compModalState)return false
  syncCompModalStateFromDom()
  const list=normalizeCompTrims(compModalState.trims)
+ const i=Number(idx)
+ if(i<0||i>=list.length)return toast('未找到该竞品版型')
+ const clone=structuredClone(list[i])
+ clone.trim=uniqueCompTrimName(list,`${String(list[i].trim||'版型').trim() || '版型'}`)
+ list.splice(i+1,0,clone)
+ compModalState.trims=list
+ compModalState._trimsDirty=true
+ applyCompTrimDerivedToState(compModalState)
+ renderCompPageKeepMatrixScroll(i+1)
+ toast(`已复制为「${clone.trim}」，可直接修改差异参数`)
+ return true
+}
+function delCompTrimPrompt(idx){
+ if(!isOwner()){toast('仅总部或内容负责人可维护竞品版型');return false}
+ if(!compModalState)return false
+ syncCompModalStateFromDom()
+ const list=normalizeCompTrims(compModalState.trims)
+ if(list.length<=1){toast('至少保留 1 个版型，无法删除最后一个版型');return false}
+ const tr=list[+idx]
+ if(!tr)return toast('未找到该竞品版型')
+ compModalState.trims=list
+ compModalState._pendingTrimDel=String(idx)
+ const nm=String(tr.trim||'未命名版型').trim()
+ openModal('确认删除竞品版型',`<p style="margin:0 0 10px;font-size:13.5px">确认删除版型「<b>${esc(nm)}</b>」？删除后保存竞品时正式生效，对比页与竞品详情引用该版型的列将自动回退到主推对比版型。</p><div class="modal-foot">${btn('close','取消','','outline')}${btn('compTrimDelConfirm','确认删除','trash-2','danger',String(idx))}</div>`)
+ return true
+}
+function confirmDelCompTrim(idx){
+ if(!isOwner()){toast('仅总部或内容负责人可维护竞品版型');return false}
+ if(!compModalState)return false
+ syncCompModalStateFromDom()
+ const list=normalizeCompTrims(compModalState.trims)
+ if(list.length<=1){closeModal();toast('至少保留 1 个版型，无法删除最后一个版型');return false}
  const i=+idx
  if(i<0||i>=list.length)return toast('未找到该竞品版型')
  const removed=list.splice(i,1)[0]
@@ -5242,57 +5865,45 @@ function confirmDelCompTrim(idx){
  compModalState._pendingTrimDel=null
  applyCompTrimDerivedToState(compModalState)
  closeModal()
- render(true)
+ renderCompPageKeepMatrixScroll()
  toast(`已删除竞品版型：${removedName||'未命名版型'}${list.length?'，汇总参考价已刷新':''}`)
+ return true
 }
 function setCompTrimAnchor(idx){
- if(!isOwner())return toast('仅总部或内容负责人可维护竞品版型')
- if(!compModalState)return
+ if(!isOwner()){toast('仅总部或内容负责人可维护竞品版型');return false}
+ if(!compModalState)return false
  syncCompModalStateFromDom()
  const tr=normalizeCompTrims(compModalState.trims)[+idx]
  if(!tr)return toast('未找到该竞品版型')
  const nm=String(tr.trim||'').trim()
  if(!nm)return toast('请先填写版型名称')
  compModalState.anchorTrim=nm
- compModalState._trimsDirty=true
  applyCompTrimDerivedToState(compModalState)
- render(true)
- toast(`已将「${nm}」设为主力对标锚点`)
+ renderCompPageKeepMatrixScroll()
+ toast(`已将「${nm}」设为主推对比版`)
+ return true
 }
-function openCompEditModal(id){
- vehCompReturnCtx=null
+function openCompEditModal(id,opts={}){
  if(!isOwner())return toast('仅总部或内容负责人可维护竞品对标')
+ if(!opts.keepReturnCtx)vehCompReturnCtx=null
  const existing=id?allCompetitors().find(c=>c.id===id):null
  if(existing){
   const cloned=structuredClone(existing)
   ensureCompetitorSchema(cloned)
   cloned.stdFields=hydrateCompStdFields(cloned)
   cloned.trims=normalizeCompTrims(cloned.trims)
-  compModalState={
-   step:2,isNew:false,fromAi:false,
-   ...cloned,
-   _trimsDirty:false,
-   manualExtraOpen:false,
-   activePairKey:(cloned.targetVehicles&&cloned.targetVehicles[0])||'__default__',
-   picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}
-  }
+  compModalState=makeCompEditorState({...cloned,_trimsDirty:false,manualExtraOpen:false},{isNew:false,targetVehicles:cloned.targetVehicles,defaultTrimIfEmpty:true})
+  compModalState.id=cloned.id
  }else{
-  compModalState={
+  compModalState=makeCompEditorState({
    step:2,isNew:true,fromAi:false,id:'',
-   brand:'',name:'',trim:'',anchorTrim:'',powerType:'bev',priceRange:'',publicPromo:'',
+   brand:'',name:'',trim:'',anchorTrim:'主销版型',positionNote:'',powerType:'bev',priceRange:'',publicPromo:'',
    specs:{cltc:'',charge:'',cockpit:'',adas:'',space:''},
-   trims:[],_trimsDirty:false,
-   targetVehicles:[models[0]],
-   prosUs:[],prosThem:[],
-   objections:[{q:'',a:''}],
-   pairLinks:{},activePairKey:models[0]||'__default__',
-   stdFields:{},extraHighlights:[],manualExtraOpen:false,
-   redline:'严禁贬损竞品安全性或虚构未公开降价传闻；报价与政策必须说明「以对方官网最新公告为准」。',
-   sourceLabel:'',sourceUrl:'',collectedAt:today(),freshDays:30,
-   status:'draft',reviewStatus:'pending_review',
-   fieldSources:{},
-   picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}
-  }
+   trims:[blankCompTrim('主销版型')],_trimsDirty:false,
+   targetVehicles:[models[0]],activePairKey:models[0]||'__default__',
+   stdFields:{},extraHighlights:[],manualExtraOpen:false,aiExtraOpen:false,
+   objections:[{q:'',a:''}],redline:COMP_DEFAULT_REDLINE,sourceLabel:'',collectedAt:today(),freshDays:30
+  },{isNew:true,defaultTrimIfEmpty:true,defaultTrimName:'主销版型'})
  }
  nav('cmpEdit',{compId:id||''})
 }
@@ -5452,6 +6063,9 @@ function refreshCompDynamicFields(){
   const curPk=st.activePairKey||'__default__'
   pairTabsWrap.innerHTML=`<button type="button" class="chip ${curPk==='__default__'?'selected':''}" data-a="compSwitchPair" data-v="__default__">默认兜底话术</button>`+(st.targetVehicles||[]).map(mn=>`<button type="button" class="chip ${curPk===mn?'selected':''}" data-a="compSwitchPair" data-v="${esc(mn)}">对标 · ${esc(mn)}${st.pairLinks?.[mn]?' ✓':''}</button>`).join('')
  }
+ const uCnt=unionFieldsForVehicles(compModalState.targetVehicles||[]).length
+ const pill=document.getElementById('cmpSeriesAlignPill');if(pill)pill.innerHTML=`将自动对齐 <b>${uCnt}</b> 项我方统一参数字段`
+ const heroTags=document.getElementById('cmpHeroTargetTags');if(heroTags)heroTags.innerHTML=compWizTargetTagsHtml(compModalState.targetVehicles||[])
 }
 function addManualCompExtraField(){
  if(!isOwner()||!compModalState)return toast('无权操作')
@@ -5518,6 +6132,65 @@ function clearCompOrphanField(key){
  refreshCompDynamicFields()
  toast('已清空该未对齐参数')
 }
+function compBackLabelText(){
+ return vehCompReturnCtx?.modelId?`返回 ${vehCompReturnCtx.modelId} · 竞品对标`:'返回竞品列表'
+}
+function buildCompSeriesBandHtml(st){
+ const p=st.picks||{}
+ const chk=(k,lbl)=>`<label class="cmp-fchk"><input type="checkbox" data-comp-pick="${k}" ${p[k]!==false?'checked':''}><span>${lbl}</span></label>`
+ const defs=compPowertrainDefs().slice()
+ const curPt=String(st.powerType||defs[0]?.id||'bev')
+ if(!defs.some(d=>d.id===curPt))defs.push({id:curPt,label:compPowerLabel(curPt)})
+ const union=unionFieldsForVehicles(st.targetVehicles||[])
+ return `<section class="cmp-series-band" id="compSeriesBand">
+  <div class="between wrap" style="gap:8px;margin-bottom:10px">
+   <div class="row wrap" style="gap:8px;align-items:center"><h4 style="margin:0;font-size:14px;color:#1e3a8a">车系基础共性</h4><span class="tag blue">全车系共用</span></div>
+   <span class="cmp-align-pill" id="cmpSeriesAlignPill">将自动对齐 <b>${union.length}</b> 项我方统一参数字段</span>
+  </div>
+  <div class="cmp-series-grid">
+   <div class="field" style="margin:0">${chk('brand','品牌 *')}<input type="text" data-comp-f="brand" value="${esc(st.brand||'')}" placeholder="如 理想 / Tesla / 极氪"></div>
+   <div class="field" style="margin:0">${chk('name','车系名称 *')}<input type="text" data-comp-f="name" value="${esc(st.name||'')}" placeholder="如 理想 L6 / Model Y"></div>
+   <div class="field" style="margin:0"><span>动力类型（联动下方版型字段）</span><select data-comp-f="powerType" style="width:100%">${defs.map(d=>`<option value="${esc(d.id)}" ${curPt===d.id?'selected':''}>${esc(d.label||compPowerLabel(d.id))}</option>`).join('')}</select></div>
+   <div class="field" style="margin:0"><span>上市 / 定位备注</span><input type="text" data-comp-f="positionNote" value="${esc(st.positionNote||'')}" placeholder="如 2025 焕新款 · 中型纯电 SUV"></div>
+   <div class="field" style="margin:0">${chk('sourceLabel','公开来源说明 *')}<input type="text" data-comp-f="sourceLabel" value="${esc(st.sourceLabel||'')}" placeholder="如 官网公开配置页（演示示例）"></div>
+   <div class="field" style="margin:0"><span>参数采集日期</span><input type="date" data-comp-f="collectedAt" value="${esc(st.collectedAt||today())}"></div>
+   <div class="field" style="margin:0"><span>保鲜期（天）</span><input type="number" min="1" max="365" data-comp-f="freshDays" value="${esc(st.freshDays||30)}"></div>
+   <div class="field" style="margin:0"><span>公开来源链接（选填）</span><input type="url" data-comp-f="sourceUrl" value="${esc(st.sourceUrl||'')}" placeholder="https://..."></div>
+  </div>
+  <div class="cmp-series-targets">
+   <div class="between wrap" style="gap:6px;margin-bottom:4px"><b style="font-size:12.5px">关联对标自家车型 *（可多选，切换后动态参数与话术实时联动）</b><span class="muted" style="font-size:11.5px">取消勾选时已填参数将保留在下方保护区</span></div>
+   <div class="cmp-target-grid">${models.map(mn=>`<label class="cmp-target-chk"><input type="checkbox" data-comp-target="${esc(mn)}" ${(st.targetVehicles||[]).includes(mn)?'checked':''}><span>${esc(mn)}</span></label>`).join('')}</div>
+  </div>
+ </section>`
+}
+function buildCompHeroHtml(st){
+ const trims=Array.isArray(st.trims)?st.trims:[]
+ const cp=compTrimCompleteness(st)
+ const title=st.brand||st.name?competitorDisplayName(st):'新建竞品草稿'
+ const ptCls=st.powerType==='erev'?'purple':st.powerType==='ice'?'orange':'blue'
+ return `<div class="cmp-archive-hero panel" style="padding:14px 18px">
+  <div class="between wrap" style="gap:14px;align-items:flex-start">
+   <div style="min-width:0;flex:1 1 320px">
+    <div class="row wrap" style="gap:8px;align-items:center">
+     <b style="font-size:17px;color:#0f172a">${esc(title)}</b>
+     <span class="tag ${ptCls}">${esc(compPowerLabel(st.powerType))}</span>
+     ${st.isNew?tag('新建草稿','orange'):compStatusTag(st)}
+    </div>
+    <div class="row wrap" style="gap:6px;margin-top:8px;align-items:center">
+     <small class="muted" style="flex:none">品牌：<b>${esc(st.brand||'待填写')}</b> · 对标自家：</small>
+     <span id="cmpHeroTargetTags">${compWizTargetTagsHtml(st.targetVehicles)}</span>
+    </div>
+   </div>
+   <div class="cmp-hero-progress" style="flex:0 1 280px;min-width:210px">
+    <div class="between" style="font-size:12px;color:#334155;margin-bottom:5px"><span>版型数 <b>${trims.length}</b></span><span>已填参数完备度 <b>${cp.pct}%</b></span></div>
+    <div class="cmp-progress-track" role="progressbar" aria-valuenow="${cp.pct}" aria-valuemin="0" aria-valuemax="100"><div class="cmp-progress-fill" style="width:${cp.pct}%"></div></div>
+   </div>
+  </div>
+  <div class="cmp-hero-tip" style="margin-top:10px;padding:8px 10px;border-radius:8px;background:#f8fbff;border:1px solid #dbeafe;color:#334155;font-size:12px;line-height:1.6">
+   <b>操作提示：</b>先核对上方车系基础共性与对标自家车型，再在下方「横向多版型对比矩阵」逐列维护各版型价格与核心参数；点亮「主推对比版」的版型将作为车型对比页与详情页的默认参考版型。全部信息确认无误后点击底部按钮保存。
+  </div>
+ </div>`
+}
 function buildCompEditorInnerHtml(st){
  const hits=collectCompRedlineHits(st)
  const p=st.picks||{}
@@ -5529,10 +6202,10 @@ function buildCompEditorInnerHtml(st){
   ${(st.targetVehicles||[]).map(mn=>`<button type="button" class="chip ${activePk===mn?'selected':''}" data-a="compSwitchPair" data-v="${esc(mn)}">对标 · ${esc(mn)}${st.pairLinks?.[mn]?' ✓':''}</button>`).join('')}
  </div>`
  const groups=ensureVehicleFieldTemplates(db)
- const unionSectionHtml=Array.isArray(st.unionRows)&&st.unionRows.length?`<div class="cmp-union-box">
+ const unionSectionHtml=Array.isArray(st.unionRows)&&st.unionRows.length?`<div class="cmp-union-box" style="margin-bottom:12px">
   <div class="between wrap" style="gap:6px;margin-bottom:6px">
    <b style="font-size:13.5px">按自家字段并集对齐提取清单（共 ${st.unionRows.length} 项）</b>
-   <small class="muted">模拟 AI 未识别的新增字段已标为「待核实」，可直接输入补齐（填写即自动勾选采纳）</small>
+   <small class="muted">未识别的新增字段标为「待核实」，可直接输入补齐（填写即自动勾选采纳）</small>
   </div>
   <div class="table-wrap"><table class="data-table cmp-union-tbl">
    <thead><tr><th style="width:52px;white-space:nowrap">采纳</th><th>字段名</th><th>AI 提取值</th><th>口径</th><th>来源</th><th>状态</th></tr></thead>
@@ -5573,7 +6246,7 @@ function buildCompEditorInnerHtml(st){
   </div>`:`<div style="margin-top:8px">${btn('compAiToggleAddExtra','添加额外参数','plus','outline slim','')}</div>`}
  </div>`:''
  const extraSectionHtml=Array.isArray(st.extraHighlights)&&st.extraHighlights.length?`<details class="cmp-extra-box" open>
-  <summary><b>发现竞品额外亮点（模板外 · ${st.extraHighlights.length} 项）</b> <small class="muted">可选仅作该竞品备注，或直接补入我方对应分类模板（两种选择都会保留在当前竞品参数中）</small></summary>
+  <summary><b>发现竞品额外亮点（模板外 · ${st.extraHighlights.length} 项）</b> <small class="muted">可选仅作该竞品备注，或补入我方对应分类模板（两种选择都会保留在当前竞品参数中）</small></summary>
   <div class="cmp-extra-list">${st.extraHighlights.map((ex,i)=>`<div class="cmp-extra-row">
    <label class="cmp-fchk"><input type="checkbox" data-comp-extra-pick="${i}" ${ex.picked?'checked':''}><span><b>${esc(ex.label)}</b></span></label>
    <span class="muted" style="font-size:12px;flex:1;min-width:120px">${esc(ex.value||'')}</span>
@@ -5584,51 +6257,30 @@ function buildCompEditorInnerHtml(st){
   </div>`).join('')}</div>
  </details>`:''
  const stdMetaBadges=st.isNew?'':`<div class="row wrap" style="gap:6px;margin-bottom:4px"><small class="muted">客观参数一份真值：</small>${renderFieldMetaBadges({source:st.fieldSources?.specs==='ai_import'?'ai':'manual',caliber:'指导价',visibility:'public',ttlDays:Number(st.freshDays)||30,updatedAt:st.collectedAt||today()},{showAllVis:true})}</div>`
- const leftCoreParamsHtml=st.fromAi?`
-    <div class="muted" style="font-size:12px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;line-height:1.55">公开参考价、公开权益及中台同步、车型模板、本车专属参数请直接在上方「按自家字段并集对齐提取清单」中核对修改与勾选（单一真值源，未勾选的项不会写入数据库）。</div>
- `:`<div id="compDynamicFieldsWrap" class="cmp-dyn-wrap">${buildCompDynamicFieldsHtml(st)}</div>`
+ const backTxt=compBackLabelText()
  return `
-  ${st.fromAi?`<div class="cmp-ai-note">演示版 AI 抽取 · 来源：${esc(st.sourceFile||'文本粘贴')} · 已按所选自家车字段并集对齐，请逐项核对确认后再上线</div>`:''}
+  ${st.fromAi?`<div class="cmp-ai-note">AI 公开资料解析 · 来源：${esc(st.sourceFile||'文本粘贴')} · 已解析 ${st.trims?.length||0} 个版型并按所选自家车字段对齐，请核对下方版型矩阵与清单后再上线</div>`:''}
   <div id="compRedlineAlert" class="cmp-redline-alert" ${hits.length?'':'hidden'}>
-   <b>🚨 合规红线预警：</b>检测到贬损/绝对化违规词：<b>${esc(hits.join('、'))}</b>。请修改为客观中性表述后再确认上线！
+   <b>合规红线预警：</b>检测到贬损/绝对化违规词：<b>${esc(hits.join('、'))}</b>。请修改为客观中性表述后再确认上线！
   </div>
+  ${buildCompSeriesBandHtml(st)}
+  ${buildCompTrimMatrixHtml(st)}
   ${unionSectionHtml}
-  ${extraSectionHtml}
-  ${!st.fromAi?buildCompTrimsEditorHtml(st):''}
-  <div class="cmp-page-grid" id="compEditForm">
+  <div class="cmp-page-grid" id="compEditForm" style="margin-top:14px">
    <div class="cmp-ai-col">
-    <h4 class="cmp-col-title">基础信息与动态对齐参数（一份真值）</h4>
+    <h4 class="cmp-col-title">${st.fromAi?'动态统一参数（在上方对齐清单核对）':'统一动态参数与额外参数（跟随对标车型）'}</h4>
     ${stdMetaBadges}
-    <div class="twocol" style="gap:10px">
-     <div class="field">${chk('brand','品牌 *')}<input type="text" data-comp-f="brand" value="${esc(st.brand||'')}" placeholder="如 Tesla / 理想"></div>
-     <div class="field">${chk('name','车型名 *')}<input type="text" data-comp-f="name" value="${esc(st.name||'')}" placeholder="如 理想 L6"></div>
-    </div>
-    <div class="twocol" style="gap:10px">
-     <div class="field">${chk('trim','参考版型')}<input type="text" data-comp-f="trim" value="${esc(st.trim||'')}" placeholder="如 Pro / Max"></div>
-     <div class="field"><span>主力对标版型锚点</span><input type="text" data-comp-f="anchorTrim" value="${esc(st.anchorTrim||'')}" placeholder="如 Model 3 长续航全轮驱动"></div>
-    </div>
-    <div class="twocol" style="gap:10px">
-     <div class="field"><span>动力类型</span><select data-comp-f="powerType"><option value="bev" ${st.powerType==='bev'?'selected':''}>纯电 BEV</option><option value="erev" ${st.powerType==='erev'?'selected':''}>增程 EREV</option><option value="ice" ${st.powerType==='ice'?'selected':''}>燃油 ICE</option></select></div>
-     <div class="field"><span>采集日期</span><input type="date" data-comp-f="collectedAt" value="${esc(st.collectedAt||today())}"></div>
-    </div>
-    <div class="twocol" style="gap:10px">
-     <div class="field"><span>保鲜期（天）</span><input type="number" min="1" max="365" data-comp-f="freshDays" value="${esc(st.freshDays||30)}"></div>
-     <div class="field">${chk('sourceLabel','公开来源说明 *')}<input type="text" data-comp-f="sourceLabel" value="${esc(st.sourceLabel||'')}" placeholder="官网公开参数页（演示示例）"></div>
-    </div>
-    <div class="field"><span>公开来源 URL（仅支持 https?://）</span><input type="url" data-comp-f="sourceUrl" value="${esc(st.sourceUrl||'')}" placeholder="https://..."></div>
-    ${leftCoreParamsHtml}
+    ${st.fromAi?`<div class="muted" style="font-size:12px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;line-height:1.55">公开参考价、公开权益及各分类统一参数请在上方「按自家字段并集对齐提取清单」中核对修改与勾选（单一真值源，未勾选的项不会写入数据库）。版型级参数已在上方横向矩阵维护。</div>`:`<div id="compDynamicFieldsWrap" class="cmp-dyn-wrap">${buildCompDynamicFieldsHtml(st)}</div>`}
+    ${extraSectionHtml}
    </div>
    <div class="cmp-ai-col">
     <h4 class="cmp-col-title">N:M 对标话术层（按自家车独立维护）</h4>
-    <div class="field"><span>关联自家对标车型 *（可多选，切换后左侧参数实时同步）</span>
-     <div class="cmp-target-grid">${models.map(mn=>`<label class="cmp-target-chk"><input type="checkbox" data-comp-target="${esc(mn)}" ${(st.targetVehicles||[]).includes(mn)?'checked':''}><span>${esc(mn)}</span></label>`).join('')}</div>
-    </div>
-    <div class="field"><span>当前维护视角（未单独配时回退默认兜底）</span>${pairTabsHtml}</div>
+    <div class="field"><span>当前维护视角（未单独配时回退默认兜底；对标自家车型在上方车系共性区勾选）</span>${pairTabsHtml}</div>
     ${activePk!=='__default__'?`<div class="field"><span>本对标组合主推重点（仅对 ${esc(activePk)}）</span><input type="text" data-comp-pair-focus="1" value="${esc(pairData.focusTip||'')}" placeholder="例：重点对比 800V 补能速度与 HUD 体验"></div>`:''}
     <div class="field">${chk('prosUs','我方客观优势（每行一条）')}<textarea rows="3" data-comp-f="prosUs" data-comp-scan="1">${esc((pairData.prosUs||[]).join('\n'))}</textarea></div>
     <div class="field">${chk('prosThem','竞品客观优势（每行一条）')}<textarea rows="3" data-comp-f="prosThem" data-comp-scan="1">${esc((pairData.prosThem||[]).join('\n'))}</textarea></div>
     <div class="field">
-     <div class="between" style="margin-bottom:4px"><span>常见客户异议 &amp; 合规应对话术</span>${btn('compAddObj','+ 添加话术','','outline slim','')}</div>
+     <div class="between" style="margin-bottom:4px"><span>常见客户异议 &amp; 合规应对话术</span>${btn('compAddObj','添加话术','plus','outline slim','')}</div>
      <div id="compObjList">${(pairData.objections||[]).map((o,i)=>`<div class="cmp-obj-edit">
       <div class="between" style="gap:6px;margin-bottom:4px"><small class="muted">话术 #${i+1}</small>${(pairData.objections||[]).length>1?btn('compDelObj','删除','','link',String(i)):''}</div>
       <input type="text" data-comp-obj-q="${i}" value="${esc(o.q||'')}" placeholder="客户异议提问…" style="margin-bottom:4px">
@@ -5639,7 +6291,7 @@ function buildCompEditorInnerHtml(st){
    </div>
   </div>
   <div class="cmp-page-foot">
-   ${st.fromAi?btn('compBackToStep1','← 返回第 1 步','','outline slim mr-auto',''):btn('cmpBackToAdmin','取消返回','','outline mr-auto','')}
+   ${st.fromAi?btn('compBackToStep1','返回第 1 步','','outline slim mr-auto')+btn('cmpBackToAdmin',esc(backTxt),'','outline'):btn('cmpBackToAdmin',esc(backTxt),'','outline mr-auto')}
    ${btn('compSaveDraft','存为待审核草稿','','outline','')}
    ${btn('compSaveOnline','确认无误并上线','circle-check','primary','')}
   </div>`
@@ -5655,30 +6307,40 @@ function cmpEditPage(){
   const existing=view.compId?allCompetitors().find(c=>c.id===view.compId):null
   if(existing){
    const cloned=structuredClone(existing);ensureCompetitorSchema(cloned);cloned.stdFields=hydrateCompStdFields(cloned);cloned.trims=normalizeCompTrims(cloned.trims)
-   compModalState={step:2,isNew:false,fromAi:false,...cloned,_trimsDirty:false,manualExtraOpen:false,activePairKey:(cloned.targetVehicles&&cloned.targetVehicles[0])||'__default__',picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}}
+   compModalState=makeCompEditorState({...cloned,_trimsDirty:false,manualExtraOpen:false},{isNew:false,targetVehicles:cloned.targetVehicles,defaultTrimIfEmpty:true})
+   compModalState.id=cloned.id
   }else{
-   compModalState={step:2,isNew:true,fromAi:false,id:'',brand:'',name:'',trim:'',anchorTrim:'',powerType:'bev',priceRange:'',publicPromo:'',specs:{cltc:'',charge:'',cockpit:'',adas:'',space:''},trims:[],_trimsDirty:false,targetVehicles:[models[0]],prosUs:[],prosThem:[],objections:[{q:'',a:''}],pairLinks:{},activePairKey:models[0]||'__default__',stdFields:{},extraHighlights:[],manualExtraOpen:false,redline:'严禁贬损竞品安全性或虚构未公开降价传闻；报价与政策必须说明「以对方官网最新公告为准」。',sourceLabel:'',sourceUrl:'',collectedAt:today(),freshDays:30,status:'draft',reviewStatus:'pending_review',fieldSources:{},picks:{brand:true,name:true,trim:true,priceRange:true,publicPromo:true,cltc:true,charge:true,cockpit:true,adas:true,space:true,sourceLabel:true,prosUs:true,prosThem:true,redline:true}}
+   compModalState=makeCompEditorState({step:2,isNew:true,fromAi:false,id:'',trims:[blankCompTrim('主销版型')],anchorTrim:'主销版型',targetVehicles:[models[0]],sourceLabel:''},{isNew:true,defaultTrimIfEmpty:true})
   }
  }
  const st=compModalState
- const title=st.isNew?'新建竞品对标参考':`编辑竞品对标 · ${competitorDisplayName(st)}`
+ const backTxt=compBackLabelText()
  return `<div class="cmp-page-shell">
-  <div class="cmp-page-back">${btn('cmpBackToAdmin',vehCompReturnCtx?.modelId?'← 返回 '+esc(vehCompReturnCtx.modelId)+' 竞品对标':'← 返回车型与竞品','','outline slim','')}</div>
-  ${pageHead(title,'独立宽屏编辑页 · 左侧动态跟随所选自家车型维护一份客观参数真值，右侧按自家车型独立维护 N:M 对标话术。','')}
+  <div class="cmp-page-back">${btn('cmpBackToAdmin',esc(backTxt),'arrow-left','outline slim','')}</div>
+  ${buildCompHeroHtml(st)}
   <div class="cmp-page-card">${buildCompEditorInnerHtml(st)}</div>
  </div>`
 }
+function backToCompAiStep1(){
+ if(!isOwner()){toast('无权操作');return false}
+ const st=compModalState||{}
+ compModalState={...st,step:1,step1Targets:Array.isArray(st.step1Targets)&&st.step1Targets.length?st.step1Targets:(st.targetVehicles||[]) }
+ if(view.p!=='cmpAiImport')nav('cmpAiImport',{step:1})
+ else render(true)
+ return true
+}
 function cmpAiImportPage(){
  if(!isOwner())return empty('仅总部或内容负责人可执行 AI 导入','',go('home','返回工作台','','primary'))
- const initTargets=compModalState?.step1Targets?.length?compModalState.step1Targets:(models.includes('YU7')?['YU7']:[models[0]])
- if(!compModalState)compModalState={step:1,raw:'',sourceFile:'',step1Targets:[...initTargets]}
- if(compModalState.step===2){
+ const backTxt=compBackLabelText()
+ if(compModalState?.step===2){
   return `<div class="cmp-page-shell">
-   <div class="cmp-page-back">${btn('cmpBackToAdmin',vehCompReturnCtx?.modelId?'← 返回 '+esc(vehCompReturnCtx.modelId)+' 竞品对标':'← 返回车型与竞品','','outline slim','')}</div>
-   ${pageHead('✨ AI 一键导入竞品 · 第 2 步（核对并确认上线）','已按所选自家车字段并集提取；缺值诚实标「待核实」，口径不一致标黄提醒。',tag('2 / 2 · 运营核对','blue'))}
+   <div class="cmp-page-back">${btn('cmpBackToAdmin',esc(backTxt),'arrow-left','outline slim','')}</div>
+   ${pageHead('AI 粘贴解析导入 · 第 2 步（核对版型矩阵与参数）','下方横向版型矩阵已列出解析出的全部版型，可直接改参数、增删版型、复制列或设主推对比版；左侧确认动态参数清单与话术。',tag('2 / 2 · 运营核对','blue'))}
    <div class="cmp-page-card">${buildCompEditorInnerHtml(compModalState)}</div>
   </div>`
  }
+ const initTargets=Array.isArray(compModalState?.step1Targets)?compModalState.step1Targets:(models.includes('YU7')?['YU7']:[models[0]])
+ if(!compModalState)compModalState={step:1,raw:'',sourceFile:'',step1Targets:[...initTargets]}
  const union=unionFieldsForVehicles(initTargets)
  const l1Cnt=union.filter(u=>u.layer==='L1').length
  const l2Cnt=union.filter(u=>u.layer==='L2').length
@@ -5696,23 +6358,23 @@ function cmpAiImportPage(){
   </details>
  </div>`
  return `<div class="cmp-page-shell">
-  <div class="cmp-page-back">${btn('cmpBackToAdmin',vehCompReturnCtx?.modelId?'← 返回 '+esc(vehCompReturnCtx.modelId)+' 竞品对标':'← 返回车型与竞品','','outline slim','')}</div>
-  ${pageHead('✨ AI 一键导入竞品 · 第 1 步（选竞品与对标车）','先选竞品与要对标的自家车型，再按字段并集提取；缺值诚实标「待核实」，请运营二次确认后再上线。',tag('1 / 2 · 准备文本','purple'))}
+  <div class="cmp-page-back">${btn('cmpBackToAdmin',esc(backTxt),'arrow-left','outline slim','')}</div>
+  ${pageHead('AI 粘贴解析导入 · 第 1 步（粘贴文本与对标车）','支持粘贴竞品配置单文本或填入内置多版型示例（含 2 个及以上版型明细），解析后进入横向版型矩阵核对。',tag('1 / 2 · 准备文本','purple'))}
   <div class="cmp-page-card">
    <div class="cmp-ai-note">演示版 AI 抽取 · 仅支持公开参数与合规话术，严禁录入未公开传闻</div>
    <div class="field" style="margin-bottom:12px">
-    <span style="font-weight:600;font-size:13px;display:block;margin-bottom:6px">1. 勾选要对标的自家车型（可多选，决定 AI 提取字段并集）*</span>
+    <span style="font-weight:600;font-size:13px;display:block;margin-bottom:6px">1. 勾选要对标的自家车型（可多选，决定解析字段并集）*</span>
     <div class="cmp-target-grid">${models.map(mn=>`<label class="cmp-target-chk"><input type="checkbox" data-comp-s1-target="${esc(mn)}" ${initTargets.includes(mn)?'checked':''}><span>${esc(mn)}</span></label>`).join('')}</div>
    </div>
    <div id="compStep1UnionPreview" style="margin-bottom:12px">${previewHtml}</div>
    <div class="row wrap" style="gap:8px;margin-bottom:12px">
     <label class="outline slim" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;cursor:pointer">${ic('file-up',14)}上传 .csv / .tsv / .txt<input type="file" id="compAiFile" data-k="compAiFile" accept=".csv,.tsv,.txt" hidden></label>
-    ${btn('compLoadSample','示例：理想 L6 公告文本','','light slim','l6')}
-    ${btn('compLoadSample','示例：小鹏 P7+ 公告文本','','light slim','p7p')}
+    ${btn('compLoadSample','示例：理想 L6（2 版型增程）','','light slim','l6')}
+    ${btn('compLoadSample','示例：小鹏 P7+（2 版型纯电）','','light slim','p7p')}
    </div>
-   ${field('2. 竞品官网参数公告 / 对比文本粘贴区',`<textarea id="compAiRaw" rows="9" placeholder="粘贴竞品官网参数、权益说明或点击上方一键填入示例…">${esc(compModalState.raw||'')}</textarea>`)}
+   ${field('2. 竞品官网参数公告 / 配置单文本粘贴区',`<textarea id="compAiRaw" rows="11" placeholder="粘贴竞品官网参数（可包含每版型「版型名：指导价 …；续航 …」多行明细），或点击上方一键填入多版型示例…">${esc(compModalState.raw||'')}</textarea>`)}
    <div class="cmp-page-foot">
-    ${btn('cmpBackToAdmin','取消返回','','outline mr-auto','')}
+    ${btn('cmpBackToAdmin',esc(backTxt),'','outline mr-auto')}
     ${btn('compExtract','AI 智能提取候选 →','sparkles','primary','')}
    </div>
   </div>
@@ -5817,7 +6479,7 @@ function updateCompRedlineBanner(){
  const hits=collectCompRedlineHits(compModalState)
  if(hits.length){
   alertEl.hidden=false
-  alertEl.innerHTML=`<b>🚨 合规红线预警：</b>检测到贬损/绝对化违规词：<b>${esc(hits.join('、'))}</b>。请修改为客观中性表述后再确认上线！`
+  alertEl.innerHTML=`<b>合规红线预警：</b>检测到贬损/绝对化违规词：<b>${esc(hits.join('、'))}</b>。请修改为客观中性表述后再确认上线！`
  }else{
   alertEl.hidden=true
  }
@@ -5893,7 +6555,14 @@ function saveCompetitorFromModal(mode){
  }
  // 若非 AI 路径，保留原有 extraHighlights
  const finalExtraHighlights=st.fromAi?noteHighlights:(Array.isArray(st.extraHighlights)?structuredClone(st.extraHighlights):[])
- // 单一真值校验与同步：AI 导入时严格以 unionRows 为唯一真值源，手动编辑时以 stdFields 为真值源
+ const keptTrims=normalizeCompTrims(st.trims).map(t=>{
+  const out={...t}
+  ;['trim','price','trimStatus','drive','cltc','combCltc','fuelCons','tankVolume','zero_to_100','displacement','battery','hv_platform','charge','adas','cockpit','space','fast_charge_10_80','cold_range_retention','chassis','seatVent'].forEach(k=>{if(out[k]!==undefined)out[k]=String(out[k]??'').trim()})
+  if(!TRIM_STATUS_VALUES.includes(out.trimStatus))out.trimStatus='在售'
+  return out
+ }).filter(t=>t.trim)
+ const trimPriceRange=compTrimPriceRange(keptTrims)
+ // 单一真值校验与同步：AI 导入时严格以 unionRows 为唯一真值源，手动编辑时以 stdFields 为真值源（未填车系汇总时回退版型汇总）
  const coreVal=k=>{
   if(p[k]===false)return ''
   const uRow=unionRowMap.get(k)
@@ -5902,7 +6571,10 @@ function saveCompetitorFromModal(mode){
    const v=String(uRow.value??'').trim()
    return (v&&v!=='待核实')?v:''
   }
-  return String(stdFields[k]?.value??'').trim()
+  const direct=String(stdFields[k]?.value??'').trim()
+  if(direct)return direct
+  if(k==='priceRange')return trimPriceRange
+  return compAggregateTrimField(keptTrims,k)||''
  }
  const effName=p.name!==false?st.name:''
  const effPrice=coreVal('priceRange')
@@ -5931,12 +6603,6 @@ function saveCompetitorFromModal(mode){
  ['brand','name','trim','priceRange','publicPromo','sourceLabel','prosUs','prosThem','redline'].forEach(k=>{if(p[k]!==false)fieldSources[k]=srcTag})
  if(cleanObj.length)fieldSources.objections=srcTag
  if(p.cltc!==false||p.charge!==false||p.cockpit!==false||p.adas!==false||p.space!==false)fieldSources.specs=srcTag
- const keptTrims=normalizeCompTrims(st.trims).map(t=>{
-  const out={...t}
-  ;['trim','price','trimStatus','drive','cltc','combCltc','fuelCons','battery','hv_platform','charge','adas','cockpit','space','fast_charge_10_80','cold_range_retention','chassis','seatVent'].forEach(k=>{if(out[k]!==undefined)out[k]=String(out[k]??'').trim()})
-  if(!TRIM_STATUS_VALUES.includes(out.trimStatus))out.trimStatus='在售'
-  return out
- }).filter(t=>t.trim)
  const effAnchorTrim=(()=>{
   const a=String(st.anchorTrim||'').trim()
   if(!keptTrims.length)return a
@@ -5953,6 +6619,7 @@ function saveCompetitorFromModal(mode){
   trims:keptTrims,
   anchorTrim:effAnchorTrim,
   powerType:st.powerType||'bev',
+  positionNote:String(st.positionNote||'').trim(),
   targetVehicles:[...st.targetVehicles],
   priceRange:effPrice,
   publicPromo:effPromo,
@@ -6833,12 +7500,17 @@ function vehTplMgrPage(){
  if(typeof ensureDicts==='function')ensureDicts()
  if(typeof syncFieldVehicleTypeDefs==='function')syncFieldVehicleTypeDefs()
  const tab=view.vehTplMgrTab==='dicts'?'dicts':'fields'
- const tabsBar=`<div class="panel veh-tpl-mgr-tabs" style="padding:10px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px">${btn('vehTplMgrTab','参数字段主表','layers','chip '+(tab==='fields'?'selected':''),'fields')}${btn('vehTplMgrTab','能源与车身字典','book-open','chip '+(tab==='dicts'?'selected':''),'dicts')}</div><small class="muted">统一维护入口 · 权限口径：总部 / 技术 / 客服负责人</small></div></div>`
- if(tab==='dicts'){
-  const backBtn=view._fieldDictBack&&view._fieldDictBack.modelId?`<button type="button" class="outline slim field-dict-back-btn" data-a="fieldDictBack" data-v="1">${ic('arrow-left',14)}返回 ${esc(view._fieldDictBack.modelId)}</button>`:`<button type="button" class="outline slim field-dict-back-btn" data-a="cmpBackToAdminOwn" data-v="">${ic('arrow-left',14)}返回车型与竞品</button>`
-  return `<div class="cmp-page-shell field-dict-page veh-tpl-mgr-shell" data-vtpl-tab="dicts"><div class="cmp-page-back">${backBtn}</div>${pageHead('参数字段管理','统一维护参数字段主表，以及能源类型与车身形态字典。')}<div class="field-dict-tabs-wrap">${tabsBar}${dictsConfigPanel()}</div></div>`
- }
- return `<div class="veh-tpl-mgr-shell-wrap" data-vtpl-tab="fields"><div class="field-dict-tabs-wrap">${tabsBar}</div>${vehFieldTplFieldsPanel()}</div>`
+ const tabsBar=`<div class="panel veh-tpl-mgr-tabs" style="padding:8px 14px;margin-bottom:12px"><div class="between wrap" style="gap:8px"><div class="row wrap" style="gap:8px">${btn('vehTplMgrTab','参数字段主表','layers','chip '+(tab==='fields'?'selected':''),'fields')}${btn('vehTplMgrTab','能源与车身字典','book-open','chip '+(tab==='dicts'?'selected':''),'dicts')}</div><small class="muted">统一维护入口 · 权限口径：总部 / 技术 / 客服负责人</small></div></div>`
+ const backBtn=view._fieldDictBack&&view._fieldDictBack.modelId?`<button type="button" class="outline slim field-dict-back-btn" data-a="fieldDictBack" data-v="1">${ic('arrow-left',14)}返回 ${esc(view._fieldDictBack.modelId)}</button>`:`<button type="button" class="outline slim field-dict-back-btn" data-a="cmpBackToAdminOwn" data-v="">${ic('arrow-left',14)}返回车型与竞品</button>`
+ const backCtx=view._fieldDictBack&&view._fieldDictBack.modelId?view._fieldDictBack:null
+ const addBtnHtml=`<button type="button" class="primary slim field-dict-add-btn" data-a="fieldDictAddToggle" data-v="">${ic('plus',14)}新增字段</button>`
+ return `<div class="cmp-page-shell field-dict-page veh-tpl-mgr-shell" data-vtpl-tab="${tab}">
+  <div class="cmp-page-back">${backBtn}</div>
+  ${pageHead('参数字段管理','统一维护参数字段主表、能源类型与车身形态字典，实时同步车型详情矩阵、批量导入映射与多车对比。',tab==='fields'?addBtnHtml:'')}
+  <div class="field-dict-tabs-wrap">${tabsBar}</div>
+  ${tab==='fields'&&backCtx?`<div class="field-dict-global-banner" role="status">${ic('layers',15)}<span>全局参数字段主表 · 修改会影响全部同类车型（当前来自：<b>${esc(backCtx.modelId)}</b>）</span></div>`:''}
+  <div class="veh-tpl-tab-content">${tab==='dicts'?dictsConfigPanel():vehFieldTplFieldsPanel()}</div>
+ </div>`
 }
 function vehFieldTplFieldsPanel(){
  if(!isOwner())return empty('仅总部或内容负责人可管理参数字段','',go('home','返回工作台','','primary'))
@@ -6892,10 +7564,7 @@ function vehFieldTplFieldsPanel(){
   return tr+extraHtml
  }
 
- return `<div class="cmp-page-shell field-dict-page" data-from-car="${backCtx?esc(backCtx.modelId):''}">
-  <div class="cmp-page-back">${backBtnHtml}</div>
-  ${pageHead('参数字段管理（全局参数字段主表）','以字段为单位统一维护：一行一个字段，多选适用车辆类型，实时同步到参数补录与中台映射、车型详情矩阵与多车对比。',addBtnHtml)}
-  ${backCtx?`<div class="field-dict-global-banner" role="status">${ic('layers',15)}<span>全局参数字段主表 · 修改会影响全部同类车型（当前来自：<b>${esc(backCtx.modelId)}</b>）</span></div>`:''}
+ return `<div class="field-dict-fields-panel" data-from-car="${backCtx?esc(backCtx.modelId):''}">
   ${editingAdd?`<section class="panel field-dict-add-panel" id="fieldDictAddPanel" style="padding:12px 14px;margin-bottom:12px">${unifiedFieldFormHtml({vehicleTypes:(filters.vt&&filters.vt!=='all'?[filters.vt==='universal'?'all':filters.vt]:['all']),scope:'trim',visibility:'public',layer:'L2'},{mode:'add'})}</section>`:''}
   <section class="panel field-dict-filter-panel" style="padding:12px 14px;margin-bottom:12px">
    <div class="fd-filter-line">

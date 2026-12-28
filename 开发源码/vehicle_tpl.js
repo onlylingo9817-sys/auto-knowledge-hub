@@ -1,4 +1,4 @@
-/* ========== P1: 配置中心（字典管理 / 车型模板 / 任务规则） (vehicle_tpl.js) ========== */
+/* ========== P1: 业务域配置（知识模板 / 检索规则 / 任务规则） (vehicle_tpl.js) ========== */
 
 function ensureDicts(){
  db.dicts||=structuredClone(DEFAULT_DICTS)
@@ -89,7 +89,7 @@ function trimColumnsOf(veh){
  return [nameCol,...out]
 }
 
-/* ---------- 配置中心 Tab: 字典管理 ---------- */
+/* ---------- 配置面板: 字典管理 ---------- */
 function dictsConfigPanel(){
  const dicts=ensureDicts()
  const pts=dicts.powertrainTypes||[]
@@ -189,7 +189,7 @@ function toggleDictItem(v){
 
 /* ---------- 车型字段主表与能源/车身字典统一归口「车型与竞品 → 参数字段管理」(vehTplMgr) ---------- */
 
-/* ---------- 配置中心 Tab: 自动化任务规则 ---------- */
+/* ---------- 配置面板: 自动化任务规则 ---------- */
 const TASK_TRIGGER_LABELS={
  'vehicle.created':'新建车型档案',
  'vehicle.field.changed':'车型参数/中台数据更新',
@@ -268,8 +268,8 @@ function taskRulesConfigPanel(){
     <td>${tag((TASK_TYPE_META[r.taskType]||TASK_TYPE_META.general).label,(TASK_TYPE_META[r.taskType]||TASK_TYPE_META.general).color)}</td>
     <td>${esc(TASK_ASSIGNEE_LABELS[r.assigneeRule]||'总部运营')}</td>
     <td><b>${r.dueDays}</b> 天</td>
-    <td>${r.enabled!==false?tag('启用','teal'):tag('停用','gray')}</td>
-    <td><div class="row" style="gap:4px">${btn('taskRuleToggle',r.enabled!==false?'停用':'启用','','outline slim',r.id)}${btn('taskRuleEditModal','调整时限','','link blueText slim',r.id)}</div></td>
+    <td style="white-space:nowrap">${r.enabled!==false?tag('启用','teal'):tag('停用','gray')}</td>
+    <td style="white-space:nowrap"><div class="row" style="flex-wrap:nowrap;white-space:nowrap;gap:6px">${btn('taskRuleToggle',r.enabled!==false?'停用':'启用','','outline slim',r.id)}${btn('taskRuleEditModal','调整时限','','link blueText slim',r.id)}</div></td>
    </tr>`).join('')}</tbody>
   </table></div>`,
   btn('go','打开任务中心','clipboard-check','outline slim','tasks'))
@@ -311,7 +311,7 @@ function saveTaskRuleEdit(f){
  },()=>{closeModal();render(true);toast(`已更新规则「${r.name}」时限为 ${days} 天`)})
 }
 
-/* ---------- 配置中心 Tab: 知识模板 ---------- */
+/* ---------- 配置面板: 知识模板 ---------- */
 function knowTplConfigPanel(){
  const list=ensureKnowledgeTemplates()
  const docs=db.docs||[]
@@ -471,7 +471,7 @@ function publishKnowTpl(id){
  },()=>{render(true);toast(`知识模板「${t.name}」已发布至 v${t.version}`)})
 }
 
-/* ---------- 配置中心 Tab: 检索规则与评测集 (P3) ---------- */
+/* ---------- 配置面板: 检索规则与评测集 (P3) ---------- */
 function runSearchEval(){
  const cases=searchEvalAll()
  const details=cases.map(c=>{
@@ -528,6 +528,17 @@ function boostTierLabel(b){
  return n>=110?'置顶':n>=80?'高优':n>=45?'中优':'轻度'
 }
 
+function ruleKeywordsChipsHtml(r){
+ const pat=String(r?.pattern||'')
+ let labels
+ if(pat.includes('20')&&pat.includes('寸'))labels=['20英寸轮毂','20寸轮毂']
+ else{
+  labels=pat.replace(/[()?:.*+]/g,' ').replace(/\\/g,' ').split(/[|\s]+/).map(x=>x.trim()).filter(x=>x.length>=1&&/[\u4e00-\u9fa5A-Za-z]/.test(x))
+ }
+ const uniq=[...new Set(labels)]
+ const shown=uniq.slice(0,6)
+ return `<div class="row wrap" style="gap:4px" title="${esc(pat)}">${shown.map(w=>tag(w,'blue')).join('')}${uniq.length>6?`<span class="tag gray" title="${esc(uniq.slice(6).join(' / '))}">+${uniq.length-6}</span>`:''}</div>`
+}
 function searchConfigPanel(){
  const rules=searchRulesAll()
  const evList=searchEvalAll()
@@ -542,7 +553,7 @@ function searchConfigPanel(){
     ${btn('addProbeToEval','+ 一键加入评测集','plus','light slim')}
    </div>
    <div class="row wrap muted" style="gap:8px;margin-top:6px;font-size:12px">
-    <span>触发规则：${pr.matchedRules.length?pr.matchedRules.map(r=>tag(`${r.name} (+${r.boost})`,r.route?'teal':'blue')).join(' '):'自然语义与相似问法召回'}</span>
+    <span>触发规则：${pr.matchedRules.length?pr.matchedRules.map(r=>tag(r.route&&!(+r.boost>0)?r.name+' · 直达路由':`${r.name} (+${r.boost})`,r.route?'teal':'blue')).join(' '):'自然语义与相似问法召回'}</span>
    </div>
    ${pr.topCands.length?`<div class="muted" style="font-size:12px;margin-top:6px">候选得分拆解：${pr.topCands.map((c,i)=>`${i+1}. KB-${c.id}《${esc(c.title.slice(0,16))}》（${c.score}分）`).join('　')}</div>`:''}
   </div>`
@@ -562,12 +573,12 @@ function searchConfigPanel(){
      const d=r.docId?doc(r.docId):null
      return `<tr>
       <td><b>${esc(r.name||r.id)}</b></td>
-      <td><span style="font-size:12.5px">${esc(String(r.pattern||'').replace(/\|/g,' / '))}</span></td>
+      <td>${ruleKeywordsChipsHtml(r)}</td>
       <td>${d?tag('KB-'+d.id+' · '+d.title.slice(0,12),'blue'):r.docId?tag('KB-'+r.docId,'blue'):r.folder?tag(folderShort(r.folder),'purple'):tag('全库泛匹配','gray')}</td>
-      <td><b>${boostTierLabel(r.boost)}</b> <small class="muted">(+${r.boost||0})</small></td>
-      <td>${r.route?tag(r.requireSeries?'确认车系后推荐':'直接优先推荐','teal'):tag('仅排序加分','gray')}</td>
-      <td>${r.enabled!==false?tag('启用','teal'):tag('停用','gray')}</td>
-      <td><div class="row" style="gap:4px">${btn('searchRuleEditModal','编辑','','outline slim',r.id)}${btn('searchRuleToggle',r.enabled!==false?'停用':'启用','','outline slim',r.id)}${btn('searchRuleDel','删除','','link err slim',r.id)}</div></td>
+      <td style="white-space:nowrap">${r.route&&!(+r.boost>0)?tag('直达路由','purple'):`<b>${boostTierLabel(r.boost)}</b> <small class="muted">(+${r.boost||0})</small>`}</td>
+      <td style="white-space:nowrap">${r.route?tag(r.requireSeries?'确认车系后推荐':'直接优先推荐','teal'):tag('仅排序加分','gray')}</td>
+      <td style="white-space:nowrap">${r.enabled!==false?tag('启用','teal'):tag('停用','gray')}</td>
+      <td style="white-space:nowrap"><div class="row" style="gap:4px;flex-wrap:nowrap;white-space:nowrap">${btn('searchRuleEditModal','编辑','','outline slim',r.id)}${btn('searchRuleToggle',r.enabled!==false?'停用':'启用','','outline slim',r.id)}${btn('searchRuleDel','删除','','link err slim',r.id)}</div></td>
      </tr>`
     }).join('')}</tbody>
    </table></div>`,

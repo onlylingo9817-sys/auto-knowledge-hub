@@ -1,4 +1,4 @@
-/* ========== 培训全链路与知识目录治理专属页面：工作台美学目录治理台 / 培训工作台 / 课题池 / 上架发布 / 学习项目 / 配置中心 ========== */
+/* ========== 培训全链路与知识目录治理专属页面：工作台美学目录治理台 / 培训工作台 / 课题池 / 上架发布 / 学习项目 / 业务规则配置 ========== */
 
 /* ---------- 0. 知识治理 → 目录与标签（重构版：清晰目录树 + 简化责权继承 + 300+ 岗位级联选择 + 横向标签体系） ---------- */
 let posPickerState=null
@@ -452,13 +452,55 @@ function addInlineChildTag(f){
  delete treeCollapsed['tag_'+hit.node.id]
  save();render(true);toast(`已添加 ${hit.level+1} 级标签：${name}`)
 }
+function findTagNodeWithPath(id,nodes=ensureTagTrees(),prefix=''){
+ for(const n of (nodes||[])){
+  const p=prefix?prefix+' / '+n.name:n.name
+  if(n.id===id)return {path:p,node:n}
+  const sub=findTagNodeWithPath(id,n.children||[],p)
+  if(sub)return sub
+ }
+ return null
+}
+function collectTagSubtreePaths(node,prefixPath){
+ const out=[prefixPath]
+ ;(node?.children||[]).forEach(ch=>out.push(...collectTagSubtreePaths(ch,prefixPath+' / '+ch.name)))
+ return out
+}
+function tagNodeRefInfo(id){
+ const info=findTagNodeWithPath(id)
+ const subPaths=info?collectTagSubtreePaths(info.node,info.path):[]
+ const docPaths=a=>typeof docTagPaths==='function'?docTagPaths(a):(a.tagPaths||[])
+ const docRefs=(db.docs||[]).filter(a=>docPaths(a).some(dp=>subPaths.some(sp=>dp===sp||dp.startsWith(sp+' / '))))
+ return {info,subPaths,docRefs,descCount:Math.max(0,subPaths.length-1)}
+}
 function deleteTagNode(id){
  if(!isHQ()){toast('仅总部运营可维护自定义标签');return false}
- const hit=findTagNode(id);if(!hit)return
+ const hit=findTagNode(id);if(!hit){toast('未找到该标签');return false}
+ const refs=tagNodeRefInfo(id)
+ openModal('删除标签确认 · '+hit.node.name,`
+  <div class="tag-del-confirm" data-tag-id="${esc(id)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定删除标签「<b>${esc(hit.node.name)}</b>」吗？${refs.descCount?`（含 ${refs.descCount} 个下级子标签）`:''}</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px">
+    <div class="between"><b style="font-size:12.5px">引用影响预览</b>${tag('知识文档引用 '+refs.docRefs.length+' 篇',refs.docRefs.length?'orange':'teal')}</div>
+    ${refs.docRefs.length?`<div class="muted" style="margin-top:6px;font-size:12px;max-height:120px;overflow:auto">${refs.docRefs.slice(0,8).map(d=>`<div>· KB-${esc(d.id)} ${esc(d.title)}</div>`).join('')}${refs.docRefs.length>8?`<div>… 等共 ${refs.docRefs.length} 篇知识</div>`:''}</div>`:'<p class="muted" style="margin:6px 0 0;font-size:12px">当前没有知识文档引用该标签。</p>'}
+    <p class="muted" style="margin:8px 0 0;font-size:12px">安全处理说明：确认删除后将从标签树移除该标签及下级标签，并同步解除知识文档中对应的标签路径挂载，正文内容不受影响。</p>
+   </div>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="tagNodeDelConfirm" data-v="${esc(id)}">${ic('trash-2',14)}确认删除标签</button></div>
+  </div>`)
+ return false
+}
+function confirmDeleteTagNode(id){
+ if(!isHQ()){toast('仅总部运营可维护自定义标签');return false}
+ const hit=findTagNode(id);if(!hit){toast('未找到该标签');return false}
+ const refs=tagNodeRefInfo(id)
  const idx=hit.siblings.findIndex(x=>x.id===id)
- if(idx>=0)hit.siblings.splice(idx,1)
+ if(idx<0)return false
+ hit.siblings.splice(idx,1)
+ const cleanPaths=a=>{if(Array.isArray(a.tagPaths))a.tagPaths=a.tagPaths.filter(dp=>!refs.subPaths.some(sp=>dp===sp||dp.startsWith(sp+' / ')))}
+ ;(db.docs||[]).forEach(cleanPaths);(db.review||[]).forEach(cleanPaths)
  if(view.cfgTagId===id)view.cfgTagId=hit.parent?.id||ensureTagTrees()[0]?.id||''
- save();render(true);toast('已删除标签：'+hit.node.name)
+ save();closeModal();render(true);toast('已删除标签并同步清理文档挂载：'+hit.node.name)
+ return true
 }
 function tagNodeMatchesQ(node,q){
  if(!q)return true
@@ -571,10 +613,13 @@ function catalogCfgPage(){
         ${isChild?`<span class="muted" style="font-size:12.5px">隶属：${esc(selObj?.parentName||'')}</span>`:`<span class="muted" style="font-size:12.5px">包含 ${selObj?.children?.length||0} 个二级目录</span>`}
         ${pendingCnt?tag(pendingCnt+' 条待审核','orange'):''}
        </div>
-       <div class="row wrap" style="gap:10px;align-items:center">
-        <input type="text" name="dirName" class="cat-name-inp" value="${esc(selObj?.name||'')}" aria-label="目录名称">
-        ${isChild?`<select name="parentId" class="cat-parent-sel" title="调整所属一级目录">${tree.map(g=>`<option value="${esc(g.id)}" ${selObj?.parent===g.id?'selected':''}>归属一级：${esc(g.name)}</option>`).join('')}</select>`:''}
-        <button type="submit" class="outline slim">${ic('check',14)}保存名称</button>
+       <div class="cat-base-box" style="background:#f8fbff;border:1px solid #dbeafe;border-radius:10px;padding:10px 12px">
+        <div class="between wrap" style="gap:6px;margin-bottom:6px"><b style="font-size:12.5px;color:#1d4ed8">基础信息（目录名称与归属一级）</b><small class="muted" id="catAutoSaveTip">改名离开输入框或切换归属一级自动保存</small></div>
+        <div class="row wrap" style="gap:10px;align-items:center">
+         <input type="text" name="dirName" class="cat-name-inp" value="${esc(selObj?.name||'')}" aria-label="目录名称">
+         ${isChild?`<select name="parentId" class="cat-parent-sel" title="调整所属一级目录">${tree.map(g=>`<option value="${esc(g.id)}" ${selObj?.parent===g.id?'selected':''}>归属一级：${esc(g.name)}</option>`).join('')}</select>`:''}
+         <button type="submit" class="outline slim">${ic('check',14)}保存名称</button>
+        </div>
        </div>
       </div>
       <div class="row wrap" style="gap:8px;align-items:center">
@@ -899,7 +944,8 @@ function catalogCfgPage(){
 /* ---------- 1. 培训总览与课题（总览与待办 ｜ 课题池） ---------- */
 function trainHomePage(){
  const mainTab=view.thMain==='topics'?'topics':'home'
- const sub=view.thSub||'work'
+ const sub=view.thSub==='overview'?'overview':'work'
+ const expertView=isExpert()
  const pendTopics=(db.topicsPool||[]).filter(t=>t.flow=='待评估')
  const unpubCls=db.classes.filter(c=>canPublishAsset(c)&&c.published===false)
  const unpubDr=(db.drills||[]).filter(d=>canPublishAsset(d)&&!d.published)
@@ -914,7 +960,7 @@ function trainHomePage(){
  const plannedKps=db.kps.filter(k=>k.status==='planned')
  const pubCnt=db.classes.filter(c=>canPublishAsset(c)&&c.published!==false).length+(db.drills||[]).filter(d=>canPublishAsset(d)&&d.published!==false).length
 
- const chainNodes=[
+ const allChainNodes=[
   ['01 发现问题','课题池',`${(db.topicsPool||[]).length} 个`,`${pendTopics.length} 待评估`,'topics'],
   ['02 知识备料','知识点与备料',`${db.kps.length} 点`,`${gapKps.length} 个有缺口`,'kp'],
   ...(maySeePage('publish')?[['03 定稿上架','上架发布队列',`${pubCnt} 已上架`,`${unpubCls.length+unpubDr.length} 待上架`,'publish']]:[]),
@@ -922,6 +968,7 @@ function trainHomePage(){
   ['05 门店落地','门店辅导',`${(db.storeCases||[]).filter(coachingInScope).filter(c=>c.stage!=='已结项').length} 家在途`,`${coachScope.length} 条观察`,'storeCoach'],
   ['06 效果闭环','学情与效果',`${db.projects.filter(p=>p.status=='已结项').length} 已结项`,`${waitClose.length} 待结项`,'stats']
  ]
+ const chainNodes=expertView?allChainNodes.filter(x=>x[4]==='kp'||x[4]==='publish'):allChainNodes
 
  const topTabsBar=`<div class="panel sub-nav-bar"><div class="between wrap" style="gap:8px"><div class="tabs">${[
   ['home','总览与待办'],
@@ -935,7 +982,7 @@ function trainHomePage(){
   topicsContentHtml()
  }
 
- const tabs=[['work','今日待办'],['overview','闭环总览'],['rules','三层边界与规则']]
+ const tabs=[['work','今日待办'],['overview','闭环总览']]
  let body=''
  if(sub=='work'){
   const allTasks=typeof syncTrainingTasks==='function'?syncTrainingTasks():(db.tasks||[])
@@ -950,38 +997,43 @@ function trainHomePage(){
      color:t.trainColor||(TASK_TYPE_META[t.type]?.color||'blue'),
      title:t.title,
      meta:`${t.detail||''} · 责任人：${t.assignee||'培训运营负责人'} · 截止 ${t.dueAt||'-'}`,
-     act:t.trainAct||(isRev?'go':'go'),
+     act:t.trainAct||'go',
      v:t.trainActVal!==undefined?t.trainActVal:(isRev?'ticket':'tasks'),
      label:t.trainActLabel||'去处理'
     }
    })
   const fGrp=view.thGrp||'全部'
-  const grps=['全部','定稿待上架','审批与补训','效果结项','换版复核']
-  const list=todos.filter(x=>fGrp=='全部'||x.grp==fGrp)
+  const grps=['全部','管理决策','定稿待上架','审批与补训','效果结项','换版复核']
+  const matchGrp=x=>fGrp==='全部'||x.grp===fGrp||(fGrp==='管理决策'&&['定稿待上架','审批与补训','效果结项','换版复核'].includes(x.grp)&&!/本人复测|本人学习|我的补训/.test(x.title))
+  const list=todos.filter(matchGrp)
   const pg=paginate(list,'thPg',10)
-  body=section('待处理事项（与任务中心实时同步）',`<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap">${grps.map(g=>{const n=g=='全部'?todos.length:todos.filter(x=>x.grp==g).length;return btn('thGrp',`${g} (${n})`,'','chip '+(fGrp==g?'selected':''),g)}).join('')}</div>${btn('go','在任务中心查看全部 →','clipboard-check','link blueText','tasks')}</div>`+
+  const expertCards=expertView?`<div class="twocol" style="margin-bottom:12px"><div class="subcard"><div class="between"><b>本专业知识点备料</b>${tag(gapKps.length+' 个待补','orange')}</div><p class="muted" style="margin:6px 0 10px">维护本专业关联知识与题库、课程备料。</p>${btn('go','进入知识点备料','arrow-right','primary slim','kp')}</div><div class="subcard"><div class="between"><b>换版复核</b>${tag(todos.filter(x=>x.grp==='换版复核').length+' 项待复核','blue')}</div><p class="muted" style="margin:6px 0 10px">核对源知识换版后的关联教学资产。</p>${btn('go','查看换版复核工单','arrow-right','outline slim','ticket')}</div></div>`:''
+  body=section('待处理事项（与任务中心实时同步 · 聚焦管理决策）',expertCards+`<p class="muted" style="margin:0 0 10px;font-size:12.5px">分工说明：任务中心收本人需立即办结的强待办；此处聚合上架、审批、结项与换版复核等团队管理决策事项。</p><div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap">${grps.map(g=>{const n=g=='全部'?todos.length:g=='管理决策'?todos.filter(x=>['定稿待上架','审批与补训','效果结项','换版复核'].includes(x.grp)).length:todos.filter(x=>x.grp==g).length;return btn('thGrp',`${g} (${n})`,'','chip '+(fGrp==g?'selected':''),g)}).join('')}</div>${btn('go','在任务中心查看全部 →','clipboard-check','link blueText','tasks')}</div>`+
    (pg.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th style="width:105px">分类</th><th>事项内容</th><th style="width:110px;text-align:right">操作</th></tr></thead><tbody>${pg.slice.map(x=>`<tr><td>${tag(x.tag,x.color)}</td><td><b>${esc(x.title)}</b><div class="muted" style="font-size:12px;margin-top:3px">${esc(x.meta)}</div></td><td style="text-align:right">${btn(x.act,x.label,'arrow-right','outline slim',x.v)}</td></tr>`).join('')}</tbody></table></div>${pg.barHtml}`:empty('今日待办已全部处理完毕')))
- }else if(sub=='overview'){
+ }else{
   const grads=ensScope.filter(e=>e.grad).length
   const activeEns=ensScope.filter(e=>!['已取消','待审批','候补'].includes(e.status))
   const rdyVals=people.map((p,i)=>p[1]==='总部运营'||p[1]==='区域培训老师'||!personInScope(i)?null:calcReadiness(i).val).filter(v=>v!=null)
   const avgRdy=rdyVals.length?Math.round(rdyVals.reduce((a,b)=>a+b,0)/rdyVals.length):0
+  const topGaps=[...gapKps].sort((a,b)=>{const ra=a.level==='redline'?0:1,rb=b.level==='redline'?0:1;return ra-rb||kpAssets(b.id).missing.length-kpAssets(a.id).missing.length}).slice(0,5)
   body=`<div class="kpis"><section class="panel"><div class="muted">${activeRegionScope()}平均就绪度</div><h1>${avgRdy||'—'} 分</h1><small>达标线 ${db.cfg?.passScore||80} 分</small></section><section class="panel"><div class="muted">学习项目结业</div><h1>${grads} / ${activeEns.length}</h1><small>${db.projects.length} 个学习项目</small></section><section class="panel"><div class="muted">知识点备料完整率</div><h1>${Math.round(100*(activeKps.length-gapKps.length)/Math.max(1,activeKps.length))}%</h1><small>${activeKps.length-gapKps.length} / ${activeKps.length} 点齐全（另有 ${plannedKps.length} 个规划中）</small></section><section class="panel"><div class="muted">待核销补训</div><h1>${openRem.length}</h1><small>逾期 ${ovRem.length} 项</small></section></div>`+
-  section('知识点备料健康度一览',`<div class="table-wrap"><table class="cms-table"><thead><tr><th>知识点</th><th style="width:66px">知识</th><th style="width:108px">课程/项目</th><th style="width:66px">题库</th><th style="width:66px">演练</th><th style="width:138px">状态</th><th style="width:86px;text-align:right">操作</th></tr></thead><tbody>${db.kps.map(k=>{const a=kpAssets(k.id);const cTotal=a.cls.length+a.prjs.length;const confQs=a.qs.filter(q=>q.reviewStatus!=='pending').length;const redGap=k.level==='redline'&&(!a.docs.length||!confQs);const stHtml=k.status==='planned'?tag('规划中','gray'):redGap?tag('红线待补','red'):a.missing.length?tag(a.missing.join('·'),'orange'):tag('齐全','teal');return `<tr><td><div class="row wrap" style="gap:6px">${tag(k.id,'purple')}<b>${esc(k.name)}</b></div></td><td>${a.docs.length}</td><td title="课程 ${a.cls.length} · 项目 ${a.prjs.length}"><b>${cTotal}</b> <small class="muted">(${a.cls.length}+${a.prjs.length})</small></td><td>${a.qs.length}</td><td>${a.drills.length}</td><td>${stHtml}</td><td style="text-align:right">${btn('openKp','管理','arrow-up-right','outline slim',k.id)}</td></tr>`}).join('')}</tbody></table></div>`)
- }else{
-  body=section('知识 / 课件与备料 / 学习项目边界',`<div class="twocol">
-   <div class="subcard"><h4>1. 知识（KB · 归属知识管理）</h4><p class="muted" style="margin-top:6px">面向一线随时查用的单一事实来源（SOP、政策、高频 QA、话术卡、产品手册）。按 5×19 归口目录维护，分 Minor/Major 版本发布。</p></div>
-   <div class="subcard"><h4>2. 教学备料（课程 / 题库 / 演练 · 挂在 KP 下）</h4><p class="muted" style="margin-top:6px">基于源知识加工出的教学与考核资产，全部挂在知识点（KP）下并绑定源知识版本，需在「知识点与备料 → 上架发布队列」确认上架后一线可见。</p></div>
-   <div class="subcard"><h4>3. 学习项目（Project · 组织实施与效果闭环）</h4><p class="muted" style="margin-top:6px">统一承载新人训、新品认证、专题考评与课程下发实施，按需组合「学习 / 练习 / 考试 / 检核 / 报名分班 / 情景演练」6 类节点。</p></div>
-   <div class="subcard"><h4>4. 双圈雷达评估与人 × KP 补训核销</h4><p class="muted" style="margin-top:6px">5 大能力维度对比理论学考（蓝外圈）与实战开口（橙内圈），识别凹角短板并派发补训，复测达标后自动核销。</p></div>
-  </div>`)
+  section('红线 / 高缺口待补 Top 5',`<div class="between wrap" style="margin-bottom:8px;gap:8px"><small class="muted">仅展示最需优先补齐的 ${topGaps.length} 个缺口知识点，全量诊断请前往学情与效果。</small>${btn('goStatsKp','查看全部知识点诊断 ↗','arrow-right','primary slim')}</div><div class="table-wrap"><table class="cms-table kp-gap-top5-table"><thead><tr><th>知识点</th><th style="width:66px">知识</th><th style="width:108px">课程/项目</th><th style="width:150px">缺口状态</th><th style="width:86px;text-align:right">操作</th></tr></thead><tbody>${topGaps.map(k=>{const a=kpAssets(k.id);const cTotal=a.cls.length+a.prjs.length;const confQs=a.qs.filter(q=>q.reviewStatus!=='pending').length;const redGap=k.level==='redline'&&(!a.docs.length||!confQs);const stHtml=redGap?tag('红线待补','red'):tag(a.missing.join('·')||'待补','orange');return `<tr data-gap-kp="${esc(k.id)}"><td><div class="row wrap" style="gap:6px">${tag(k.id,'purple')}<b>${esc(k.name)}</b></div></td><td>${a.docs.length}</td><td title="课程 ${a.cls.length} · 项目 ${a.prjs.length}"><b>${cTotal}</b> <small class="muted">(${a.cls.length}+${a.prjs.length})</small></td><td>${stHtml}</td><td style="text-align:right">${btn('openKp','去补料','arrow-up-right','outline slim',k.id)}</td></tr>`}).join('')||'<tr><td colspan="5" style="text-align:center;padding:18px">当前所有启用知识点备料齐全</td></tr>'}</tbody></table></div>`)
  }
 
- return pageHead('培训总览','串联课题发现、备料上架、项目实施、门店辅导与效果闭环。',row(isHQ()?btn('newTopicModal','提报课题','plus','outline'):'',isHQ()?btn('newProjModal','新建学习项目','plus','primary'):''))+
- regionScopeBarHtml()+
+ return pageHead('培训总览',expertView?'聚焦本专业知识点备料、定稿上架与换版复核。':'串联课题发现、备料上架、项目实施、门店辅导与效果闭环。',row(btn('trainRulesModal','ⓘ 口径说明','info','outline slim'),...(!expertView?[isHQ()?btn('newTopicModal','提报课题','plus','outline'):'',isHQ()?btn('newProjModal','新建学习项目','plus','primary'):'']:[]).filter(Boolean)))+
+ (expertView?'':regionScopeBarHtml())+
  topTabsBar+
  `<section class="panel"><div class="chain-bar">${chainNodes.map(([step,name,num,subt,pg])=>`<button type="button" class="chain-step" data-a="go" data-v="${pg}"><small>${step}</small><b>${name}</b><strong>${num}</strong><span>${subt}</span></button>`).join('')}</div></section>`+
  `<div class="panel">${row(...tabs.map(([k,l])=>btn('thSub',l,'','chip '+(sub==k?'selected':''),k)))}</div>`+body
+}
+
+function trainRulesModal(){
+ openModal('三层边界与规则 · 口径说明',`<div class="twocol">
+  <div class="subcard"><h4>1. 知识（归属知识管理）</h4><p class="muted" style="margin-top:6px">面向一线随时查用的单一事实来源（SOP、政策、高频 QA、话术卡、产品手册），按 5×19 归口目录维护并分版本发布。</p></div>
+  <div class="subcard"><h4>2. 教学备料（挂在知识点下）</h4><p class="muted" style="margin-top:6px">由源知识加工出的课程、题库与情景演练，绑定源知识版本，在「知识点与备料 → 上架发布」确认上架后对一线可见。</p></div>
+  <div class="subcard"><h4>3. 学习项目（组织实施）</h4><p class="muted" style="margin-top:6px">承载新人训、新品认证与专题考评，组合学习、练习、考试、检核、报名分班与情景演练节点推进结业。</p></div>
+  <div class="subcard"><h4>4. 双圈雷达与补训核销</h4><p class="muted" style="margin-top:6px">对比理论学考与实战开口识别短板并派发补训，复测达标后自动核销。</p></div>
+ </div><div class="modal-foot"><button type="button" class="primary" data-a="close">知道了</button></div>`,true)
 }
 
 /* ---------- 2. 课题池面板（已并入「培训总览与课题 → 课题池」Tab，保留 topicsPage 兼容） ---------- */
@@ -1658,8 +1710,7 @@ function projectFormPage(){
 
  const sec1=`<section class="panel pf-sec" id="pf_base"><div class="pf-sech"><i>1</i><h3>基础信息</h3></div>
   <div class="pf-grid">
-   <div class="pf-full">${projectTemplateComboHtml(F,projTpls)}</div>
-   <div class="pf-full"><div class="field"><span>已选模板配置覆盖范围（将覆盖当前模块与范围，保留项目名与参考课题）</span><div class="row wrap" style="gap:6px">${F.templateId&&projTpls.find(t=>t.id===F.templateId)?tag('当前模板：'+(projTpls.find(t=>t.id===F.templateId).name||''),'blue'):tag('未套用模板 · 使用自定义配置','gray')}</div></div></div>
+   <div class="pf-full"><div class="field" style="margin:0"><span>项目模板（套用后将覆盖默认模块与指标，保留项目名）${F.templateId&&projTpls.find(t=>t.id===F.templateId)?tag('当前模板：'+(projTpls.find(t=>t.id===F.templateId).name||''),'blue'):'<em class="muted" style="font-style:normal;font-weight:400;margin-left:6px">未套用模板 · 自定义配置</em>'}</span>${projectTemplateComboHtml(F,projTpls)}</div></div>
    <div class="pf-full">${field('项目名称 *',`<input name="pf_name" data-pf="name" value="${esc(F.name)}" maxlength="30" placeholder="例如：新一代 SU7 商政口径与试驾红线通关营">`)}</div>
    <div class="pf-full">${field('参考课题（可选，已排除其他项目已采纳课题；可点击刷新）',`<div class="row" style="gap:6px"><select data-pf-topic="1" style="flex:1"><option value="">不参考，直接新建</option>${refTopics.map(t=>`<option value="${t.id}" ${F.topicId==t.id?'selected':''}>${t.id} · [${t.priority}] ${esc(t.title)}${t.projectId&&t.projectId!==F.editId?' · 已被 '+t.projectId+' 采纳':''}</option>`).join('')}</select>${btn('pfRefreshRefTopics','刷新可用课题','refresh-cw','outline slim')}</div>`)}</div>
    <div class="pf-full"><div class="field"><span>培训类型 *（决定默认主指标、对照方式与推荐学习模块）</span>
@@ -1989,11 +2040,10 @@ function kbConfigPage(){
   ['searchCfg','AI 语料与检索评测']
  ]
  const body=sub==='searchCfg'?searchConfigPanel():knowTplConfigPanel()
- const govCard=`<div id="kbGovSettings" style="margin-top:14px">`+section('知识治理与摘要配置',`<p class="muted" style="margin-top:0">以下配置归属于知识管理，直接驱动知识到期预警与反馈工单摘要；飞书推送频率为<strong>演示模拟</strong>配置（仅生成预览与本地模拟消息，不连接真实飞书机器人）。</p><form data-f="saveKbGovCfg">${field('政策临期提前预警天数',input('expWarn',String(db.cfg?.expWarn||14),'','number'))}${field('飞书待办反馈摘要推送频率（演示模拟）',select('feishuDigest',['每日 09:00','每周一 09:00','关闭'],db.cfg?.feishuDigest||'每日 09:00'))}<div class="row wrap spacing" style="margin-bottom:0;align-items:center"><button class="primary">保存知识治理配置</button>${btn('feishuDigest','预览飞书摘要（演示模拟）','send','outline')}</div></form>`)+`</div>`
  return pageHead('检索与配置','集中管理知识正文模板、AI 搜问加权规则与语料评测集；参数字段与能源字典已统一归口「车型与竞品 → 参数字段管理」。',
   row(go('catalogCfg','管理知识目录 →','list-tree','outline'),go('config','全局设置','settings-2','outline slim'))
  )+
- `<div class="panel cfg-groups"><div class="cfg-grp"><span class="cfg-grp-lbl">知识管理配置</span><div class="row wrap" style="gap:6px">${tabs.map(([k,l])=>btn('kbCfgSub',l,'','chip '+(sub==k?'selected':''),k)).join('')}</div></div></div>`+body+govCard
+ `<div class="panel cfg-groups"><div class="cfg-grp"><span class="cfg-grp-lbl">知识管理配置</span><div class="row wrap" style="gap:6px">${tabs.map(([k,l])=>btn('kbCfgSub',l,'','chip '+(sub==k?'selected':''),k)).join('')}</div></div></div>`+body
 }
 
 // 5B. 培训 → 培训规则与配置（trainConfig）
@@ -2089,21 +2139,9 @@ function configPage(){
   ['taskRules','自动化任务流转规则'],
   ['data','系统状态与角色权限概览']
  ]
- const shortcuts=`<div class="cfg-shortcuts-grid">
-  <div class="panel cfg-shortcut-card">
-   <div class="between wrap" style="gap:8px">
-    <div class="row" style="gap:8px">${ic('shield-check',18,'blueText')}<b>检索与配置</b>${tag('归属：知识管理','blue')}</div>
-    ${btn('go','前往配置','arrow-right','outline slim','kbConfig')}
-   </div>
-   <p class="muted" style="margin:6px 0 0;font-size:12.5px">维护知识正文模板、知识治理配置（政策临期预警与演示模拟飞书摘要）、单句搜问实测与 ${searchEvalAll().length} 条语料评测集；能源与车身字典请前往「车型与竞品 → 参数字段管理」。</p>
-  </div>
-  <div class="panel cfg-shortcut-card">
-   <div class="between wrap" style="gap:8px">
-    <div class="row" style="gap:8px">${ic('award',18,'blueText')}<b>培训配置</b>${tag('归属：培训管理','teal')}</div>
-    ${btn('go','前往配置','arrow-right','outline slim','trainConfig')}
-   </div>
-   <p class="muted" style="margin:6px 0 0;font-size:12.5px">维护考核阈值与指标库、能力评价维度、学习项目模板、智能出题规则与培训字典。</p>
-  </div>
+ const shortcuts=`<div class="panel cfg-shortcuts-grid cfg-shortcut-strip" style="padding:8px 14px;margin-bottom:10px">
+  <div class="row wrap" style="gap:8px;align-items:center"><b>检索与配置</b><small class="muted">知识模板、预警与飞书摘要（演示模拟）、单句实测与 ${searchEvalAll().length} 条语料评测集</small>${btn('go','前往检索与配置 →','arrow-right','link blueText slim','kbConfig')}</div>
+  <div class="row wrap" style="gap:8px;align-items:center"><b>培训配置</b><small class="muted">考核阈值、项目模板、出题规则与培训字典</small>${btn('go','前往培训配置 →','arrow-right','link blueText slim','trainConfig')}</div>
  </div>`
  let body=''
  if(sub==='taskRules'){
@@ -2111,10 +2149,9 @@ function configPage(){
  }else{
   body=rolePermOverviewHtml()+workspacePanel()+section('本地存储与演示数据',`<p>当前数据存储于本地浏览器（版本 v${db.schemaVersion||8} · 共 ${db.docs.length} 条知识、${db.kps.length} 个知识点、${db.classes.length} 门课程、${(db.drills||[]).length} 个演练、${db.projects.length} 个学习项目、${(db.tasks||[]).length} 条待办任务）。</p><div class="row spacing">${btn('reset','恢复初始演示数据','rotate-ccw','danger')}${typeof hasV7Backup==='function'&&hasV7Backup()?btn('restoreV7Backup','恢复迁移前数据（v7 备份）','history','outline'):''}</div>`)
  }
- return pageHead('全局设置','集中管理跨模块自动化任务流转规则、系统存储状态与 11 角色权限概览；业务域配置已收归对应后台模块。',row(tag('全局独立入口 · 不隶属于知识管理','blue')))+
- `<div class="panel cfg-groups" style="margin-bottom:10px"><small class="muted">您当前通过顶栏齿轮进入全局设置（齿轮已高亮）。下方左侧菜单为全局设置专属导航，不表示隶属于「知识管理」。</small></div>`+
+ return pageHead('全局设置','集中管理自动化任务流转规则、系统存储状态与角色权限概览（独立全局入口，业务域配置请前往对应后台模块）。')+
  shortcuts+
- `<div class="panel cfg-groups"><div class="cfg-grp"><span class="cfg-grp-lbl">全局配置项</span><div class="row wrap" style="gap:6px">${tabs.map(([k,l])=>btn('cfgSub',l,'','chip '+(sub==k?'selected':''),k)).join('')}</div></div></div>`+body
+ `<div class="panel cfg-groups cfg-desktop-tabs"><div class="cfg-grp"><span class="cfg-grp-lbl">全局配置项</span><div class="row wrap" style="gap:6px">${tabs.map(([k,l])=>btn('cfgSub',l,'','chip '+(sub==k?'selected':''),k)).join('')}</div></div></div>`+body
 }
 
 function newTypeModal(editKey=''){
@@ -2151,10 +2188,30 @@ function delTrainType(k){
  if(!isHQ()){toast('仅总部运营可删除培训类型');return false}
  const dicts=ensureTrainDicts()
  if(!k||!dicts.typeDef[k]){toast('未找到该培训类型');return false}
+ const subs=dicts.trainSubs[k]||[]
+ const prjRefs=(db.projects||[]).filter(p=>p.type===k||(p.sub&&subs.includes(p.sub)))
+ const tplRefs=typeof projectTemplatesAll==='function'?projectTemplatesAll().filter(t=>t.type===k||(t.sub&&subs.includes(t.sub))):[]
+ openModal('删除培训类型确认 · '+k,`
+  <div class="train-type-del-confirm" data-tt-key="${esc(k)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定删除培训类型「<b>${esc(k)}</b>」吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px">
+    <div class="between wrap" style="gap:6px"><b style="font-size:12.5px">引用影响预览</b><span>${tag('学习项目 '+prjRefs.length+' 个',prjRefs.length?'orange':'teal')}${tag('项目模板 '+tplRefs.length+' 个',tplRefs.length?'orange':'gray')}${tag('子类字典 '+subs.length+' 项','blue')}</span></div>
+    ${prjRefs.length?`<div class="muted" style="margin-top:6px;font-size:12px">${prjRefs.slice(0,5).map(p=>`<div>· ${esc(p.id)} ${esc(p.name)}</div>`).join('')}</div>`:''}
+    ${subs.length?`<p class="muted" style="margin:6px 0 0;font-size:12px">包含子类：${subs.map(esc).join('、')}</p>`:''}
+    <p class="muted" style="margin:8px 0 0;font-size:12px">说明：仅从培训类型字典移除该类型及子类配置；已被学习项目引用的历史类型名称作为快照保留，不会删除学习项目本身。</p>
+   </div>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="trainTypeDelConfirm" data-v="${esc(k)}">${ic('trash-2',14)}确认删除培训类型</button></div>
+  </div>`)
+ return false
+}
+function confirmDelTrainType(k){
+ if(!isHQ()){toast('仅总部运营可删除培训类型');return false}
+ const dicts=ensureTrainDicts()
+ if(!k||!dicts.typeDef[k]){toast('未找到该培训类型');return false}
  delete dicts.typeDef[k];delete dicts.trainSubs[k]
  dicts.trainTypes=(dicts.trainTypes||[]).filter(x=>x!==k)
  if(typeof pfDraft!=='undefined'&&pfDraft?.type===k)applyPfType(dicts.trainTypes[0]||'新品训')
- save();render(true);toast('已删除自定义培训类型');return true
+ save();closeModal();render(true);toast('已删除自定义培训类型');return true
 }
 
 function openNodeKindModal(editKey=''){
@@ -2185,10 +2242,30 @@ function saveNodeKind(f){
  save();closeModal();render(true);toast('已保存学习模块节点种类：'+name)
 }
 function delNodeKind(k){
- if(!isHQ())return toast('仅总部运营可维护节点种类')
+ if(!isHQ()){toast('仅总部运营可维护节点种类');return false}
  const dicts=ensureTrainDicts()
+ const cur=(dicts.nodeKinds||[]).find(x=>x.k===k)
+ if(!cur){toast('未找到该节点种类');return false}
+ const prjRefs=(db.projects||[]).filter(p=>(p.nodeConfig?.modules||[]).some(m=>(m.nodes||[]).some(n=>n.k===k)))
+ openModal('删除节点种类确认 · '+cur.name,`
+  <div class="node-kind-del-confirm" data-nk-key="${esc(k)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定删除学习模块节点种类「<b>${esc(cur.name)}</b>」（编码 ${esc(k)}）吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px">
+    <div class="between"><b style="font-size:12.5px">引用影响预览</b>${tag('学习项目引用 '+prjRefs.length+' 个',prjRefs.length?'orange':'teal')}</div>
+    ${prjRefs.length?`<div class="muted" style="margin-top:6px;font-size:12px">${prjRefs.slice(0,5).map(p=>`<div>· ${esc(p.id)} ${esc(p.name)}</div>`).join('')}</div>`:'<p class="muted" style="margin:6px 0 0;font-size:12px">当前没有学习项目节点配置引用该种类。</p>'}
+    <p class="muted" style="margin:8px 0 0;font-size:12px">说明：仅从新建项目的可选节点种类字典移除，不删除存量项目已保存的节点。</p>
+   </div>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="nodeKindDelConfirm" data-v="${esc(k)}">${ic('trash-2',14)}确认删除节点种类</button></div>
+  </div>`)
+ return false
+}
+function confirmDelNodeKind(k){
+ if(!isHQ()){toast('仅总部运营可维护节点种类');return false}
+ const dicts=ensureTrainDicts()
+ if(!(dicts.nodeKinds||[]).some(x=>x.k===k)){toast('未找到该节点种类');return false}
  dicts.nodeKinds=dicts.nodeKinds.filter(x=>x.k!==k)
- save();render(true);toast('已删除节点种类')
+ save();closeModal();render(true);toast('已删除节点种类')
+ return true
 }
 
 function openRelMethodModal(editKey=''){
@@ -2217,10 +2294,30 @@ function saveRelMethod(f){
  save();closeModal();render(true);toast('已保存对照方式：'+k+' · '+n)
 }
 function delRelMethod(k){
- if(!isHQ())return toast('仅总部运营可维护对照方式')
+ if(!isHQ()){toast('仅总部运营可维护对照方式');return false}
  const dicts=ensureTrainDicts()
+ if(!dicts.relMethods||!dicts.relMethods[k]){toast('未找到该对照方式');return false}
+ const prjRefs=(db.projects||[]).filter(p=>p.rel===k)
+ const typeRefs=Object.entries(dicts.typeDef||{}).filter(([name,d])=>d&&d.rel===k).map(([name])=>name)
+ openModal('删除对照方式确认 · '+k,`
+  <div class="rel-method-del-confirm" data-rm-key="${esc(k)}">
+   <p style="margin:0 0 8px;font-size:13.5px">确定删除效果对照方式「<b>${esc(k)} · ${esc(dicts.relMethods[k].n||'')}</b>」吗？</p>
+   <div class="subcard" style="margin:8px 0 10px;padding:10px 12px">
+    <div class="between wrap" style="gap:6px"><b style="font-size:12.5px">引用影响预览</b><span>${tag('学习项目 '+prjRefs.length+' 个',prjRefs.length?'orange':'teal')}${tag('培训类型 '+typeRefs.length+' 个',typeRefs.length?'orange':'gray')}</span></div>
+    ${typeRefs.length?`<p class="muted" style="margin:6px 0 0;font-size:12px">引用该对照方式的培训类型：${typeRefs.map(esc).join('、')}</p>`:''}
+    <p class="muted" style="margin:8px 0 0;font-size:12px">说明：仅从对照方式字典移除该代号，历史项目与培训类型已保存的对照代号作为快照保留。</p>
+   </div>
+   <div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="relMethodDelConfirm" data-v="${esc(k)}">${ic('trash-2',14)}确认删除对照方式</button></div>
+  </div>`)
+ return false
+}
+function confirmDelRelMethod(k){
+ if(!isHQ()){toast('仅总部运营可维护对照方式');return false}
+ const dicts=ensureTrainDicts()
+ if(!dicts.relMethods||!dicts.relMethods[k]){toast('未找到该对照方式');return false}
  delete dicts.relMethods[k]
- save();render(true);toast('已删除对照方式 '+k)
+ save();closeModal();render(true);toast('已删除对照方式 '+k)
+ return true
 }
 
 function saveQuestionGenRule(f){
@@ -2249,4 +2346,19 @@ function addIndicator(f){
  db.indicators||=[]
  db.indicators.push({id:'IND-'+String(db.indicators.length+1).padStart(2,'0'),name:f.name.trim(),src:f.src.trim()||'人工录入',cat:'biz',formula:f.formula.trim()||'达标数 ÷ 总数',dir:f.dir||'高',target:+f.target||90,on:true})
  save();closeModal();render(true);toast('已新增评估指标')
+}
+
+function autoSaveDirBase(dirId){
+ if(!isHQ()||!dirId)return
+ const form=document.querySelector('form[data-f="saveDirRule"]')
+ if(!form)return
+ const inp=form.querySelector('[name="dirName"]'),sel=form.querySelector('[name="parentId"]')
+ const cur=flatFolders().find(x=>x.id===dirId)||catalogTree().find(g=>g.id===dirId)
+ if(!cur||!inp)return
+ const name=(inp.value||'').trim()
+ if(!name){inp.value=cur.name||'';return}
+ const isChild=flatFolders().some(x=>x.id===dirId)
+ const parent=sel?sel.value:(cur.parent||'')
+ if(name===(cur.name||'')&&(!isChild||parent===(cur.parent||'')))return
+ saveDirRule({dirId,dirName:name,...(parent?{parentId:parent}:{})})
 }

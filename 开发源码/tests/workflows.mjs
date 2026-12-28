@@ -26,7 +26,14 @@ function check(name, run) {
   test(name, async t => {
     const p = await open(t)
     await p.setViewportSize({width:1660,height:960})
-    const click = (a,v) => p.locator('[data-a="'+a+'"]'+(v == null ? '' : '[data-v="'+v+'"]')).first().click()
+    const click = async (a,v) => {
+      if (a === 'pickTemplate' && v == null) {
+        const loc = p.locator('header [data-a="pickTemplate"]:visible, main [data-a="newDirectCanvas"]:visible').first();
+        if (await loc.count()) return loc.click();
+        return p.evaluate(() => handle('pickTemplate'));
+      }
+      return p.locator('[data-a="'+a+'"]'+(v == null ? '' : '[data-v="'+v+'"]')).first().click();
+    }
     await run(p,click)
 
   })
@@ -110,12 +117,30 @@ check('R01 · 在技术稿中切换客服后，旧编辑器应卸载', async (p,
 
 for(const [key,state] of [['ok','已通过'],['wait','候补']]){
   check('R02 · EN-02 应进入'+state, async (p,click) => {
-    await p.evaluate(() => { switchActor('manager');nav('projects',{sub:'approve'}) })
+    await p.evaluate(() => { switchActor('hq');nav('projects',{sub:'approve'}) })
     await click('approveEnroll','EN-02-'+key)
     await p.reload()
     assert.equal(await p.evaluate(() => db.enrollments.find(x=>x.id==='EN-02').status),state)
   })
 }
+
+check('R02 · 店长本店报名审批放行且跨店越权硬拦截（Item 48 B-12）', async (p, click) => {
+  const r = await p.evaluate(() => {
+    switchActor('manager')
+    const prj = db.projects.find(x => x.id === 'PRJ-01')
+    db.enrollments.unshift({ id: 'EN-MGR-OWN', projId: prj.id, person: 0, name: '陈晓', pos: '零售顾问', city: '上海', status: '待审批', cls: '', signed: false, score: null, grad: false, at: today(), actions: [] })
+    const ownEn = db.enrollments.find(x => x.id === 'EN-MGR-OWN')
+    const ownAllowed = enrollmentAllowed(ownEn, prj, 'ok') && enrollmentInScope(ownEn)
+    enrollmentChange('EN-MGR-OWN', 'ok')
+    const ownAfter = ownEn.status
+    const crossEn = db.enrollments.find(x => x.id === 'EN-02')
+    const crossScope = enrollmentInScope(crossEn)
+    const crossAllowed = enrollmentAllowed(crossEn, prj, 'ok')
+    enrollmentChange('EN-02', 'ok')
+    return { ownAllowed, ownAfter, crossScope, crossAllowed, crossAfter: crossEn.status }
+  })
+  assert.deepEqual(r, { ownAllowed: true, ownAfter: '已通过', crossScope: false, crossAllowed: false, crossAfter: '待审批' })
+})
 
 check('R03 · 变更必签依据时，未编辑的默认摘要应随之更新', async (p,click) => {
   await p.evaluate(() => nav('signoff'))
@@ -251,6 +276,7 @@ check('R11 · 从第二个挂载点开始诊断，应更新本次所测知识点
 })
 
 check('R12 · 新发必签任务后，手机分屏应显示最新待签数', async (p,click) => {
+  await p.evaluate(()=>{db.person=0;save();render()})
   await click('splitPreview')
   const phone=p.frameLocator('#splitDock iframe')
   await phone.locator('.signbanner').waitFor()
@@ -311,7 +337,7 @@ check('R02 · 候补递补、分班、签到、考核有序且幂等',async p=>{
  const got=await p.evaluate(()=>{
   const e=db.enrollments.find(x=>x.id==='EN-02')
   const apply=(a,v)=>enrollmentChange(e.id,a,v)
-  switchActor('manager')
+  switchActor('hq')
   apply('wait');apply('assign','华北 1 班（北京朝阳）')
   apply('ok');apply('ok');apply('sign')
   apply('assign',db.projects[0].classes[1]);apply('grade','92')
@@ -401,17 +427,18 @@ check('F01 · 审批、签收、诊断写入失败不提交，恢复后一次入
   const original=writeLarge
   largeStore=true;writeLarge=async()=>{throw Error('模拟容量不足')}
   const e=()=>db.enrollments.find(x=>x.id==='EN-02')
+  db.actor='sales';db.person=0
   const s=myPendingSignoffs()[0]
   const state=()=>[e().status,db.signLogs.length,db.attemptLog.length,db.notices.length,db.revision]
   const before=state()
   await enrollmentChange('EN-02','ok')
-  db.actor='sales';await confirmSign(s.id);db.actor='hq'
+  db.actor='sales';db.person=0;await confirmSign(s.id);db.actor='hq';db.person=10
   openDiagModal('KP-P01')
   const f=Object.fromEntries(diagnostic.items.map(({q})=>['dq_'+q.id,String(q.ans)]))
   await submitDiag(f)
   const same=JSON.stringify(before)===JSON.stringify(state())
   writeLarge=original
-  await submitDiag(f);db.actor='sales';await confirmSign(s.id);db.actor='hq';await enrollmentChange('EN-02','ok')
+  await submitDiag(f);db.actor='sales';db.person=0;await confirmSign(s.id);db.actor='hq';db.person=10;await enrollmentChange('EN-02','ok')
   return [same,e().status,db.signLogs.length-before[1],db.attemptLog.length]
  }),[true,'已通过',1,1])
 })

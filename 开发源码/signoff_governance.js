@@ -13,8 +13,8 @@ function signoffTargetsPerson(s,i,pos){
 function signTarget(s){
  if(!signCurrent(s))return false
  if(Array.isArray(s.personIds))return s.personIds.map(Number).includes(+db.person)
- if(current()[1]==='总部运营')return isHQ()||s.positions.includes(myPosName())
- return s.positions.includes(current()[1])
+ // 岗位精确匹配目标岗位：HQ/区域管理员若非目标岗位，不把监控项冒充本人待签强待办（与 badgeFor 红点口径一致）
+ return (s.positions||[]).includes(current()[1])
 }
 function myPendingSignoffs(){
  return db.signoffs.filter(s=>signTarget(s)&&!db.signLogs.some(l=>l.signId===s.id&&l.person===db.person))
@@ -464,9 +464,22 @@ function feishuDigestModal(){
   ;(byOwner[owner]||=[]).push(t)
  })
  const freq=db.cfg?.feishuDigest||'每日 09:00'
- openModal('飞书待办反馈摘要预览（演示模拟）',`<div class="summary" style="margin-bottom:10px"><div class="row wrap" style="gap:8px"><b>飞书机器人定时摘要预览</b>${tag('演示模拟','orange')}${tag('推送频率：'+freq,'blue')}</div><p class="muted" style="margin:6px 0 0;font-size:12.5px">本预览与推送按钮仅作演示模拟：仅在本系统内生成摘要消息，不触发真实飞书机器人或外部群推送。推送频率可在「知识管理 → 检索与配置」底部调整。</p><p style="margin:6px 0 0">当前视角（${esc(activeRegionScope())}）共有 <b>${pending.length}</b> 条待处理反馈：${tag('P0 紧急 '+p0,p0?'red':'gray')} ${tag('P1 重要 '+p1,p1?'orange':'gray')} ${tag('处理超期 '+ov,ov?'red':'gray')}</p></div>`+
+ openModal('飞书待办反馈摘要预览（演示模拟）',`<div class="summary" style="margin-bottom:10px"><div class="row wrap" style="gap:8px"><b>飞书机器人定时摘要预览</b>${tag('演示模拟','orange')}${tag('推送频率：'+freq,'blue')}</div><p class="muted" style="margin:6px 0 0;font-size:12.5px">本预览与推送按钮仅作演示模拟：仅在本系统内生成摘要消息，不触发真实飞书机器人或外部群推送。预警天数与推送频率可在下方直接设置。</p><p style="margin:6px 0 0">当前视角（${esc(activeRegionScope())}）共有 <b>${pending.length}</b> 条待处理反馈：${tag('P0 紧急 '+p0,p0?'red':'gray')} ${tag('P1 重要 '+p1,p1?'orange':'gray')} ${tag('处理超期 '+ov,ov?'red':'gray')}</p></div>`+
   (Object.keys(byOwner).length?Object.entries(byOwner).map(([owner,list])=>`<div class="subcard spacing"><b>@${esc(owner)}（${list.length} 条待办）</b>${list.map(t=>`<p style="font-size:12.5px;margin:5px 0 0">${tag(ticketSeverity(t),ticketSeverity(t)==='P0'?'red':ticketSeverity(t)==='P1'?'orange':'blue')} ${ticketOverdue(t)?tag('超期','red'):''} #${t.id} · ${esc(t.msg.slice(0,48))} <small class="muted">（截止 ${esc(ticketDueAt(t))}）</small></p>`).join('')}</div>`).join(''):'<p class="muted">当前无待处理反馈，无需推送。</p>')+
-  `<div class="row spacing">${pending.length?btn('sendFeishuDigest','立即模拟推送到飞书群','send','primary'):''}${btn('close','关闭','','outline')}</div>`,true)
+  `<div class="row spacing">${pending.length?btn('sendFeishuDigest','立即模拟推送到飞书群','send','primary'):''}${btn('close','关闭','','outline')}</div>`+
+  `<div id="kbGovSettings" style="margin-top:14px;border-top:1px dashed #e2e8f0;padding-top:12px">`+section('临期预警与摘要频率设置',`<p class="muted" style="margin:0 0 8px;font-size:12px">设置临期提前预警天数与飞书摘要推送频率（演示模拟）。</p><form data-f="saveKbGovCfg" class="row wrap" style="align-items:flex-end;gap:10px">${field('政策临期提前预警天数',input('expWarn',String(db.cfg?.expWarn||14),'','number'))}${field('飞书摘要推送频率（演示模拟）',select('feishuDigest',['每日 09:00','每周一 09:00','关闭'],db.cfg?.feishuDigest||'每日 09:00'))}<button type="submit" class="primary slim">保存预警与摘要配置</button></form>`)+`</div>`,true)
+}
+function ticketCardActionsHtml(t){
+ if(t.state==='已解决')return t.related?btn('doc','已发布知识','file-check-2','light',t.related):tag('已闭环','teal')
+ const moreItems=[
+  isOwner()?btn('assignTicketModal','指派负责人','user-round','outline slim',t.id):'',
+  isHQ()?btn('ticketToTopic','转培训课题池','lightbulb','outline slim',t.id):'',
+  btn('resolve','回复解决','','outline slim',t.id)
+ ].filter(Boolean).join('')
+ const sec=isOwner()?btn('convert','补知识/QA','file-plus-2','light slim',t.id):btn('resolve','回复解决','check-circle','outline slim',t.id)
+ const primary=t.state=='待受理'?btn('accept','受理','check','primary slim',t.id):btn('resolve','回复解决','check-circle','primary slim',t.id)
+ const popOpen=String(view.tkMoreId)===String(t.id)
+ return `<div class="row wrap ticket-main-acts" style="gap:6px;flex-wrap:nowrap">${primary}${sec}<div class="tk-more-wrap" style="position:relative">${btn('tkMoreToggle',ic('ellipsis',16),'','outline slim tk-more-btn',t.id,'更多操作')}${popOpen?`<div class="tk-more-pop" role="menu">${moreItems}</div>`:''}</div></div>`
 }
 function tickets(){
  const sub=view.sub||'blind'
@@ -484,10 +497,10 @@ function tickets(){
   const tab=view.tab||'全部',tkQ=norm(view.tkQ||''),tkSev=view.tkSev||'全部',tkOverOnly=!!view.tkOverOnly
   const items=db.tickets.filter(visibleTicket).map(t=>({...t,status:t.state,sev:ticketSeverity(t),ov:ticketOverdue(t),ownerName:ticketAssignee(t),slaDue:ticketDueAt(t)}))
    .sort((a,b)=>(Number(a.state==='已解决')-Number(b.state==='已解决'))||(Number(b.ov)-Number(a.ov))||(sevRank[a.sev]-sevRank[b.sev])||((b.hits||0)-(a.hits||0))||String(b.date||'').localeCompare(String(a.date||'')))
-  const list=items.filter(t=>(tab=='全部'||t.state==tab)&&(tkSev==='全部'||t.sev===tkSev)&&(!tkOverOnly||t.ov)&&(!tkQ||norm('#'+t.id+' '+t.id+' '+t.msg+t.kind+t.by+t.sev+t.ownerName).includes(tkQ)))
-  const tkDirty=tab!=='全部'||tkSev!=='全部'||tkOverOnly||!!tkQ
+  const list=items.filter(t=>(tab=='全部'||t.state==tab)&&(tkSev==='全部'||t.sev===tkSev)&&(!tkOverOnly||t.ov)&&(!view.tkCarFilter||(typeof ticketSpecificCarMatch==='function'&&ticketSpecificCarMatch(t,view.tkCarFilter)))&&(!tkQ||norm('#'+t.id+' '+t.id+' '+t.msg+t.kind+t.by+t.sev+t.ownerName).includes(tkQ)))
+  const tkDirty=tab!=='全部'||tkSev!=='全部'||tkOverOnly||!!tkQ||!!view.tkCarFilter
   const tkPg=paginate(list,'tkPg',10)
-  body=`<section class="panel"><div class="filters" style="gap:8px;flex-wrap:wrap"><div class="row wrap" style="gap:6px">${filterBar(['全部','待受理','处理中','已解决'],items,tab)}<select data-k="tkSev" aria-label="严重度筛选">${['全部','P0','P1','P2'].map(s=>`<option value="${s}" ${tkSev===s?'selected':''}>${s==='全部'?'全部严重度':s}</option>`).join('')}</select>${btn('toggleTkOverOnly','仅看已超期','','chip '+(tkOverOnly?'selected':''))}${tkDirty?btn('resetTkFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><form class="inlineform${view.tkQ?' has-clear':''}" data-f="tkSearch">${input('q',view.tkQ||'','搜索盲区、严重度(P0/P1)或负责人')}${view.tkQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="tkQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div><div class="divider"></div>${tkPg.slice.length?tkPg.slice.map(t=>`<div class="record ticket"><div><div class="row wrap">${tag(t.sev,t.sev==='P0'?'red':t.sev==='P1'?'orange':'blue')}${ticketSlaBadge(t)}${statusTag(t.state)}${tag(t.kind,t.kind=='合规风险举报'?'red':t.kind=='搜问盲区'?'orange':'blue')}${tag('负责人：'+t.ownerName,'purple')}<b>#${t.id}</b><small>${esc(t.by)} · ${esc(t.date)}${t.hits>1?' · 求助 '+t.hits+' 次':''}</small></div><p class="pre">${esc(t.msg)}</p>${t.doc&&doc(t.doc)?btn('doc','关联 '+esc(doc(t.doc).title)+' v'+t.v,'book-open','link blueText',t.doc):''}${t.response?'<div class="reply">处理结果 · '+esc(t.response)+'</div>':''}</div><div class="row wrap">${t.state=='已解决'?(t.related?btn('doc','已发布知识','file-check-2','light',t.related):tag('已闭环','teal')):row(t.state=='待受理'?btn('accept','受理','check','light',t.id):'',isOwner()?btn('assignTicketModal','指派负责人','user-round','outline slim',t.id):'',isOwner()?btn('convert','补知识/QA','file-plus-2','light',t.id):'',isHQ()?btn('ticketToTopic','转培训课题池','lightbulb','outline',t.id):'',btn('resolve','回复解决','','outline',t.id))}</div></div>`).join(''):empty('暂无此状态的记录')}${tkPg.barHtml}</section>`
+  body=`<section class="panel"><div class="filters" style="gap:8px;flex-wrap:wrap"><div class="row wrap" style="gap:6px">${filterBar(['全部','待受理','处理中','已解决'],items,tab)}<select data-k="tkSev" aria-label="严重度筛选">${['全部','P0','P1','P2'].map(s=>`<option value="${s}" ${tkSev===s?'selected':''}>${s==='全部'?'全部严重度':s}</option>`).join('')}</select>${btn('toggleTkOverOnly','仅看已超期','','chip '+(tkOverOnly?'selected':''))}${view.tkCarFilter?btn('clearTkCarFilter','本车纠错：'+view.tkCarFilter+' ×','','chip selected',view.tkCarFilter,'点击清除车型纠错筛选'):''}${tkDirty?btn('resetTkFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><form class="inlineform${view.tkQ?' has-clear':''}" data-f="tkSearch">${input('q',view.tkQ||'','搜索盲区、严重度(P0/P1)或负责人')}${view.tkQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="tkQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div><div class="divider"></div>${tkPg.slice.length?tkPg.slice.map(t=>`<div class="record ticket"><div><div class="row wrap">${tag(t.sev,t.sev==='P0'?'red':t.sev==='P1'?'orange':'blue')}${ticketSlaBadge(t)}${statusTag(t.state)}${tag(t.kind,t.kind=='合规风险举报'?'red':t.kind=='搜问盲区'?'orange':'blue')}${tag('负责人：'+t.ownerName,'purple')}<b>#${t.id}</b><small>${esc(t.by)} · ${esc(t.date)}${t.hits>1?' · 求助 '+t.hits+' 次':''}</small></div><p class="pre">${esc(t.msg)}</p>${t.doc&&doc(t.doc)?btn('doc','关联 '+esc(doc(t.doc).title)+' v'+t.v,'book-open','link blueText',t.doc):''}${t.response?'<div class="reply">处理结果 · '+esc(t.response)+'</div>':''}</div><div class="ticket-acts-col">${ticketCardActionsHtml(t)}</div></div>`).join(''):empty('暂无此状态的记录')}${tkPg.barHtml}</section>`
  }else if(sub=='health'){
   const likedSet=new Set(db.likes||[])
   const validated=db.docs.filter(a=>canRead(a)&&effective(a)&&!(a.down>0)&&((a.hits||0)>=1500||likedSet.has(a.id))).sort((a,b)=>(b.hits||0)-(a.hits||0)).slice(0,5)

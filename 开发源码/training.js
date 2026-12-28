@@ -108,26 +108,61 @@ function resolveClassScheduleInfo(proj,clsName=''){
  const list=(db.trainingSchedules||[]).filter(s=>s&&s.status!=='已取消'&&s.projId===proj.id)
  if(!list.length)return null
  const cn=String(clsName||'').trim()
- const cleanCn=cn.replace(/[（）()\s]/g,'')
- const matched=cn?(
-  list.find(s=>s.title&&cleanCn&&String(s.title).replace(/[（）()\s]/g,'').includes(cleanCn))||
-  list.find(s=>s.store&&cn.includes(String(s.store).slice(0,2)))||
-  list.find(s=>s.region&&cn.includes(String(s.region)))||
-  (list.length===1?list[0]:null)
- ):list[0]
- if(!matched)return null
- const lec=(db.lecturers||[]).find(l=>l.id===matched.lecturerId)
- const resNames=(matched.resourceIds||[]).map(rid=>(db.resources||[]).find(r=>r.id===rid)).filter(Boolean).map(r=>r.name)
- const start=matched.startDate||'',end=matched.endDate||''
- return {
-  id:matched.id,
-  title:matched.title||'',
-  dateRange:start+(end&&end!==start?' ~ '+end:''),
-  location:resNames[0]||matched.store||'',
-  store:matched.store||'',
-  lecturer:lec?lec.name:'',
-  status:matched.status||''
+ const clean=s=>String(s||'').replace(/[\s（）()]/g,'')
+ const cleanCn=clean(cn)
+ const core=cn.split(/[（(]/)[0].trim()
+ const coreClean=clean(core)
+ const mLoc=cn.match(/[（(]([^）)]+)[）)]/)
+ const loc=(mLoc?mLoc[1]:'').trim()
+ const projClasses=Array.isArray(proj.classes)?proj.classes:[]
+ const fmt=matched=>{
+  const lec=(db.lecturers||[]).find(l=>l.id===matched.lecturerId)
+  const resNames=(matched.resourceIds||[]).map(rid=>(db.resources||[]).find(r=>r.id===rid)).filter(Boolean).map(r=>r.name)
+  const start=matched.startDate||'',end=matched.endDate||''
+  return {
+   id:matched.id,
+   title:matched.title||'',
+   dateRange:start+(end&&end!==start?' ~ '+end:''),
+   location:resNames[0]||matched.store||'',
+   store:matched.store||'',
+   lecturer:lec?lec.name:'',
+   status:matched.status||''
+  }
  }
+ if(!cn)return (projClasses.length<=1&&list.length===1)?fmt(list[0]):null
+ // 1. 排期显式指定了「对应项目班次」(className)：仅精确匹配该班次，绝不跨班兜底
+ const bound=list.filter(s=>s.className&&String(s.className).trim())
+ if(bound.length){
+  const exact=bound.find(s=>clean(s.className)===cleanCn)
+  return exact?fmt(exact):null
+ }
+ const cityConflict=s=>{
+  if(!loc||!s.store)return false
+  return !String(s.store).includes(loc)&&!cn.includes(String(s.store))
+ }
+ // 2. 未绑定班次时，排期标题明确包含完整班名或班次核心名（如「华东 1 班」）且城市不冲突
+ const byTitle=list.find(s=>{
+  const t=clean(s.title)
+  if(!t)return false
+  if(cleanCn&&t.includes(cleanCn))return !cityConflict(s)
+  if(coreClean&&coreClean.length>=3&&t.includes(coreClean))return !cityConflict(s)
+  return false
+ })
+ if(byTitle)return fmt(byTitle)
+ // 3. 班次括号内地点/门店与承办门店明确一致（且标题未显式指向其他班号）
+ const numOf=x=>{const m=String(x||'').match(/(\d+)\s*班/);return m?m[1]:''}
+ const myNum=numOf(cn)
+ const byStore=list.find(s=>{
+  if(!s.store)return false
+  if(!((loc&&s.store.includes(loc))||cn.includes(s.store)))return false
+  const sNum=numOf(s.title)
+  if(myNum&&sNum&&myNum!==sNum)return false
+  return true
+ })
+ if(byStore)return fmt(byStore)
+ // 4. 单班项目 + 仅 1 条排期且门店/城市无冲突时才可关联（退役 list.length===1 盲兜底）
+ if(projClasses.length===1&&list.length===1&&!cityConflict(list[0]))return fmt(list[0])
+ return null
 }
 
 function formatClassScheduleLine(proj,clsName){
@@ -146,6 +181,40 @@ function learnSearchFormHtml(key,placeholder,val){
  const v=String(val||'')
  return `<span class="learn-search-wrap${v?' has-clear':''}"><input type="search" class="learn-search-inp" data-k="${esc(key)}" value="${esc(v)}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${v?`<button type="button" class="inline-clear" data-a="clearLearnSearch" data-v="${esc(key)}" aria-label="清空搜索">×</button>`:''}</span>`
 }
+
+function openLearnerProjDetailModal(pid){
+ const p=(db.projects||[]).find(x=>x.id===pid)
+ if(!p)return toast('未找到该学习项目')
+ const en=(db.enrollments||[]).find(e=>e.projId===p.id&&e.person===db.person&&e.status!=='已取消')||null
+ const wPos=en&&en.status==='候补'?(typeof waitlistPos==='function'?waitlistPos(en):0):0
+ const statusText=!en?'暂未报名':en.status==='候补'?`候补 #${wPos}`:en.status==='取消待审'?'取消待审（取消申请审核中）':en.status==='待审批'?'待审批（等待审批人确认）':en.grad?'已结业':en.status
+ const pr=en&&typeof projProgress==='function'?projProgress(en):{readDocs:[],drills:[]}
+ const readSet=new Set((pr.readDocs||[]).map(Number))
+ const docs=(p.learnDocIds||[]).map(id=>({id:+id,a:doc(id)}))
+ const docListHtml=docs.length?docs.map(({id,a},i)=>{
+  const readable=a&&typeof canRead==='function'?canRead(a):!!a
+  const title=a?(readable?a.title:'受限资料 · 按参训权限开放'):'原资料已下架，待总部更新'
+  return `<div class="row wrap" style="padding:5px 0;border-bottom:1px dashed #eef2f7;gap:6px;align-items:center"><small class="muted">${i+1}.</small><span style="flex:1;min-width:160px">${esc(title)}</span>${a&&readSet.has(+id)?tag('已读','teal'):tag('待读','orange')}</div>`
+ }).join(''):'<p class="muted" style="margin:4px 0">本项目未配置指定必学资料篇目</p>'
+ const examEnabled=p.nodeConfig?.examEnabled!==false
+ const passScore=typeof projExamPassScore==='function'?projExamPassScore(p):(db.cfg?.passScore||80)
+ const examLine=!examEnabled?'本项目未开启在线考试（以线下考核/带教检核为准）':`在线考试及格线 ${passScore} 分${p.nodeConfig?.retake!=null?` · 允许补考 ${p.nodeConfig.retake} 次`:''}${(p.paperQIds||[]).length?` · 试卷 ${p.paperQIds.length} 题`:(p.kps||[]).length?' · 按关联知识点抽题':''}`
+ const drillIds=typeof projectRequiredDrillIds==='function'?projectRequiredDrillIds(p):[]
+ const drillLine=drillIds.length?`必填情景演练 ${drillIds.length} 个（已完成 ${drillIds.filter(id=>(pr.drills||[]).includes(id)).length} 个）`:'无指定演练剧本篇目'
+ const goalText=p.goal?.name?`${p.goal.name}：目标 ${p.goal.target}${p.goal.unit||'%'}（训前基线 ${p.goal.base}${p.goal.unit||'%'}）`:'按项目培养要求完成课程学习与岗位能力通关'
+ const clsList=(p.classes||[]).filter(c=>typeof c==='string')
+ const signNote=p.hasOffline?(p.classPub?`签到方式：${p.signMode||'按项目通知'} · 需完成线下签到`:'线下班次待开放签到（classPub 未开放）'):'纯线上项目 · 无需线下签到'
+ const bodyHtml=`
+  <div class="summary" style="margin-top:0"><div class="between wrap" style="gap:8px"><div><b>当前审批状态：${esc(statusText)}</b>${en?.at?`<p style="margin:4px 0 0;font-size:12px">申请 / 参训日期：${esc(en.at)}${en.cls?' · 我的班次：'+esc(en.cls):''}</p>`:''}${en?.cancelReason?`<p style="margin:4px 0 0;font-size:12px">取消原因：${esc(en.cancelReason)}</p>`:''}</div>${en?.grad?tag('已结业','teal'):en?tag(en.status,en.status==='已通过'?'teal':'orange'):tag('未报名','gray')}</div></div>
+  <div class="subcard" style="margin-top:10px"><b style="font-size:13px">基本信息与周期</b><p class="muted" style="margin:4px 0 0">项目周期：${esc(p.start||'—')} ~ ${esc(p.due||'—')} · 类型：${esc(p.type||'学习项目')}${p.sub?' / '+esc(p.sub):''}</p><p style="margin:4px 0 0">学习目标：${esc(goalText)}</p></div>
+  <div class="subcard" style="margin-top:10px"><b style="font-size:13px">必学资料清单（${docs.length} 篇）</b><div style="margin-top:4px">${docListHtml}</div></div>
+  <div class="subcard" style="margin-top:10px"><b style="font-size:13px">考核与结业要求</b><ul style="margin:6px 0 0;padding-left:18px;line-height:1.8;font-size:12.5px"><li>${esc(examLine)}</li><li>必学资料：${docs.length?`${docs.length} 篇需全部完成阅读（当前已读 ${docs.filter(d=>readSet.has(d.id)).length}/${docs.length}）`:'无指定篇目'}</li><li>${esc(drillLine)}</li><li>${esc(p.hasOffline?(p.classPub?'线下签到：需完成签到后计入结业条件':'线下签到：待开放签到'):'线下签到：无需线下签到')}；全部条件达标后自动结业</li></ul></div>
+  <div class="subcard" style="margin-top:10px"><b style="font-size:13px">班次与签到说明</b><p class="muted" style="margin:4px 0 0">${clsList.length?`项目班次：${esc(clsList.join('、'))}`:'暂未公布班次'}${en?.cls?` · 我的分班：${esc(en.cls)}`:''}</p><p style="margin:4px 0 0;font-size:12.5px">${esc(signNote)}${en?.status==='已通过'&&p.hasOffline?` · ${en.signed?'已签到':'未签到'}`:''}</p>${en?.cls&&typeof formatClassScheduleLine==='function'?formatClassScheduleLine(p,en.cls):''}</div>
+  <div class="row spacing" style="justify-content:flex-end;margin-bottom:0"><button type="button" class="primary" data-a="close">关闭</button></div>`
+ openModal('学习项目详情 · '+p.name,bodyHtml,true)
+ return true
+}
+
 
 function learning(){
  ensureLearnerInScope()
@@ -236,7 +305,7 @@ function learning(){
   const stageStrip=p.type==='新人训'&&p.stages?.length?`<div class="row wrap" style="gap:6px;margin-top:6px">${p.stages.map(s=>tag(`${s.name}→${s.gate}`,'blue')).join('')}${p.maxSignupAttempts?tag(`已报 ${personAttempts(p.id,db.person)}/${p.maxSignupAttempts} 次`,'gray'):''}</div>`:''
   const waitClassNote=p.hasOffline&&!en?.cls?(p.classPub?'已通过 · 等待分班':'已通过 · 待总部开放班次'):''
   const schedHtml=en?.cls?formatClassScheduleLine(p,en.cls):''
-  return `<div class="record learn-proj-record"><div style="min-width:0;flex:1"><div class="row wrap" style="gap:6px">${tag('我的参训任务','blue')}${statusTag(en.grad?'已闭环':en.status)}<b>${esc(p.name)}</b>${p.hasOffline?tag('含线下班次','purple'):''}${dueWarnTag(p.due,en?.grad)}</div><p class="muted">截止 ${esc(p.due)}${waitClassNote?' · '+waitClassNote:''}${en?.cls?' · 分班：'+esc(en.cls):''}${en?.score!=null?' · 成绩 '+en.score+' 分':''}</p>${schedHtml}${stageStrip}${removedHtml}${docLinks}${drillLinks}${extLinks}${practiceHtml}</div><div class="row wrap">${learnerEnrollment(en,p)}</div></div>`
+  return `<div class="record learn-proj-record"><div style="min-width:0;flex:1"><div class="row wrap" style="gap:6px">${tag('我的参训任务','blue')}${statusTag(en.grad?'已闭环':en.status)}<b>${esc(p.name)}</b>${p.hasOffline?tag('含线下班次','purple'):''}${dueWarnTag(p.due,en?.grad)}</div><p class="muted">截止 ${esc(p.due)}${waitClassNote?' · '+waitClassNote:''}${en?.cls?' · 分班：'+esc(en.cls):''}${en?.score!=null?' · 成绩 '+en.score+' 分':''}</p>${schedHtml}${stageStrip}${removedHtml}${docLinks}${drillLinks}${extLinks}${practiceHtml}</div><div class="row wrap">${learnerEnrollment(en,p)}${btn('openLearnerProjDetail','项目详情','arrow-up-right','link blueText slim',p.id)}</div></div>`
  }
 
  const renderPendingEnrollCard=({en,p})=>{
@@ -249,8 +318,9 @@ function learning(){
    en.cancelReason?`取消原因：${esc(en.cancelReason)}`:'',
    en.note?`备注：${esc(en.note)}`:''
   ].filter(Boolean).join(' · ')
-  return `<div class="record learn-proj-record"><div style="min-width:0;flex:1"><div class="row wrap" style="gap:6px">${stTag}${tag(p.sub||p.type||'学习项目','gray')}<b>${esc(p.name)}</b></div><p class="muted">${meta||'等待区域 / 总部老师审批'}</p></div><div class="row wrap">${learnerEnrollment(en,p)}${btn('go','项目详情','arrow-up-right','link blueText slim','projects')}</div></div>`
+  return `<div class="record learn-proj-record"><div style="min-width:0;flex:1"><div class="row wrap" style="gap:6px">${stTag}${tag(p.sub||p.type||'学习项目','gray')}<b>${esc(p.name)}</b></div><p class="muted">${meta||'等待区域 / 总部老师审批'}</p></div><div class="row wrap">${learnerEnrollment(en,p)}${btn('openLearnerProjDetail','项目详情','arrow-up-right','link blueText slim',p.id)}</div></div>`
  }
+
 
  const renderDoneEnrollCard=({en,p})=>{
   const stTag=en.grad?tag('已结业','teal'):tag(!openOk(p)?'已截止':en.status,'gray')
@@ -755,12 +825,12 @@ function storeCoachPage(){
    ['all',`全部 (${casesList.length})`]
   ]
 
-  const caseContent=filtCases.length?(viewMode==='table'?`<div class="tblwrap"><table class="cms-table"><thead><tr><th>门店与城市</th><th style="width:96px">当前阶段</th><th style="width:145px">负责老师</th><th style="width:168px">辅导周期</th><th style="width:195px">核心指标变化</th><th style="width:82px">整改项</th><th style="width:82px">补训完成</th><th style="width:118px;text-align:right">操作</th></tr></thead><tbody>${pgCases.slice.map(c=>{
+  const caseContent=filtCases.length?(viewMode==='table'?`<div class="tblwrap"><table class="cms-table resp-card-table store-coach-cases-table"><thead><tr><th>门店与城市</th><th style="width:96px">当前阶段</th><th style="width:145px">负责老师</th><th style="width:168px">辅导周期</th><th style="width:195px">核心指标变化</th><th style="width:82px">整改项</th><th style="width:82px">补训完成</th><th style="width:118px;text-align:right">操作</th></tr></thead><tbody>${pgCases.slice.map(c=>{
    const m=c.metric||{},pdcas=c.pdcas||[],doneP=pdcas.filter(x=>x.done).length,rems=caseDispatchedRems(c),doneR=rems.filter(r=>r.done).length
    const stColor=c.stage==='已结项'?'teal':c.stage==='30天陪跑'?'blue':c.stage==='现场辅导'?'orange':'gray'
    const ds=caseDueState(c),met=(m.current||0)>=(m.target||1)
    const dueBadge=ds==='overdue'?tag('已逾期','red'):ds==='soon'?tag('临期≤7天','orange'):''
-   return `<tr><td><b>${esc(c.store)}</b><div class="muted" style="font-size:12px">${esc(c.city||'')} · ${esc(c.id)}</div>${storeComplianceHintHtml(c.store)}</td><td>${tag(c.stage,stColor)}</td><td><span style="font-size:13px">${esc(c.owner)}</span></td><td><div style="font-size:12.5px">${esc(c.startDate)} ~ ${esc(c.dueDate)}</div>${dueBadge?`<div style="margin-top:3px">${dueBadge}</div>`:''}</td><td><div style="font-size:12px" class="muted">${esc(m.name||'核心指标')}</div><div><b>${m.base}${m.unit} → <span style="color:${met?'#0cad8f':'#f35d13'}">${m.current}${m.unit}</span></b> <small class="muted">/ ${m.target}${m.unit}</small> ${met?tag('已达标','teal'):''}</div></td><td><b>${doneP}/${pdcas.length}</b></td><td><b>${rems.length?doneR+'/'+rems.length:'未派发'}</b></td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">${btn('openCoachCase','进入档案','arrow-right','primary slim',c.id)}</div></td></tr>`
+   return `<tr><td data-lbl="门店与城市"><b>${esc(c.store)}</b><div class="muted" style="font-size:12px">${esc(c.city||'')} · ${esc(c.id)}</div>${storeComplianceHintHtml(c.store)}</td><td data-lbl="当前阶段">${tag(c.stage,stColor)}</td><td data-lbl="负责老师"><span style="font-size:13px">${esc(c.owner)}</span></td><td data-lbl="辅导周期"><div style="font-size:12.5px">${esc(c.startDate)} ~ ${esc(c.dueDate)}</div>${dueBadge?`<div style="margin-top:3px">${dueBadge}</div>`:''}</td><td data-lbl="核心指标变化"><div style="font-size:12px" class="muted">${esc(m.name||'核心指标')}</div><div><b>${m.base}${m.unit} → <span style="color:${met?'#0cad8f':'#f35d13'}">${m.current}${m.unit}</span></b> <small class="muted">/ ${m.target}${m.unit}</small> ${met?tag('已达标','teal'):''}</div></td><td data-lbl="整改项"><b>${doneP}/${pdcas.length}</b></td><td data-lbl="补训完成"><b>${rems.length?doneR+'/'+rems.length:'未派发'}</b></td><td style="text-align:right" data-lbl="操作"><div class="row" style="justify-content:flex-end;gap:6px">${btn('openCoachCase','进入档案','arrow-right','primary slim',c.id)}</div></td></tr>`
   }).join('')}</tbody></table></div>${pgCases.barHtml}`:`<div class="catalog">${pgCases.slice.map(c=>{
    const m=c.metric||{},pdcas=c.pdcas||[],doneP=pdcas.filter(x=>x.done).length,rems=caseDispatchedRems(c),doneR=rems.filter(r=>r.done).length
    const badN=coachChecksForStore(c.store).filter(ch=>checkItemState(c.checks?.[ch.k])==='bad').length
@@ -787,7 +857,7 @@ function storeCoachPage(){
   tabBody=section('巡店随手记（日常巡店 / 听录音 / 单人带教）',
    `<p class="muted" style="margin:-4px 0 12px;font-size:13px">随时记录一线亮点或失误，不必先建 30 天项目；若该门店有在途辅导档案，会自动归档同步。</p>`+
    `<div class="between wrap" style="gap:8px;margin-bottom:12px"><div class="row wrap" style="gap:6px">${['全部','能力与话术','运营与合规','管理与意愿'].map(c=>btn('logCat',c,'','chip '+(logCat===c?'selected':''),c)).join('')}</div><div class="row" style="gap:8px"><form class="inlineform" data-f="logSearch">${input('q',view.logQ||'','搜门店、姓名、观察或 KP')}<button aria-label="搜索">${ic('search')}</button></form>${canCoachManage()?btn('addCoachLogModal','+ 记一条观察','plus','primary slim'):''}</div></div>`+
-   (pgLogs.slice.length?`<div class="tblwrap"><table class="cms-table"><thead><tr><th>门店 / 辅导对象</th><th style="width:175px">问题分类与定位</th><th>现场观察与改进动作</th><th style="width:88px">状态</th><th style="width:130px;text-align:right">操作</th></tr></thead><tbody>${pgLogs.slice.map(s=>`<tr><td><b>${esc(s.store)}</b><div class="muted" style="font-size:12px">${esc(s.target)} · ${esc(s.date)}</div></td><td><div class="row wrap" style="gap:4px">${tag(s.cat||'能力与话术',coachCatColor(s.cat||'能力与话术'))}${s.kp?tag(s.kp,'purple'):''}</div>${s.subPoint?`<small class="muted" style="display:block;margin-top:3px">细项：${esc(s.subPoint)}</small>`:s.customSub?`<small style="display:block;margin-top:3px;color:#b45309">新问题：${esc(s.customSub)}</small>`:''}</td><td><div>${esc(s.obs)}</div><div class="muted" style="font-size:12px;margin-top:3px">改进：${esc(s.action)}</div></td><td>${tag(s.status,s.status=='优秀示范'?'teal':s.status=='待复查'?'orange':'blue')}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:4px">${canCoachManage()?btn('editCoachLog','编辑','pencil-line','outline slim',s.id):''}${btn('viewCoachLog','详情','eye','outline slim',s.id)}</div></td></tr>`).join('')}</tbody></table></div>${pgLogs.barHtml}`:empty('暂无符合条件的随手观察记录',canCoachManage()?btn('addCoachLogModal','+ 记一条观察','plus','primary'):''))
+   (pgLogs.slice.length?`<div class="tblwrap"><table class="cms-table resp-card-table store-coach-logs-table"><thead><tr><th>门店 / 辅导对象</th><th style="width:175px">问题分类与定位</th><th>现场观察与改进动作</th><th style="width:88px">状态</th><th style="width:130px;text-align:right">操作</th></tr></thead><tbody>${pgLogs.slice.map(s=>`<tr><td data-lbl="门店 / 辅导对象"><b>${esc(s.store)}</b><div class="muted" style="font-size:12px">${esc(s.target)} · ${esc(s.date)}</div></td><td data-lbl="问题分类与定位"><div class="row wrap" style="gap:4px">${tag(s.cat||'能力与话术',coachCatColor(s.cat||'能力与话术'))}${s.kp?tag(s.kp,'purple'):''}</div>${s.subPoint?`<small class="muted" style="display:block;margin-top:3px">细项：${esc(s.subPoint)}</small>`:s.customSub?`<small style="display:block;margin-top:3px;color:#b45309">新问题：${esc(s.customSub)}</small>`:''}</td><td data-lbl="现场观察与改进动作"><div>${esc(s.obs)}</div><div class="muted" style="font-size:12px;margin-top:3px">改进：${esc(s.action)}</div></td><td data-lbl="状态">${tag(s.status,s.status=='优秀示范'?'teal':s.status=='待复查'?'orange':'blue')}</td><td style="text-align:right" data-lbl="操作"><div class="row" style="justify-content:flex-end;gap:4px">${canCoachManage()?btn('editCoachLog','编辑','pencil-line','outline slim',s.id):''}${btn('viewCoachLog','详情','eye','outline slim',s.id)}</div></td></tr>`).join('')}</tbody></table></div>${pgLogs.barHtml}`:empty('暂无符合条件的随手观察记录',canCoachManage()?btn('addCoachLogModal','+ 记一条观察','plus','primary'):''))
   )
  }
 
@@ -1067,7 +1137,7 @@ function saveCoachLog(f){
   if(cur){Object.assign(cur,payload);save();closeModal();render(true);return toast('已更新入店观察 '+cur.id)}
  }
  db.storeCoaching.unshift({
-  id:'SC-'+String(db.storeCoaching.length+1).padStart(2,'0'),
+  id:nextSeqId(db.storeCoaching,'SC-'),
   by:roles[whoAmI()][0],
   ...payload
  })
@@ -1220,14 +1290,44 @@ function courseQBlockHtml(j,q=['',['','',''],0,''],canDel=false){
  const [title,o,ans,why]=q
  return `<div class="course-q-item" data-cq-idx="${j}"><div class="divider"></div><div class="between"><b>情境题 <span class="cq-num">${j+1}</span></b>${canDel?`<button type="button" class="link err" data-a="delCourseQ" data-v="${j}">删除此题</button>`:''}</div>${field('题干 *',input('title'+j,title,'填写一个门店常见问题'))}${o.map((s,i)=>field('选项 '+'ABC'[i],input('o'+j+i,s))).join('')}${field('正确选项',select('right'+j,['A','B','C'],'ABC'[ans]))}${field('解析与依据',area('why'+j,why,'为什么这样处理？',2))}</div>`
 }
-function buildCourse(k,renew){
- const prev=classOf(renew),a=doc(k)||live().find(canEdit)
+function buildCourse(k,renew,kpId){
+ const prev=classOf(renew)
+ const viewKp=kpId||(view.p==='kp'?(view.kpId||''):'')
+ const curKpObj=viewKp?db.kps.find(x=>x.id===viewKp):null
+ const allDocs=live().filter(canEdit)
+ const kpDocs=curKpObj?allDocs.filter(d=>(d.kps||[]).includes(curKpObj.id)||d.kp===curKpObj.id||(Array.isArray(curKpObj.docs)&&curKpObj.docs.includes(d.id))):[]
+ const a=(prev?doc(prev.k):doc(k))||kpDocs[0]||allDocs[0]
  if(!valid(a)||!canEdit(a))return toast('请先选择可维护的有效知识')
  const qs=prev?.questions||[['',['','',''],0,'']]
- openModal(prev?'复核新版并重新指派':'从知识创建场景必修课',`<form data-f="makeCourse"><input type="hidden" name="renew" value="${renew||''}">${field('知识依据',`<select name="k" data-k="courseDoc">${(prev?[a]:live().filter(canEdit)).map(d=>`<option data-version="${esc(d.v)}" value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} · v${d.v}</option>`).join('')}</select>`)}<div class="summary" id="sampleSource">${esc(a.answer)}<p>${esc((a.steps||[]).join('　'))}</p></div>${field('课程名称',input('title',prev?.title||a.title))}<div class="twocol">${field('指派岗位',select('role',['全员',...ALL_POS_NAMES],prev?.role||(a.scope=='tech'?'技术专员':a.scope=='support'?'客服专员':a.positions?.[0]||'全员')))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}</div>
- <div class="field"><span>关联知识点（可多选）</span><div class="checkgrid">${db.kps.map(kp=>{const sel=(prev?.kps||(prev?.kp?[prev.kp]:a.kps||[])).includes(kp.id);return `<label class="chkchip"><input type="checkbox" name="ckp_${esc(kp.id)}" ${sel?'checked':''}>${esc(kp.id)} · ${esc(kp.name)}</label>`}).join('')}</div></div>
- <div id="courseRoster">${rosterFields(a,prev)}</div><div id="courseQsWrap" data-next-idx="${qs.length}">${qs.map((q,j)=>courseQBlockHtml(j,q,qs.length>1)).join('')}</div><div class="row spacing">${btn('addCourseQ','+ 添加情境题','plus','outline slim')}</div>
- <label class="row spacing"><input type="checkbox" name="verified">已人工核对新版本、合规红线、题目和对客口径</label><button class="primary full">${prev?'留档旧成绩并下发新版复训':'发布并指派'}</button></form>`,true)
+ const baseSel=prev?.kps||(prev?.kp?[prev.kp]:null)||(viewKp?[viewKp]:a.kps)||[]
+ const selSet=new Set(baseSel)
+ if(viewKp)selSet.add(viewKp)
+ const otherDocs=allDocs.filter(d=>!kpDocs.some(x=>x.id===d.id))
+ const docOpts=prev
+  ?`<option data-version="${esc(a.v)}" value="${a.id}" selected>KB-${a.id} · ${esc(a.title)} · v${a.v}</option>`
+  :(kpDocs.length?`<optgroup label="本知识点已挂载知识">${kpDocs.map(d=>`<option data-version="${esc(d.v)}" value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} · v${d.v}</option>`).join('')}</optgroup>`:'')+
+    (otherDocs.length?`<optgroup label="其他可维护知识">${otherDocs.map(d=>`<option data-version="${esc(d.v)}" value="${d.id}" ${d.id==a.id?'selected':''}>KB-${d.id} · ${esc(d.title)} · v${d.v}</option>`).join('')}</optgroup>`:'')
+ openModal(prev?'复核新版并重新指派':'创建场景必修课',`<form data-f="makeCourse" class="build-course-form">
+ <input type="hidden" name="renew" value="${renew||''}"><input type="hidden" name="fromKp" value="${esc(viewKp)}">
+ <section class="panel" style="padding:14px;margin-bottom:12px">
+  <h4 style="margin:0 0 6px">1. 课程与依据知识</h4>
+  ${field('知识依据',`<select name="k" data-k="courseDoc">${docOpts}</select>`)}
+  <div class="summary" id="sampleSource">${esc(a.answer||'')}${(a.steps||[]).length?`<p>${esc(a.steps.join('　'))}</p>`:''}</div>
+  ${field('课程名称',input('title',prev?.title||a.title))}
+  <div class="twocol">${field('指派岗位',select('role',['全员',...ALL_POS_NAMES],prev?.role||(a.scope=='tech'?'技术专员':a.scope=='support'?'客服专员':a.positions?.[0]||'全员')))}${field('截止日期',input('due',new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),'','date'))}</div>
+ </section>
+ <section class="panel" style="padding:14px;margin-bottom:12px">
+  <div class="between wrap" style="margin-bottom:8px;gap:8px"><b>2. 关联知识点（可多选${viewKp?` · 已默认勾选当前 ${esc(viewKp)}`:''}）</b><input type="search" data-k="courseKpQ" placeholder="搜索 KP 编号或名称…" aria-label="搜索关联知识点" style="max-width:240px;padding:5px 10px;font-size:12.5px"></div>
+  <div class="checkgrid" id="buildCourseKpGrid">${db.kps.map(kp=>`<label class="chkchip" data-bckp-q="${esc(norm(kp.id+' '+kp.name))}"><input type="checkbox" name="ckp_${esc(kp.id)}" ${selSet.has(kp.id)?'checked':''}>${esc(kp.id)} · ${esc(kp.name)}</label>`).join('')}</div>
+ </section>
+ <section class="panel" style="padding:14px;margin-bottom:12px"><div id="courseRoster">${rosterFields(a,prev)}</div></section>
+ <section class="panel" style="padding:14px;margin-bottom:12px"><h4 style="margin:0 0 6px">4. 随课情境题</h4><div id="courseQsWrap" data-next-idx="${qs.length}">${qs.map((q,j)=>courseQBlockHtml(j,q,qs.length>1)).join('')}</div><div class="row spacing">${btn('addCourseQ','+ 添加情境题','plus','outline slim')}</div></section>
+ <div class="modal-foot build-course-sticky-foot" style="position:sticky;bottom:0;background:#fff;border-top:1px solid #e2e8f0;padding:12px 0 4px;margin:0;z-index:6;box-shadow:0 -6px 16px rgba(15,23,42,.06)">
+  <label class="row" style="margin-right:auto;font-size:12.5px"><input type="checkbox" name="verified">已人工核对新版本、合规红线与题目</label>
+  ${btn('close','取消','','outline')}
+  <button type="submit" class="primary">${prev?'留档旧成绩并下发新版复训':'定稿并保存到本知识点'}</button>
+ </div>
+</form>`,true)
 }
 function makeCourse(f){
  const a=doc(f.k),old=classOf(f.renew)
@@ -1240,15 +1340,24 @@ function makeCourse(f){
  const roster=people.map((_,i)=>i).filter(i=>f['allow'+i]&&personAllows(a,i)&&roleMatch(f.role,people[i][1]))
  if(!roster.length)return toast('没有匹配所选岗位及知识范围的学员')
  const kps=db.kps.map(kp=>kp.id).filter(id=>f['ckp_'+id])
- const c={id:Math.max(0,...db.classes.map(c=>c.id))+1,k:a.id,kp:kps[0]||'',kps,v:a.v,published:false,featured:false,material:f.material.trim(),instructor:f.instructor.trim(),roster,sourceScope:scopeOf(a),title:f.title.trim(),role:f.role,due:f.due,questions,useLocalQuestions:true,practice:!!old?.practice,progress:{}}
+ if(f.fromKp&&!kps.includes(f.fromKp))kps.unshift(f.fromKp)
+ const stayKp=f.fromKp||kps[0]||view.kpId||''
+ const c={id:Math.max(0,...db.classes.map(c=>c.id))+1,k:a.id,kp:kps[0]||'',kps,v:a.v,published:false,featured:false,material:(f.material||'').trim(),instructor:(f.instructor||'').trim(),roster,sourceScope:scopeOf(a),title:f.title.trim(),role:f.role,due:f.due,questions,useLocalQuestions:true,practice:!!old?.practice,progress:{}}
  return commitWorkflow(()=>{
   if(old){
    old.retired=true
    if(typeof syncDocReviewTaskDone==='function')syncDocReviewTaskDone(a.id,'review_course',old.id,`已复核并生成新版课程「${c.title}」（基于 KB-${a.id} v${a.v}）`)
   }
   db.classes.unshift(c);recordNotice('新课程已定稿待上架 · '+c.title,null,'publish')
- },()=>{nav('kp',{kpView:'publish'},true);toast('课程已定稿，请在「上架发布」确认上架')})
+ },()=>{
+  closeModal()
+  if(view.p==='kp'&&stayKp){view.kpId=stayKp;view.kpTab='course';view.kpView='';render(true)}
+  else if(stayKp&&view.p!=='edit'){nav('kp',{kpId:stayKp,kpTab:'course',kpView:''},true)}
+  else{render(true)}
+  toast('课程已定稿（待上架），已留在当前知识点；可前往「知识点与备料 → 上架发布」上架')
+ })
 }
+
 function learnLinks(a){
  if(!valid(a))return ''
  const c=mine().find(x=>x.k==a.id)
@@ -1267,7 +1376,9 @@ function learningWidget(){
  const sum=myLearningTodoSummary(db.person)
  const c=sum.courses[0]
  const rdy=calcReadiness(db.person)
- const s=sum.signoffs[0]
+ // 首页顶部 signoffBannerHtml 已置顶展示首条待签时，学习卡片顺延展示下一条，避免同一条 SG-01 重复刷屏
+ const bannerFirstId=(view.p==='home'&&typeof myPendingSignoffs==='function'&&myPendingSignoffs().length)?myPendingSignoffs()[0].id:''
+ const s=sum.signoffs.find(x=>x.id!==bannerFirstId)
  const rem=sum.remedials[0]
  const badgeText=sum.strongTotal
   ?`强待办 ${sum.strongTotal} 项${sum.courses.length?' · 必修 '+sum.courses.length+' 门':''}`

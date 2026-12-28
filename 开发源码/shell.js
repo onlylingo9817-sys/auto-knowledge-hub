@@ -68,7 +68,7 @@ function cascadePickerHtml(id,tree,selected,namePrefix,placeholder='请选择…
   const item=allItems.find(x=>x.v===v)
   return `<span class="cas-pill">${esc(item?item.label:v)}<button type="button" data-cas-rm="${esc(id)}:${esc(v)}" title="移除">×</button></span>`
  }).join('')
- const isCar=id==='edCars'||id==='aqCars'||namePrefix==='car_'||namePrefix==='aqCar_'
+ const isCar=id==='edCars'||id==='aqCars'||namePrefix==='car_'||namePrefix==='aqCar_'||String(namePrefix).startsWith('kpCar')
  const titleMap={pfKp:['能力域','知识点'],pfStore:['大区','门店'],pfPos:['岗位分组','具体岗位']}
  const colTitles=isCar?['车系分类','适用车型']:(titleMap[id]||['岗位分组','具体岗位'])
  const hint=opt.hint||(isCar?'悬浮上级选项预览下级；勾选车系自动选中该范围内全部车型':'悬浮上级选项预览下级；勾选分组自动选中该范围内全部岗位')
@@ -129,7 +129,7 @@ function badgeFor(p){
  if(p=='kp')return maySeePage('publish')?badgeFor('publish'):0
  // 学习项目红点仅统计需当前视角审批的强待办（待审批/取消待审），不混入监控类统计数
  if(p=='projects')return db.enrollments.filter(e=>(e.status==='待审批'||e.status==='取消待审')&&(typeof enrollmentInScope!=='function'||enrollmentInScope(e))).length
- if(p=='mySignoff')return (isHQ()||isRegional())?0:myPendingSignoffs().length
+ if(p=='mySignoff')return typeof myPendingSignoffs==='function'?myPendingSignoffs().length:0
  if(p=='signoff')return (isHQ()||isRegional())?0:myPendingSignoffs().length
  return 0
 }
@@ -157,21 +157,25 @@ function side(){
  const curModId=moduleOfPage(view.p),isGlobalCfg=view.p==='config'
  const curMod=TOP_MODULES.find(m=>m.id==curModId)||TOP_MODULES[0]
  const visMods=visibleTopModules()
- let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',kpAiGen:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin'})[view.p]||view.p
- const visItems=curMod.items.filter(([p])=>maySeePage(p))
+ let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',kpAiGen:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin',kbOps:'manage'})[view.p]||view.p
+ const visItems=curMod.items.filter(([p])=>maySeePage(p)&&!(isExpert()&&curModId==='train'&&(p==='storeCoach'||p==='projects')))
  const mobileSwitch=visMods.length>1?`<div class="side-mod-switch">${visMods.map(m=>btn('switchModule',m.label,m.icon,m.id==curModId&&!isGlobalCfg?'active':'',m.id)).join('')}</div>`:''
- const renderNavBtn=([p,icon])=>{const n=badgeFor(p);return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,names[p])}
- const globalCfgNav=`<small class="nav-sub-label first">全局独立设置（顶栏齿轮）</small><p class="muted" style="font-size:12px;padding:0 10px 8px;margin:0;line-height:1.5">不隶属于知识管理或培训管理</p>`+
+ const renderNavBtn=([p,icon])=>{const n=badgeFor(p);let t=names[p];if(p==='learn'&&typeof myLearningTodoSummary==='function'){const s=myLearningTodoSummary(db.person);t=`我的学习 · 强待办 ${s.strongTotal} 项（含必签 ${(s.signoffs||[]).length} 项）`}return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,t)}
+ const fromMod=(['workhub','gov','train'].includes(view.configFromMod)?view.configFromMod:(moduleOfPage(stack.at(-1)?.p||'manage')))
+ const cfgBackMap={workhub:['home','返回工作台'],train:['trainHome','返回培训管理'],gov:['manage','返回知识管理']}
+ const [cfgBackP,cfgBackLbl]=cfgBackMap[fromMod]||cfgBackMap.gov
+ const globalCfgNav=`<small class="nav-sub-label first">全局设置</small>`+
   btn('cfgSub',`<span>自动化任务流转规则</span>`,'list-checks',(view.cfgSub||'taskRules')==='taskRules'?'active':'','taskRules','自动化任务流转规则')+
   btn('cfgSub',`<span>系统状态与角色权限</span>`,'shield-check',view.cfgSub==='data'?'active':'','data','系统状态与角色权限')+
-  `<div class="nav-sub-sep"></div>`+btn('go',`<span>返回知识库管理</span>`,'arrow-left','','manage','返回知识库管理')
+  `<div class="nav-sub-sep"></div>`+btn('go',`<span>${cfgBackLbl}</span>`,'arrow-left','',''+cfgBackP,cfgBackLbl)
+ const foldHint=!isGlobalCfg&&curModId==='train'?'<div class="nav-fold-hint" style="padding:4px 12px 6px;font-size:11.5px;color:#7d899a;line-height:1.5">课题池位于「培训总览」内 · 上架发布位于「知识点与备料」内</div>':''
  const navBody=isGlobalCfg?globalCfgNav:Array.isArray(curMod.groups)&&curMod.groups.length
   ? curMod.groups.map((g,gi)=>{
      const gItems=visItems.filter(([p])=>g.items.includes(p))
      if(!gItems.length)return ''
-     return `${gi>0?'<div class="nav-sub-sep"></div>':''}<small class="nav-sub-label ${gi===0?'first':''}">${g.label}</small>${gItems.map(renderNavBtn).join('')}`
+     return `${gi>0?'<div class="nav-sub-sep"></div>':''}<small class="nav-sub-label ${gi===0?'first':''}">${g.label}</small>${gItems.map(renderNavBtn).join('')}${curModId==='train'?foldHint:''}`
     }).join('')
-  : `<small>${curMod.label}</small>${visItems.map(renderNavBtn).join('')}`
+  : `<small>${curMod.label}</small>${visItems.map(renderNavBtn).join('')}${foldHint}`
  return `<aside>${brand}${mobileSwitch}<div class="side-scroll"><div class="navgroup">${navBody}</div></div><div class="side-bottom side-pair">${isHQ()?btn('go','<span>方案</span>','book-open-text',view.p=='plan'?'active':'','plan','方案说明'):''}${btn('go','<span>指南</span>','circle-question-mark',view.p=='guide'?'active':'','guide','演示指南')}</div><div class="profile" data-a="roleDialog" title="切换岗位身份"><span class="avatar">${roles[whoAmI()][0][0]}</span><div><b>${roles[whoAmI()][0]}</b><small>${roles[whoAmI()][3]} · 切换身份</small></div>${ic('chevrons-up-down',15)}</div></aside>`
 }
 
@@ -179,7 +183,7 @@ function header(){
  const p=view.p,bar=stack.length?mini('back','arrow-left','返回上一页'):''
  const curModId=moduleOfPage(p),visMods=visibleTopModules()
  const topNav=visMods.length>1?`<nav class="topnav" aria-label="一级导航">${visMods.map(m=>{const n=moduleBadge(m);return btn('switchModule',`<span>${m.label}</span>${n?'<em>'+n+'</em>':''}`,m.icon,(m.id==curModId&&p!=='config')?'active':'',m.id)}).join('')}</nav>`:`<strong class="single-title">${p=='zone'?depts[view.d]+'专区':p=='edit'&&!view.id?'新建知识':names[p]}</strong>`
- const primaryCta=curModId=='train'&&isHQ()
+ const primaryCta=['manage','review','edit'].includes(p)?'':curModId=='train'&&isHQ()
   ?btn('newProjModal','<span>新建项目</span>','plus','primary new')
   :isOwner()
    ?btn('pickTemplate','<span>新建知识</span>','plus','primary new')
@@ -191,7 +195,7 @@ function header(){
 
 function footnav(){return `<nav class="footnav">${[['home','house','工作台'],['lib','library-big','知识'],['ai','sparkles','AI 搜问'],['learn','book-marked','学习'],['more','menu','更多']].map(([p,i,n])=>btn(p=='more'?'menu':'go',n,i,view.p==p?'current':'',p)).join('')}</nav>`}
 
-const renderers={home,access:accessPage,coach:coachingPage,learn:learning,training,storeCoach:storeCoachPage,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,vehAdmin:vehAdminPage,cmpEdit:cmpEditPage,cmpAiImport:cmpAiImportPage,vehTplMgr:vehTplMgrPage,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,kpAiGen:kpAiGenPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,mySignoff:mySignoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,kbConfig:kbConfigPage,trainConfig:trainConfigPage,config:configPage,tasks:taskCenterPage}
+const renderers={home,access:accessPage,coach:coachingPage,learn:learning,training,storeCoach:storeCoachPage,course:coursePage,lib:library,fav:library,recent:library,zone:library,search:library,detail:article,ai:chat,models:catalog,vehAdmin:vehAdminPage,cmpEdit:cmpEditPage,cmpAiImport:cmpAiImportPage,vehTplMgr:vehTplMgrPage,compare,check:checklist,trouble,manage:desk,review:desk,catalogCfg:catalogCfgPage,edit:editor,ticket:tickets,stats:statsPage,plan:planPage,inbox,guide,kp:kpPage,kpAiGen:kpAiGenPage,projects:projectsPage,projectForm:projectFormPage,signoff:signoffPage,mySignoff:mySignoffPage,trainHome:trainHomePage,topics:topicsPage,publish:publishPage,kbConfig:kbConfigPage,trainConfig:trainConfigPage,config:configPage,tasks:taskCenterPage,kbOps:kbOpsPage}
 
 function render(keep=false){
  if(typeof rt!=='undefined'&&rt){rt.destroy();rt=null}
@@ -201,6 +205,7 @@ function render(keep=false){
  if(view.p==='topics')view={...view,p:'trainHome',thMain:'topics'}
  else if(view.p==='publish')view={...view,p:'kp',kpView:'publish'}
  else if(view.p==='training')view={...view,p:'storeCoach',scMain:'daily'}
+ if(view.p==='stats'&&view.statSub==='kbops'){view={...view,p:'kbOps'};delete view.statSub}
  const y=scrollY
  const mgWrapScroll=view.p==='manage'?(document.querySelector('.table-wrap')?.scrollLeft||0):0
  document.body.className=(collapsed?'compact ':'')+(more?'showmenu ':'')+(embedded?'embedded ':'')+(splitPhone&&!embedded?'split-open':'')
@@ -238,6 +243,8 @@ function nav(p,extra={},replace=false){
   if(!maySeePage('training')){p='home';extra={}}
   else{p='storeCoach';extra={scMain:'daily',...extra}}
  }
+ if(p==='stats'&&extra&&extra.statSub==='kbops'){const {statSub,...rest}=extra;p='kbOps';extra=rest}
+ if(p!=='edit'&&p!=='projectForm'&&typeof pfStudyDocReturnCtx!=='undefined'&&pfStudyDocReturnCtx)pfStudyDocReturnCtx=null
  if(p==='kbConfig'&&(extra?.kbCfgSub==='vehTpl'||extra?.kbCfgSub==='dicts')){
   const targetSub=extra.kbCfgSub==='dicts'?'dicts':'fields'
   p='vehTplMgr';extra={...extra,vehTplMgrTab:targetSub};delete extra.kbCfgSub
@@ -246,6 +253,11 @@ function nav(p,extra={},replace=false){
   const targetSub=extra.cfgSub==='dicts'?'dicts':'fields'
   p='vehTplMgr';extra={...extra,vehTplMgrTab:targetSub};delete extra.cfgSub
  }
+ if(p==='projects'&&extra?.sub==='calendar'){extra={...extra,sub:'resources',resTab:'load'}}
+ if(p==='config'){
+  const fromM=view.p==='config'?(view.configFromMod||'gov'):moduleOfPage(view.p)
+  extra={...extra,configFromMod:['workhub','gov','train'].includes(fromM)?fromM:'workhub'}
+ }
  if(p==='config'&&extra?.cfgSub){
   const kbMap={knowTpl:'knowTpl',searchCfg:'searchCfg'}
   const trMap={rules:'rules',dims:'rules',typeDef:'trainDict',projTpl:'projTpl',qRule:'qRule',trainDict:'trainDict'}
@@ -253,7 +265,7 @@ function nav(p,extra={},replace=false){
   else if(trMap[extra.cfgSub]){p='trainConfig';extra={...extra,trainCfgSub:trMap[extra.cfgSub]};delete extra.cfgSub}
  }
  if(typeof vehCompReturnCtx!=='undefined'&&vehCompReturnCtx){
-  const keepCompCtx=(p==='vehAdmin'&&extra&&!extra.modelId&&extra.vehAdminTab==='comp')||p==='cmpEdit';
+  const keepCompCtx=(p==='vehAdmin'&&extra&&!extra.modelId&&extra.vehAdminTab==='comp')||p==='cmpEdit'||p==='cmpAiImport';
   if(!keepCompCtx)vehCompReturnCtx=null;
  }
  if(view.p==='edit'&&view.data?.id&&typeof releaseMyEditLock==='function')releaseMyEditLock(view.data.id)

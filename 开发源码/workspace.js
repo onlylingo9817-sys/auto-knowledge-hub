@@ -158,14 +158,14 @@ async function previewLegacy(){
  if(embedded||!isHQ()||key!==primaryKey)return
  legacyPreview=null
  try{
-  if(localStorage.getItem(copyKey))return toast('迁移副本已存在，请在配置中心切换')
+  if(localStorage.getItem(copyKey))return toast('迁移副本已存在，请在全局设置切换')
   const raw=await oldSnapshot(),m=convertLegacy(raw)
   if(!isHQ()||key!==primaryKey)return
   const conflicts=m.review.filter(a=>byId(a.id)).map(a=>'KB-'+a.id)
   const attempts=m.classes.flatMap(c=>Object.values(c.progress)).reduce((sum,p)=>sum+(p.attempts?.length||0),0)
   const count=m.docs.reduce((sum,a)=>sum+a.past.length,0)
   legacyPreview={raw,revision:db.revision}
-  openModal('旧版工作区预览',`<p>迁移副本将包含 ${m.review.length} 份草稿或待审稿、${m.classes.length} 门课、${attempts} 次答卷和 ${count} 个历史版本。</p><p>与当前同号的草稿或待审稿为 ${esc(conflicts.join('、')||'无')}。旧课 5、6 顺延为 6、7。未关联知识点的课程请在迁移后复核。</p><p>将备份两份数据并打开独立副本。可从配置中心的演示数据页切回。</p>${row(btn('legacyImport','创建并打开副本','','primary'),btn('close','保留当前工作区','','outline'))}`)
+  openModal('旧版工作区预览',`<p>迁移副本将包含 ${m.review.length} 份草稿或待审稿、${m.classes.length} 门课、${attempts} 次答卷和 ${count} 个历史版本。</p><p>与当前同号的草稿或待审稿为 ${esc(conflicts.join('、')||'无')}。旧课 5、6 顺延为 6、7。未关联知识点的课程请在迁移后复核。</p><p>将备份两份数据并打开独立副本。可在「全局设置 → 系统状态与角色权限」中恢复演示数据。</p>${row(btn('legacyImport','创建并打开副本','','primary'),btn('close','保留当前工作区','','outline'))}`)
  }catch(e){toast('无法预览，原数据未变更。'+e.message)}
 }
 async function importLegacy(){

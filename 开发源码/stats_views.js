@@ -196,7 +196,7 @@ function statsRoleTabKeys(actor=whoAmI()){
 }
 function statsResolveSub(raw,actor=whoAmI()){
  const keys=statsRoleTabKeys(actor)
- if(raw==='kbops'&&actor==='hq')return 'kbops'
+ // kbops 已归位至知识管理域独立子页 kbOps（由 nav/render 重定向承接旧链接）
  if(raw==='kp'&&['hq','regional','manager','tech','support'].includes(actor))return 'kp'
  if(raw==='roi'&&['hq','regional','manager'].includes(actor))return 'roi'
  if(raw==='person'&&['hq','regional','manager'].includes(actor))return 'person'
@@ -897,10 +897,10 @@ function personReadHistoryHtml(idx){
  if(['tech','support'].includes(whoAmI()))return ''
  const rows=personReadHistoryRows(idx)
  const totalViews=rows.reduce((s,r)=>s+r.views,0)
- const body=rows.length?`<div class="table-wrap"><table class="cms-table person-read-table"><thead><tr><th>文章标题</th><th style="width:92px">编号 / 版本</th><th style="width:84px">入口来源</th><th style="width:126px">最近阅读</th><th style="width:66px">累计浏览</th></tr></thead><tbody>${rows.map(r=>{
+ const body=rows.length?`<div class="table-wrap"><table class="cms-table person-read-table resp-card-table"><thead><tr><th>文章标题</th><th>编号 / 版本</th><th>入口来源</th><th>最近阅读</th><th>累计浏览</th></tr></thead><tbody>${rows.map(r=>{
   const a=doc(r.docId)
-  const title=a&&canRead(a)?`<button type="button" class="link-title" data-a="openPersonDoc" data-v="${r.docId}">${esc(a.title)}</button>`:`<span class="muted">${esc(a?.title||(kbCodeOf(r.docId)+'（已不可用）'))}</span>`
-  return `<tr><td>${title}</td><td><small class="muted">${kbCodeOf(r.docId)} · v${esc(r.docVersion||a?.v||'-')}</small></td><td>${tag(r.source||'知识中心',docSourceColor(r.source||'知识中心'))}</td><td><small>${esc(r.lastAt||'—')}</small></td><td><b>${r.views}</b> 次</td></tr>`
+  const title=a&&canRead(a)?`<button type="button" class="link-title person-read-title-btn" data-a="openPersonDoc" data-v="${r.docId}">${esc(a.title)}</button>`:`<span class="muted">${esc(a?.title||(kbCodeOf(r.docId)+'（已不可用）'))}</span>`
+  return `<tr><td data-lbl="文章标题">${title}</td><td data-lbl="编号 / 版本"><small class="muted">${kbCodeOf(r.docId)} · v${esc(r.docVersion||a?.v||'-')}</small></td><td data-lbl="入口来源">${tag(r.source||'知识中心',docSourceColor(r.source||'知识中心'))}</td><td data-lbl="最近阅读"><small>${esc(r.lastAt||'—')}</small></td><td data-lbl="累计浏览"><b>${r.views}</b> 次</td></tr>`
  }).join('')}</tbody></table></div>`:'<p class="muted" style="margin-top:6px">暂无文章浏览记录，打开任意知识详情后将自动留痕。</p>'
  return `<div class="subcard spacing person-read-history"><h4>📖 文章浏览记录（${rows.length} 篇 · ${totalViews} 次）</h4>${body}</div>`
 }

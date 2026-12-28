@@ -318,10 +318,23 @@ function refreshOverdueTasks(){
 }
 
 function isTaskOpen(t){return !!t&&['open','in_progress','overdue'].includes(t.status)}
+function personalAssigneeIdxOf(t){
+ if(!t)return null
+ if(t.assigneePersonIdx!==undefined&&t.assigneePersonIdx!==null&&t.assigneePersonIdx!=='')return +t.assigneePersonIdx
+ if(t.objectType==='remedial'&&String(t.id||'').startsWith('TSK-REM-')){
+  const r=(db.remedials||[]).find(x=>String(x.id)===String(t.objectId))
+  if(r&&r.person!=null)return +r.person
+ }
+ return null
+}
 function isTaskMine(t){
  if(!t)return false
  const me=whoAmI(),myName=roles[me]?.[0]||''
+ const pIdx=personalAssigneeIdxOf(t)
+ if(pIdx!==null&&Number.isFinite(pIdx))return pIdx===+db.person
  if(isHQ()&&(!t.assigneeRole||t.assigneeRole==='hq'))return true
+ if(me==='manager'&&t.assigneeRole==='manager'&&t.store&&!managerStores().includes(t.store))return false
+ if(me==='regional'&&t.assigneeRole==='regional'&&t.region&&t.region!==myRegion())return false
  return t.assigneeRole===me||t.assignee===myName||(Array.isArray(t.extraRoles)&&t.extraRoles.includes(me))
 }
 function openTasksForMe(){
@@ -336,8 +349,11 @@ function runTaskMutation(fn,onDone){
 
 function canOperateTask(t){
  if(!t)return false
+ const pIdx=personalAssigneeIdxOf(t)
+ if(pIdx!==null&&Number.isFinite(pIdx))return pIdx===+db.person
  if(isHQ())return true
  const me=whoAmI(),myName=roles[me]?.[0]||'',personName=people[db.person]?.[0]||''
+ if(me==='manager'&&t.assigneeRole==='manager'&&t.store&&!managerStores().includes(t.store))return false
  if(t.assigneeRole&&t.assigneeRole===me)return true
  if(t.assigneeId!=null&&(String(t.assigneeId)===String(db.person)||String(t.assigneeId)===me))return true
  if(t.assignee&&(t.assignee===myName||t.assignee===personName))return true
@@ -388,7 +404,11 @@ function nudgeTask(id){
  if(!canNudgeTask()){toast('仅非一线岗位可催办任务');return false}
  return runTaskMutation(()=>{
   t.nudges=(t.nudges||0)+1;t.lastNudgeAt=today();t.updatedAt=today()
-  recordNotice(`【催办】请尽快处理任务：${t.title}（截止 ${t.dueAt}）`,0,'tasks')
+  recordNotice(`【催办】请尽快处理任务：${t.title}（截止 ${t.dueAt}）`,0,'tasks',{
+   recipient:t.assigneePersonIdx??null,
+   targetRole:t.assigneeRole||null,
+   targetStore:t.store||undefined
+  })
  },()=>{render(true);toast('已向 '+t.assignee+' 发送催办提醒')})
 }
 
@@ -513,6 +533,10 @@ function syncTrainingTasks(){
    existing.assignee=spec.assignee
    existing.assigneeRole=spec.assigneeRole
    existing.extraRoles=spec.extraRoles||[]
+   existing.store=spec.store||''
+   existing.region=spec.region||''
+   existing.supervise=!!spec.supervise
+   if(spec.assigneePersonIdx!==undefined&&spec.assigneePersonIdx!==null)existing.assigneePersonIdx=+spec.assigneePersonIdx
    existing.domain='train'
    if(existing.status==='done'){
     existing.status='open'
@@ -541,6 +565,10 @@ function syncTrainingTasks(){
    assignee:spec.assignee||'培训运营负责人',
    assigneeRole:spec.assigneeRole||'hq',
    extraRoles:spec.extraRoles||[],
+   store:spec.store||'',
+   region:spec.region||'',
+   supervise:!!spec.supervise,
+   ...(spec.assigneePersonIdx!=null?{assigneePersonIdx:+spec.assigneePersonIdx}:{}),
    creator:'培训工作台',
    creatorRole:'hq',
    status:spec.dueAt&&spec.dueAt<now?'overdue':'open',
@@ -580,18 +608,30 @@ function syncTrainingTasks(){
    title:`${e.name}（${e.pos}）${e.status==='取消待审'?'取消参训审批':'报名审批'}`,
    detail:`${e.city} · ${p?.name||e.projId}${e.cancelReason?' · 原因：'+e.cancelReason:''}`,
    objectType:'enrollment',objectId:e.id,priority:'high',assignee:role==='hq'?'总部运营':role==='regional'?'区域培训老师':'门店店长',assigneeRole:role,
+   store:people[e.person]?.[2]||'',
    extraRoles:e.status==='取消待审'?['regional']:[],
    trainAct:'goProjSub',trainActVal:'approve|'+e.projId+'|'+e.name,trainActLabel:'去审批'
   })
  })
 
- ;(db.remedials||[]).filter(r=>!r.done&&r.due<now).forEach(r=>upsert({
-  id:'TSK-TR-rem-'+r.id,type:'train_remedial',trainGroup:'审批与补训',trainTag:'逾期补训',trainColor:'red',
-  title:`${people[r.person]?.[0]||'学员'} · ${r.kp} 逾期未核销`,
-  detail:`${r.src} · 截止 ${r.due}`,
-  objectType:'remedial',objectId:r.id,priority:'high',dueAt:r.due,
-  trainAct:'goProjSub',trainActVal:'remedial',trainActLabel:'去核销'
- }))
+ // 逾期补训拆分为两条互斥归属：学员本人复测走 TSK-REM-*（assigneePersonIdx）；门店/区域督办走 TSK-TR-rem-*（manager + 门店，无门店店长兜底 regional），不污染 HQ「待我处理」也不在同一视图重复
+ ;(db.remedials||[]).filter(r=>!r.done&&r.due<now).forEach(r=>{
+  const st=people[r.person]?.[2]||''
+  const storesPool=Array.isArray(db.stores)&&db.stores.length?db.stores:(typeof DEFAULT_STORES!=='undefined'?DEFAULT_STORES:[])
+  const storeObj=st?(storesPool.find(s=>s&&s.name===st)||null):null
+  const reg=(storeObj&&storeObj.region)||(typeof cityToRegion==='function'?cityToRegion(people[r.person]?.[3]||r.city||''):'')||''
+  const hasMgr=!!storeObj
+  const role=hasMgr?'manager':'regional'
+  upsert({
+   id:'TSK-TR-rem-'+r.id,type:'train_remedial_supervise',trainGroup:'审批与补训',trainTag:'逾期督办',trainColor:'red',
+   title:`逾期补训督办 · ${people[r.person]?.[0]||'学员'} · ${r.kp}`,
+   detail:`${r.src} · 截止 ${r.due} · 学员逾期未核销，请跟进督学`,
+   objectType:'remedial',objectId:r.id,priority:'high',dueAt:r.due,
+   assignee:hasMgr?'门店店长':(roles.regional?.[0]||'区域培训老师'),assigneeRole:role,
+   store:st,region:reg,supervise:true,extraRoles:[],
+   trainAct:'goProjSub',trainActVal:'remedial',trainActLabel:'去督办'
+  })
+ })
 
  ;(db.projects||[]).filter(p=>p.status==='待结项').forEach(p=>upsert({
   id:'TSK-TR-prj-'+p.id,type:'train_close',trainGroup:'效果结项',trainTag:'待结项',trainColor:'teal',
@@ -615,7 +655,7 @@ function syncTrainingTasks(){
 
 function trainTaskVisibleInHome(t){
  if(!t||!isTaskOpen(t))return false
- if(['tech','support'].includes(whoAmI())&&(t.type==='train_approve'||t.type==='train_remedial'||t.type==='train_close'||t.type==='asset_publish'))return false
+ if(['tech','support'].includes(whoAmI())&&(t.type==='train_approve'||t.type==='train_remedial'||t.type==='train_remedial_supervise'||t.type==='train_close'||t.type==='asset_publish'))return false
  if(t.type==='asset_publish'){
   if(t.objectType==='course')return typeof canPublishAsset==='function'&&canPublishAsset(classOf(+t.objectId))
   if(t.objectType==='drill')return typeof canPublishAsset==='function'&&canPublishAsset(drillById(t.objectId))
@@ -632,12 +672,19 @@ function trainTaskVisibleInHome(t){
    if(!allowedRoles.includes('regional'))return false
    return enrollmentInScope(e)&&(!p||projectScopeMatch(p,e.person))
   }
-  if(isManager())return allowedRoles.includes('manager')
+  if(isManager())return allowedRoles.includes('manager')&&(typeof enrollmentInScope!=='function'||enrollmentInScope(e))
   return typeof enrollmentInScope==='function'?enrollmentInScope(e):true
  }
+ if(t.type==='train_remedial_supervise'||t.supervise){
+  if(isManager())return t.assigneeRole==='manager'&&managerStores().includes(t.store||'')
+  if(isRegional())return t.assigneeRole==='regional'&&(!t.region||t.region===myRegion())
+  return false
+ }
  if(t.type==='train_remedial'){
+  const pIdx=personalAssigneeIdxOf(t)
+  if(pIdx!==null&&Number.isFinite(pIdx))return pIdx===+db.person
   const r=(db.remedials||[]).find(x=>x.id===t.objectId)
-  return !!r&&typeof personInScope==='function'&&personInScope(r.person)
+  return !!r&&+r.person===+db.person
  }
  if(['review_course','review_question','review_drill'].includes(t.type))return isOwner()
  return t.domain==='train'
@@ -663,6 +710,7 @@ function syncRemedialTask(r){
   existing.dueAt=r.due||existing.dueAt||addDays(now,3)
   existing.assignee=personName
   existing.assigneeRole=personRole
+  existing.assigneePersonIdx=+r.person
   existing.updatedAt=now
   existing.trainAct=remAct;existing.trainActVal=remActVal;existing.trainActLabel=remActLabel
   if(!r.done&&existing.status==='done'){
@@ -691,6 +739,7 @@ function syncRemedialTask(r){
   priority:'high',
   assignee:personName,
   assigneeRole:personRole,
+  assigneePersonIdx:+r.person,
   creator:'随堂小测/错题本',
   creatorRole:personRole,
   status:r.due&&r.due<now?'overdue':'open',

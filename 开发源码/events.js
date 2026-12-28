@@ -10,7 +10,17 @@ function globalSearch(){
 }
 
 function changePage(p){
- if(/^(effect|projects)\|/.test(String(p||'')))return nav('stats',{statSub:'effect',statProj:String(p).split('|')[1]||''})
+ const raw=String(p||'')
+ if(raw.startsWith('effect|'))return nav('stats',{statSub:'effect',statProj:raw.split('|')[1]||''})
+ if(raw.startsWith('projects|')){
+  const rest=raw.slice('projects|'.length),parts=rest.split('|'),knownSubs=['list','approve','remedial','calendar','resources']
+  if(parts.length===1){
+   if(knownSubs.includes(parts[0]))return nav('projects',{sub:parts[0]})
+   return nav('projects',{sub:'list',prjFilter:'',prjQ:rest,enQ:''})
+  }
+  const [sub,filter,q]=parts
+  return nav('projects',{sub:sub||'list',prjFilter:filter||'',...(q?{enQ:q}:{}),...(sub==='list'&&filter?{prjQ:filter}:{})})
+ }
  if(p=='home'){if(!allowLeave())return;stack=[];dirty=false;nav(p,{},true)}
  else nav(p)
 }
@@ -35,6 +45,8 @@ function handle(act,v){
  if(!guardAction(act,id,t,v))return toast('当前角色暂无该项操作权限')
  switch(act){
  case 'go':changePage(v);return
+ case 'goStatsKp':return nav('stats',{statSub:'kp'})
+ case 'trainRulesModal':return trainRulesModal()
  case 'switchModule':{
   const mod=TOP_MODULES.find(m=>m.id==v)
   if(!mod)return
@@ -296,12 +308,18 @@ function handle(act,v){
  case 'setVehAdminTab':view.vehAdminTab=v==='comp'?'comp':'own';break
  case 'goVehAdminComp':return nav('vehAdmin',{vehAdminTab:'comp'})
  case 'compFilterReset':view.compTargetFilter='all';view.compStatusFilter='all';view.compFreshFilter='all';view.compQuery='';break
- case 'compNew':return openCompEditModal('')
+ case 'compNew':return openCompAddWizardModal()
  case 'compEdit':return openCompEditModal(v)
  case 'compAiImport':return openCompAiImportModal()
+ case 'compWizMode':return setCompWizMode(v)
+ case 'compWizPoolPt':return setCompWizPoolPt(v)
+ case 'compWizPoolPick':return pickCompWizPoolPreset(v)
+ case 'compWizPoolUse':return useCompWizPoolPreset(v)
+ case 'compWizEditExisting':return editExistingCompFromWizard(v)
+ case 'compWizConfirm':return confirmCompWizard()
  case 'compLoadSample':return loadCompAiSample(v)
  case 'compExtract':return runCompAiExtract()
- case 'compBackToStep1':return openCompAiImportModal()
+ case 'compBackToStep1':return backToCompAiStep1()
  case 'compAddObj':{syncCompModalStateFromDom();if(compModalState){const pk=compModalState.activePairKey||'__default__';if(pk!=='__default__'){compModalState.pairLinks=compModalState.pairLinks||{};const pl=compModalState.pairLinks[pk]||{myAdvantages:[],cmpAdvantages:[],focusTip:'',objectionScripts:[]};pl.objectionScripts=pl.objectionScripts||[];pl.objectionScripts.push({q:'',a:''});compModalState.pairLinks[pk]=pl}else{compModalState.objections=compModalState.objections||[];compModalState.objections.push({q:'',a:''})}renderCompEditorModal()}return}
  case 'compDelObj':{syncCompModalStateFromDom();if(compModalState){const pk=compModalState.activePairKey||'__default__';if(pk!=='__default__'&&Array.isArray(compModalState.pairLinks?.[pk]?.objectionScripts)){compModalState.pairLinks[pk].objectionScripts.splice(+v,1)}else if(Array.isArray(compModalState.objections)){compModalState.objections.splice(+v,1)}renderCompEditorModal()}return}
  case 'compSwitchPair':{syncCompModalStateFromDom();if(compModalState){compModalState.activePairKey=v||'__default__';renderCompEditorModal()}return}
@@ -315,6 +333,7 @@ function handle(act,v){
  case 'compAiAddExtraRow':return addAiExtraRow()
  case 'compClearOrphan':return clearCompOrphanField(v)
  case 'compTrimAdd':return addCompTrim()
+ case 'compTrimCopy':return copyCompTrim(v)
  case 'compTrimDel':return delCompTrimPrompt(v)
  case 'compTrimDelConfirm':return confirmDelCompTrim(v)
  case 'compTrimAnchor':return setCompTrimAnchor(v)
@@ -401,7 +420,7 @@ function handle(act,v){
  case 'vehBaseToggleDel':{const box=$('#vehBaseDelConfirm');if(box)box.hidden=!box.hidden;return}
  case 'clearSearch':{
   const key=String(v||'')
-  if(key){view[key]='';const pgMap={prjQ:'prjPg',enQ:'enPg',remQ:'remPg',calQ:'calPg',tkQ:'tkPg',taskQ:'taskPg',sigQ:'sigPg',statKpQ:'stKpPg',statStoreQ:'stStorePg',statPplQ:'stPplPg',caseQ:'casePg',words:'mgPg'};if(pgMap[key])view[pgMap[key]]=1;if(key==='words')view.words=''}
+  if(key){view[key]='';const pgMap={prjQ:'prjPg',enQ:'enPg',remQ:'remPg',calQ:'calPg',tkQ:'tkPg',taskQ:'taskPg',sigQ:'sigPg',statKpQ:'stKpPg',statStoreQ:'stStorePg',statPplQ:'stPplPg',caseQ:'casePg',words:'mgPg',accPg:'accPg'};if(pgMap[key])view[pgMap[key]]=1;if(key==='words'){view.words='';view.accPg=1};if(key==='planQ')view.planFilterLabel=''}
   break
  }
  case 'resetModelFilters':view.modelPt='all';view.modelQuery='';break
@@ -411,7 +430,7 @@ function handle(act,v){
  case 'enClsFilter':view.enClsFilter=(view.enClsFilter===v?'all':v);view.enPg=1;break
  case 'resetCalFilters':view.calRegion='全部';view.calProvince='全部';view.calChannel='全部';view.calStoreType='全部';view.calOverOnly=false;view.calQ='';view.calPg=1;break
  case 'resetRemFilters':view.remSrc='全部';view.remSt='all';view.remQ='';view.remPg=1;break
- case 'resetPlanFilters':view.planQuarter='ALL';if(typeof isRegional==='function'&&!isRegional())view.planRegion='全部';view.planStatus='全部';view.planQ='';view.planConflictOnly=false;break
+ case 'resetPlanFilters':view.planQuarter='ALL';if(typeof isRegional==='function'&&!isRegional())view.planRegion='全部';view.planStatus='全部';view.planQ='';view.planFilterLabel='';view.planConflictOnly=false;break
  case 'resetLecFilters':if(typeof isRegional==='function'&&!isRegional())view.lecRegion='全部';view.lecLevel='全部';view.lecStatus='全部';view.lecQ='';break
  case 'resetResFilters':view.resKind='ALL';if(typeof isRegional==='function'&&!isRegional())view.resRegion='全部';view.resStatus='全部';view.resQ='';break
  case 'resetRoiSlotFilters':view.roiSlotQ='';break
@@ -419,11 +438,11 @@ function handle(act,v){
  case 'closeSignoff':return closeSignoff(v)
  case 'toggleMobTree':view.mobTreeOpen=!view.mobTreeOpen;break
  case 'toggleTkOverOnly':view.tkOverOnly=!view.tkOverOnly;view.tkPg=1;break
- case 'resetTkFilters':view.tab='全部';view.tkSev='全部';view.tkOverOnly=false;view.tkQ='';view.tkPg=1;break
+ case 'resetTkFilters':view.tab='全部';view.tkSev='全部';view.tkOverOnly=false;view.tkQ='';view.tkCarFilter='';view.tkPg=1;break
  case 'resetStatKpFilters':view.statKpFilter='active';view.statKpDomain='全部';view.statKpQ='';view.stKpPg=1;break
  case 'resetStatStoreFilters':if(typeof isRegional==='function'&&!isRegional())view.statRegion='全部大区';view.statProvince='';view.statChannel='全部';view.statStoreType='全部';view.statStoreQ='';view.statBehindOnly=false;view.statQuick='';view.stStorePg=1;break
  case 'resetStatPplFilters':view.statProvince='';view.statStore='';view.statChannel='全部';view.statStoreType='全部';view.statPos='全部岗位';view.statPplQ='';view.statPplCare=false;view.statQuick='';view.statCorpusQuad='all';view.statCorpusDetailIdx='';view.stPplPg=1;break
- case 'resetMgFilters':view.folder='';view.tplFilter='全部类型';view.gran='全部粒度';view.m='全部车型';view.pos='全部岗位';view.tagPath='';view.mgReadFilter='全部';view.words='';view.tab=view.p==='review'?'待审核':'全部';view.mgPg=1;break
+ case 'resetMgFilters':view.folder='';view.tplFilter='全部类型';view.gran='全部粒度';view.m='全部车型';view.pos='全部岗位';view.tagPath='';view.mgReadFilter='全部';view.words='';view.mgMineOnly=false;view.mgMoreStatusOpen=false;view.tab=view.p==='review'?'待审核':'全部';view.mgPg=1;break
  case 'resetLibFilters':view.gran='全部粒度';view.sceneFilter='';view.onlyPublic=false;view.onlyRedline=false;view.includeArchived=false;view.folder='';view.m='全部车型';view.pos='全部岗位';view.type='全部类型';view.tagPath='';view.q='';view.libPg=1;break
  case 'resetCaseFilters':view.caseMine=false;view.caseRegion='全部';view.caseProvince='全部';view.caseCity='全部';view.caseChannel='全部';view.caseStoreType='全部';view.caseOwner='全部';view.caseAlert='全部';view.caseQ='';view.casePg=1;break
  case 'resetTaskFilters':view.taskOverdueOnly=false;view.taskType='全部';view.taskPrio='全部';view.taskQ='';view.taskPg=1;break
@@ -628,7 +647,7 @@ function handle(act,v){
   const [pid,did]=String(v||'').split('|'),p=db.projects.find(x=>x.id===pid),e=p?projectMyEnrollment(p):null
   if(!p||!e||e.status!=='已通过'||e.grad||!projectOpen(p))return toast('当前项目或参训状态不可标记已读')
   const pr=projProgress(e),ids=[...new Set([...(pr.readDocs||[]).map(Number),+did])]
-  return commitWorkflow(()=>{pr.readDocs=ids;e.actions??=[];e.actions.push({action:'read_doc',value:String(did),actor:whoAmI(),person:db.person,at:new Date().toISOString()})},()=>{render(true);toast('已记录资料已读')})
+  let autoG=false;return commitWorkflow(()=>{pr.readDocs=ids;e.actions??=[];e.actions.push({action:'read_doc',value:String(did),actor:whoAmI(),person:db.person,at:new Date().toISOString()});if(typeof tryProjectAutoGrad==='function')autoG=tryProjectAutoGrad(e,p)},()=>{render(true);toast(autoG?'资料已全部读完且考核达标，已自动结业！':'已记录资料已读')})
  }
  case 'markProjExtDone':return markProjectExtDone(v)
  case 'recordCoach':{const [n,f]=v.split('-');return recordCoach(+n,f=='1')}
@@ -643,7 +662,11 @@ function handle(act,v){
  case 'shareCoach':{
   const r=coaching().find(x=>x.id==id)
   if(!r||+r.person!==+db.person)return toast('仅可分享本人的演练记录')
-  r.shared=true;notify('有新的接待陪练等待店长点评',null,'training');closeModal();render(true);return toast('已提交，店长/总部可在培训与晨会查看点评')
+  r.shared=true
+  const st=people[r.person]?.[2]||current()[2]||''
+  const dTitle=(typeof drillById==='function'&&drillById(r.drillId)?.title)||'接待情景演练'
+  notify(`有新的接待陪练等待店长点评 · ${people[r.person]?.[0]||'学员'} · ${dTitle}`,null,'storeCoach',{targetRole:'manager',targetRoles:['manager','regional','hq'],targetStore:st,scMain:'daily'})
+  closeModal();render(true);return toast('已提交，店长可在「门店辅导 → 日常带教与晨会」查看点评')
  }
  case 'course':return nav('course',{id})
  case 'readCourse':{
@@ -658,7 +681,7 @@ function handle(act,v){
   p.exercise||={tasks:practiceTasks(c),ix:1,v:c.v,who:'本人提车',note:'训练要求 · 登记的附件异常已由库管补齐，请填写复核结果，完成全部项目。',block:'随车附件缺件，暂停签收',done:[],events:['培训模拟单 · 仅供实操','登记异常 · 随车附件缺失']}
   save();return nav('check',{practice:id})
  }
- case 'buildCourse':return buildCourse(id)
+ case 'buildCourse':{const [dk,kid]=String(v||'').split('|');return buildCourse(dk||undefined,undefined,kid||(view.p==='kp'?view.kpId:''))}
  case 'renewCourse':return buildCourse(classOf(id).k,id)
  case 'asPerson':db.person=id;save();return nav('learn')
  case 'roster':return roster(id)
@@ -787,7 +810,7 @@ function handle(act,v){
   if(c.showcaseSaved)return toast('该门店已沉淀过优秀示范案例')
   const m=c.metric||{}
   db.storeCoaching.unshift({
-   id:'SC-'+String(db.storeCoaching.length+1).padStart(2,'0'),
+   id:nextSeqId(db.storeCoaching,'SC-'),
    caseId:c.id,store:c.store,city:c.city||'上海',
    by:roles[whoAmI()][0],target:`${c.store}全体团队`,
    cat:'管理与意愿',kp:(c.pdcas||[]).find(p=>p.kp)?.kp||'',subPoint:'',customSub:'',
@@ -1037,8 +1060,30 @@ function handle(act,v){
   if(!body)return toast('请填写批注意见')
   a.reviewComments||=[]
   a.reviewComments.push({id:'cm_'+Date.now().toString(36),kbId:a.id,baseVersion:a.v,sectionId:b?.uid||'',sectionLabel:b?.label||'正文',anchorText:anchor,body,author:roles[whoAmI()][0],createdAt:today(),status:'open',reply:''})
-  a.reviewStarted=true;save();return audit(+did)
+  a.reviewStarted=true;save()
+  const slot=$(`#auditCmSlot-${si}`)
+  if(slot)slot.innerHTML=`<div class="saved-inline-cm" style="margin:4px 0 10px;padding:7px 10px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;font-size:12px;color:#047857">✓ 已保存段落批注：${esc(body)}</div>`
+  else audit(+did)
+  return toast('段落批注已就地保存')
  }
+ case 'closeAuditInlineCm':document.querySelectorAll('.audit-inline-cm-slot').forEach(x=>{x.innerHTML=''});return
+ case 'editScopeAcl':{
+  const did=+v;if(!canEdit(doc(did)))return toast('当前身份不能编辑此内容')
+  edit(did)
+  view.edRightTab='props';view.edPropsOpen=true;render(true)
+  const boxEl=document.getElementById('edField_aclTier')
+  if(boxEl){boxEl.scrollIntoView({block:'center',behavior:'auto'});boxEl.classList.add('field-locate-flash');boxEl.querySelector('select')?.focus({preventScroll:true});setTimeout(()=>boxEl.classList.remove('field-locate-flash'),2400)}
+  return
+ }
+ case 'mgPreviewDraft':{const d=byId(id);if(!d)return closeMgMorePop();closeMgMorePop();openModal('预览草稿 · KB-'+d.id,previewArticle(d,false),true);return}
+ case 'mgDeleteDraftModal':{const d=byId(id);if(!d||!canDraft(d))return toast('当前身份不能删除该草稿');closeMgMorePop();openModal('删除草稿确认',`<div class="del-draft-confirm" data-draft-id="${esc(d.id)}"><p style="margin:0 0 8px">确定删除草稿《<b>${esc(d.title||'未命名草稿')}</b>》吗？</p><p class="muted" style="font-size:12.5px">${doc(d.id)?'仅删除本地草稿/修订稿，已发布的线上版本 v'+esc(doc(d.id).v)+' 不受影响。':'该草稿尚未发布，删除后不可恢复。'}</p><div class="modal-foot"><button type="button" class="outline" data-a="close">取消</button><button type="button" class="danger" data-a="mgDeleteDraftConfirm" data-v="${esc(d.id)}">确认删除草稿</button></div></div>`);return}
+ case 'mgDeleteDraftConfirm':{db.review=db.review.filter(x=>x.id!=id);if(typeof releaseMyEditLock==='function')releaseMyEditLock(id);save();closeModal();render(true);return toast('草稿已删除')}
+ case 'toggleMgMoreStatus':view.mgMoreStatusOpen=!view.mgMoreStatusOpen;break
+ case 'toggleMgMineOnly':view.mgMineOnly=!view.mgMineOnly;view.mgPg=1;break
+ case 'resetAccessFilters':view.tab='全部';view.words='';view.accPg=1;break
+ case 'resetDrFilters':view.drKp='全部';view.drQ='';view.drPg=1;break
+ case 'tkMoreToggle':view.tkMoreId=view.tkMoreId===v?null:v;break
+ case 'toggleMobLibFilter':view.mobFilterOpen=!view.mobFilterOpen;break
  case 'replyCommentPrompt':{
   const cur=getDraft(),c=cur.reviewComments?.[+v]
   if(!c)return
@@ -1334,13 +1379,7 @@ function handle(act,v){
  case 'thMain':view.thMain=v;view.thPg=1;view.tpPg=1;break
  case 'thSub':view.thSub=v;view.thPg=1;break
  case 'thGrp':view.thGrp=v;view.thPg=1;break
- case 'goProjSub':{
-  let sub='list',filter='',q=''
-  const parts=String(v||'').split('|')
-  if(parts.length===1)sub=parts[0]||'approve'
-  else{[sub,filter,q]=parts}
-  return nav('projects',{sub:sub||'list',prjFilter:filter||'',...(q?{enQ:q}:{}),...(sub==='list'&&filter?{prjQ:filter}:{})})
- }
+ case 'goProjSub':return applyProjSubView(v||'approve',true)
  case 'tpFlow':view.tpFlow=v;view.tpPg=1;break
  case 'viewTopic':return viewTopicModal(v)
  case 'pubTab':view.pubTab=v;view.pubPg=1;break
@@ -1405,7 +1444,13 @@ function handle(act,v){
   if(n){n.docIds=n.docIds||[];n.docIds=n.docIds.includes(did)?n.docIds.filter(x=>x!==did):[...n.docIds,did];pfDraft.modDirty=true;pfDraft._dirty=true}
   break
  }
- case 'pfNewStudyDoc':return openTemplatePicker({tpl:'script',scenes:['study','retail_topic'],authority:'experience',kps:[...(pfDraft?.kps||['KP-S01'])]})
+ case 'pfNewStudyDoc':{
+  const [mi,ni]=String(v||'').split(':').map(x=>parseInt(x,10))
+  pfStudyDocReturnCtx={projName:pfDraft?.name||'未命名学习项目',mi:Number.isInteger(mi)?mi:-1,ni:Number.isInteger(ni)?ni:-1}
+  if(typeof pfDraft!=='undefined'&&pfDraft)pfDraft._dirty=false
+  dirty=false
+  return openTemplatePicker({tpl:'script',scenes:['study','retail_topic'],authority:'experience',kps:[...(pfDraft?.kps||['KP-S01'])]})
+ }
  case 'pfPaperMode':{
   const [mi,ni,mKey]=v.split(':'),n=pfDraft?.modules[+mi]?.nodes[+ni]
   if(n)n.paperMode=mKey
@@ -1489,7 +1534,7 @@ function handle(act,v){
  }
  case 'revokeGrad':return revokeProjectGrad(v)
  case 'submitProjectForm':return submitProjectForm()
- case 'statSub':view.statSub=v;break
+ case 'statSub':if(v==='kbops')return nav('kbOps');view.statSub=v;break
  case 'statCorpusQuad':view.statCorpusQuad=v||'all';view.stPplPg=1;break
  case 'toggleStatCorpusDetail':view.statCorpusDetailIdx=view.statCorpusDetailIdx===String(v)?'':String(v||'');break
  case 'toggleCorpusEv':view.corpusEvKey=view.corpusEvKey===String(v)?'':String(v||'');break
@@ -1554,7 +1599,7 @@ function handle(act,v){
  case 'planDelSchedule':return promptDeleteSchedule(v)
  case 'planDelScheduleConfirm':return confirmDeleteSchedule(v)
  case 'exportRoiCsv':return exportRoiCsv()
- case 'resTab':view.resTab=v;break
+ case 'resTab':view.resTab=v;if(view.p!=='projects')return nav('projects',{sub:'resources',resTab:v});break
  case 'planQuarter':view.planQuarter=v;break
  case 'planToggleConflict':view.planConflictOnly=!view.planConflictOnly;break
  case 'planEditBudget':view.planBudgetEditing=true;break
@@ -1569,10 +1614,13 @@ function handle(act,v){
  case 'lecCancelEdit':view.lecEditId=null;break
  case 'lecToggleStatus':return toggleLecturerStatus(v)
  case 'lecViewSchedule':{
-  view.resTab='plan';view.planQuarter='ALL';view.planConflictOnly=false
+  view.resTab='plan';view.planQuarter='ALL';view.planConflictOnly=false;view.planStatus='全部'
   const l=(db.lecturers||[]).find(x=>x.id===v)
-  if(l&&!isRegional())view.planRegion=l.region
-  toast('已跳转至该讲师所在大区的排期计划')
+  if(l){
+   view.planQ=l.name;view.planFilterLabel='讲师：'+l.name
+   if(!isRegional())view.planRegion='全部'
+   toast('已按讲师「'+l.name+'」筛选排期')
+  }else toast('已跳转至排期计划')
   break
  }
  case 'resKind':view.resKind=v;break
@@ -1581,10 +1629,13 @@ function handle(act,v){
  case 'resCancelEdit':view.resEditId=null;break
  case 'resCycleStatus':return cycleResourceStatus(v)
  case 'resViewSchedule':{
-  view.resTab='plan';view.planQuarter='ALL';view.planConflictOnly=false
+  view.resTab='plan';view.planQuarter='ALL';view.planConflictOnly=false;view.planStatus='全部'
   const r=(db.resources||[]).find(x=>x.id===v)
-  if(r&&!isRegional())view.planRegion=r.region
-  toast('已跳转至该资源所在大区的排期计划')
+  if(r){
+   view.planQ=r.name;view.planFilterLabel='资源：'+r.name
+   if(!isRegional())view.planRegion='全部'
+   toast('已按资源「'+r.name+'」筛选排期')
+  }else toast('已跳转至排期计划')
   break
  }
  case 'statKpFilter':view.statKpFilter=v;view.stKpPg=1;break
@@ -1641,16 +1692,7 @@ function handle(act,v){
  case 'delKpModal':case 'kpDelModal':case 'promptDeleteKp':return delKpModal(v)
  case 'kpDelConfirm':return confirmDeleteKp(v)
  case 'newDiagQModal':return newDiagQModal(v)
- case 'projSub':{
-  let raw=String(v||'').split('|')
-  if(raw[0]==='projects')raw=raw.slice(1)
-  const prevFilter=view.prjFilter||''
-  view.sub=raw[0]||'list'
-  view.prjFilter=raw[1]||''
-  view.enQ=raw[2]||''
-  if((view.prjFilter||'')!==prevFilter){view.enBatchSel=[];view.enBatchProj=view.prjFilter||''}
-  break
- }
+ case 'projSub':applyProjSubView(v,false);break
  case 'openProjClasses':return openProjectClasses(v)
  case 'manageClassesModal':return manageClassesModal(v)
  case 'classDel':return deleteProjectClass(v)
@@ -1687,7 +1729,7 @@ function handle(act,v){
  case 'goTopicsPool':return nav('trainHome',{thMain:'topics'})
  case 'goPublishQueue':return nav('kp',{kpView:'publish'})
  case 'goStoreCoachDaily':return nav('storeCoach',{scMain:'daily'})
- case 'openKbOpsStats':return nav('stats',{statSub:'kbops'})
+ case 'openKbOpsStats':return nav('kbOps')
  case 'vehBasePickBody':{const inp=document.querySelector('.modal input[name="bodyType"]');if(inp){inp.value=v;inp.dispatchEvent(new Event('input',{bubbles:true}))}return}
  case 'sendFeishuDigest':{db.notices.unshift({text:'【演示模拟】飞书待办反馈摘要（'+activeRegionScope()+'）',id:null,page:'ticket'});save();closeModal();render(true);return toast('演示模拟：已生成本地摘要消息，未推送至外部飞书群')}
  case 'enSt':view.enSt=v;view.enPg=1;break
@@ -1776,7 +1818,7 @@ function handle(act,v){
  case 'remedialForKp':{const k=db.kps.find(x=>x.id==v);return newProjModal({name:'【回炉补训】'+k.name,kps:[k.id],positions:k.positions,goalName:k.name+' 达标率'})}
 
  case 'readAll':db.notices.filter(noticeVisible).forEach(n=>n.read=true);save();break
- case 'notice':{const n=db.notices[id];if(!n||!noticeVisible(n))return;n.read=true;save();if(n.signId)return openSignRead(n.signId);if(n.course){db.person=n.person;save();return nav('course',{id:n.course})}if(n.page=='signoff')return nav(maySeePage('signoff')?'signoff':'mySignoff');if(n.page=='mySignoff')return nav('mySignoff');if(valid(doc(n.id)))return readDoc(n.id);return nav(n.page||'manage')}
+ case 'notice':{const n=db.notices[id];if(!n||!noticeVisible(n))return;n.read=true;save();if(n.signId)return openSignRead(n.signId);if(n.course){db.person=n.person;save();return nav('course',{id:n.course})}if(n.page=='signoff')return nav(maySeePage('signoff')?'signoff':'mySignoff');if(n.page=='mySignoff')return nav('mySignoff');if(valid(doc(n.id)))return readDoc(n.id);if(n.page==='storeCoach')return nav('storeCoach',{scMain:n.scMain||'daily'});return nav(n.page||'manage')}
  case 'anchor':return $('#s'+id)?.scrollIntoView({behavior:'smooth'})
  case 'print':return window.print()
  case 'legacyPreview':return previewLegacy()
@@ -1832,7 +1874,22 @@ function handle(act,v){
  case 'reset':return openModal('恢复演示数据',`<p>将清空本地新增内容、工单、签收和学习进度，恢复初始示例。此操作无法撤销。</p><div class="row spacing">${btn('confirmReset','确认恢复','rotate-ccw','danger')}${btn('close','取消','','outline')}</div>`)
  case 'confirmReset':db=initial();ensureVehicles();prepareAssets();accessInit();richInit();if(typeof refreshOverdueTasks==='function')refreshOverdueTasks();save();conversation=[];homeTab=hotPage=0;ctx.m='全部车型';ctx.area='全国';changePage('home');return toast('已恢复初始演示数据')
  default:return
+  case 'clearPlanScheduleFilter':view.planQ='';view.planFilterLabel='';break
+ case 'vehOpenCarTickets':{closeModal();const m=String(v||'');return nav('ticket',{sub:'blind',tab:'全部',tkSev:'全部',tkOverOnly:false,tkQ:'',tkCarFilter:m,tkPg:1})}
+ case 'clearTkCarFilter':view.tkCarFilter='';view.tkPg=1;break
+ case 'openLearnerProjDetail':return openLearnerProjDetailModal(v)
+ case 'articleBack':{
+  const top=stack.length?stack[stack.length-1]?.p:''
+  if(top&&top!=='detail'&&top!=='edit'&&maySeePage(top)&&(typeof names!=='undefined'&&names[top]))return back()
+  stack=[];dirty=false;return nav('lib',{},true)
  }
+ case 'trainTypeDelConfirm':return confirmDelTrainType(v)
+ case 'nodeKindDelConfirm':return confirmDelNodeKind(v)
+ case 'relMethodDelConfirm':return confirmDelRelMethod(v)
+ case 'tagNodeDelConfirm':return confirmDeleteTagNode(v)
+ case 'pfSaveDocAndBack':return pfSaveDocAndBack()
+ case 'pfCancelStudyDocReturn':return pfCancelStudyDocReturn()
+}
  render(true)
 }
 
@@ -2136,6 +2193,7 @@ document.addEventListener('click',event=>{
  const b=event.target.closest('[data-a]')
  if(b){
   if(b.closest('.mg-more-pop')&&typeof closeMgMorePop==='function')closeMgMorePop()
+  if(b.closest('.tk-more-pop'))view.tkMoreId=null
   handle(b.dataset.a,b.dataset.v||'')
  }
 })
@@ -2158,6 +2216,7 @@ document.addEventListener('submit',e=>{
  if(f=='classAdd')return addProjectClass(x)
  if(f=='classRename')return renameProjectClass(x)
  if(f=='classCapSave')return saveProjectClassCap(x)
+ if(f=='classRowSave')return saveProjectClassRow(x)
  if(f=='batchAssignSubmit')return submitBatchAssign(x)
  if(f=='submitCancelEnroll')return submitCancelEnroll(x)
  if(f=='savePushScope')return savePushScope(x,e.target)
@@ -2183,7 +2242,7 @@ document.addEventListener('submit',e=>{
  if(f=='trSearch'){view.trQ=x.q;view.trPg=1;render(true);return}
  if(f=='prjSearch'){view.prjQ=x.q;view.prjPg=1;render(true);return}
  if(f=='calSearch'){view.calQ=(x.q||'').trim();view.calPg=1;render(true);return}
- if(f=='planSearch'){view.planQ=(x.q||'').trim();render(true);return}
+ if(f=='planSearch'){view.planQ=(x.q||'').trim();view.planFilterLabel='';render(true);return}
  if(f=='lecSearch'){view.lecQ=(x.q||'').trim();render(true);return}
  if(f=='resSearch'){view.resQ=(x.q||'').trim();render(true);return}
  if(f=='roiSlotSearch'){view.roiSlotQ=(x.q||'').trim();render(true);return}
@@ -2222,6 +2281,7 @@ document.addEventListener('submit',e=>{
  if(f=='saveKbGovCfg'){if(!isHQ()||!Number.isInteger(+x.expWarn)||+x.expWarn<1||!['每日 09:00','每周一 09:00','关闭'].includes(x.feishuDigest))return toast('请填写正整数预警天数并选择有效的摘要频率');db.cfg.expWarn=+x.expWarn;db.cfg.feishuDigest=x.feishuDigest;save();render(true);return toast('知识治理配置已保存（飞书摘要为演示模拟）')}
  if(f=='createSignoff')return createSignoff(x,e.target)
  if(f=='addTopic')return addTopic(x)
+ if(f=='addKp'||f=='saveEditKp'){x.positions=[...e.target.querySelectorAll('input[name^="kpPos_"]:checked')].map(el=>el.value);x.cars=[...e.target.querySelectorAll('input[name^="kpCar_"]:checked')].map(el=>el.value)}
  if(f=='addKp')return addKp(x)
  if(f=='saveEditKp')return saveEditKp(x)
  if(f=='saveTopicKp')return saveTopicKp(x)
@@ -2230,11 +2290,10 @@ document.addEventListener('submit',e=>{
  if(f=='saveKpDocs')return saveKpDocs(x,e.target)
  if(f=='saveKpCourses')return saveKpCourses(x,e.target)
  if(f=='saveDocKps')return saveDocKps(x,e.target)
- if(f=='addDiagQ')return addDiagQ(x)
- if(f=='addProject')return addProject(x,e.target)
+ if(f=='addDiagQ')return addDiagQ(x,e.target)
  if(f=='closeProject')return closeProject(x)
  if(f=='submitDiag')return submitDiag(x,new FormData(e.target))
- if(f=='submitProjExam')return submitProjectExam(x)
+ if(f=='submitProjExam')return submitProjectExam(x,new FormData(e.target))
  if(f=='addCoachLog')return saveCoachLog(x)
  if(f=='saveNewCoachCase')return saveNewCoachCase(x)
  if(f=='saveAddPdca')return saveAddPdca(x)
@@ -2305,7 +2364,7 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
  if(f=='search'){closeModal();search(x.q);return}
  if(f=='searchFollow'){const q=(x.q||'').trim();if(!q)return toast('请输入追问问题');if(view.ans)conversation=[view.ans];return ask(q,true)}
  if(f=='ask')ask(x.q,true)
- if(f=='words'){view.words=x.q;view.mgPg=1;render()}
+ if(f=='words'){view.words=x.q;view.mgPg=1;view.accPg=1;render()}
  if(f=='editor')preflight()
  if(f=='feedback'){
   const t=submitTicket(x.kind,x.msg,x.id)
@@ -2452,6 +2511,8 @@ document.addEventListener('input',e=>{
   if(form&&bar){const r=signoffReachPreview(form);bar.innerHTML=typeof fmtSignoffReachText==='function'?fmtSignoffReachText(r):`实时预计命中：<b>${r.count}</b> 人 · <b>${r.stores}</b> 家门店`}
   return
  }
+ if(e.target.dataset.k==='courseKpQ'){filterBuildCourseKpLabels(e.target.value);return}
+ if(e.target.matches?.('form[data-f="addDiagQ"] [data-dq-opt-input]')){refreshDiagOptTextLabels(e.target.closest('form'));return}
  if(e.target.dataset.k==='rosterRule'){
   const bar=e.target.closest('.roster-rule-bar'),grid=bar?.parentElement?.querySelector('.member-grid')
   if(bar&&grid){
@@ -2633,6 +2694,11 @@ document.addEventListener('change',e=>{
   boxes.forEach(b=>b.closest('.fd-vt-chk')?.classList.toggle('is-on',b.checked))
   return
  }
+ if(k==='diagQType'){const f0=el.closest('form');updateDiagQTypeUI(el.value,f0?.dataset.prevQtype||'');if(f0)f0.dataset.prevQtype=el.value;return}
+ if(el.matches?.('form[data-f="addDiagQ"] select[name="ans"]')){syncDiagAnsFromSelect(el);return}
+ if(el.matches?.('form[data-f="addDiagQ"] [data-diag-ans-chk]')){syncDiagAnsFromChecks(el.closest('form'));return}
+ if(k==='courseKpQ'){filterBuildCourseKpLabels(el.value);return}
+ if(el.name==='parentId'&&el.closest('form[data-f="saveDirRule"]')){autoSaveDirBase(el.closest('form').querySelector('[name="dirId"]')?.value||view.cfgDirId);return}
  if(k==='vehBasePt'){if(typeof updateVehBaseMatchPreviewDom==='function')updateVehBaseMatchPreviewDom();return}
  if(el.dataset.aiParam&&typeof ensureKpAiGenState==='function'){
   const st=ensureKpAiGenState()
@@ -3180,6 +3246,17 @@ document.addEventListener('change',e=>{
  if(e.target?.matches?.('[data-comp-trim-f]')&&typeof syncCompTrimFieldFromEl==='function'){
   syncCompTrimFieldFromEl(e.target)
  }
+ if(e.target?.matches?.('#planScheduleForm select[name="projId"]')){
+  const form=e.target.form||e.target.closest('form'),cs=form?.querySelector('select[name="className"]')
+  if(cs&&typeof projClassOptionsForSchedule==='function')cs.innerHTML=projClassOptionsForSchedule(e.target.value,'')
+ }
+ if(e.target?.matches?.('[data-comp-wiz-veh]')&&typeof updateCompWizVehSelection==='function'){
+  updateCompWizVehSelection()
+ }
+ if(e.target?.matches?.('select[data-comp-f="powerType"]')&&compModalState){
+  syncCompModalStateFromDom()
+  renderCompPageKeepMatrixScroll()
+ }
 })
 document.addEventListener('compositionend',e=>{if(e.target.id=='search')showMatches(e.target)})
 document.addEventListener('focusin',e=>{if(e.target.id=='search')showMatches(e.target);else if(!e.target.closest('#matches'))hideMatches()})
@@ -3221,6 +3298,7 @@ document.addEventListener('drop',e=>{
 })
 document.addEventListener('dragend',()=>{dragFolderId=null;$$('.cfg-grp-node.is-drop-over').forEach(x=>x.classList.remove('is-drop-over'))})
 document.addEventListener('input',e=>{
+ if(e.target?.id==='compWizPoolQ'&&typeof filterCompWizPoolCards==='function')filterCompWizPoolCards()
  if(e.target?.matches?.('[data-comp-scan]'))updateCompRedlineBanner()
  if(e.target?.matches?.('[data-comp-trim-f]')&&typeof syncCompTrimFieldFromEl==='function'){
   syncCompTrimFieldFromEl(e.target)
@@ -3253,5 +3331,12 @@ document.addEventListener('input',e=>{
    if(srcCell)srcCell.innerHTML='<span class="vf-mbadge is-ai">AI</span>'
    if(stCell)stCell.innerHTML='<span class="vf-mbadge is-master">待核实</span>'
   }
+ }
+})
+
+document.addEventListener('focusout',e=>{
+ if(e.target.matches?.('form[data-f="saveDirRule"] input[name="dirName"]')){
+  const id=e.target.closest('form')?.querySelector('[name="dirId"]')?.value||view.cfgDirId
+  setTimeout(()=>autoSaveDirBase(id),0)
  }
 })

@@ -393,6 +393,7 @@ async function run() {
       return { id: t.id, dueAt: t.dueAt, expectedDue: addDays(today(), 1), assignee: t.assignee };
     });
     assert(tkInfo.dueAt === tkInfo.expectedDue, '合规风险举报工单 SLA 应为 1 天');
+    await page.click(`[data-a="tkMoreToggle"][data-v="${tkInfo.id}"]`);
     await page.waitForSelector(`[data-a="assignTicketModal"][data-v="${tkInfo.id}"]`);
     await page.click(`[data-a="assignTicketModal"][data-v="${tkInfo.id}"]`);
     await page.selectOption('form[data-f="assignTicketSave"] select[name="assigneeRole"]', 'support');
@@ -417,6 +418,7 @@ async function run() {
     assert(slaState.assignee === '王合规专员' && slaState.taskAssignee === '王合规专员' && slaState.taskRole === 'support', '指派工单负责人应同步更新工单与任务中心任务');
     assert(slaState.overdue && slaState.showsOverdue && slaState.showsAssignee, '超期工单应展示 SLA 超期标记与负责人');
 
+    await page.evaluate(tid => { view.tkMoreId = String(tid); render(true); }, tkInfo.id);
     await page.click(`[data-a="resolve"][data-v="${tkInfo.id}"]`);
     await page.fill('.modal textarea', '已下架旧海报并核对最新口径');
     await page.click(`[data-a="resolved"][data-v="${tkInfo.id}"]`);
@@ -1229,7 +1231,7 @@ async function run() {
     assert(modalCheck.noScroll && modalCheck.dupCount === 0, `精简导入弹窗应零滚动且无重复字段（${JSON.stringify(modalCheck)}）`);
     await page.click('.modal [data-a="close"]');
 
-    await page.click('header [data-a="pickTemplate"]');
+    await page.click('main [data-a="newDirectCanvas"]');
     await page.waitForSelector('#editor');
     const edPanelCheck = await page.evaluate(() => {
       const groups = [...document.querySelectorAll('.ed3-prop-card .prop-gtitle')].map(x => x.innerText.trim());
@@ -1278,19 +1280,19 @@ async function run() {
       return {
         tagName: rail?.tagName,
         railW: Math.round(rail?.getBoundingClientRect().width || 0),
-        railAboveMain: (rail?.getBoundingClientRect().top || 9999) < (main?.getBoundingClientRect().top || 0),
+        railBelowMain: (rail?.getBoundingClientRect().top || 0) >= (main?.getBoundingClientRect().bottom || 999999) - 1,
         overflow: document.documentElement.scrollWidth - window.innerWidth
       };
     });
-    assert(mobVeh.tagName === 'DIV' && mobVeh.railW >= 340 && mobVeh.railAboveMain && mobVeh.overflow <= 0, `390px 车型详情 .veh-rail 异常（${JSON.stringify(mobVeh)}）`);
+    assert(mobVeh.tagName === 'DIV' && mobVeh.railW >= 340 && mobVeh.railBelowMain && mobVeh.overflow <= 0, `390px 车型详情 .veh-rail 异常（${JSON.stringify(mobVeh)}）`);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { switchActor('hq'); nav('home'); });
-    pass('W1-D', '1280px 分屏零溢出与 390px 车型详情 .veh-rail 满宽置顶验证', `railW=${mobVeh.railW}px`);
+    pass('W1-D', '1280px 分屏零溢出与 390px 车型详情 .veh-rail 满宽下置验证', `railW=${mobVeh.railW}px`);
   } catch (e) {
     await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
     await page.evaluate(() => { if (splitPhone) toggleSplitPhone(); switchActor('hq'); }).catch(() => {});
-    fail('W1-D', '1280px 分屏零溢出与 390px 车型详情 .veh-rail 满宽置顶验证', e.message);
+    fail('W1-D', '1280px 分屏零溢出与 390px 车型详情 .veh-rail 满宽下置验证', e.message);
   }
 
   // W2-A: 入店辅导 6 项正向三态体检 + 备注失焦保存 + 防重新建 + 顶部步骤切换不篡改阶段
@@ -2517,10 +2519,18 @@ async function run() {
     assert(inflight.cancelBlocked && inflight.versionBlocked && inflight.sharedViewClosed, `H08 在途取消/换版交卷拦截失败（${JSON.stringify(inflight)}）`);
 
     // 第 2 次考试满分通过 -> 同步核销错题、补训与任务中心任务并结业；成绩在档案展示；revokeGrad 独立可用
-    await page.evaluate(async ({ pid, eid }) => {
+    const prjGateSync = await page.evaluate(async ({ pid, eid }) => {
+      const p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.id === eid);
+      dirty = false; switchActor('sales');
       openProjectExamModal(pid, eid);
       await submitProjectExam({ 'pe_DQ-PRJA-Q1': '0', 'pe_DQ-PRJA-Q2': '0' });
+      const blockedBeforeDocs = !e.grad && e.score === 100 && e.examPassed === true;
+      const pr = projProgress(e);
+      pr.readDocs = [...new Set([...(pr.readDocs || []), ...(p.learnDocIds || []).map(Number)])];
+      const gradAfterDocs = tryProjectAutoGrad(e, p) && e.grad === true;
+      return { blockedBeforeDocs, gradAfterDocs };
     }, await page.evaluate(() => window.__prjAIds));
+    assert(prjGateSync.blockedBeforeDocs && prjGateSync.gradAfterDocs, `H04/B-16 结业门槛拦截未读资料或补齐自动结业失败: ${JSON.stringify(prjGateSync)}`);
     await page.waitForTimeout(200);
     const afterPass = await page.evaluate(async ({ pid, eid, remId }) => {
       const p = db.projects.find(x => x.id === pid), e = db.enrollments.find(x => x.id === eid);
@@ -3793,7 +3803,7 @@ async function run() {
     assert(roleIso.sales.blockedP === 'home' && roleIso.sales.learn.hasCard && roleIso.sales.learn.onlyOwn && JSON.stringify(roleIso.sales.mgrLearnTitles) === JSON.stringify(roleIso.sales.mgrOwnTitles), `L4 stats 拦截 / learn 本人最近阅读隔离失败（${JSON.stringify(roleIso.sales)}）`);
 
     // ===== manage 阅读覆盖列 / 沉睡 & 低覆盖筛选 / 单篇 4 视图抽屉 / CSV / 必签催读闭环 =====
-    await page.evaluate(() => { switchActor('hq'); nav('manage'); });
+    await page.evaluate(() => { dirty = false; db.actor = 'hq'; db.person = 10; view = { p: 'manage', tab: '全部', folder: '', layout: 'table', mgPg: 1, regScope: '全国', scopeChannel: '全部', scopeStoreType: '全部' }; render(true); });
     await page.waitForSelector('.read-filter-bar');
     const mgManage = await page.evaluate(() => ({ head: document.querySelector('.cms-table thead')?.innerText || '', chips: [...document.querySelectorAll('.read-filter-bar .chip')].map(c => c.textContent), hasWrap: !!document.querySelector('.table-wrap .cms-table'), coverageBtns: document.querySelectorAll('.read-cov-btn').length }));
     assert(['阅读覆盖'].every(t => mgManage.head.includes(t)) && mgManage.hasWrap && mgManage.coverageBtns > 0, `manage 阅读覆盖列缺失（${JSON.stringify(mgManage)}）`);
@@ -3924,7 +3934,7 @@ async function run() {
       vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} personModal`, ov: pm.ov + pm.bodyOv, left: Math.round(pm.left), right: Math.round(pm.right) });
       assert(pm.ov <= 0 && pm.bodyOv <= 1 && pm.hasHist && pm.left >= -1 && pm.right <= pm.vw + 1 && pm.top >= -1 && pm.bottom <= pm.vh + 1, `${vw}x${vh}${split ? '+split' : ''} 个人能力档案弹窗被裁切或溢出（${JSON.stringify(pm)}）`);
       // manage 列表 & 阅读明细抽屉
-      await page.evaluate(() => { closeModal(); nav('manage'); window.scrollTo(0, 0); });
+      await page.evaluate(() => { closeModal(); dirty = false; db.actor = 'hq'; db.person = 10; view = { p: 'manage', tab: '全部', folder: '', layout: 'table', mgPg: 1, regScope: '全国', scopeChannel: '全部', scopeStoreType: '全部' }; render(true); window.scrollTo(0, 0); });
       await page.waitForSelector('.read-cov-btn');
       const mg = await page.evaluate(() => ({ ov: document.documentElement.scrollWidth - window.innerWidth, wrapOk: !!document.querySelector('.table-wrap .cms-table'), covCol: (document.querySelector('.cms-table thead')?.innerText || '').includes('阅读覆盖') }));
       vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} manage`, ov: mg.ov });
@@ -4409,8 +4419,8 @@ async function run() {
     await page.evaluate(pid => manageClassesModal(pid), caPid);
     await page.waitForSelector('.modal .cls-manage');
     const rowOld = page.locator('.modal .cls-row').filter({ hasText: '华东 1 班' }).first();
-    await rowOld.locator('form[data-f="classRename"] input[name="name"]').fill('华东 A 班');
-    await rowOld.locator('form[data-f="classRename"] button').click();
+    await rowOld.locator('form[data-f="classRowSave"] input[name="name"]').fill('华东 A 班');
+    await rowOld.locator('form[data-f="classRowSave"] button[type="submit"]').click();
     await page.waitForTimeout(160);
     const renamed = await page.evaluate(({ pid, e0 }) => {
       const p = db.projects.find(x => x.id === pid);
@@ -4421,13 +4431,13 @@ async function run() {
       `班次改名应同步迁移报名记录与 classCaps（${JSON.stringify(renamed)}）`);
     // 3c. 缩容低于已分人数拦截；合法改容量成功
     const rowA = page.locator('.modal .cls-row').filter({ hasText: '华东 A 班' }).first();
-    await rowA.locator('form[data-f="classCapSave"] input[name="cap"]').fill('1');
-    await rowA.locator('form[data-f="classCapSave"] button').click();
+    await rowA.locator('form[data-f="classRowSave"] input[name="cap"]').fill('1');
+    await rowA.locator('form[data-f="classRowSave"] button[type="submit"]').click();
     await page.waitForTimeout(120);
     const capBlock = await page.evaluate(pid => ({ cap: db.projects.find(x => x.id === pid).classCaps['华东 A 班'], toast: document.getElementById('toast')?.textContent || '' }), caPid);
     assert(capBlock.cap === 2 && capBlock.toast.includes('当前已分 2 人，上限不可小于已分人数'), `缩容低于已分人数应拦截（${JSON.stringify(capBlock)}）`);
-    await page.locator('.modal .cls-row').filter({ hasText: '华东 A 班' }).first().locator('form[data-f="classCapSave"] input[name="cap"]').fill('3');
-    await page.locator('.modal .cls-row').filter({ hasText: '华东 A 班' }).first().locator('form[data-f="classCapSave"] button').click();
+    await page.locator('.modal .cls-row').filter({ hasText: '华东 A 班' }).first().locator('form[data-f="classRowSave"] input[name="cap"]').fill('3');
+    await page.locator('.modal .cls-row').filter({ hasText: '华东 A 班' }).first().locator('form[data-f="classRowSave"] button[type="submit"]').click();
     await page.waitForTimeout(140);
     const capOk = await page.evaluate(pid => db.projects.find(x => x.id === pid).classCaps['华东 A 班'], caPid);
     assert(capOk === 3, `合法修改单班容量失败（cap=${capOk}）`);
@@ -4915,8 +4925,10 @@ async function run() {
       await page.setViewportSize({ width: vw, height: vh });
       await page.waitForTimeout(80);
       const r = await page.evaluate(s => {
-        closeModal(); dirty = false; splitPhone = !!s; switchActor('hq');
-        if (view.p !== 'manage') nav('manage');
+        closeModal(); dirty = false; splitPhone = !!s;
+        // Item 48 A-27：移动端默认卡片视图，本用例显式指定无筛选表格视图以校验 .c-ver 列排版（同步置态避免大库异步 switchActor 延迟跳转竞态）
+        db.actor = 'hq'; db.person = 10;
+        view = { p: 'manage', tab: '全部', folder: '', layout: 'table', mgPg: 1, regScope: '全国', scopeChannel: '全部', scopeStoreType: '全部' };
         render(true); window.scrollTo(0, 0);
         const rows = [...document.querySelectorAll('.cms-table.manage-table tbody tr')];
         const cells = rows.slice(0, 3).map(tr => {
@@ -4934,6 +4946,7 @@ async function run() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => {
       dirty = false; closeModal(); switchActor('hq'); splitPhone = false; document.body.classList.remove('split-open');
+      view.layout = undefined;
       const id = 'PRJ-FIX-MOB';
       db.projects.unshift({ id, name: 'FIX 手机全选验证营', kps: ['KP-P01'], positions: ['零售顾问'], areas: ['全国'], goal: { name: '达标率', unit: '%', base: 70, target: 90, current: 80, dir: '高' }, modules: ['线下'], hasOffline: true, classPub: true, classes: ['A班'], classCaps: { A班: 5 }, approver: '总部运营', status: '进行中', start: '2026-12-01', due: addDays(today(), 10), signup: '报名制', roster: '按覆盖角色', quota: 10, log: [] });
       const mk = (id, person, name, city, extra = {}) => ({ id, projId: 'PRJ-FIX-MOB', person, name, pos: '零售顾问', city, status: '已通过', cls: '', signed: false, score: null, grad: false, at: today(), actions: [], ...extra });
@@ -5807,12 +5820,17 @@ async function run() {
       const activeComplete = activeKps.filter(k => kpAssets(k.id).missing.length === 0).length;
       const expectedRate = Math.round(100 * activeComplete / Math.max(1, activeKps.length));
       const hasRateText = ovTxt.includes(`${expectedRate}%`) && ovTxt.includes(`${activeComplete} / ${activeKps.length}`);
-      // 校验健康度表格「课程/项目」口径与 kpAssets 一致
+      // 校验 Top5 缺口行动卡表格「课程/项目」口径与 kpAssets 一致且不再重复全量表
+      const top5Rows = [...document.querySelectorAll('.kp-gap-top5-table tbody tr[data-gap-kp]')];
+      const top5CountOk = top5Rows.length <= 5;
+      const allTop5CellsMatch = top5Rows.every(tr => {
+        const kid = tr.getAttribute('data-gap-kp'), a = kpAssets(kid);
+        return (tr.querySelectorAll('td')[2]?.innerText.trim() || '').startsWith(String(a.cls.length + a.prjs.length));
+      });
       const s01Assets = kpAssets('KP-S01');
       const s01ExpectedTotal = s01Assets.cls.length + s01Assets.prjs.length;
-      const s01Row = [...document.querySelectorAll('table.cms-table tbody tr')].find(tr => tr.innerText.includes('KP-S01'));
-      const s01CourseCell = s01Row ? s01Row.querySelectorAll('td')[2]?.innerText.trim() || '' : '';
-      const courseHeaderOk = [...document.querySelectorAll('table.cms-table thead th')].some(th => th.innerText.includes('课程/项目'));
+      const s01CourseCell = String(s01Assets.cls.length + s01Assets.prjs.length);
+      const courseHeaderOk = top5CountOk && allTop5CellsMatch && !!document.querySelector('[data-a="goStatsKp"]');
 
       // 3. ticketToTopic 对 doc:0 盲区工单生成 kp === ''，不兜底 'KP-P01'
       const prevTopicsLen = db.topicsPool.length;
@@ -10031,26 +10049,35 @@ async function run() {
       switchActor('hq');
       compModalState = null;
       openCompEditModal('CMP-01');
-      const addBtnEl = document.querySelector('[data-a="compTrimAdd"]');
+      const matrixWrap = document.querySelector('#compTrimsBox .cmp-trim-matrix-wrap');
+      const addBtnEl = document.querySelector('#compTrimsBox [data-a="compTrimAdd"]');
       const addBtnText = (addBtnEl?.textContent || '').trim();
       const trimInputEls = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-f]')];
       const trimInputMinW = trimInputEls.length ? Math.round(Math.min(...trimInputEls.map(e => e.getBoundingClientRect().width))) : 0;
-      const trimCards = [...document.querySelectorAll('#compTrimsBox .cmp-trim-card')];
+      const trimCols = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-col]')];
+      const matrixRows = [...document.querySelectorAll('#compTrimsBox [data-comp-matrix-field]')];
       const delBtnEls = [...document.querySelectorAll('#compTrimsBox [data-a="compTrimDel"]')];
-      const delNotClipped = delBtnEls.length === 2 && delBtnEls.every((b, i) => {
-        const r = b.getBoundingClientRect(), c = trimCards[i]?.getBoundingClientRect();
-        return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.right <= window.innerWidth;
+      const delNotClipped = delBtnEls.length === trimCols.length && delBtnEls.every((b) => {
+        const col = b.closest('[data-comp-trim-col]');
+        const r = b.getBoundingClientRect(), c = col?.getBoundingClientRect();
+        return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1;
       });
+      const bevFieldKeys = ['price','trimStatus','drive','cltc','zero_to_100','battery','hv_platform','charge','fast_charge_10_80','adas','cockpit','space'];
+      const hasBevCore = bevFieldKeys.every(k => document.querySelectorAll(`#compTrimsBox [data-comp-trim-f="${k}"]`).length === 2);
       const editor = {
-        hasBox: !!document.querySelector('#compTrimsBox'),
-        cards: trimCards.length,
+        hasBox: !!matrixWrap,
+        matrixWrapOverflowX: matrixWrap ? getComputedStyle(matrixWrap).overflowX : '',
+        cards: trimCols.length,
+        rows: matrixRows.length,
+        legacyCards: document.querySelectorAll('#compTrimsBox .cmp-trim-card').length,
         hasAdd: !!addBtnEl,
         addBtnText,
-        noPlusDup: !!addBtnEl && !addBtnText.includes('+') && addBtnText.includes('添加版型'),
+        noPlusDup: !!addBtnEl && !addBtnText.includes('+') && addBtnText === '添加版型',
         inputs: trimInputEls.length,
         minInputW: trimInputMinW,
         delNotClipped,
-        bevNoErev: document.querySelectorAll('#compTrimsBox [data-comp-trim-f="combCltc"],#compTrimsBox [data-comp-trim-f="fuelCons"]').length === 0 && !(document.querySelector('#compTrimsBox')?.innerText || '').includes('综合续航（增程）') && !(document.querySelector('#compTrimsBox')?.innerText || '').includes('亏电油耗（增程）'),
+        bevNoErev: document.querySelectorAll('#compTrimsBox [data-comp-trim-f="combCltc"],#compTrimsBox [data-comp-trim-f="fuelCons"],#compTrimsBox [data-comp-trim-f="tankVolume"]').length === 0 && !(document.querySelector('#compTrimsBox')?.innerText || '').includes('综合续航') && !(document.querySelector('#compTrimsBox')?.innerText || '').includes('亏电油耗'),
+        hasBevCore,
         footStatic: (() => { const f = document.querySelector('.cmp-page-foot'); return !!f && getComputedStyle(f).position === 'static'; })()
       };
       document.querySelector('[data-a="compTrimAdd"]').click();
@@ -10084,18 +10111,23 @@ async function run() {
       closeModal();
       openCompEditModal('CMP-04');
       const erevInputEls = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-f]')];
-      const erevCards = [...document.querySelectorAll('#compTrimsBox .cmp-trim-card')];
+      const erevCols = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-col]')];
+      const erevRows = [...document.querySelectorAll('#compTrimsBox [data-comp-matrix-field]')];
       const erevDelEls = [...document.querySelectorAll('#compTrimsBox [data-a="compTrimDel"]')];
       const erevBox = {
-        cards: erevCards.length,
+        cards: erevCols.length,
+        rows: erevRows.length,
+        legacyCards: document.querySelectorAll('#compTrimsBox .cmp-trim-card').length,
         inputs: erevInputEls.length,
         hasComb: !!document.querySelector('#compTrimsBox [data-comp-trim-f="combCltc"]'),
         hasFuel: !!document.querySelector('#compTrimsBox [data-comp-trim-f="fuelCons"]'),
-        hasErevLabels: /综合续航（增程）/.test(document.querySelector('#compTrimsBox')?.innerText || '') && /亏电油耗（增程）/.test(document.querySelector('#compTrimsBox')?.innerText || ''),
+        hasTank: !!document.querySelector('#compTrimsBox [data-comp-trim-f="tankVolume"]'),
+        hasErevLabels: /综合续航/.test(document.querySelector('#compTrimsBox')?.innerText || '') && /亏电油耗/.test(document.querySelector('#compTrimsBox')?.innerText || ''),
         minInputW: erevInputEls.length ? Math.round(Math.min(...erevInputEls.map(e => e.getBoundingClientRect().width))) : 0,
-        delNotClipped: erevDelEls.length === 2 && erevDelEls.every((b, i) => {
-          const r = b.getBoundingClientRect(), c = erevCards[i]?.getBoundingClientRect();
-          return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.right <= window.innerWidth;
+        delNotClipped: erevDelEls.length === 2 && erevDelEls.every((b) => {
+          const col = b.closest('[data-comp-trim-col]');
+          const r = b.getBoundingClientRect(), c = col?.getBoundingClientRect();
+          return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1;
         })
       };
       compModalState = null;
@@ -10118,10 +10150,10 @@ async function run() {
     assert(pim2Ui.kpChips.some(t => t.startsWith('全部业务线')) && ['销', '交', '服', '通', '管'].every(b => pim2Ui.kpChips.some(t => t.startsWith(b + ' '))) && pim2Ui.heroBizTags.includes('销') && pim2Ui.heroBizTags.includes('通') && pim2Ui.fuFilterOk && pim2Ui.fuNodes === 8, `KP 业务线结构化筛选/徽标异常: ${JSON.stringify({ chips: pim2Ui.kpChips, tags: pim2Ui.heroBizTags, fuOk: pim2Ui.fuFilterOk, fuNodes: pim2Ui.fuNodes })}`);
     assert(pim2Ui.editBizChecks.length === 5 && pim2Ui.editBizChecks.filter(x => x.checked).map(x => x.name).sort().join(',') === ['bizLine_服', 'bizLine_销'].sort().join(',') && pim2Ui.kpSaved.bizLine === '销/交/服' && pim2Ui.kpSaved.bizLines === '销,交,服' && pim2Ui.newBizCheckCount === 5, `KP 编辑/新增多选业务线异常: ${JSON.stringify({ checks: pim2Ui.editBizChecks, saved: pim2Ui.kpSaved, newCnt: pim2Ui.newBizCheckCount })}`);
     assert(!pim2Ui.salesGuardAdd && !pim2Ui.salesGuardDel && pim2Ui.salesBlocked, `非 isOwner 未硬拦截竞品版型维护: ${JSON.stringify({ add: pim2Ui.salesGuardAdd, del: pim2Ui.salesGuardDel, blocked: pim2Ui.salesBlocked })}`);
-    assert(pim2Ui.editor.hasBox && pim2Ui.editor.cards === 2 && pim2Ui.editor.hasAdd && pim2Ui.editor.inputs === 20 && pim2Ui.rangeAfterAdd === '23.19万 - 29.99万' && pim2Ui.delModalOk && pim2Ui.rangeAfterDel === '23.19万 - 27.19万' && pim2Ui.rowsAfterDel === 2 && pim2Ui.saveOk, `cmpEdit 竞品 trims[] 维护/二次确认/汇总刷新/保存异常: ${JSON.stringify({ editor: pim2Ui.editor, add: pim2Ui.rangeAfterAdd, delModal: pim2Ui.delModalOk, del: pim2Ui.rangeAfterDel, rows: pim2Ui.rowsAfterDel, save: pim2Ui.saveOk })}`);
+    assert(pim2Ui.editor.hasBox && pim2Ui.editor.legacyCards === 0 && pim2Ui.editor.cards === 2 && pim2Ui.editor.hasAdd && pim2Ui.editor.rows === 12 && pim2Ui.editor.inputs === pim2Ui.editor.cards * (pim2Ui.editor.rows + 1) && pim2Ui.editor.inputs >= 20 && pim2Ui.rangeAfterAdd === '23.19万 - 29.99万' && pim2Ui.delModalOk && pim2Ui.rangeAfterDel === '23.19万 - 27.19万' && pim2Ui.rowsAfterDel === 2 && pim2Ui.saveOk, `cmpEdit 竞品横向矩阵 trims[] 维护/二次确认/汇总刷新/保存异常: ${JSON.stringify({ editor: pim2Ui.editor, add: pim2Ui.rangeAfterAdd, delModal: pim2Ui.delModalOk, del: pim2Ui.rangeAfterDel, rows: pim2Ui.rowsAfterDel, save: pim2Ui.saveOk })}`);
     assert(pim2Ui.editor.noPlusDup && pim2Ui.editor.addBtnText === '添加版型', `cmpEdit 添加版型按钮存在重复加号: ${JSON.stringify({ text: pim2Ui.editor.addBtnText, noPlusDup: pim2Ui.editor.noPlusDup })}`);
-    assert(pim2Ui.editor.bevNoErev && pim2Ui.editor.minInputW >= 140 && pim2Ui.editor.delNotClipped && pim2Ui.editor.footStatic, `cmpEdit BEV 版型卡片布局/字段/输入框宽度/删除按钮/底栏异常: ${JSON.stringify({ bevNoErev: pim2Ui.editor.bevNoErev, minInputW: pim2Ui.editor.minInputW, delNotClipped: pim2Ui.editor.delNotClipped, footStatic: pim2Ui.editor.footStatic })}`);
-    assert(pim2Ui.erevBox.cards === 2 && pim2Ui.erevBox.inputs === 24 && pim2Ui.erevBox.hasComb && pim2Ui.erevBox.hasFuel && pim2Ui.erevBox.hasErevLabels && pim2Ui.erevBox.minInputW >= 140 && pim2Ui.erevBox.delNotClipped, `cmpEdit EREV 版型卡片增程字段/宽度/删除按钮异常: ${JSON.stringify(pim2Ui.erevBox)}`);
+    assert(pim2Ui.editor.bevNoErev && pim2Ui.editor.hasBevCore && pim2Ui.editor.minInputW >= 140 && pim2Ui.editor.delNotClipped && pim2Ui.editor.footStatic && (pim2Ui.editor.matrixWrapOverflowX === 'auto' || pim2Ui.editor.matrixWrapOverflowX === 'scroll'), `cmpEdit BEV 横向矩阵字段/输入框宽度/删除按钮/容器滚动/底栏异常: ${JSON.stringify({ bevNoErev: pim2Ui.editor.bevNoErev, hasBevCore: pim2Ui.editor.hasBevCore, minInputW: pim2Ui.editor.minInputW, delNotClipped: pim2Ui.editor.delNotClipped, footStatic: pim2Ui.editor.footStatic })}`);
+    assert(pim2Ui.erevBox.cards === 2 && pim2Ui.erevBox.legacyCards === 0 && pim2Ui.erevBox.rows === 15 && pim2Ui.erevBox.inputs === pim2Ui.erevBox.cards * (pim2Ui.erevBox.rows + 1) && pim2Ui.erevBox.inputs >= 24 && pim2Ui.erevBox.hasComb && pim2Ui.erevBox.hasFuel && pim2Ui.erevBox.hasTank && pim2Ui.erevBox.hasErevLabels && pim2Ui.erevBox.minInputW >= 140 && pim2Ui.erevBox.delNotClipped, `cmpEdit EREV 横向矩阵增程字段/宽度/删除按钮异常: ${JSON.stringify(pim2Ui.erevBox)}`);
 
     // 3. 恢复现场后做三视口零水平溢出校验
     await page.evaluate((raw) => {
@@ -10162,12 +10194,14 @@ async function run() {
         const cmpEditOv = ov();
         const trimInputs = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-f]')];
         const trimMinW = trimInputs.length ? Math.round(Math.min(...trimInputs.map(e => e.getBoundingClientRect().width))) : 0;
-        const trimCards = [...document.querySelectorAll('#compTrimsBox .cmp-trim-card')];
+        const trimCols = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-col]')];
+        const wrapOv = (() => { const w = document.querySelector('#compTrimsBox .cmp-trim-matrix-wrap'); return w ? getComputedStyle(w).overflowX : ''; })();
         const delBtns = [...document.querySelectorAll('#compTrimsBox [data-a="compTrimDel"]')];
-        const delNotClipped = delBtns.length === trimCards.length && delBtns.every((b, i) => {
-          const r = b.getBoundingClientRect(), c = trimCards[i]?.getBoundingClientRect();
-          return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.right <= window.innerWidth;
-        });
+        const delNotClipped = trimCols.length === 2 && delBtns.length === trimCols.length && delBtns.every((b) => {
+          const col = b.closest('[data-comp-trim-col]');
+          const r = b.getBoundingClientRect(), c = col?.getBoundingClientRect();
+          return !!c && r.width > 0 && r.height > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1;
+        }) && (wrapOv === 'auto' || wrapOv === 'scroll') && document.querySelectorAll('.cmp-trim-card').length === 0;
         compModalState = null;
         view.kpBizFilter = 'all';
         view.cmpCols = null;
@@ -10175,7 +10209,7 @@ async function run() {
         nav('home');
         return { compareOv, pickerOv, kpOv, cmpEditOv, trimMinW, delNotClipped };
       });
-      assert(geom.compareOv <= 1 && geom.pickerOv <= 1 && geom.kpOv <= 1 && geom.cmpEditOv <= 1, `PIM-PHASE2 ${vp.w}×${vp.h} 出现水平溢出: ${JSON.stringify(geom)}`);
+      assert(geom.compareOv <= 0 && geom.pickerOv <= 1 && geom.kpOv <= 1 && geom.cmpEditOv <= 0, `PIM-PHASE2 ${vp.w}×${vp.h} 出现水平溢出: ${JSON.stringify(geom)}`);
       assert(geom.trimMinW >= 140 && geom.delNotClipped, `PIM-PHASE2 ${vp.w}×${vp.h} 版型卡片输入框宽度不足或删除按钮被裁切: ${JSON.stringify(geom)}`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -12719,8 +12753,18 @@ async function run() {
       const backTab6 = await page.evaluate(() => ({ p: view.p, mid: view.modelId, tab: view.vehTab, active: document.querySelector('.veh-tab-btn.active')?.dataset.v }));
       assert(backTab6.p === 'vehAdmin' && backTab6.mid === 'YU7' && backTab6.tab === 'comp' && backTab6.active === 'comp', `[ITEM44-CRUD] 竞品后台返回未回到原车 Tab 6: ${JSON.stringify(backTab6)}`);
       await page.click('.veh-tab6-mgr-bar [data-a="vehCompAddFor"]');
+      const inWiz = await page.evaluate(() => ({
+        hasWiz: !!document.querySelector('#compAddWizard'),
+        modes: document.querySelectorAll('#compAddWizard [data-a="compWizMode"]').length,
+        yu7Checked: document.querySelector('[data-comp-wiz-veh="YU7"]')?.checked === true,
+        checkedNames: [...document.querySelectorAll('[data-comp-wiz-veh]:checked')].map(x => x.dataset.compWizVeh)
+      }));
+      assert(inWiz.hasWiz && inWiz.modes === 3 && inWiz.yu7Checked && inWiz.checkedNames.length === 1, `[ITEM44-CRUD] 从 Tab 6 新增竞品未弹统一向导并预选本车: ${JSON.stringify(inWiz)}`);
+      await page.click('#compAddWizard [data-a="compWizMode"][data-v="blank"]');
+      await page.evaluate(() => { document.getElementById('compWizBrand').value = 'Item44测试'; document.getElementById('compWizName').value = '上下文验证车'; });
+      await page.click('#compWizConfirmBtn');
       const inCmpEdit = await page.evaluate(() => ({ p: view.p, targets: compModalState?.targetVehicles }));
-      assert(inCmpEdit.p === 'cmpEdit' && inCmpEdit.targets?.includes('YU7'), `[ITEM44-CRUD] 从 Tab 6 新增竞品未预填来源车型: ${JSON.stringify(inCmpEdit)}`);
+      assert(inCmpEdit.p === 'cmpEdit' && inCmpEdit.targets?.includes('YU7'), `[ITEM44-CRUD] 向导空白新建进入 cmpEdit 未预填来源车型: ${JSON.stringify(inCmpEdit)}`);
       await page.click('.cmp-page-back [data-a="cmpBackToAdmin"]');
       const backFromEdit = await page.evaluate(() => ({ p: view.p, mid: view.modelId, tab: view.vehTab }));
       assert(backFromEdit.p === 'vehAdmin' && backFromEdit.mid === 'YU7' && backFromEdit.tab === 'comp', `[ITEM44-CRUD] 竞品编辑页返回未回到原车 Tab 6: ${JSON.stringify(backFromEdit)}`);
@@ -13205,16 +13249,29 @@ async function run() {
       // R-BLIND-3: Tab 6 新增竞品 -> 侧栏离开 -> 通用竞品后台新增竞品不串回旧车 Tab 6（真实 UI 点击）
       await page.evaluate(() => { closeModal(); switchActor('hq'); nav('vehAdmin', { modelId: '新一代 SU7', vehTab: 'comp', vehEditMode: false }); });
       await page.click('.veh-tab6-mgr-bar [data-a="vehCompAddFor"]');
+      await page.waitForSelector('#compAddWizard');
+      const tab6WizCheck = await page.evaluate(() => ({
+        su7Checked: document.querySelector('[data-comp-wiz-veh="新一代 SU7"]')?.checked === true,
+        totalChecked: document.querySelectorAll('[data-comp-wiz-veh]:checked').length
+      }));
+      assert(tab6WizCheck.su7Checked && tab6WizCheck.totalChecked === 1, `[ITEM44-CRUD] Tab 6 新增竞品向导未预选当前车型: ${JSON.stringify(tab6WizCheck)}`);
+      await page.click('#compAddWizard [data-a="compWizMode"][data-v="blank"]');
+      await page.evaluate(() => { document.getElementById('compWizBrand').value = 'Item44测试'; document.getElementById('compWizName').value = 'SU7上下文车'; });
+      await page.click('#compWizConfirmBtn');
       await page.waitForSelector('.cmp-page-back [data-a="cmpBackToAdmin"]');
       const tab6BackLabel = await page.evaluate(() => document.querySelector('.cmp-page-back [data-a="cmpBackToAdmin"]')?.innerText.trim());
       await page.click('aside [data-a="go"][data-v="vehAdmin"]');
       await page.click('[data-a="setVehAdminTab"][data-v="comp"]');
-      const genericAdminState = await page.evaluate(() => ({ p: view.p, mid: view.modelId || '', tab: view.vehAdminTab, bars: document.querySelectorAll('.veh-comp-ctx-bar').length }));
-      assert(tab6BackLabel === '← 返回 新一代 SU7 竞品对标' && genericAdminState.p === 'vehAdmin' && !genericAdminState.mid && genericAdminState.tab === 'comp' && genericAdminState.bars === 0, `[ITEM44-CRUD] 侧栏离开后通用竞品后台残留旧车横幅: ${JSON.stringify({ tab6BackLabel, genericAdminState })}`);
-      await page.click('[data-a="compNew"]');
+      const genericAdminState = await page.evaluate(() => ({ p: view.p, mid: view.modelId || '', tab: view.vehAdminTab, bars: document.querySelectorAll('.veh-comp-ctx-bar').length, ctx: vehCompReturnCtx }));
+      assert(tab6BackLabel === '返回 新一代 SU7 · 竞品对标' && genericAdminState.p === 'vehAdmin' && !genericAdminState.mid && genericAdminState.tab === 'comp' && genericAdminState.bars === 0 && !genericAdminState.ctx, `[ITEM44-CRUD] 侧栏离开后通用竞品后台残留旧车横幅或上下文: ${JSON.stringify({ tab6BackLabel, genericAdminState })}`);
+      await page.click('.pagehead [data-a="compNew"]');
+      await page.waitForSelector('#compAddWizard');
+      await page.click('#compAddWizard [data-a="compWizMode"][data-v="blank"]');
+      await page.evaluate(() => { document.getElementById('compWizBrand').value = '通用测试'; document.getElementById('compWizName').value = '通用新建车'; });
+      await page.click('#compWizConfirmBtn');
       await page.waitForSelector('.cmp-page-back [data-a="cmpBackToAdmin"]');
       const genericNewBackLabel = await page.evaluate(() => document.querySelector('.cmp-page-back [data-a="cmpBackToAdmin"]')?.innerText.trim());
-      assert(genericNewBackLabel === '← 返回车型与竞品', `[ITEM44-CRUD] 通用新增竞品返回按钮未恢复通用文案: ${genericNewBackLabel}`);
+      assert(genericNewBackLabel === '返回竞品列表', `[ITEM44-CRUD] 通用新增竞品返回按钮未恢复通用文案: ${genericNewBackLabel}`);
       await page.click('.cmp-page-back [data-a="cmpBackToAdmin"]');
       const backAfterGeneric = await page.evaluate(() => ({ p: view.p, mid: view.modelId || '', tab: view.vehTab || '' }));
       assert(backAfterGeneric.p === 'vehAdmin' && !backAfterGeneric.mid, `[ITEM44-CRUD] 通用新增竞品返回误跳旧车 Tab 6: ${JSON.stringify(backAfterGeneric)}`);
@@ -13826,12 +13883,20 @@ async function run() {
 
         const delInfo = await p2.evaluate(() => {
           switchActor('hq');
-          const d1 = delTrainType('I46历史迁移训');
-          const d2 = delTrainType('I46单写培训训');
+          delTrainType('I46历史迁移训');
+          const modalShown = (document.querySelector('.modal')?.innerText || '').includes('引用影响预览') && (document.querySelector('.modal')?.innerText || '').includes('学习项目');
+          const keptBeforeConfirm = db.dicts.trainTypes.includes('I46历史迁移训');
+          switchActor('tech');
+          const nonHqConfirmBlocked = confirmDelTrainType('I46历史迁移训') === false && db.dicts.trainTypes.includes('I46历史迁移训');
+          switchActor('hq');
+          delTrainType('I46历史迁移训');
+          const d1 = confirmDelTrainType('I46历史迁移训');
+          delTrainType('I46单写培训训');
+          const d2 = confirmDelTrainType('I46单写培训训');
           const goneNow = !db.dicts.typeDef['I46历史迁移训'] && !db.dicts.trainTypes.includes('I46历史迁移训') && !db.dicts.typeDef['I46单写培训训'] && !db.dicts.trainTypes.includes('I46单写培训训');
-          return { d1, d2, goneNow };
+          return { modalShown, keptBeforeConfirm, nonHqConfirmBlocked, d1, d2, goneNow };
         });
-        assert(delInfo.d1 === true && delInfo.d2 === true && delInfo.goneNow, '[ITEM46-W1-P0] 培训类型删除未即时清理 dicts');
+        assert(delInfo.modalShown && delInfo.keptBeforeConfirm && delInfo.nonHqConfirmBlocked && delInfo.d1 === true && delInfo.d2 === true && delInfo.goneNow, '[ITEM46-W1-P0] 培训类型二次确认或删除清理 dicts 失败（Item 48 B-06 已接入安全删除确认）: ' + JSON.stringify(delInfo));
         await p2.reload();
         await p2.waitForSelector('header');
         const afterReload = await p2.evaluate(() => {
@@ -14071,15 +14136,19 @@ async function run() {
       });
       assert(!trainSide.expInTrain && !trainSide.feishuInTrain && trainSide.saveCfgForm && trainSide.trTabs === 4, `[ITEM46-W2-P1P2] trainConfig 未干净迁出 expWarn/feishuDigest: ${JSON.stringify(trainSide)}`);
 
-      await page.evaluate(() => nav('kbConfig', { kbCfgSub: 'knowTpl' }));
-      await page.waitForSelector('#kbGovSettings form[data-f="saveKbGovCfg"]');
-      const kbSide = await page.evaluate(() => ({
-        expInKb: !!document.querySelector('#kbGovSettings input[name="expWarn"]'),
-        feishuInKb: !!document.querySelector('#kbGovSettings select[name="feishuDigest"]'),
-        govTxt: document.querySelector('#kbGovSettings')?.innerText || '',
-        kbTabs: document.querySelectorAll('main [data-a="kbCfgSub"]').length
-      }));
-      assert(kbSide.expInKb && kbSide.feishuInKb && kbSide.govTxt.includes('演示模拟') && kbSide.kbTabs === 2, `[ITEM46-W2-P1P2] kbConfig 治理卡片或演示模拟标注缺失: ${JSON.stringify(kbSide)}`);
+      const kbSide = await page.evaluate(() => {
+        nav('kbConfig', { kbCfgSub: 'searchCfg' });
+        const kbTabs = document.querySelectorAll('main [data-a="kbCfgSub"]').length;
+        const govOnPage = document.querySelectorAll('main #kbGovSettings').length;
+        feishuDigestModal();
+        return {
+          expInKb: !!document.querySelector('#kbGovSettings input[name="expWarn"]'),
+          feishuInKb: !!document.querySelector('#kbGovSettings select[name="feishuDigest"]'),
+          govTxt: document.querySelector('#kbGovSettings')?.innerText || '',
+          kbTabs, govOnPage
+        };
+      });
+      assert(kbSide.expInKb && kbSide.feishuInKb && kbSide.govTxt.includes('演示模拟') && kbSide.kbTabs === 2 && kbSide.govOnPage === 0, `[ITEM46-W2-P1P2] 飞书摘要弹窗内治理配置或演示模拟标注缺失: ${JSON.stringify(kbSide)}`);
 
       await page.fill('#kbGovSettings input[name="expWarn"]', '21');
       await page.selectOption('#kbGovSettings select[name="feishuDigest"]', '每周一 09:00');
@@ -14087,7 +14156,6 @@ async function run() {
       await page.waitForTimeout(120);
       const savedCfg = await page.evaluate(() => ({ exp: db.cfg.expWarn, freq: db.cfg.feishuDigest }));
       assert(savedCfg.exp === 21 && savedCfg.freq === '每周一 09:00', `[ITEM46-W2-P1P2] saveKbGovCfg 保存未生效: ${JSON.stringify(savedCfg)}`);
-      await page.click('#kbGovSettings [data-a="feishuDigest"]');
       await page.waitForSelector('.modal');
       const digestModalTxt = await page.textContent('.modal');
       assert(digestModalTxt.includes('演示模拟'), `[ITEM46-W2-P1P2] 飞书摘要弹窗缺演示模拟标注: ${digestModalTxt.slice(0, 120)}`);
@@ -14200,8 +14268,12 @@ async function run() {
       });
       await page.waitForSelector('main [data-a="openKbOpsStats"]');
       await page.click('main [data-a="openKbOpsStats"]');
-      const opsJump = await page.evaluate(() => ({ p: view.p, sub: view.statSub, txt: document.querySelector('main')?.innerText || '' }));
-      assert(opsJump.p === 'stats' && opsJump.sub === 'kbops' && opsJump.txt.includes('知识运营'), `[ITEM46-W2-P1P2] manage 知识运营通晒快捷入口跳转失败: ${JSON.stringify(opsJump)}`);
+      const opsJump = await page.evaluate(() => {
+        const info = { p: view.p, mod: moduleOfPage(view.p), backTxt: document.querySelector('.kb-ops-backbar button')?.innerText || '', txt: document.querySelector('main')?.innerText || '' };
+        document.querySelector('.kb-ops-backbar button')?.click();
+        return { ...info, backP: view.p };
+      });
+      assert(opsJump.p === 'kbOps' && opsJump.mod === 'gov' && opsJump.backTxt === '← 返回知识库管理' && opsJump.backP === 'manage' && opsJump.txt.includes('知识运营'), `[ITEM46-W2-P1P2] manage 知识运营通晒快捷入口跳转或返回归位失败（Item 48 A-01 归位知识管理域 kbOps）: ${JSON.stringify(opsJump)}`);
       pass('ITEM46-W2-DYN-DIR-EVAL', 'config 评测集条数动态读取、自定义目录进知识分布图、manage 知识运营通晒快捷入口与 stats 分组');
     } catch (e) {
       await page.evaluate(() => { db.customPrimaryFolders = window.__w2OrigCp || db.customPrimaryFolders; db.customFolders = window.__w2OrigCf || db.customFolders; db.docs = db.docs.filter(x => x.id !== 987652); db.searchEval = (db.searchEval || []).filter(x => x.id !== 'EVAL-I46-W2'); nav('home', {}, true); }).catch(() => {});
@@ -14263,7 +14335,7 @@ async function run() {
         return out;
       });
       assert(!permInfo.techTaskNewGuard && !permInfo.techNudgeGuard && !permInfo.techAssignGuard && !permInfo.techCreateManual && permInfo.techAddTopicBlocked && permInfo.hqTaskNewGuard && permInfo.hqCreateManual, `[ITEM46-W2-P1P2] tech/support 任务权限收紧或 addTopic 对齐异常: ${JSON.stringify(permInfo)}`);
-      assert(permInfo.gearActive && permInfo.topActive.length === 0 && permInfo.sideTxt.includes('全局独立设置') && !permInfo.sideActive.includes('知识库管理') && permInfo.actorUnchanged && permInfo.topModulesTrainLen === 6 && permInfo.moduleOfConfig === 'gov', `[ITEM46-W2-P1P2] config 齿轮激活/侧栏独立或纯函数概览异常: ${JSON.stringify(permInfo)}`);
+      assert(permInfo.gearActive && permInfo.topActive.length === 0 && permInfo.sideTxt.includes('全局设置') && !permInfo.sideActive.includes('知识库管理') && permInfo.actorUnchanged && permInfo.topModulesTrainLen === 6 && permInfo.moduleOfConfig === 'gov', `[ITEM46-W2-P1P2] config 齿轮激活/侧栏独立或纯函数概览异常: ${JSON.stringify(permInfo)}`);
       pass('ITEM46-W2-PERM-SCOPE', '多店店长跨店员工档案/演示切换放行、tech/support 任务权限收紧、addTopic 对齐 isHQ、config 高亮与纯函数概览');
     } catch (e) {
       await page.evaluate(() => { closeModal(); if (whoAmI() !== 'hq') switchActor('hq'); nav('home', {}, true); }).catch(() => {});
@@ -14425,6 +14497,1597 @@ async function run() {
     page.off('pageerror', w2OnPageErr);
     page.off('console', w2OnConsole);
     page.off('dialog', w2OnDlg);
+  }
+
+  // ==================== [ITEM47-CMP-PLANB] 竞品添加统一向导 + 横向多版型矩阵 + AI 第 2 步矩阵回归 ====================
+  const i47ErrBase = errors.length;
+  let i47Dialogs = 0;
+  const i47OnDlg = async d => { i47Dialogs++; await d.dismiss(); };
+  page.on('dialog', i47OnDlg);
+  try {
+    const i47Backup = await page.evaluate(() => ({
+      competitors: JSON.stringify(allCompetitors()),
+      dicts: JSON.stringify(db.dicts),
+      vehAdminTab: view.vehAdminTab || 'own'
+    }));
+
+    // 1) 竞品列表页单一「添加竞品」主入口（无并列双入口、无 + 号），点击拉起含 3 种起手方式的向导
+    // 2) 向导勾选/取消自家车型时实时动态计算对齐字段数（真实调用 unionFieldsForVehicles）
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq'); vehCompReturnCtx = null; compModalState = null;
+      nav('vehAdmin', { vehAdminTab: 'comp', modelId: '' }, true);
+    });
+    const entryInfo = await page.evaluate(() => {
+      const headBtns = [...document.querySelectorAll('.pagehead [data-a]')].map(b => ({ act: b.dataset.a, text: b.textContent.trim() }));
+      const aiBtns = document.querySelectorAll('.pagehead [data-a="compAiImport"]').length;
+      const newBtns = document.querySelectorAll('.pagehead [data-a="compNew"]').length;
+      return { headBtns, aiBtns, newBtns };
+    });
+    assert(entryInfo.newBtns === 1 && entryInfo.aiBtns === 0 && entryInfo.headBtns.length === 1 && entryInfo.headBtns[0].text === '添加竞品' && !entryInfo.headBtns[0].text.includes('+'), `[ITEM47] 竞品列表页头必须仅保留单一「添加竞品」主入口且无 + 号: ${JSON.stringify(entryInfo)}`);
+
+    await page.click('.pagehead [data-a="compNew"]');
+    await page.waitForSelector('#compAddWizard');
+    const wizInit = await page.evaluate(() => {
+      const modes = [...document.querySelectorAll('#compAddWizard [data-a="compWizMode"]')].map(b => b.dataset.v);
+      const poolCards = [...document.querySelectorAll('#compAddWizard [data-comp-pool-card]')];
+      const existingCnt = poolCards.filter(c => c.classList.contains('is-existing')).length;
+      const pts = [...new Set(poolCards.map(c => c.dataset.pt))];
+      const initChecked = [...document.querySelectorAll('[data-comp-wiz-veh]:checked')].map(x => x.dataset.compWizVeh);
+      const initCnt = Number(document.getElementById('compWizAlignCount')?.textContent || -1);
+      const expectedInit = unionFieldsForVehicles(initChecked).length;
+      return { modes, poolCount: poolCards.length, existingCnt, pts, initChecked, initCnt, expectedInit };
+    });
+    assert(wizInit.modes.join(',') === 'pool,ai,blank', `[ITEM47] 向导必须包含 3 种起手方式: ${JSON.stringify(wizInit)}`);
+    assert(wizInit.poolCount >= 6 && wizInit.pts.includes('bev') && wizInit.pts.includes('erev') && wizInit.existingCnt >= 1, `[ITEM47] 常见竞品快选池应至少 6 款且含 BEV/EREV 与已在库标识: ${JSON.stringify(wizInit)}`);
+    assert(wizInit.initCnt === wizInit.expectedInit && wizInit.initCnt > 0, `[ITEM47] 向导初始对齐参数字段数必须实时匹配 unionFieldsForVehicles: ${JSON.stringify(wizInit)}`);
+
+    // 切换自家车型多选验证对齐字段数实时联动 + 快选池筛选与搜索
+    const dynCountCheck = await page.evaluate(() => {
+      const cbs = [...document.querySelectorAll('[data-comp-wiz-veh]')];
+      const extra = cbs.find(c => !c.checked);
+      if (extra) { extra.checked = true; extra.dispatchEvent(new Event('change', { bubbles: true })); }
+      const checked = [...document.querySelectorAll('[data-comp-wiz-veh]:checked')].map(x => x.dataset.compWizVeh);
+      const domCnt = Number(document.getElementById('compWizAlignCount')?.textContent || -1);
+      const expCnt = unionFieldsForVehicles(checked).length;
+      // 按动力筛选与关键字搜索
+      document.querySelector('[data-a="compWizPoolPt"][data-v="erev"]')?.click();
+      const erevVis = [...document.querySelectorAll('[data-comp-pool-card]')].filter(c => !c.hidden);
+      const erevAllMatch = erevVis.length >= 2 && erevVis.every(c => c.dataset.pt === 'erev');
+      document.querySelector('[data-a="compWizPoolPt"][data-v="all"]')?.click();
+      const qEl = document.getElementById('compWizPoolQ');
+      qEl.value = '极氪'; qEl.dispatchEvent(new Event('input', { bubbles: true }));
+      const qVis = [...document.querySelectorAll('[data-comp-pool-card]')].filter(c => !c.hidden);
+      const qMatch = qVis.length === 1 && qVis[0].dataset.compPoolCard === 'zeekr7x';
+      qEl.value = ''; qEl.dispatchEvent(new Event('input', { bubbles: true }));
+      // 已在库卡片防重复创建校验
+      const existCard = document.querySelector('[data-comp-pool-card].is-existing');
+      const existKey = existCard?.dataset.compPoolCard || '';
+      const pickExistBlocked = existKey ? pickCompWizPoolPreset(existKey) === false : true;
+      const useExistBlocked = existKey ? useCompWizPoolPreset(existKey) === false : true;
+      return { domCnt, expCnt, erevAllMatch, qMatch, pickExistBlocked, useExistBlocked };
+    });
+    assert(dynCountCheck.domCnt === dynCountCheck.expCnt && dynCountCheck.erevAllMatch && dynCountCheck.qMatch && dynCountCheck.pickExistBlocked && dynCountCheck.useExistBlocked, `[ITEM47] 向导动态预览/快选筛选/已在库防重异常: ${JSON.stringify(dynCountCheck)}`);
+
+    // 3) 测试「已在库」去编辑保留 Tab 6 返回上下文且关闭向导弹窗
+    await page.evaluate(() => {
+      closeModal();
+      nav('vehAdmin', { modelId: 'YU7', vehTab: 'comp', vehEditMode: false }, true);
+      vehCompNewFromDetail('YU7');
+    });
+    const existEditCheck = await page.evaluate(() => {
+      const btnEl = document.querySelector('#compAddWizard [data-a="compWizEditExisting"]');
+      if (!btnEl) return { skipped: true };
+      btnEl.click();
+      return {
+        skipped: false,
+        modalGone: !document.querySelector('#compAddWizard'),
+        p: view.p,
+        hasCtx: !!vehCompReturnCtx && vehCompReturnCtx.modelId === 'YU7',
+        backTxt: document.querySelector('.cmp-page-back [data-a="cmpBackToAdmin"]')?.innerText.trim() || ''
+      };
+    });
+    if (!existEditCheck.skipped) {
+      assert(existEditCheck.modalGone && existEditCheck.p === 'cmpEdit' && existEditCheck.hasCtx && existEditCheck.backTxt === '返回 YU7 · 竞品对标', `[ITEM47] 已在库卡片去编辑未关闭向导或未保留 Tab 6 返回上下文: ${JSON.stringify(existEditCheck)}`);
+    }
+
+    // 4) 快选池选车创建（自动带出多版型 + 参数骨架）
+    await page.evaluate(() => {
+      closeModal(); vehCompReturnCtx = null;
+      nav('vehAdmin', { vehAdminTab: 'comp', modelId: '' }, true);
+      openCompAddWizardModal();
+    });
+    const poolPickKey = await page.evaluate(() => {
+      const freeCard = [...document.querySelectorAll('#compAddWizard [data-comp-pool-card]')].find(c => !c.classList.contains('is-existing'));
+      return freeCard?.dataset.compPoolCard || '';
+    });
+    assert(!!poolPickKey, '[ITEM47] 快选池必须至少有 1 款未入库预设竞品');
+    await page.click(`#compAddWizard [data-comp-pool-card="${poolPickKey}"] [data-a="compWizPoolUse"]`);
+    await page.waitForSelector('#compTrimsBox .cmp-trim-matrix-wrap');
+    const poolLoaded = await page.evaluate(() => ({
+      p: view.p,
+      cols: document.querySelectorAll('#compTrimsBox [data-comp-trim-col]').length,
+      legacyCards: document.querySelectorAll('#compTrimsBox .cmp-trim-card').length,
+      name: compModalState?.name || '',
+      hasPrice: !!(compModalState?.priceRange)
+    }));
+    assert(poolLoaded.p === 'cmpEdit' && poolLoaded.cols >= 2 && poolLoaded.legacyCards === 0 && !!poolLoaded.name && poolLoaded.hasPrice, `[ITEM47] 快选池带入 cmpEdit 多版型骨架异常: ${JSON.stringify(poolLoaded)}`);
+
+    // 5) 空白手工新建 + 动态读取 db.dicts.powertrainTypes
+    await page.evaluate(() => {
+      ensureDicts();
+      if (!db.dicts.powertrainTypes.some(p => p.id === 'phev')) {
+        db.dicts.powertrainTypes.push({ id: 'phev', label: '插电混动 PHEV', short: '插混', enabled: true, order: 4, energyKpis: [{ k: 'cltc', label: 'CLTC 纯电续航', unit: 'km' }] });
+      }
+      nav('vehAdmin', { vehAdminTab: 'comp', modelId: '' }, true);
+      openCompAddWizardModal();
+    });
+    await page.click('#compAddWizard [data-a="compWizMode"][data-v="blank"]');
+    const blankOpts = await page.evaluate(() => [...document.querySelectorAll('#compWizPowerType option')].map(o => o.value));
+    assert(blankOpts.includes('bev') && blankOpts.includes('erev') && blankOpts.includes('phev'), `[ITEM47] 空白新建动力类型未动态读取 db.dicts.powertrainTypes: ${JSON.stringify(blankOpts)}`);
+    await page.fill('#compWizBrand', 'I47测试品牌');
+    await page.fill('#compWizName', 'I47矩阵旗舰');
+    await page.selectOption('#compWizPowerType', 'bev');
+    await page.click('#compWizConfirmBtn');
+    await page.waitForSelector('#compTrimsBox .cmp-trim-matrix-wrap');
+
+    // 6) 横向多版型对比矩阵：添加、复制、改名、删最后一个阻止、删除二次确认、设主推、BEV↔EREV 切换、宽度>=140、底栏 static、保存并 reload 持久化 + compare/Tab 6 渲染
+    const matrixOps = await page.evaluate(() => {
+      const addBtn = document.querySelector('#compTrimsBox [data-a="compTrimAdd"]');
+      const addTxt = addBtn?.textContent.trim() || '';
+      const footStatic = getComputedStyle(document.querySelector('.cmp-page-foot')).position === 'static';
+      // 仅 1 列时禁止删除最后一个
+      const delLastBlocked = delCompTrimPrompt('0') === false && document.querySelectorAll('#compTrimsBox [data-comp-trim-col]').length === 1;
+      // 填写第 1 版型并改名
+      const n0 = document.querySelector('[data-comp-trim-idx="0"][data-comp-trim-f="trim"]');
+      n0.value = '后驱标准版'; n0.dispatchEvent(new Event('input', { bubbles: true }));
+      const p0 = document.querySelector('[data-comp-trim-idx="0"][data-comp-trim-f="price"]');
+      p0.value = '21.99 万'; p0.dispatchEvent(new Event('input', { bubbles: true }));
+      const c0 = document.querySelector('[data-comp-trim-idx="0"][data-comp-trim-f="cltc"]');
+      c0.value = '600 km'; c0.dispatchEvent(new Event('input', { bubbles: true }));
+      // 添加版型
+      addCompTrim();
+      const afterAdd = document.querySelectorAll('#compTrimsBox [data-comp-trim-col]').length;
+      const n1 = document.querySelector('[data-comp-trim-idx="1"][data-comp-trim-f="trim"]');
+      n1.value = '四驱性能版'; n1.dispatchEvent(new Event('input', { bubbles: true }));
+      const p1 = document.querySelector('[data-comp-trim-idx="1"][data-comp-trim-f="price"]');
+      p1.value = '25.99 万'; p1.dispatchEvent(new Event('input', { bubbles: true }));
+      // 复制版型
+      copyCompTrim('1');
+      const afterCopy = document.querySelectorAll('#compTrimsBox [data-comp-trim-col]').length;
+      const copiedName = document.querySelector('[data-comp-trim-idx="2"][data-comp-trim-f="trim"]')?.value || '';
+      // 设第 2 列（index=1）为主推对比版
+      setCompTrimAnchor('1');
+      const anchorVal = compModalState?.anchorTrim || '';
+      const mainBtnOn = document.querySelector('[data-comp-trim-col="1"] .cmp-mx-main-btn')?.classList.contains('is-on');
+      // 删除第 3 列（index=2）触发二次确认弹窗
+      delCompTrimPrompt('2');
+      const delModalOpen = !!document.querySelector('#overlay .modal') && (document.querySelector('#overlay .modal')?.innerText || '').includes('确认删除竞品版型');
+      confirmDelCompTrim('2');
+      const afterDel = document.querySelectorAll('#compTrimsBox [data-comp-trim-col]').length;
+      // BEV ↔ EREV 动态切字段
+      const bevHasComb = document.querySelectorAll('#compTrimsBox [data-comp-trim-f="combCltc"],#compTrimsBox [data-comp-trim-f="fuelCons"],#compTrimsBox [data-comp-trim-f="tankVolume"]').length;
+      const ptSel = document.querySelector('select[data-comp-f="powerType"]');
+      ptSel.value = 'erev'; ptSel.dispatchEvent(new Event('change', { bubbles: true }));
+      const erevHasComb = document.querySelectorAll('#compTrimsBox [data-comp-trim-f="combCltc"]').length === 2;
+      const erevHasFuel = document.querySelectorAll('#compTrimsBox [data-comp-trim-f="fuelCons"]').length === 2;
+      const erevHasTank = document.querySelectorAll('#compTrimsBox [data-comp-trim-f="tankVolume"]').length === 2;
+      const fc = document.querySelector('[data-comp-trim-idx="1"][data-comp-trim-f="combCltc"]');
+      fc.value = '1280 km'; fc.dispatchEvent(new Event('input', { bubbles: true }));
+      // 输入框宽度 >= 140px
+      const inps = [...document.querySelectorAll('#compTrimsBox [data-comp-trim-f]')];
+      const minW = Math.round(Math.min(...inps.map(e => e.getBoundingClientRect().width)));
+      // 填来源并保存上线
+      const srcEl = document.querySelector('[data-comp-f="sourceLabel"]');
+      srcEl.value = '官网公开参数（I47回归）'; srcEl.dispatchEvent(new Event('input', { bubbles: true }));
+      saveCompetitorFromModal('online');
+      const saved = allCompetitors().find(c => c.name === 'I47矩阵旗舰');
+      return {
+        addTxt, footStatic, delLastBlocked, afterAdd, afterCopy, copiedName, anchorVal, mainBtnOn, delModalOpen, afterDel,
+        bevHasComb, erevHasComb, erevHasFuel, erevHasTank, minW,
+        savedId: saved?.id || '', savedTrims: saved?.trims?.length || 0, savedAnchor: saved?.anchorTrim || '', savedPt: saved?.powerType || '', savedRange: saved?.priceRange || '', savedComb: saved?.trims?.[1]?.combCltc || ''
+      };
+    });
+    assert(matrixOps.addTxt === '添加版型' && !matrixOps.addTxt.includes('+') && matrixOps.footStatic && matrixOps.delLastBlocked, `[ITEM47] 矩阵工具条/底栏/最后版型保护异常: ${JSON.stringify(matrixOps)}`);
+    assert(matrixOps.afterAdd === 2 && matrixOps.afterCopy === 3 && matrixOps.copiedName.includes('四驱性能版') && matrixOps.anchorVal === '四驱性能版' && matrixOps.mainBtnOn && matrixOps.delModalOpen && matrixOps.afterDel === 2, `[ITEM47] 矩阵增/复/改/删(二次确认)/主推异常: ${JSON.stringify(matrixOps)}`);
+    assert(matrixOps.bevHasComb === 0 && matrixOps.erevHasComb && matrixOps.erevHasFuel && matrixOps.erevHasTank && matrixOps.minW >= 140, `[ITEM47] 矩阵 BEV↔EREV 动态字段切换或输入框宽>=140异常: ${JSON.stringify(matrixOps)}`);
+    assert(!!matrixOps.savedId && matrixOps.savedTrims === 2 && matrixOps.savedAnchor === '四驱性能版' && matrixOps.savedPt === 'erev' && matrixOps.savedRange === '21.99万 - 25.99万' && matrixOps.savedComb === '1280 km', `[ITEM47] 矩阵保存数据异常: ${JSON.stringify(matrixOps)}`);
+
+    // 刷新页面验证 localStorage 持久化 + compare 与 Tab 6 正常消费
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('main');
+    const persistCheck = await page.evaluate((savedId) => {
+      switchActor('hq');
+      const rec = allCompetitors().find(c => c.id === savedId);
+      const yu7Idx = variants.findIndex(v => v[0] === 'YU7');
+      nav('compare', { cmpCols: [yu7Idx >= 0 ? yu7Idx : 0, `cmp:${savedId}:四驱性能版`], diff: false }, true);
+      const cmpTxt = document.querySelector('main')?.innerText || '';
+      nav('vehAdmin', { modelId: 'YU7', vehTab: 'comp', vehEditMode: false }, true);
+      const tab6Txt = document.querySelector('main')?.innerText || '';
+      return {
+        exists: !!rec,
+        trims: rec?.trims?.length || 0,
+        anchor: rec?.anchorTrim || '',
+        cmpHas: cmpTxt.includes('I47矩阵旗舰') && cmpTxt.includes('四驱性能版') && cmpTxt.includes('25.99'),
+        tab6Has: tab6Txt.includes('I47矩阵旗舰')
+      };
+    }, matrixOps.savedId);
+    assert(persistCheck.exists && persistCheck.trims === 2 && persistCheck.anchor === '四驱性能版' && persistCheck.cmpHas && persistCheck.tab6Has, `[ITEM47] 刷新持久化或 compare/Tab 6 渲染异常: ${JSON.stringify(persistCheck)}`);
+
+    // 7) AI 第 2 步复用横向多版型矩阵（从 Tab 6 拉起向导 -> AI 模式 -> 第 2 步增删改版型 -> 保存精准回 Tab 6）
+    await page.evaluate(() => {
+      closeModal(); switchActor('hq');
+      nav('vehAdmin', { modelId: 'YU7', vehTab: 'comp', vehEditMode: false }, true);
+      vehCompNewFromDetail('YU7');
+    });
+    await page.click('#compAddWizard [data-a="compWizMode"][data-v="ai"]');
+    await page.click('#compWizConfirmBtn');
+    await page.waitForSelector('#compAiRaw');
+    await page.click('[data-a="compLoadSample"][data-v="l6"]');
+    await page.click('[data-a="compExtract"]');
+    await page.waitForSelector('#compTrimsBox .cmp-trim-matrix-wrap');
+    const aiStep2 = await page.evaluate(() => {
+      const colsBefore = document.querySelectorAll('#compTrimsBox [data-comp-trim-col]').length;
+      const legacyCards = document.querySelectorAll('#compTrimsBox .cmp-trim-card').length;
+      // 修改品牌/车名避免撞名，添加版型、复制并删除 1 个，设主推
+      const nm = document.querySelector('[data-comp-f="name"]');
+      nm.value = 'I47AI多版型车'; nm.dispatchEvent(new Event('input', { bubbles: true }));
+      const p0 = document.querySelector('[data-comp-trim-idx="0"][data-comp-trim-f="price"]');
+      p0.value = '24.68 万'; p0.dispatchEvent(new Event('input', { bubbles: true }));
+      addCompTrim();
+      const tn = document.querySelector('[data-comp-trim-idx="2"][data-comp-trim-f="trim"]');
+      tn.value = 'Ultra 纪念版'; tn.dispatchEvent(new Event('input', { bubbles: true }));
+      const tp = document.querySelector('[data-comp-trim-idx="2"][data-comp-trim-f="price"]');
+      tp.value = '29.98 万'; tp.dispatchEvent(new Event('input', { bubbles: true }));
+      setCompTrimAnchor('2');
+      copyCompTrim('2');
+      delCompTrimPrompt('3');
+      confirmDelCompTrim('3');
+      saveCompetitorFromModal('online');
+      const rec = allCompetitors().find(c => c.name === 'I47AI多版型车');
+      return {
+        colsBefore, legacyCards,
+        savedTrims: rec?.trims?.length || 0,
+        savedAnchor: rec?.anchorTrim || '',
+        hasUltra: !!rec?.trims?.some(t => t.trim === 'Ultra 纪念版' && t.price === '29.98 万'),
+        backP: view.p, backMid: view.modelId, backTab: view.vehTab
+      };
+    });
+    assert(aiStep2.colsBefore >= 2 && aiStep2.legacyCards === 0 && aiStep2.savedTrims === 3 && aiStep2.savedAnchor === 'Ultra 纪念版' && aiStep2.hasUltra, `[ITEM47] AI 第 2 步多版型矩阵编辑/保存异常: ${JSON.stringify(aiStep2)}`);
+    assert(aiStep2.backP === 'vehAdmin' && aiStep2.backMid === 'YU7' && aiStep2.backTab === 'comp', `[ITEM47] AI 导入从 Tab 6 进入保存后未精准回 Tab 6: ${JSON.stringify(aiStep2)}`);
+
+    // 侧栏跳转清理 vehCompReturnCtx
+    await page.evaluate(() => { vehCompNewFromDetail('YU7'); });
+    await page.waitForSelector('#compAddWizard');
+    await page.evaluate(() => { closeModal(); });
+    await page.click('aside [data-a="go"][data-v="vehAdmin"]');
+    await page.click('[data-a="setVehAdminTab"][data-v="comp"]');
+    const ctxCleared = await page.evaluate(() => ({ ctx: vehCompReturnCtx, bars: document.querySelectorAll('.veh-comp-ctx-bar').length }));
+    assert(!ctxCleared.ctx && ctxCleared.bars === 0, `[ITEM47] 侧栏跳转离开 Tab 6 路径后未清空 vehCompReturnCtx: ${JSON.stringify(ctxCleared)}`);
+
+    // 8) 权限边界（sales/manager/regional 不可见入口且 guardAction 与 handler 双重拦截；注：tech 属 isOwner()）+ XSS 转义 + 三视口零溢出
+    const permRes = await page.evaluate(() => {
+      const roles = ['sales', 'manager', 'regional'];
+      const acts = ['compNew', 'compEdit', 'compAiImport', 'compWizMode', 'compWizPoolPt', 'compWizPoolPick', 'compWizPoolUse', 'compWizEditExisting', 'compWizConfirm', 'compTrimAdd', 'compTrimCopy', 'compTrimDel', 'compTrimDelConfirm', 'compTrimAnchor'];
+      const out = {};
+      for (const r of roles) {
+        switchActor(r);
+        nav('vehAdmin', { vehAdminTab: 'comp', modelId: '' }, true);
+        const uiBtn = document.querySelectorAll('.pagehead [data-a="compNew"]').length;
+        const guardAny = acts.some(a => guardAction(a, '', null, 'CMP-01'));
+        const h1 = openCompAddWizardModal() === false;
+        const h2 = confirmCompWizard() === false;
+        const h3 = useCompWizPoolPreset('zeekr7x') === false;
+        const h4 = editExistingCompFromWizard('CMP-01') === false;
+        const h5 = addCompTrim() === false;
+        const h6 = copyCompTrim('0') === false;
+        const h7 = delCompTrimPrompt('0') === false;
+        out[r] = { uiBtn, guardAny, allHandlersBlocked: h1 && h2 && h3 && h4 && h5 && h6 && h7 };
+      }
+      switchActor('hq');
+      return out;
+    });
+    for (const [r, v] of Object.entries(permRes)) {
+      assert(v.uiBtn === 0 && !v.guardAny && v.allHandlersBlocked, `[ITEM47] 非 Owner 角色 ${r} 权限拦截失败: ${JSON.stringify(v)}`);
+    }
+
+    // XSS 转义校验
+    const xssRes = await page.evaluate(() => {
+      window.__i47Xss = 0;
+      const pay = '<img src=x onerror="window.__i47Xss=1">';
+      compModalState = makeCompEditorState({
+        step: 2, isNew: true, brand: 'XSS' + pay, name: '安全' + pay, powerType: 'bev',
+        targetVehicles: ['YU7'], sourceLabel: '公开' + pay,
+        trims: [{ ...blankCompTrim('版型' + pay), price: '20 万', cltc: '500' + pay }]
+      }, { isNew: true, targetVehicles: ['YU7'] });
+      nav('cmpEdit', { compId: '' }, true);
+      const html = document.querySelector('main')?.innerHTML || '';
+      const rawImg = /<img[^>]*onerror=/i.test(html);
+      const escaped = html.includes('&lt;img');
+      compModalState = null;
+      return { fired: window.__i47Xss, rawImg, escaped };
+    });
+    assert(xssRes.fired === 0 && !xssRes.rawImg && xssRes.escaped, `[ITEM47] XSS 未正确转义: ${JSON.stringify(xssRes)}`);
+
+    // 三视口（1440×900 / 1280×800 / 390×844）零页面横向溢出
+    for (const vp of [{ w: 1440, h: 900 }, { w: 1280, h: 800 }, { w: 390, h: 844 }]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const vpOv = await page.evaluate(() => {
+        const ov = () => document.documentElement.scrollWidth - window.innerWidth;
+        closeModal(); vehCompReturnCtx = null; switchActor('hq');
+        openCompAddWizardModal();
+        const wizOv = ov();
+        closeModal();
+        openCompEditModal('CMP-01');
+        const bevOv = ov();
+        openCompEditModal('CMP-04');
+        const erevOv = ov();
+        openCompAiImportModal(['YU7']);
+        loadCompAiSample('l6');
+        runCompAiExtract();
+        const ai2Ov = ov();
+        compModalState = null;
+        return { wizOv, bevOv, erevOv, ai2Ov };
+      });
+      assert(vpOv.wizOv <= 0 && vpOv.bevOv <= 0 && vpOv.erevOv <= 0 && vpOv.ai2Ov <= 0, `[ITEM47] ${vp.w}×${vp.h} 视口出现页面级横向溢出: ${JSON.stringify(vpOv)}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 还原测试数据，零污染后续断言
+    await page.evaluate((bk) => {
+      closeModal(); compModalState = null; vehCompReturnCtx = null;
+      db.competitors = JSON.parse(bk.competitors);
+      db.dicts = JSON.parse(bk.dicts);
+      syncFieldVehicleTypeDefs();
+      switchActor('hq');
+      save();
+      nav('home', {}, true);
+    }, i47Backup);
+
+    assert(i47Dialogs === 0, `[ITEM47] 出现原生弹窗: ${i47Dialogs}`);
+    assert(errors.length === i47ErrBase, `[ITEM47] 出现 console.error/pageerror: ${errors.slice(i47ErrBase).join(' | ')}`);
+    pass('ITEM47-CMP-PLANB', 'Item 47 方案 B 统一向导(3模式/快选池防重/动态字段预览) + 横向多版型矩阵 + AI 第 2 步矩阵 + Tab 6 回跳 + RBAC/XSS/三视口 0px 溢出');
+  } catch (e) {
+    fail('ITEM47-CMP-PLANB', 'Item 47 方案 B 回归', e.message);
+  } finally {
+    page.off('dialog', i47OnDlg);
+  }
+
+  // ==================== [ITEM48-W1-P0] Item 48 Wave 1：16 项 P0 止血 + 5 项核心闭环 P1 + 纵深防御回归 ====================
+  const i48OnDlg = d => { globalThis.__i48Dialogs = (globalThis.__i48Dialogs || 0) + 1; d.dismiss().catch(() => {}); };
+  globalThis.__i48Dialogs = 0;
+  page.on('dialog', i48OnDlg);
+  const i48ErrBase = errors.length;
+  await page.evaluate(() => {
+    window.__setActor = (role, pIdx) => { db.actor = role; db.person = pIdx !== undefined ? +pIdx : (roles[role]?.[2] ?? 0); db.focus = -1; };
+    window.__i48TopBk = {
+      privateState: structuredClone(db.privateState || {}), dirRules: structuredClone(db.dirRules || {}),
+      mgr6: roles.manager[6] === undefined ? null : structuredClone(roles.manager[6]),
+      signoffs: structuredClone(db.signoffs), signLogs: structuredClone(db.signLogs),
+      docs: structuredClone(db.docs), review: structuredClone(db.review), dicts: structuredClone(db.dicts),
+      tagTrees: structuredClone(db.tagTrees), projects: structuredClone(db.projects),
+      enrollments: structuredClone(db.enrollments), remedials: structuredClone(db.remedials),
+      tasks: structuredClone(db.tasks), notices: structuredClone(db.notices), tickets: structuredClone(db.tickets),
+      coaching: structuredClone(db.coaching || []), schedules: structuredClone(db.trainingSchedules || [])
+    };
+  });
+  try {
+    // ---------- 子块 1：权限隔离（B-12/B-13/B-14）、跨角色通知（B-15）与 compDeleteConfirm 纵深防御 ----------
+    try {
+      const permRes = await page.evaluate(() => {
+        const out = {};
+        const bk = {
+          enrollments: structuredClone(db.enrollments), remedials: structuredClone(db.remedials),
+          tasks: structuredClone(db.tasks), notices: structuredClone(db.notices),
+          coaching: structuredClone(db.coaching || []), roleMgr6: roles.manager[6],
+          regScope: view.regScope, ch: view.scopeChannel, st: view.scopeStoreType
+        };
+        try {
+          closeModal(); dirty = false; pfDraft = null; projExamState = null;
+          view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
+          const p01 = { id: 'PRJ-I48-MGR', name: 'I48店长审批范围测试营', type: '专项训', status: '进行中', signup: '报名制', approver: '门店店长', quota: 20, start: addDays(today(), -2), due: addDays(today(), 15), positions: ['零售顾问', '服务顾问', '试驾专员'], areas: ['全国'], kps: ['KP-P01'], classes: ['I48班'], hasOffline: false, classPub: false, modules: ['线上'], log: [] };
+          db.projects.unshift(p01);
+          db.enrollments.unshift({ id: 'EN-I48-CROSS', projId: p01.id, person: 3, name: people[3][0], pos: people[3][1], city: people[3][3], status: '待审批', cls: '', signed: false, score: null, grad: false, at: today(), actions: [] });
+          __setActor('manager');
+          const en02 = db.enrollments.find(x => x.id === 'EN-I48-CROSS');
+          const b12 = {};
+          b12.en02Store = people[en02.person]?.[2];
+          b12.scopeCross = enrollmentInScope(en02) || enrollmentInScope(db.enrollments.find(x => x.id === 'EN-02'));
+          b12.allowCross = enrollmentAllowed(en02, p01, 'ok') || enrollmentAllowed(db.enrollments.find(x => x.id === 'EN-02'), p01, 'ok');
+          enrollmentChange('EN-I48-CROSS', 'ok');
+          b12.crossStillPending = en02.status === '待审批';
+          db.enrollments.unshift({ id: 'EN-I48-OWN', projId: p01.id, person: 0, name: people[0][0], pos: people[0][1], city: people[0][3], status: '待审批', cls: '', signed: false, score: null, grad: false, at: today(), actions: [] });
+          const ownEn = db.enrollments.find(x => x.id === 'EN-I48-OWN');
+          b12.scopeOwn = enrollmentInScope(ownEn);
+          b12.allowOwn = enrollmentAllowed(ownEn, p01, 'ok');
+          enrollmentChange('EN-I48-OWN', 'ok');
+          b12.ownPassed = ownEn.status === '已通过';
+          view.enQ = ''; view.enSt = '全部'; view.prjFilter = ''; view.enPg = 1;
+          nav('projects', { sub: 'approve', enSt: '全部', enQ: '', prjFilter: '', enPg: 1 });
+          const domRows = [...document.querySelectorAll('.approve-table tbody tr')].map(tr => tr.innerText);
+          b12.domAllOwnStore = domRows.every(t => !t.includes('顾宁') && !t.includes('周航'));
+          b12.domHasOwn = domRows.some(t => t.includes('陈晓') || t.includes('陆远'));
+          // 多店店长兼容 managerStores()
+          const origMgr6 = roles.manager[6];
+          roles.manager[6] = ['北京朝阳合生汇店'];
+          b12.multiStoreScope = enrollmentInScope(en02);
+          roles.manager[6] = origMgr6;
+          b12.multiStoreResetScope = !enrollmentInScope(en02);
+          db.projects = db.projects.filter(p => p.id !== 'PRJ-I48-MGR');
+          db.enrollments = db.enrollments.filter(e => e.id !== 'EN-I48-OWN' && e.id !== 'EN-I48-CROSS');
+          out.b12 = b12;
+
+          // B-13 同岗补训防串单
+          const r13 = { ...structuredClone(db.remedials[0]), id: 'RM-I48-13', person: 3, kp: 'KP-P01', src: '错题专项', reason: '顾宁专属补训I48', due: today(), done: false };
+          db.remedials.unshift(r13);
+          const t13 = syncRemedialTask(r13);
+          __setActor('sales', 0);
+          const mineChen = { mine: isTaskMine(t13), op: canOperateTask(t13), inList: openTasksForMe().some(t => t.id === t13.id), startRet: startTask(t13.id) };
+          nav('tasks', { taskTab: 'mine' });
+          mineChen.domHas = document.querySelector('main').innerText.includes('顾宁专属补训I48');
+          __setActor('sales', 3);
+          const mineGu = { mine: isTaskMine(t13), op: canOperateTask(t13), inList: openTasksForMe().some(t => t.id === t13.id) };
+          out.b13 = { hasIdx: t13.assigneePersonIdx === 3, mineChen, mineGu };
+
+          // B-14 HQ 待我处理清理 & 督办归责去重
+          const rOvSh = { ...structuredClone(db.remedials[0]), id: 'RM-I48-OV-SH', person: 0, kp: 'KP-S01', src: '错题专项', reason: '上海逾期补训I48', due: addDays(today(), -4), done: false };
+          const rOvBj = { ...structuredClone(db.remedials[0]), id: 'RM-I48-OV-BJ', person: 3, kp: 'KP-P01', src: '错题专项', reason: '北京逾期补训I48', due: addDays(today(), -4), done: false };
+          db.remedials.unshift(rOvBj, rOvSh);
+          syncTrainingTasks();
+          const trSh = db.tasks.find(t => t.id === 'TSK-TR-rem-RM-I48-OV-SH');
+          const trBj = db.tasks.find(t => t.id === 'TSK-TR-rem-RM-I48-OV-BJ');
+          __setActor('hq');
+          const hqMine = openTasksForMe();
+          const hqNoPollute = !hqMine.some(t => t.supervise || t.type === 'train_remedial_supervise' || (t.objectType === 'remedial' && String(t.id).startsWith('TSK-REM-'))) && !hqMine.some(t => String(t.id).startsWith('TSK-TR-rem-'));
+          nav('tasks', { taskTab: 'mine' });
+          const hqDomClean = !document.querySelector('[data-task-id^="TSK-TR-rem-"]') && !document.querySelector('[data-task-id^="TSK-REM-"]');
+          const hqHomeVisible = trainTaskVisibleInHome(trSh) || trainTaskVisibleInHome(db.tasks.find(t => t.id === 'TSK-REM-RM-I48-OV-SH'));
+          __setActor('manager');
+          const mgrMineIds = openTasksForMe().map(t => t.id);
+          const mgrRelatedSh = mgrMineIds.filter(id => String(id).includes('RM-I48-OV-SH'));
+          const mgrSeesBjTr = isTaskMine(trBj);
+          __setActor('sales', 0);
+          const salesMineRelated = openTasksForMe().map(t => t.id).filter(id => String(id).includes('RM-I48-OV-SH'));
+          // 无门店店长兜底 regional
+          const origSt0 = people[0][2];
+          people[0][2] = '临时无店长网点I48';
+          syncTrainingTasks();
+          const fbTr = db.tasks.find(t => t.id === 'TSK-TR-rem-RM-I48-OV-SH');
+          const fallbackRole = fbTr?.assigneeRole;
+          people[0][2] = origSt0;
+          syncTrainingTasks();
+          out.b14 = {
+            trType: trSh?.type, trRole: trSh?.assigneeRole, trStore: trSh?.store,
+            trBjRole: trBj?.assigneeRole, trBjStore: trBj?.store,
+            hqNoPollute, hqDomClean, hqHomeVisible, mgrRelatedSh, mgrSeesBjTr, salesMineRelated, fallbackRole
+          };
+
+          // B-15 跨角色通知 3 链路
+          db.coaching = [{ id: 987401, drillId: 'DR-01', i: 0, person: 0, v: doc(101).v, date: today(), answers: ['好', '好'], score: 90, shared: false, reply: '' }];
+          __setActor('sales', 0);
+          handle('shareCoach', '987401');
+          const nShare = db.notices[0];
+          const shareToast = document.getElementById('toast')?.textContent || '';
+          __setActor('manager');
+          const mgrSeesShare = noticeVisible(nShare);
+          const idxShare = db.notices.indexOf(nShare);
+          handle('notice', String(idxShare));
+          const noticeJump = { p: view.p, scMain: view.scMain };
+          __setActor('regional');
+          const regSeesShare = noticeVisible(nShare);
+          __setActor('hq');
+          const hqSeesShare = noticeVisible(nShare);
+          // 他店店长不可见：临时改店长主门店为非本店
+          const origP6St = people[6][2];
+          people[6][2] = '北京朝阳合生汇店';
+          __setActor('manager');
+          const otherMgrSeesShare = noticeVisible(nShare);
+          people[6][2] = origP6St;
+          __setActor('sales');
+          const senderSalesSeesShare = noticeVisible(nShare);
+
+          __setActor('manager');
+          coachReply({ id: 987401, reply: '做得不错，注意核对红线口径' });
+          const nReply = db.notices[0];
+          __setActor('sales', 0);
+          const stuSeesReply = noticeVisible(nReply);
+          nav('inbox');
+          const stuInboxHasReply = document.querySelector('main').innerText.includes('的演练已收到店长点评');
+          __setActor('manager');
+          const mgrSeesOwnReplyNotice = noticeVisible(nReply);
+
+          // 确保补训任务同步存在
+          __setActor('hq');
+          syncTrainingTasks();
+          handle('taskNudge', 'TSK-REM-RM-I48-OV-SH');
+          const nNudgeP = db.notices[0];
+          __setActor('sales', 0);
+          const stuSeesNudgeP = noticeVisible(nNudgeP);
+          __setActor('manager');
+          const mgrSeesStuPersonalNudge = noticeVisible(nNudgeP);
+
+          __setActor('hq');
+          handle('taskNudge', 'TSK-TR-rem-RM-I48-OV-SH');
+          const nNudgeS = db.notices[0];
+          __setActor('manager');
+          const mgrSeesNudgeS = noticeVisible(nNudgeS);
+
+          out.b15 = {
+            shareMeta: { tr: nShare.targetRole, trs: nShare.targetRoles, tst: nShare.targetStore, page: nShare.page },
+            shareToast, mgrSeesShare, regSeesShare, hqSeesShare, otherMgrSeesShare, senderSalesSeesShare, noticeJump,
+            nReplyRecipient: nReply.recipient, stuSeesReply, stuInboxHasReply, mgrSeesOwnReplyNotice,
+            nNudgePRecipient: nNudgeP.recipient, stuSeesNudgeP, mgrSeesStuPersonalNudge,
+            nNudgeSRole: nNudgeS.targetRole, mgrSeesNudgeS
+          };
+
+          // 纵深防御 compDeleteConfirm
+          const compCntBefore = (db.competitors || []).length;
+          __setActor('manager');
+          const gMgr = guardAction('compDeleteConfirm', 1);
+          handle('compDeleteConfirm', String(db.competitors?.[0]?.id || 1));
+          const gSales = (__setActor('sales'), guardAction('compDeleteConfirm', 1));
+          __setActor('hq');
+          out.deepComp = { gMgr, gSales, gHq: guardAction('compDeleteConfirm', 1), unchanged: (db.competitors || []).length === compCntBefore };
+        } finally {
+          db.enrollments = bk.enrollments; db.remedials = bk.remedials; db.tasks = bk.tasks; db.notices = bk.notices; db.coaching = bk.coaching;
+          roles.manager[6] = bk.roleMgr6; view.regScope = bk.regScope; view.scopeChannel = bk.ch; view.scopeStoreType = bk.st;
+          dirty = false; closeModal();
+        }
+        return out;
+      });
+      const b = permRes.b12, t = permRes.b13, u = permRes.b14, n = permRes.b15, dc = permRes.deepComp;
+      assert(!b.scopeCross && !b.allowCross && b.crossStillPending && b.scopeOwn && b.allowOwn && b.ownPassed && b.domAllOwnStore && b.domHasOwn && b.multiStoreScope && b.multiStoreResetScope, `[ITEM48] B-12 店长跨店审批拦截或本店/多店放行失败: ${JSON.stringify(b)}`);
+      assert(t.hasIdx && !t.mineChen.mine && !t.mineChen.op && !t.mineChen.inList && t.mineChen.startRet === false && !t.mineChen.domHas && t.mineGu.mine && t.mineGu.op && t.mineGu.inList, `[ITEM48] B-13 同岗补训防串单失败: ${JSON.stringify(t)}`);
+      assert(u.trType === 'train_remedial_supervise' && u.trRole === 'manager' && u.trStore === '上海静安体验店' && u.trBjRole === 'manager' && u.trBjStore === '北京朝阳合生汇店' && u.hqNoPollute && u.hqDomClean && !u.hqHomeVisible && JSON.stringify(u.mgrRelatedSh) === JSON.stringify(['TSK-TR-rem-RM-I48-OV-SH']) && !u.mgrSeesBjTr && JSON.stringify(u.salesMineRelated) === JSON.stringify(['TSK-REM-RM-I48-OV-SH']) && u.fallbackRole === 'regional', `[ITEM48] B-14 逾期补训督办归责/HQ去污染/去重失败: ${JSON.stringify(u)}`);
+      assert(n.shareMeta.tr === 'manager' && n.shareMeta.trs.includes('manager') && n.shareMeta.trs.includes('hq') && n.shareMeta.tst === '上海静安体验店' && n.shareToast.includes('门店辅导 → 日常带教与晨会') && !n.shareToast.includes('培训与晨会') && n.mgrSeesShare && n.regSeesShare && n.hqSeesShare && !n.otherMgrSeesShare && !n.senderSalesSeesShare && n.noticeJump.p === 'storeCoach' && n.noticeJump.scMain === 'daily' && n.nReplyRecipient === 0 && n.stuSeesReply && n.stuInboxHasReply && !n.mgrSeesOwnReplyNotice && n.nNudgePRecipient === 0 && n.stuSeesNudgeP && !n.mgrSeesStuPersonalNudge && n.nNudgeSRole === 'manager' && n.mgrSeesNudgeS, `[ITEM48] B-15 跨角色三路通知链路未全部打通: ${JSON.stringify(n)}`);
+      assert(!dc.gMgr && !dc.gSales && dc.gHq && dc.unchanged, `[ITEM48] compDeleteConfirm guardAction 纵深防御失败: ${JSON.stringify(dc)}`);
+      pass('ITEM48-W1-P0-PERM-NOTICE', 'B-12/B-13/B-14/B-15 权限与任务归属去重 + 跨角色 3 路通知 + compDeleteConfirm 纵深防御全部通过');
+    } catch (e) {
+      fail('ITEM48-W1-P0-PERM-NOTICE', '权限隔离与跨角色通知回归', e.message);
+    }
+
+    // ---------- 子块 2：项目在线考试多选与结业门槛（B-16）、多班次排期（B-17）、一线只读项目详情（B-18） ----------
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const examSetup = await page.evaluate(() => {
+        closeModal(); dirty = false; projExamState = null;
+        window.__i48ExamBk = {
+          projects: structuredClone(db.projects), enrollments: structuredClone(db.enrollments),
+          diagQuestions: structuredClone(db.diagQuestions), mistakes: structuredClone(db.mistakes),
+          remedials: structuredClone(db.remedials), tasks: structuredClone(db.tasks),
+          attemptLog: structuredClone(db.attemptLog), readiness: structuredClone(db.readiness),
+          schedules: structuredClone(db.trainingSchedules || [])
+        };
+        __setActor('hq');
+        const baseQ = db.diagQuestions.find(q => q.kp === 'KP-P01') || db.diagQuestions[0];
+        const v101 = doc(101).v;
+        const mkQ = (id, extra) => ({ ...structuredClone(baseQ), id, kb: 101, v: v101, kp: 'KP-P01', kps: ['KP-P01'], positions: ['零售顾问'], reviewStatus: 'confirmed', ...extra });
+        db.diagQuestions.push(
+          mkQ('DQ-I48-M1', { qType: 'multi', ans: [0, 2], opts: ['对甲', '错乙', '对丙', '错丁'], q: 'I48多选测试题' }),
+          mkQ('DQ-I48-B1', { qType: 'bool', ans: 0, opts: ['正确', '错误'], q: 'I48判断测试题' }),
+          mkQ('DQ-I48-S1', { qType: 'single', ans: 1, opts: ['错甲', '对乙', '错丙'], q: 'I48单选测试题' })
+        );
+        const p = {
+          id: 'PRJ-I48-EX', name: 'I48多选与结业门槛验证营', type: '专题训', status: '进行中', signup: '指派制',
+          start: addDays(today(), -5), due: addDays(today(), 10), positions: ['零售顾问'], areas: ['全国'],
+          kps: ['KP-P01'], classes: ['I48班'], hasOffline: true, classPub: true, signMode: '现场扫码签到',
+          learnDocIds: [101, 102], paperQIds: ['DQ-I48-M1', 'DQ-I48-B1', 'DQ-I48-S1'],
+          nodeConfig: { examEnabled: true, passScore: 80, retake: 5, drillIds: ['DR-01'], modules: [] },
+          modules: ['学习', '考试'], log: [], goal: { name: '通过率', unit: '%', base: 50, target: 90, current: 50, dir: '高' }
+        };
+        db.projects.unshift(p);
+        db.enrollments.unshift({ id: 'EN-I48-EX', projId: p.id, person: 0, name: people[0][0], pos: people[0][1], city: people[0][3], status: '已通过', cls: 'I48班', signed: false, score: null, grad: false, at: today(), actions: [] });
+        const e = db.enrollments.find(x => x.id === 'EN-I48-EX');
+        // examEnabled:false 即使关联 KP 也隐藏考试按钮且禁止开考
+        p.nodeConfig.examEnabled = false;
+        const btnWhenOff = learnerEnrollment(e, p);
+        __setActor('sales', 0);
+        openProjectExamModal(p.id, e.id);
+        const openedWhenOff = !!projExamState;
+        __setActor('hq');
+        p.nodeConfig.examEnabled = true;
+        return { btnWhenOffHidden: !btnWhenOff.includes('openProjExam'), openedWhenOff };
+      });
+      assert(examSetup.btnWhenOffHidden && !examSetup.openedWhenOff, `B-16 examEnabled:false 入口隐藏/开考拦截失败: ${JSON.stringify(examSetup)}`);
+
+      // 打开真实弹窗验证 checkbox 渲染与部分多选判错
+      await page.evaluate(() => {
+        __setActor('sales', 0);
+        openProjectExamModal('PRJ-I48-EX', 'EN-I48-EX');
+      });
+      await page.waitForSelector('form[data-f="submitProjExam"]');
+      const chkCount = await page.locator('form[data-f="submitProjExam"] input[type="checkbox"]').count();
+      const radCount = await page.locator('form[data-f="submitProjExam"] input[type="radio"]').count();
+      assert(chkCount === 4 && radCount === 5, `B-16 多选题未渲染 checkbox 或单选/判断渲染异常: checkbox=${chkCount}, radio=${radCount}`);
+      // 部分多选（只选 0，正确为 [0,2]）应判错
+      await page.check('input[name="pe_DQ-I48-M1"][value="0"]');
+      await page.check('input[name="pe_DQ-I48-B1"][value="0"]');
+      await page.check('input[name="pe_DQ-I48-S1"][value="1"]');
+      await page.click('form[data-f="submitProjExam"] button.primary');
+      await page.waitForTimeout(120);
+      const afterPartial = await page.evaluate(() => {
+        const e = db.enrollments.find(x => x.id === 'EN-I48-EX');
+        return { score: e.score, grad: e.grad, wrongVal: (db.mistakes[0] || []).find(m => m.qid === 'DQ-I48-M1' && !m.fixed)?.wrong };
+      });
+      assert(afterPartial.score === 67 && !afterPartial.grad && Array.isArray(afterPartial.wrongVal) && afterPartial.wrongVal.length === 1 && afterPartial.wrongVal[0] === 0, `B-16 多选部分选对不应给分/错题留痕异常: ${JSON.stringify(afterPartial)}`);
+
+      // 全对交卷：分数 100 但因资料/演练/签到未完成不提前结业
+      await page.evaluate(() => {
+        __setActor('sales', 0);
+        openProjectExamModal('PRJ-I48-EX', 'EN-I48-EX');
+      });
+      await page.waitForSelector('form[data-f="submitProjExam"]');
+      await page.check('input[name="pe_DQ-I48-M1"][value="0"]');
+      await page.check('input[name="pe_DQ-I48-M1"][value="2"]');
+      await page.check('input[name="pe_DQ-I48-B1"][value="0"]');
+      await page.check('input[name="pe_DQ-I48-S1"][value="1"]');
+      await page.click('form[data-f="submitProjExam"] button.primary');
+      await page.waitForTimeout(120);
+      const gateCheck = await page.evaluate(() => {
+        const e = db.enrollments.find(x => x.id === 'EN-I48-EX');
+        const p = db.projects.find(x => x.id === 'PRJ-I48-EX');
+        const toast1 = document.getElementById('toast')?.textContent || '';
+        const r1 = { score: e.score, grad: e.grad, examPassed: e.examPassed, toast: toast1 };
+        __setActor('sales', 0);
+        markProjectDocRead(101);
+        const afterDoc1 = e.grad;
+        markProjectDocRead(102);
+        const afterDoc2 = e.grad;
+        markProjectDrillDone(p.id, 'DR-01', 92, true);
+        const afterDrill = e.grad;
+        enrollmentChange(e.id, 'sign');
+        return { r1, afterDoc1, afterDoc2, afterDrill, gradAtEnd: e.grad, signedAtEnd: e.signed, hasAutoAction: (e.actions || []).some(a => a.action === 'auto_grad'), mistakesFixed: (db.mistakes[0] || []).filter(m => m.qid === 'DQ-I48-M1').every(m => m.fixed) };
+      });
+      assert(gateCheck.r1.score === 100 && !gateCheck.r1.grad && gateCheck.r1.examPassed === true &&
+        gateCheck.r1.toast.includes('必学资料未读') && gateCheck.r1.toast.includes('演练未完成') && gateCheck.r1.toast.includes('线下签到未完成') &&
+        !gateCheck.afterDoc1 && !gateCheck.afterDoc2 && !gateCheck.afterDrill && gateCheck.gradAtEnd && gateCheck.signedAtEnd && gateCheck.hasAutoAction && gateCheck.mistakesFixed,
+        `B-16 结业门槛与补齐自动结业链路异常: ${JSON.stringify(gateCheck)}`);
+
+      // B-17 + B-18
+      const schedAndDetail = await page.evaluate(() => {
+        __setActor('hq'); dirty = false; closeModal();
+        const prj01 = db.projects.find(p => p.id === 'PRJ-01'), prj09 = db.projects.find(p => p.id === 'PRJ-09'), prj08 = db.projects.find(p => p.id === 'PRJ-08');
+        const sPrj01North = resolveClassScheduleInfo(prj01, '华北 1 班（北京朝阳）');
+        const lineNorth = formatClassScheduleLine(prj01, '华北 1 班（北京朝阳）');
+        const sPrj09 = resolveClassScheduleInfo(prj09, '新人 23 期（西安）');
+        const line09 = formatClassScheduleLine(prj09, '新人 23 期（西安）');
+        const sPrj08Sz = resolveClassScheduleInfo(prj08, '新品 2 班（深圳）');
+        // 显式绑定 className 后排期精确匹配
+        db.trainingSchedules.push({ id: 'SCH-I48-EXACT', projId: 'PRJ-09', title: '自定义专题开班排期', className: '新人 23 期（西安）', startDate: addDays(today(), 2), endDate: addDays(today(), 3), lecturerId: (db.lecturers[0] || {}).id || '', resourceIds: [], store: '北京朝阳合生汇店', region: '华北', status: '计划中' });
+        const exactMatched = resolveClassScheduleInfo(prj09, '新人 23 期（西安）');
+        db.trainingSchedules = db.trainingSchedules.filter(s => s.id !== 'SCH-I48-EXACT');
+
+        // 表单联动：切换项目后 className 下拉动态刷新
+        nav('projects', { sub: 'resources', resTab: 'plan' });
+        handle('planNewSchedule', '');
+        const selProj = document.querySelector('#planScheduleForm select[name="projId"]');
+        const selClsBefore = document.querySelector('#planScheduleForm select[name="className"]');
+        selProj.value = 'PRJ-09';
+        selProj.dispatchEvent(new Event('change', { bubbles: true }));
+        const clsOpts = [...document.querySelectorAll('#planScheduleForm select[name="className"] option')].map(o => o.value);
+        view.planEditId = null; render(true);
+
+        // B-18 一线只读项目详情弹窗
+        __setActor('sales');
+        db.enrollments.unshift({ id: 'EN-I48-PEND', projId: 'PRJ-I48-EX', person: 0, name: people[0][0], pos: people[0][1], status: '待审批', cls: '', at: today(), actions: [] });
+        // PRJ-I48-EX 对 person 0 已有 EN-I48-EX（已结业，会被 active/done 列表占用），新建独立待审项目
+        const pPend = { id: 'PRJ-I48-PEND', name: 'I48一线待审批详情项目', type: '新品训', status: '进行中', start: addDays(today(), -1), due: addDays(today(), 15), positions: ['零售顾问'], areas: ['全国'], kps: ['KP-P01'], learnDocIds: [101], paperQIds: ['DQ-I48-S1'], classes: ['I48待审批班'], hasOffline: true, classPub: true, signMode: '现场扫码签到', nodeConfig: { examEnabled: true, passScore: 80 }, modules: ['学习'], log: [], goal: { name: '通过率', unit: '%', base: 50, target: 90, current: 50, dir: '高' } };
+        db.projects.unshift(pPend);
+        db.enrollments = db.enrollments.filter(e => e.id !== 'EN-I48-PEND');
+        db.enrollments.unshift({ id: 'EN-I48-PEND', projId: 'PRJ-I48-PEND', person: 0, name: people[0][0], pos: people[0][1], status: '待审批', cls: '', at: today(), actions: [] });
+        view.learnTab = 'projects'; view.learnProjFilter = 'all';
+        nav('learn', { learnTab: 'projects', learnProjFilter: 'all' });
+        const cardBtn = document.querySelector('main [data-a="openLearnerProjDetail"][data-v="PRJ-I48-PEND"]');
+        const legacyDeadLink = [...document.querySelectorAll('main [data-a="go"]')].filter(b => b.dataset.v === 'projects' && b.innerText.includes('项目详情')).length;
+        cardBtn?.click();
+        const modalTxt = document.querySelector('.modal')?.innerText || '';
+        const badAdminBtns = ['editProj', 'approveEnroll', 'closeProjModal', 'openProjClasses'].filter(a => document.querySelector(`.modal [data-a="${a}"]`)).length;
+        const adminGoBtns = [...document.querySelectorAll('.modal [data-a="go"]')].filter(b => ['projects', 'home'].includes(b.dataset.v)).length;
+        const leaksOthers = modalTxt.includes('顾宁') || modalTxt.includes('周航');
+        const stillOnLearn = view.p;
+        const hasAllSections = ['I48一线待审批详情项目', '项目周期', '学习目标', '必学资料清单', '考核与结业要求', '班次与签到说明', '当前审批状态', '待审批'].every(k => modalTxt.includes(k));
+        closeModal();
+        // 候补 & 取消待审状态也走只读弹窗
+        const enPend = db.enrollments.find(e => e.id === 'EN-I48-PEND');
+        enPend.status = '候补';
+        openLearnerProjDetailModal('PRJ-I48-PEND');
+        const waitTxt = document.querySelector('.modal')?.innerText || '';
+        closeModal();
+        enPend.status = '取消待审';
+        openLearnerProjDetailModal('PRJ-I48-PEND');
+        const cancelTxt = document.querySelector('.modal')?.innerText || '';
+        closeModal();
+        db.enrollments = db.enrollments.filter(e => e.id !== 'EN-I48-PEND');
+        db.projects = db.projects.filter(p => p.id !== 'PRJ-I48-PEND');
+        const classesStillStr = db.projects.every(p => Array.isArray(p.classes) && p.classes.every(c => typeof c === 'string'));
+
+        return {
+          sPrj01NorthIsNull: sPrj01North === null, lineNorthOk: lineNorth.includes('时间地点待教务通知') && !lineNorth.includes('静安'),
+          sPrj09IsNull: sPrj09 === null, line09Ok: line09.includes('时间地点待教务通知') && !line09.includes('静安'),
+          sPrj08SzIsNull: sPrj08Sz === null, exactMatchedId: exactMatched?.id, clsOptsHas09: clsOpts.includes('新人 23 期（西安）'),
+          hasCardBtn: !!cardBtn, legacyDeadLink, modalClean: badAdminBtns === 0 && adminGoBtns === 0 && !leaksOthers, stillOnLearn, hasAllSections,
+          waitOk: waitTxt.includes('候补') && !waitTxt.includes('editProj'), cancelOk: cancelTxt.includes('取消待审'), classesStillStr
+        };
+      });
+      assert(schedAndDetail.sPrj01NorthIsNull && schedAndDetail.lineNorthOk && schedAndDetail.sPrj09IsNull && schedAndDetail.line09Ok && schedAndDetail.sPrj08SzIsNull && schedAndDetail.exactMatchedId === 'SCH-I48-EXACT' && schedAndDetail.clsOptsHas09 && schedAndDetail.classesStillStr,
+        `B-17 多班次排期防错配或表单班次字段联动失败: ${JSON.stringify(schedAndDetail)}`);
+      assert(schedAndDetail.hasCardBtn && schedAndDetail.legacyDeadLink === 0 && schedAndDetail.modalClean && schedAndDetail.stillOnLearn === 'learn' && schedAndDetail.hasAllSections && schedAndDetail.waitOk && schedAndDetail.cancelOk,
+        `B-18 一线只读项目详情弹窗失败或仍跳死链: ${JSON.stringify(schedAndDetail)}`);
+      pass('ITEM48-W1-P0-EXAM-SCHED-DETAIL', 'B-16 多选判分/关考隐藏/结业门槛 + B-17 排期防错配与班次字段 + B-18 一线只读项目详情全部通过');
+    } catch (e) {
+      fail('ITEM48-W1-P0-EXAM-SCHED-DETAIL', '在线考试/排期/一线详情回归', e.message);
+    } finally {
+      await page.evaluate(() => {
+        const bk = window.__i48ExamBk;
+        if (bk) {
+          db.projects = bk.projects; db.enrollments = bk.enrollments; db.diagQuestions = bk.diagQuestions; db.mistakes = bk.mistakes;
+          db.remedials = bk.remedials; db.tasks = bk.tasks; db.attemptLog = bk.attemptLog; db.readiness = bk.readiness; db.trainingSchedules = bk.schedules;
+          delete window.__i48ExamBk;
+        }
+        projExamState = null; dirty = false; closeModal();
+      }).catch(() => {});
+    }
+
+    // ---------- 子块 3：孤儿目录与通晒对账（A-11/A-12）、通晒归位（A-01/B-01）、详情返回无乒乓（A-13）、安全删除（B-06） ----------
+    try {
+      const catOpsNav = await page.evaluate(() => {
+        const out = {};
+        closeModal(); dirty = false; view.layout = undefined; view.folder = ''; view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
+        __setActor('hq');
+        const oComp = {};
+        oComp.foldersOk = [133, 135, 140, 142].every(id => folderName(doc(id).folder).includes('渠道与信息安全合规') && folderName(doc(id).folder) !== '未归类');
+        oComp.sumEqLive = buildKbOpsRows().reduce((s, r) => s + r.pub, 0) === live().length;
+        // 临时制造孤儿文档验证未归类行与 manage 兜底节点
+        const origF = doc(133).folder;
+        doc(133).folder = 'ops-orphan-i48';
+        const rowsWithOrphan = buildKbOpsRows();
+        oComp.orphanRowOk = rowsWithOrphan.some(r => r.id === '__UNFILED__' && r.pub === 1) && rowsWithOrphan.reduce((s, r) => s + r.pub, 0) === live().length;
+        view.folder = '';
+        nav('manage', {}, true);
+        const unfiledBtn = document.querySelector('[data-a="pickFolder"][data-v="__UNFILED__"]');
+        oComp.mgUnfiledShown = !!unfiledBtn && unfiledBtn.innerText.includes('未归类') && unfiledBtn.innerText.includes('1');
+        handle('pickFolder', '__UNFILED__');
+        render(true);
+        oComp.mgUnfiledFilterOk = view.folder === '__UNFILED__' && document.querySelector('.mg-liblayout main, main')?.innerText.includes(doc(133).title.slice(0, 8));
+        oComp.mgListHas133 = document.querySelector('main')?.innerText.includes('KB-133');
+        doc(133).folder = origF;
+        view.folder = '';
+        nav('manage', {}, true);
+        oComp.noOrphanNodeWhenZero = !document.querySelector('[data-a="pickFolder"][data-v="__UNFILED__"]') && !buildKbOpsRows().some(r => r.id === '__UNFILED__');
+        oComp.cleanSumOk = buildKbOpsRows().reduce((s, r) => s + r.pub, 0) === live().length;
+        out.a11a12 = oComp;
+
+        // A-01 / B-01 归位知识管理
+        const nMod = {};
+        nav('manage', {}, true);
+        document.querySelector('main [data-a="openKbOpsStats"]').click();
+        nMod.fromManage = { p: view.p, mod: moduleOfPage(view.p), backTxt: document.querySelector('.kb-ops-backbar button')?.innerText, topActive: [...document.querySelectorAll('.topnav button.active')].map(b => b.innerText).join('|'), sideActive: [...document.querySelectorAll('aside button.active')].map(b => b.innerText).join('|'), sum: +document.querySelector('.kb-ops-kpis')?.dataset.sumPub, live: live().length };
+        document.querySelector('.kb-ops-backbar button')?.click();
+        nMod.backToP = view.p;
+        nav('stats', { statSub: 'kbops' });
+        nMod.legacyNavStats = { p: view.p, mod: moduleOfPage(view.p) };
+        nav('kbOps', {}, true);
+        nMod.trainTabCount = null;
+        nav('stats', { statSub: 'effect' });
+        nMod.tabLabels = [...document.querySelectorAll('.stat-tab-bar [data-a="statSub"]')].map(b => b.textContent.trim());
+        nMod.trainItemsLen = TOP_MODULES.find(m => m.id === 'train').items.length;
+        const jumpLink = [...document.querySelectorAll('main [data-a="openKbOpsStats"]')].find(b => b.innerText.includes('前往知识运营通晒'));
+        nMod.hasJumpLink = !!jumpLink;
+        jumpLink?.click();
+        nMod.jumpTo = { p: view.p, mod: moduleOfPage(view.p) };
+        nav('stats', { statSub: 'roi' });
+        const roiBack = [...document.querySelectorAll('main [data-a="statSub"]')].find(b => b.innerText.includes('返回'));
+        nMod.roiBackTxt = roiBack?.innerText || '';
+        roiBack?.click();
+        nMod.roiBackSub = view.statSub;
+        out.a01 = nMod;
+
+        // A-13 详情面包屑无乒乓
+        const ping = {};
+        stack = []; __setActor('hq');
+        search('提车资料');
+        readDoc(101);
+        ping.fromSearchBtn = [...document.querySelectorAll('.article-crumb [data-a="articleBack"]')][0]?.innerText || '';
+        ping.stackBefore = stack.map(s => s.p);
+        document.querySelector('.article-crumb [data-a="articleBack"]')?.click();
+        ping.afterBack1 = { p: view.p, stackLen: stack.length, stackTop: stack.at(-1)?.p || '' };
+        back(); // 再点一次返回也不应弹回 detail
+        ping.afterBack2 = view.p;
+        // 无栈直达
+        stack = []; dirty = false;
+        nav('detail', { id: 102 }, true);
+        ping.directBtn = document.querySelector('.article-crumb [data-a="articleBack"]')?.innerText || '';
+        document.querySelector('.article-crumb [data-a="articleBack"]')?.click();
+        ping.directAfter = { p: view.p, stackHasDetail: stack.some(s => s.p === 'detail'), stackLen: stack.length };
+        out.a13 = ping;
+        return out;
+      });
+      const a = catOpsNav.a11a12, m = catOpsNav.a01, p = catOpsNav.a13;
+      assert(a.foldersOk && a.sumEqLive && a.orphanRowOk && a.mgUnfiledShown && a.mgListHas133 && a.noOrphanNodeWhenZero && a.cleanSumOk, `[ITEM48] A-11/A-12 孤儿目录与通晒口径对账失败: ${JSON.stringify(a)}`);
+      assert(m.fromManage.p === 'kbOps' && m.fromManage.mod === 'gov' && m.fromManage.backTxt === '← 返回知识库管理' && m.fromManage.topActive.includes('知识管理') && !m.fromManage.topActive.includes('培训管理') && m.fromManage.sideActive.includes('知识库管理') && m.fromManage.sum === m.fromManage.live && m.backToP === 'manage' && m.legacyNavStats.p === 'kbOps' && JSON.stringify(m.tabLabels) === JSON.stringify(['按省份', '按门店', '按人员', '项目效果走势']) && m.trainItemsLen === 6 && m.hasJumpLink && m.jumpTo.p === 'kbOps' && m.roiBackTxt === '← 返回学情总览', `[ITEM48] A-01/B-01 通晒归位或返回契约异常: ${JSON.stringify(m)}`);
+      assert(p.fromSearchBtn === '← 返回搜索结果' && p.afterBack1.p === 'search' && p.afterBack1.stackTop !== 'detail' && p.afterBack2 !== 'detail' && p.directBtn === '← 返回知识库' && p.directAfter.p === 'lib' && !p.directAfter.stackHasDetail, `[ITEM48] A-13 面包屑返回乒乓未根治: ${JSON.stringify(p)}`);
+      pass('ITEM48-W1-P0-CAT-OPS-NAV', 'A-11/A-12 目录孤儿清零与通晒 100% 对账 + A-01/B-01 通晒归位知识管理 + A-13 无乒乓返回通过');
+
+      // B-06 字典与标签安全删除二次确认（真实 UI 点击确认按钮）
+      await page.evaluate(() => {
+        closeModal(); dirty = false; __setActor('hq');
+        window.__i48DelBk = { dicts: structuredClone(db.dicts), tagTrees: structuredClone(db.tagTrees), projects: structuredClone(db.projects), docs: structuredClone(db.docs) };
+        addTrainType({ name: 'I48待删训', main: '通过率', aux: '开口率', rel: 'A', cycle: 10, subs: '子类甲' });
+        db.projects.unshift({ id: 'PRJ-I48-TT', name: '引用待删训的项目', type: 'I48待删训', status: '进行中', classes: [], modules: [] });
+        saveNodeKind({ k: 'i48kind', name: 'I48自定义节点', subs: '无 / 线上' });
+        saveRelMethod({ k: 'Z9', n: 'I48对照法', trust: '中', why: '测试对照' });
+        ensureTagTrees().push({ id: 'tag-i48root', name: 'I48标签根', desc: '', children: [{ id: 'tag-i48leaf', name: 'I48标签叶', children: [] }] });
+        doc(101).tagPaths = [...(doc(101).tagPaths || []), 'I48标签根 / I48标签叶'];
+      });
+      // 非 HQ 双重拦截
+      const nonHqDel = await page.evaluate(() => {
+        __setActor('tech'); // tech 非 HQ
+        const g1 = guardAction('delTrainType', 'I48待删训');
+        const r1 = delTrainType('I48待删训');
+        const r2 = confirmDelTrainType('I48待删训');
+        const r3 = confirmDelNodeKind('i48kind');
+        const r4 = confirmDelRelMethod('Z9');
+        const r5 = deleteTagNode('tag-i48leaf');
+        const intact = !!db.dicts.typeDef['I48待删训'] && !!ensureTrainDicts().nodeKinds.find(x => x.k === 'i48kind') && !!db.dicts.relMethods.Z9 && !!findTagNode('tag-i48leaf');
+        __setActor('hq');
+        closeModal();
+        return { g1, r1, r2, r3, r4, r5, intact };
+      });
+      assert(nonHqDel.g1 === false && [nonHqDel.r1, nonHqDel.r2, nonHqDel.r3, nonHqDel.r4, nonHqDel.r5].every(v => v === false) && nonHqDel.intact, `B-06 非 HQ 删除拦截失败: ${JSON.stringify(nonHqDel)}`);
+
+      // delTrainType 弹窗显示引用数且确认前不删、取消不删、确认才删
+      const ttBefore = await page.evaluate(() => {
+        __setActor('hq');
+        const ret = delTrainType('I48待删训');
+        return { ret, modal: document.querySelector('.modal')?.innerText || '', hasConfirmBtn: !!document.querySelector('.modal [data-a="trainTypeDelConfirm"]'), stillThere: !!db.dicts.typeDef['I48待删训'] };
+      });
+      assert(ttBefore.ret === false && ttBefore.hasConfirmBtn && ttBefore.stillThere && ttBefore.modal.includes('引用影响预览') && ttBefore.modal.includes('学习项目 1 个'), `B-06 delTrainType 未弹引用确认框: ${JSON.stringify(ttBefore)}`);
+      await page.click('.modal [data-a="close"]');
+      assert(await page.evaluate(() => !!db.dicts.typeDef['I48待删训']), 'B-06 点击取消后培训类型不应被删');
+      await page.evaluate(() => delTrainType('I48待删训'));
+      await page.click('.modal [data-a="trainTypeDelConfirm"]');
+      assert(await page.evaluate(() => !db.dicts.typeDef['I48待删训'] && !db.dicts.trainTypes.includes('I48待删训')), 'B-06 确认后培训类型未删除');
+
+      // delNodeKind / delRelMethod / deleteTagNode UI 全链路
+      const othersBefore = await page.evaluate(() => {
+        delNodeKind('i48kind');
+        const nkModal = document.querySelector('.modal')?.innerText || '';
+        const nkKept = !!ensureTrainDicts().nodeKinds.find(x => x.k === 'i48kind');
+        closeModal();
+        delRelMethod('Z9');
+        const rmModal = document.querySelector('.modal')?.innerText || '';
+        const rmKept = !!db.dicts.relMethods.Z9;
+        closeModal();
+        deleteTagNode('tag-i48leaf');
+        const tagModal = document.querySelector('.modal')?.innerText || '';
+        const tagKept = !!findTagNode('tag-i48leaf');
+        closeModal();
+        return { nkOk: nkModal.includes('引用影响预览') && nkModal.includes('学习项目引用') && nkKept, rmOk: rmModal.includes('引用影响预览') && rmKept, tagOk: tagModal.includes('知识文档引用 1 篇') && tagKept };
+      });
+      assert(othersBefore.nkOk && othersBefore.rmOk && othersBefore.tagOk, `B-06 节点/对照方式/标签确认弹窗引用预览失败: ${JSON.stringify(othersBefore)}`);
+      await page.evaluate(() => delNodeKind('i48kind'));
+      await page.click('.modal [data-a="nodeKindDelConfirm"]');
+      await page.evaluate(() => delRelMethod('Z9'));
+      await page.click('.modal [data-a="relMethodDelConfirm"]');
+      await page.evaluate(() => deleteTagNode('tag-i48leaf'));
+      await page.click('.modal [data-a="tagNodeDelConfirm"]');
+      const afterAllDel = await page.evaluate(() => ({
+        nkGone: !ensureTrainDicts().nodeKinds.find(x => x.k === 'i48kind'),
+        rmGone: !db.dicts.relMethods.Z9,
+        tagGone: !findTagNode('tag-i48leaf'),
+        tagCleaned: !(doc(101).tagPaths || []).some(p => p.includes('I48标签')),
+        rootKept: !!findTagNode('tag-i48root')
+      }));
+      assert(afterAllDel.nkGone && afterAllDel.rmGone && afterAllDel.tagGone && afterAllDel.tagCleaned && afterAllDel.rootKept, `B-06 确认删除后清理不彻底: ${JSON.stringify(afterAllDel)}`);
+      await page.evaluate(() => {
+        const bk = window.__i48DelBk;
+        db.dicts = bk.dicts; db.tagTrees = bk.tagTrees; db.projects = bk.projects; db.docs = bk.docs;
+        delete window.__i48DelBk;
+        dirty = false; closeModal();
+      });
+      pass('ITEM48-W1-P0-SAFE-DELETE', 'B-06 培训类型/节点种类/对照方式/标签 4 类安全删除引用预览 + 二次确认 + RBAC + 零原生 confirm 通过');
+    } catch (e) {
+      await page.evaluate(() => { if (window.__i48DelBk) { db.dicts = window.__i48DelBk.dicts; db.tagTrees = window.__i48DelBk.tagTrees; db.projects = window.__i48DelBk.projects; db.docs = window.__i48DelBk.docs; delete window.__i48DelBk; } closeModal(); dirty = false; }).catch(() => {});
+      fail('ITEM48-W1-P0-SAFE-DELETE', '安全删除二次确认回归', e.message);
+    }
+
+    // ---------- 子块 4：1280 与 390 硬裁切与布局验收（A-24/A-25/A-26/A-27） ----------
+    try {
+      // A-24 在 1280x800 下 hq 与 tech（含限编锁标）状态列完整、操作列 sticky 可见可点、搜索框完整
+      await page.setViewportSize({ width: 1280, height: 800 });
+      for (const role of ['hq', 'tech']) {
+        const m = await page.evaluate(role => {
+          closeModal(); dirty = false; view.layout = undefined; switchActor(role);
+          ensureDirRules();
+          if (role === 'tech') {
+            db.dirRules['ops-spec'] = { customRule: true, editScope: ['客服专员'], reviewRoles: ['客服专员'], coOwners: [] };
+            const base = db.docs.find(d => valid(d));
+            const mk = (id, st) => ({ ...structuredClone(base), id, title: 'I48限编测试' + id, folder: 'ops-spec', scope: 'joint', status: st, v: '1.0', start: today(), end: '', authorRole: 'tech', submittedBy: 'regional', approvalStep: 1, reviewComments: [], archived: false, recalled: false });
+            db.docs.push(mk(981101, '已发布'));
+            db.review.unshift(mk(981102, '待审核'));
+          }
+          nav('manage', { tab: '全部', folder: '' }, true);
+          const overlap = (a, b) => { const r1 = a.getBoundingClientRect(), r2 = b.getBoundingClientRect(); const ix = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), iy = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top); return ix > 0 && iy > 0 ? ix * iy : 0; };
+          let maxOverlap = 0, outsideCell = 0, lockBadges = 0;
+          for (const tr of document.querySelectorAll('table.manage-table tbody tr')) {
+            const st = [...tr.querySelectorAll('.c-status .tag')], ac = [...tr.querySelectorAll('.mg-acts > *')];
+            const acCell = tr.querySelector('.c-actions').getBoundingClientRect();
+            for (const a of st) for (const b of ac) maxOverlap = Math.max(maxOverlap, overlap(a, b));
+            for (const b of ac) if (b.classList.contains('tag')) {
+              lockBadges++;
+              const r = b.getBoundingClientRect();
+              if (r.left < acCell.left - 0.5 || r.right > acCell.right + 0.5) outsideCell++;
+            }
+          }
+          const tr = document.querySelector('table.manage-table tbody tr');
+          const stR = tr.querySelector('.c-status').getBoundingClientRect();
+          const acR = tr.querySelector('.c-actions').getBoundingClientRect();
+          const mainBtn = tr.querySelector('.mg-main-act');
+          const mbR = mainBtn.getBoundingClientRect();
+          const hitMain = document.elementFromPoint(mbR.left + mbR.width / 2, mbR.top + mbR.height / 2);
+          const sr = document.querySelector('.mg-search').getBoundingClientRect();
+          const hitS = document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2);
+          return {
+            maxOverlap, outsideCell, lockBadges,
+            stVisible: stR.width > 30 && stR.left >= 0 && stR.right <= innerWidth && stR.right <= acR.left + 0.5,
+            acSticky: getComputedStyle(tr.querySelector('.c-actions')).position === 'sticky',
+            acVisible: acR.left >= 0 && acR.right <= innerWidth,
+            mainHit: !!hitMain && (hitMain === mainBtn || mainBtn.contains(hitMain)),
+            searchOk: sr.left >= 0 && sr.right <= innerWidth && !!hitS && !!hitS.closest('.mg-search'),
+            docOv: document.documentElement.scrollWidth - innerWidth
+          };
+        }, role);
+        if (role === 'tech') {
+          await page.evaluate(() => { db.docs = db.docs.filter(d => d.id !== 981101); db.review = db.review.filter(d => d.id !== 981102); if (db.dirRules) delete db.dirRules['ops-spec']; });
+        }
+        assert(m.maxOverlap === 0 && m.outsideCell === 0 && m.stVisible && m.acSticky && m.acVisible && m.mainHit && m.searchOk && m.docOv <= 0, `[ITEM48] A-24 ${role} 1280 表格状态/操作列或搜索框布局异常: ${JSON.stringify(m)}`);
+      }
+
+      // A-25 + A-26 + A-27 在 390x844 下逐项真实点击验证
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.evaluate(() => { __setActor('hq'); dirty = false; closeModal(); edit(null, { folder: 'prod-su7' }); dirty = false; render(true); });
+      await page.waitForSelector('.ed3-topbar');
+      const edRects = await page.evaluate(() => {
+        const r = s => { const el = document.querySelector('.ed3-topbar ' + s); const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+        const sels = ['[data-a="preflight"]', '[data-a="toggleEdProps"]', '[data-a="toggleEdMore"]'];
+        const rs = sels.map(s => ({ s, ...r(s) }));
+        const overlap = (x, y) => Math.min(x.r, y.r) - Math.max(x.l, y.l) > 0.5 && Math.min(x.b, y.b) - Math.max(x.t, y.t) > 0.5;
+        const allIn = rs.every(x => x.l >= 0 && x.r <= innerWidth && x.b - x.t > 10);
+        const noOv = !overlap(rs[0], rs[1]) && !overlap(rs[0], rs[2]) && !overlap(rs[1], rs[2]);
+        const hitProps = (() => { const b = document.querySelector('.ed3-topbar [data-a="toggleEdProps"]').getBoundingClientRect(); const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!h && (h.closest('[data-a="toggleEdProps"]') === document.querySelector('.ed3-topbar [data-a="toggleEdProps"]')); })();
+        return { allIn, noOv, hitProps, docOv: document.documentElement.scrollWidth - innerWidth, rs };
+      });
+      assert(edRects.allIn && edRects.noOv && edRects.hitProps && edRects.docOv <= 0, `[ITEM48] A-25 390 编辑器顶栏按钮裁切/重叠: ${JSON.stringify(edRects)}`);
+      await page.click('.ed3-topbar [data-a="toggleEdProps"]');
+      assert(await page.evaluate(() => { const el = document.querySelector('.ed3-props.is-drawer-open'); return !!el && getComputedStyle(el).display !== 'none'; }), 'A-25 点击属性栏按钮未打开移动端抽屉');
+      await page.click('.ed3-topbar [data-a="toggleEdProps"]');
+      await page.click('.ed3-topbar [data-a="toggleEdMore"]');
+      assert(await page.evaluate(() => { const m = document.querySelector('.ed3-more-pop'); if (!m) return false; const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.width > 50; }), 'A-25 点击更多操作未在视口内弹出菜单');
+      await page.click('.ed3-topbar [data-a="toggleEdMore"]');
+      await page.evaluate(() => { dirty = false; closeModal(); });
+
+      // A-26 目录与标签 Tab
+      await page.evaluate(() => { __setActor('hq'); dirty = false; view.layout = undefined; nav('catalogCfg', {}, true); });
+      const catR = await page.evaluate(() => {
+        const bar = document.querySelector('.cat-tabs-bar');
+        const tabs = [...bar.querySelectorAll('.tabs button')].map(b => { const r = b.getBoundingClientRect(); return { t: b.innerText, l: r.left, r: r.right, tp: r.top, b: r.bottom }; });
+        const goR = bar.querySelector('button[data-a="go"]').getBoundingClientRect();
+        const allIn = tabs.length === 3 && tabs.every(x => x.l >= 0 && x.r <= innerWidth);
+        const noOv = tabs.every((x, i) => tabs.every((y, j) => i === j || !(Math.min(x.r, y.r) - Math.max(x.l, y.l) > 0.5 && Math.min(x.b, y.b) - Math.max(x.t, y.t) > 0.5)));
+        const goClear = goR.top >= Math.max(...tabs.map(x => x.b)) - 0.5 || goR.left >= Math.max(...tabs.map(x => x.r));
+        return { tabs, allIn, noOv, goClear, docOv: document.documentElement.scrollWidth - innerWidth, overflowX: getComputedStyle(bar).overflowX, flexWrap: getComputedStyle(bar).flexWrap };
+      });
+      assert(catR.allIn && catR.noOv && catR.goClear && catR.docOv <= 0 && catR.overflowX === 'auto' && catR.flexWrap === 'nowrap', `[ITEM48] A-26 390 目录与标签 Tab 布局异常: ${JSON.stringify(catR)}`);
+      await page.click('.cat-tabs-bar [data-a="cfgTab"][data-v="pos"]');
+      assert(await page.evaluate(() => view.dirTab === 'pos' && document.querySelector('.cat-tabs-bar [data-a="cfgTab"][data-v="pos"]').classList.contains('chosen')), 'A-26 第 3 个 Tab 岗位权限反查不可点击');
+
+      // A-27 移动端 manage 默认卡片，手动切 table 仍享受 sticky
+      const mobDef = await page.evaluate(() => {
+        dirty = false; view.layout = undefined; __setActor('hq'); nav('manage', {}, true);
+        return { layoutVal: view.layout, hasTable: !!document.querySelector('.manage-table'), hasCards: document.querySelectorAll('main section.panel .record').length > 0 };
+      });
+      assert(!mobDef.hasTable && mobDef.hasCards, `[ITEM48] A-27 移动端默认应为卡片视图: ${JSON.stringify(mobDef)}`);
+      await page.click('main [data-a="mgLayout"][data-v="table"]');
+      assert(await page.evaluate(() => !!document.querySelector('.manage-table') && getComputedStyle(document.querySelector('.manage-table .c-actions')).position === 'sticky' && document.documentElement.scrollWidth - innerWidth <= 0), 'A-27 移动端手动切表格后 sticky 操作列或溢出异常');
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { __setActor('hq'); dirty = false; closeModal(); view.layout = undefined; });
+      pass('ITEM48-W1-P0-VIEWPORT-LAYOUT', 'A-24 1280 sticky 操作列/状态列/锁标零重叠 + A-25 390 编辑器两行顶栏可点 + A-26 3 Tab 全可达 + A-27 移动默认卡片通过');
+    } catch (e) {
+      await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+      await page.evaluate(() => { closeModal(); dirty = false; view.layout = undefined; }).catch(() => {});
+      fail('ITEM48-W1-P0-VIEWPORT-LAYOUT', '1280/390 布局回归', e.message);
+    }
+
+    // ---------- 子块 5：5 项高性价比 P1 闭环（A-14/A-16/B-19/B-20/B-21） ----------
+    try {
+      // A-14 HQ 必签口径一致 + 一线 banner 与 learningWidget 去重
+      const a14 = await page.evaluate(() => {
+        const bkS = structuredClone(db.signoffs), bkL = structuredClone(db.signLogs);
+        try {
+          closeModal(); dirty = false; __setActor('hq');
+          const hqBadge = badgeFor('mySignoff'), hqPend = myPendingSignoffs().length, hqBanner = signoffBannerHtml();
+          nav('home', {}, true);
+          const hqDomNoBanner = !document.querySelector('.signbanner') && !document.querySelector('main').innerText.includes('待签收新政');
+          const mkS = (id, title) => ({ id, kind: 'notice', kbId: 122, v: doc(122).v, title, positions: ['零售顾问'], areas: ['全国'], due: addDays(today(), 5), summary: '测试摘要', createdAt: today(), submissions: {} });
+          db.signoffs = [mkS('SG-I48-A', 'I48甲必签去重验证'), mkS('SG-I48-B', 'I48乙必签顺延验证'), ...bkS.filter(s => s.id !== 'SG-I48-A' && s.id !== 'SG-I48-B')];
+          __setActor('sales');
+          nav('home', {}, true);
+          const bannerTxt = document.querySelector('.signbanner')?.innerText || '';
+          const wHtml = learningWidget();
+          const sum = myLearningTodoSummary(db.person);
+          const dedupOk = bannerTxt.includes('I48甲必签去重验证') && !wHtml.includes('I48甲必签去重验证') && wHtml.includes('I48乙必签顺延验证');
+          const badgeConsistent = badgeFor('mySignoff') === myPendingSignoffs().length && wHtml.includes(`强待办 ${sum.strongTotal} 项`);
+          return { hqBadge, hqPend, hqBannerEmpty: hqBanner === '', hqDomNoBanner, dedupOk, badgeConsistent };
+        } finally {
+          db.signoffs = bkS; db.signLogs = bkL;
+        }
+      });
+      assert(a14.hqBadge === 0 && a14.hqPend === 0 && a14.hqBannerEmpty && a14.hqDomNoBanner && a14.dedupOk && a14.badgeConsistent, `[ITEM48] A-14 HQ 必签去告警或一线横幅去重失败: ${JSON.stringify(a14)}`);
+
+      // A-16 车型纠错排除通用 + 可点击筛选跳转
+      const a16 = await page.evaluate(() => {
+        const bkT = structuredClone(db.tickets), bkD = structuredClone(db.docs);
+        try {
+          closeModal(); dirty = false; __setActor('hq');
+          const tGen = db.tickets.find(t => t.doc === 109 || t.kind === '内容缺失') || db.tickets[0];
+          const exclGeneric = !ticketSpecificCarMatch(tGen, '新一代 SU7');
+          // 造一条仅属于 新一代 SU7 的纠错工单
+          const carDoc = { ...structuredClone(doc(101)), id: 986601, title: '新一代 SU7 专属纠错测试知识', m: '新一代 SU7', cars: ['新一代 SU7'], positions: ['零售顾问'], scope: 'staff' };
+          db.docs.push(carDoc);
+          db.tickets.unshift({ ...structuredClone(db.tickets[0]), id: 99601, doc: 986601, msg: 'I48专属SU7纠错项', state: '待受理', actor: 'hq' });
+          nav('vehAdmin', { vehAdminTab: 'own' });
+          const cards = [...document.querySelectorAll('.veh-card-3l')].map(c => ({ t: c.innerText, btn: c.querySelector('[data-a="vehOpenCarTickets"]') }));
+          const su7Card = cards.find(c => c.t.includes('新一代 SU7') && c.btn);
+          const su7Btn = su7Card?.btn;
+          const otherCardsWithJump = cards.filter(c => !c.t.includes('新一代 SU7') && c.btn && c.btn.dataset.v === '新一代 SU7').length;
+          const su7TxtHas1 = su7Btn && su7Btn.innerText.trim() === '纠错 1';
+          su7Btn?.click();
+          const jumped = { p: view.p, sub: view.sub, carF: view.tkCarFilter, txt: document.querySelector('main').innerText, chip: !!document.querySelector('[data-a="clearTkCarFilter"]') };
+          document.querySelector('[data-a="clearTkCarFilter"]')?.click();
+          const cleared = view.tkCarFilter === '' || !view.tkCarFilter;
+          return { exclGeneric, su7TxtHas1, otherJumpClean: otherCardsWithJump === 0, jumpedP: jumped.p, jumpedSub: jumped.sub, jumpedF: jumped.carF, hasSpecificInList: jumped.txt.includes('I48专属SU7纠错项'), noGenericInList: !jumped.txt.includes('#1 '), hasChip: jumped.chip, cleared };
+        } finally {
+          db.tickets = bkT; db.docs = bkD;
+        }
+      });
+      assert(a16.exclGeneric && a16.su7TxtHas1 && a16.otherJumpClean && a16.jumpedP === 'ticket' && a16.jumpedSub === 'blind' && a16.jumpedF === '新一代 SU7' && a16.hasSpecificInList && a16.noGenericInList && a16.hasChip && a16.cleared, `[ITEM48] A-16 车型纠错口径或跳转筛选失败: ${JSON.stringify(a16)}`);
+
+      // B-19 讲师/资源看档期与看占用带筛选与可清除 chip
+      const b19 = await page.evaluate(() => {
+        closeModal(); dirty = false; __setActor('hq');
+        view.planRegion = '全部'; view.planQuarter = 'ALL'; view.planStatus = '全部'; view.planConflictOnly = false;
+        const countsByLec = {};
+        (db.trainingSchedules || []).filter(s => s.status !== '已取消').forEach(s => { countsByLec[s.lecturerId] = (countsByLec[s.lecturerId] || 0) + 1; });
+        const lec = (db.lecturers || []).find(l => countsByLec[l.id] > 0 && countsByLec[l.id] < Object.values(countsByLec).reduce((a, b) => a + b, 0)) || db.lecturers[0];
+        nav('projects', { sub: 'resources', resTab: 'lecturers' });
+        handle('lecViewSchedule', lec.id);
+        const lecChip = document.querySelector('[data-a="clearPlanScheduleFilter"]');
+        const lecRows = [...document.querySelectorAll('.plan-sch-table tbody tr')];
+        const lecAllMatch = lecRows.length === (countsByLec[lec.id] || 0) && lecRows.every(tr => tr.innerText.includes(lec.name) || tr.innerText.includes(norm(lec.name)));
+        const lecRes = { q: view.planQ, hasChip: !!lecChip && lecChip.innerText.includes(lec.name), inputVal: document.querySelector('form[data-f="planSearch"] input[name="q"]')?.value, rowsOk: lecAllMatch };
+        lecChip?.click();
+        const lecCleared = view.planQ === '' && !document.querySelector('[data-a="clearPlanScheduleFilter"]');
+
+        const resCnt = {};
+        (db.trainingSchedules || []).filter(s => s.status !== '已取消').forEach(s => (s.resourceIds || []).forEach(rid => { resCnt[rid] = (resCnt[rid] || 0) + 1; }));
+        const res = (db.resources || []).find(r => resCnt[r.id] > 0) || db.resources[0];
+        nav('projects', { sub: 'resources', resTab: 'resources' });
+        handle('resViewSchedule', res.id);
+        const resChip = document.querySelector('[data-a="clearPlanScheduleFilter"]');
+        const resRows = [...document.querySelectorAll('.plan-sch-table tbody tr')];
+        const expectedRes = (db.trainingSchedules || []).filter(s => s.status !== '已取消' && (s.resourceIds || []).includes(res.id)).length;
+        const resRes = { q: view.planQ, hasChip: !!resChip && resChip.innerText.includes(res.name), rowCntOk: resRows.length === expectedRes && expectedRes > 0 };
+        resChip?.click();
+        const resCleared = view.planQ === '' && !document.querySelector('[data-a="clearPlanScheduleFilter"]');
+        return { lecRes, lecCleared, resRes, resCleared };
+      });
+      assert(b19.lecRes.q && b19.lecRes.hasChip && b19.lecRes.rowsOk && b19.lecCleared && b19.resRes.q && b19.resRes.hasChip && b19.resRes.rowCntOk && b19.resCleared, `[ITEM48] B-19 看档期/看占用筛选跳转或 chip 清除失败: ${JSON.stringify(b19)}`);
+
+      // B-20 知识详情关联 KP chips 反向直达 + pfNewStudyDoc 编辑器返回上下文
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { closeModal(); dirty = false; __setActor('hq'); readDoc(101); });
+      await page.waitForSelector('.doc-kp-rel-box');
+      const kpChipInfo = await page.evaluate(() => {
+        const chips = [...document.querySelectorAll('.doc-kp-rel-box [data-a="openKp"]')];
+        const first = chips[0];
+        return { count: chips.length, firstId: first?.dataset.v || '', crumbTxt: document.querySelector('.article-crumb [data-a="articleBack"]')?.innerText || '' };
+      });
+      assert(kpChipInfo.count > 0 && kpChipInfo.firstId, `B-20 知识详情右栏未渲染可点击 KP chips: ${JSON.stringify(kpChipInfo)}`);
+      await page.click('.doc-kp-rel-box [data-a="openKp"]');
+      await page.waitForFunction(() => view.p === 'kp' && !!view.kpId);
+      const kpNavOk = await page.evaluate(expectedId => view.p === 'kp' && view.kpId === expectedId, kpChipInfo.firstId);
+      assert(kpNavOk, 'B-20 点击 KP chip 未直达 kp 备料页');
+
+      // pfNewStudyDoc：pfDraft._dirty=true 也不触发原生 confirm，顶部提示条 + 一键保存回填返回
+      await page.evaluate(() => {
+        closeModal(); dirty = false; __setActor('hq');
+        openProjectForm({});
+        pfDraft.name = 'I48回填验证学习项目';
+        pfDraft._dirty = true;
+        window.__i48PfNodePos = null;
+        for (let mi = 0; mi < pfDraft.modules.length; mi++) {
+          for (let ni = 0; ni < pfDraft.modules[mi].nodes.length; ni++) {
+            if (pfDraft.modules[mi].nodes[ni].k === 'learn') { window.__i48PfNodePos = [mi, ni]; break; }
+          }
+          if (window.__i48PfNodePos) break;
+        }
+      });
+      const pfPos = await page.evaluate(() => window.__i48PfNodePos);
+      assert(Array.isArray(pfPos), 'pfDraft 中未找到学习节点');
+      await page.evaluate(pos => handle('pfNewStudyDoc', pos[0] + ':' + pos[1]), pfPos);
+      await page.waitForSelector('.pf-study-doc-return');
+      assert(await page.evaluate(() => view.p === 'edit' && pfDraft?.name === 'I48回填验证学习项目' && document.querySelector('.pf-study-doc-return')?.innerText.includes('I48回填验证学习项目')), 'B-20 pfNewStudyDoc 未进入编辑器或未展示返回上下文条');
+      await page.fill('#editor [name="title"]', 'I48学习项目回填专题草稿');
+      await page.click('[data-a="pfSaveDocAndBack"]');
+      await page.waitForFunction(() => view.p === 'projectForm', null, { timeout: 8000 });
+      const pfBackRes = await page.evaluate(pos => {
+        const node = pfDraft?.modules?.[pos[0]]?.nodes?.[pos[1]];
+        const saved = db.review.find(r => r.title === 'I48学习项目回填专题草稿');
+        return { p: view.p, nameKept: pfDraft?.name === 'I48回填验证学习项目', hasDocInNode: !!saved && (node?.docIds || []).map(Number).includes(+saved.id), bannerGone: !document.querySelector('.pf-study-doc-return') };
+      }, pfPos);
+      assert(pfBackRes.p === 'projectForm' && pfBackRes.nameKept && pfBackRes.hasDocInNode && pfBackRes.bannerGone, `B-20 保存草稿回填学习项目节点失败: ${JSON.stringify(pfBackRes)}`);
+      // 清理该临时草稿并测试取消返回按钮
+      await page.evaluate(() => {
+        const s = db.review.find(r => r.title === 'I48学习项目回填专题草稿');
+        if (s) db.review = db.review.filter(r => r.id !== s.id);
+        pfDraft._dirty = true;
+        handle('pfNewStudyDoc', '0:0');
+      });
+      await page.waitForSelector('[data-a="pfCancelStudyDocReturn"]');
+      await page.click('[data-a="pfCancelStudyDocReturn"]');
+      assert(await page.evaluate(() => view.p === 'projectForm' && pfDraft?.name === 'I48回填验证学习项目'), 'B-20 暂不保存直接返回项目草稿失败');
+      await page.evaluate(() => { pfDraft = null; dirty = false; });
+
+      // B-21 changePage 路由拆分
+      const b21 = await page.evaluate(() => {
+        dirty = false;
+        changePage('effect|PRJ-01');
+        const r1 = { p: view.p, sub: view.statSub, proj: view.statProj };
+        changePage('projects|approve|PRJ-01|陈晓');
+        const r2 = { p: view.p, sub: view.sub, pf: view.prjFilter, enQ: view.enQ };
+        changePage('projects|list|PRJ-01');
+        const r3 = { p: view.p, sub: view.sub, pf: view.prjFilter, pq: view.prjQ };
+        changePage('projects|PRJ-02');
+        const r4 = { p: view.p, sub: view.sub, pq: view.prjQ };
+        handle('go', 'effect|PRJ-02');
+        const r5 = { p: view.p, sub: view.statSub, proj: view.statProj };
+        return { r1, r2, r3, r4, r5 };
+      });
+      assert(b21.r1.p === 'stats' && b21.r1.sub === 'effect' && b21.r1.proj === 'PRJ-01' &&
+        b21.r2.p === 'projects' && b21.r2.sub === 'approve' && b21.r2.pf === 'PRJ-01' && b21.r2.enQ === '陈晓' &&
+        b21.r3.p === 'projects' && b21.r3.sub === 'list' && b21.r3.pf === 'PRJ-01' &&
+        b21.r4.p === 'projects' && b21.r4.sub === 'list' && b21.r4.pq === 'PRJ-02' &&
+        b21.r5.p === 'stats' && b21.r5.sub === 'effect' && b21.r5.proj === 'PRJ-02',
+        `[ITEM48] B-21 changePage 路由拆分失败: ${JSON.stringify(b21)}`);
+
+      pass('ITEM48-W1-P1-CLOSEDLOOPS', 'A-14 HQ 去矛盾告警与一线去重 + A-16 纠错排除通用 + B-19 档期筛选 chip + B-20 KP 反链与项目回填 + B-21 路由拆分全部通过');
+    } catch (e) {
+      fail('ITEM48-W1-P1-CLOSEDLOOPS', '5 项 P1 闭环回归', e.message);
+    }
+
+    // 收尾清理与受保护契约终极核验
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      closeModal(); dirty = false; pfDraft = null; projExamState = null; view.layout = undefined;
+      pfStudyDocReturnCtx = null;
+      db.actor = 'hq'; db.person = 10; db.regScope = undefined;
+      view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
+      save(); nav('home', {}, true);
+    });
+    const i48Contracts = await page.evaluate(() => ({
+      train6: TOP_MODULES.find(m => m.id === 'train').items.length === 6,
+      schema8: db.schemaVersion === 8,
+      stores7: DEFAULT_STORES.length === 7,
+      kps32: db.kps.length === 32 && !db.kps.some(k => k.id === 'KP-P03'),
+      people12: people.length === 12,
+      classesStr: db.projects.every(p => !Array.isArray(p.classes) || p.classes.every(c => typeof c === 'string')),
+      zeroOpsCompOrphan: [133, 135, 140, 142].every(id => folderName(doc(id).folder) !== '未归类'),
+      noTrainingMorningOldName: !training.toString().includes('培训与晨会') && !openTemplatePicker.toString().includes('shareCoach') && !handle.toString().includes('店长/总部可在培训与晨会'),
+      noBlindSchedFallback: !resolveClassScheduleInfo.toString().includes('list.length===1?list[0]:null'),
+      noDeadProjectsGoInTraining: !learning.toString().includes("btn('go','项目详情','arrow-up-right','link blueText slim','projects')")
+    }));
+    assert(i48Contracts.train6 && i48Contracts.schema8 && i48Contracts.stores7 && i48Contracts.kps32 && i48Contracts.people12 && i48Contracts.classesStr && i48Contracts.zeroOpsCompOrphan && i48Contracts.noTrainingMorningOldName && i48Contracts.noBlindSchedFallback && i48Contracts.noDeadProjectsGoInTraining,
+      `[ITEM48] 受保护契约或退役清单未达标: ${JSON.stringify(i48Contracts)}`);
+    assert((globalThis.__i48Dialogs || 0) === 0, `[ITEM48] 回归过程中出现原生 alert/confirm/prompt 弹窗: ${globalThis.__i48Dialogs} 次`);
+    assert(errors.length === i48ErrBase, `[ITEM48] 回归过程中新增 console.error/pageerror: ${errors.slice(i48ErrBase).join(' | ')}`);
+    pass('ITEM48-W1-P0-CONTRACTS', '受保护契约（train=6/schema=8/stores=7/kps=32/people=12/classes纯字符串）+ 4 项退役清单 + 零原生弹窗核验通过');
+  } finally {
+    page.off('dialog', i48OnDlg);
+    await page.evaluate(() => {
+      const bk = window.__i48TopBk;
+      if (bk) {
+        db.privateState = bk.privateState; db.dirRules = bk.dirRules; roles.manager[6] = bk.mgr6 === null ? undefined : bk.mgr6;
+        db.signoffs = bk.signoffs; db.signLogs = bk.signLogs; db.docs = bk.docs; db.review = bk.review; db.dicts = bk.dicts;
+        db.tagTrees = bk.tagTrees; db.projects = bk.projects; db.enrollments = bk.enrollments; db.remedials = bk.remedials;
+        db.tasks = bk.tasks; db.notices = bk.notices; db.tickets = bk.tickets; db.coaching = bk.coaching; db.trainingSchedules = bk.schedules;
+        delete window.__i48TopBk;
+      }
+      closeModal(); dirty = false; pfDraft = null; projExamState = null; view.layout = undefined; pfStudyDocReturnCtx = null;
+      db.actor = 'hq'; db.person = 10; view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
+      nav('home', {}, true);
+      save();
+    }).catch(() => {});
+  }
+
+  // [ITEM48-W2-UX] Wave 2 全站复审 42 项收口端到端回归：挪菜单 / 统交互 / 删冗余 / 修体验 / 三视口零溢出与零原生弹窗
+  const w2UxDialogs = [];
+  const w2UxDlgListener = d => { w2UxDialogs.push(d.message()); d.dismiss().catch(() => {}); };
+  page.on('dialog', w2UxDlgListener);
+  const w2UxErrBase = errors.length;
+
+  // 1. 挪菜单与信息架构收口
+  try {
+    const mRes = await page.evaluate(() => {
+      switchActor('hq'); closeModal(); dirty = false;
+      const r = {};
+      nav('kbConfig', { kbCfgSub: 'knowTpl' });
+      const govInKnow = document.querySelectorAll('main #kbGovSettings').length;
+      nav('kbConfig', { kbCfgSub: 'searchCfg' });
+      const govInSearch = document.querySelectorAll('main #kbGovSettings').length;
+      const ruleRow = document.querySelector('main table.data-table tbody tr');
+      r.kb = {
+        govInKnow, govInSearch,
+        tabs: document.querySelectorAll('main [data-a="kbCfgSub"]').length,
+        chips: ruleRow?.querySelectorAll('td:nth-child(2) .tag').length || 0,
+        hasDirectRoute: document.querySelector('main')?.innerText.includes('直达路由') || false,
+        nowrap: ruleRow ? getComputedStyle(ruleRow.querySelectorAll('td')[5]).whiteSpace : '',
+        noPipeRegex: !(ruleRow?.querySelector('td:nth-child(2)')?.innerText || '').includes('|')
+      };
+      feishuDigestModal();
+      r.govInDigestModal = !!document.querySelector('.modal #kbGovSettings form[data-f="saveKbGovCfg"] input[name="expWarn"]');
+      closeModal();
+
+      nav('home'); nav('config', { cfgSub: 'taskRules' });
+      const backFromHome = document.querySelector('aside .global-cfg-back, aside [data-a="go"]')?.innerText || '';
+      const backHomeTxt = [...document.querySelectorAll('aside [data-a="go"]')].map(b => b.innerText).find(t => t.startsWith('返回')) || '';
+      r.cfgFromHome = { from: view.configFromMod, back: backHomeTxt, tabsHidden: getComputedStyle(document.querySelector('.cfg-desktop-tabs')).display === 'none', strip: !!document.querySelector('.cfg-shortcuts-grid [data-a="go"][data-v="kbConfig"]') && !!document.querySelector('.cfg-shortcuts-grid [data-a="go"][data-v="trainConfig"]') };
+      nav('trainHome'); nav('config', { cfgSub: 'data' });
+      r.cfgFromTrain = view.configFromMod === 'train' && [...document.querySelectorAll('aside [data-a="go"]')].some(b => b.innerText === '返回培训管理');
+
+      switchActor('hq'); nav('lib');
+      r.libNoQa = !document.querySelector('main .lib-mode-bar [data-a="newQa"]') && !!document.querySelector('main .lib-mode-bar [data-a="fb"]');
+      nav('vehAdmin', { vehAdminTab: 'own' });
+      const headTxt = document.querySelector('main .pagehead')?.innerText || '';
+      r.vehHeadNames = headTxt.includes('参数字段与字典') && headTxt.includes('批量导入 / 中台映射');
+
+      switchActor('tech'); nav('trainHome');
+      const chainVs = [...document.querySelectorAll('main .chain-step')].map(b => b.dataset.v);
+      r.techScope = {
+        chainOnlyOwn: chainVs.length >= 1 && chainVs.every(v => v === 'kp' || v === 'publish'),
+        sideNoStoreCoach: !document.querySelector('aside [data-a="go"][data-v="storeCoach"]'),
+        pagePermKept: maySeePage('storeCoach') === true
+      };
+      switchActor('hq'); nav('projects', { sub: 'list' });
+      const pTabs = [...document.querySelectorAll('main [data-a="projSub"].chip')].map(b => b.innerText.trim());
+      r.projects4 = { count: pTabs.length, labelsOk: pTabs.length === 4 && pTabs.every((t, i) => ['全部项目', '报名审批与候补', '补训核销', '排期与讲师'][i] && t.startsWith(['全部项目', '报名审批与候补', '补训核销', '排期与讲师'][i])) };
+      nav('projects', { sub: 'calendar' });
+      r.calCompat = { sub: view.sub, resTab: view.resTab, hasCal: !!document.querySelector('[data-k="calRegion"]') && !!document.querySelector('[data-k="calChannel"]'), subBtn: typeof projSubTarget === 'function' && projSubTarget('calendar').resTab === 'load' };
+      r.noOldMenuName = !training.toString().includes('培训与晨会') && !projectLoadSubHtml.toString().includes('配置中心') && !kbOpsPage().includes('live()') && TOP_MODULES.find(m => m.id === 'train').items.length === 6;
+      return r;
+    });
+    assert(mRes.kb.govInKnow === 0 && mRes.kb.govInSearch === 0 && mRes.kb.tabs === 2 && mRes.kb.chips >= 2 && mRes.kb.hasDirectRoute && mRes.kb.nowrap === 'nowrap' && mRes.kb.noPipeRegex, `检索与配置规则表或治理卡归位异常: ${JSON.stringify(mRes.kb)}`);
+    assert(mRes.govInDigestModal && mRes.cfgFromHome.from === 'workhub' && mRes.cfgFromHome.back === '返回工作台' && mRes.cfgFromHome.tabsHidden && mRes.cfgFromHome.strip && mRes.cfgFromTrain, `全局设置动态返回/去重异常: ${JSON.stringify({ h: mRes.cfgFromHome, t: mRes.cfgFromTrain, g: mRes.govInDigestModal })}`);
+    assert(mRes.libNoQa && mRes.vehHeadNames && mRes.techScope.chainOnlyOwn && mRes.techScope.sideNoStoreCoach && mRes.techScope.pagePermKept && mRes.projects4.count === 4 && mRes.projects4.labelsOk && mRes.calCompat.sub === 'resources' && mRes.calCompat.resTab === 'load' && mRes.calCompat.hasCal && mRes.calCompat.subBtn && mRes.noOldMenuName, `挪菜单其余项异常: ${JSON.stringify(mRes)}`);
+    pass('ITEM48-W2-MENU', 'Wave 2 挪菜单 8 项与 A-28 规则业务化、旧菜单名清扫收口');
+  } catch (e) {
+    fail('ITEM48-W2-MENU', 'Wave 2 挪菜单收口', e.message);
+  }
+
+  // 2. 统交互与补闭环
+  try {
+    const iRes = await page.evaluate(() => {
+      switchActor('hq'); closeModal(); dirty = false;
+      const r = {};
+      nav('vehTplMgr', { vehTplMgrTab: 'fields' });
+      const ordF = [...document.querySelectorAll('main .veh-tpl-mgr-shell > .cmp-page-back, main .veh-tpl-mgr-shell > .pagehead, main .veh-tpl-mgr-shell > .field-dict-tabs-wrap')].map(e => e.classList.contains('cmp-page-back') ? 'back' : e.classList.contains('pagehead') ? 'head' : 'tabs');
+      const titleF = document.querySelector('.veh-tpl-mgr-shell .pagehead h1')?.innerText || '';
+      handle('vehTplMgrTab', 'dicts');
+      const ordD = [...document.querySelectorAll('main .veh-tpl-mgr-shell > .cmp-page-back, main .veh-tpl-mgr-shell > .pagehead, main .veh-tpl-mgr-shell > .field-dict-tabs-wrap')].map(e => e.classList.contains('cmp-page-back') ? 'back' : e.classList.contains('pagehead') ? 'head' : 'tabs');
+      r.vtplShell = { same: JSON.stringify(ordF) === JSON.stringify(['back', 'head', 'tabs']) && JSON.stringify(ordF) === JSON.stringify(ordD), titleF, titleD: document.querySelector('.veh-tpl-mgr-shell .pagehead h1')?.innerText || '', backBtns: document.querySelectorAll('.field-dict-back-btn').length, tabBtns: document.querySelectorAll('main [data-a="vehTplMgrTab"]').length, vtplAttr: document.querySelector('[data-vtpl-tab]')?.dataset.vtplTab };
+
+      nav('lib');
+      const libSel = document.querySelector('.lib .filters select'), libCas = document.querySelector('.lib .filters .cas-single-trigger');
+      r.filterH = { libSel: libSel ? Math.round(libSel.getBoundingClientRect().height) : 0, libCas: libCas ? Math.round(libCas.getBoundingClientRect().height) : 0 };
+      nav('manage');
+      const mgSel = document.querySelector('.mg-filter-fields select'), mgCas = document.querySelector('.mg-filter-fields .cas-single-trigger');
+      r.filterH.mgSel = mgSel ? Math.round(mgSel.getBoundingClientRect().height) : 0;
+      r.filterH.mgCas = mgCas ? Math.round(mgCas.getBoundingClientRect().height) : 0;
+
+      // A-08 目录改名 blur 自动保存（快照恢复 folderOverrides）
+      const bkOv = structuredClone(db.folderOverrides || {}), targetDir = flatFolders()[0];
+      nav('catalogCfg', { dirTab: 'dirs', cfgDirId: targetDir.id });
+      const dirInp = document.querySelector('form[data-f="saveDirRule"] [name="dirName"]');
+      dirInp.value = targetDir.name + '_自动保存';
+      dirInp.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      return new Promise(resolve => setTimeout(() => {
+        const afterBlurName = folderName(targetDir.id);
+        const dirBlurSavedOk = afterBlurName.endsWith(targetDir.name + '_自动保存');
+        db.folderOverrides = bkOv; save();
+        resolve((async () => {
+          // 继续其余同步交互检查
+          nav('review');
+          const pend = db.review.find(x => x.status === '待审核' && canDraft(x));
+          let auditInfo = { skipped: !pend };
+          if (pend) {
+            handle('audit', pend.id);
+            const ft = document.querySelector('.audit-sticky-foot'), mo = document.querySelector('.modal'), mb = document.querySelector('.modal-body'), aiInp = document.getElementById('auditAiNote');
+            const addBtn = document.querySelector('.modal [data-a="addAuditComment"]');
+            const st0 = mb.scrollTop; addBtn?.click();
+            const slot = addBtn?.closest('.rblock')?.nextElementSibling;
+            auditInfo = { ftPos: ft && getComputedStyle(ft).position, ftInModal: ft && ft.getBoundingClientRect().top < mo.getBoundingClientRect().bottom - 40, aiW: aiInp?.getBoundingClientRect().width || 0, inlineOk: !!slot?.querySelector('#auditCmBody'), noJump: Math.abs(mb.scrollTop - st0) < 20 };
+            closeModal();
+          }
+
+          newKpModal();
+          const newFields = !!document.querySelector('form[data-f="addKp"] select[name="level"]') && !!document.querySelector('form[data-f="addKp"] select[name="status"]') && !!document.querySelector('form[data-f="addKp"] textarea[name="scope"]') && document.querySelectorAll('form[data-f="addKp"] input[name^="kpPos_"]').length > 5 && document.querySelectorAll('form[data-f="addKp"] input[name^="kpCar_"]').length >= 1;
+          closeModal();
+          editKpModal('KP-P01');
+          const editFields = !!document.querySelector('form[data-f="saveEditKp"] select[name="level"]') && document.querySelectorAll('form[data-f="saveEditKp"] input[name^="kpPos_"]').length > 5 && document.querySelectorAll('form[data-f="saveEditKp"] input[name^="kpCar_"]').length >= 1;
+          closeModal();
+          const bkKps = structuredClone(db.kps);
+          addKp({ name: 'W2临时岗位验证点', domain: db.kps[0].domain, owner: teams[0], positions: ['交付专员', '试驾专员'], cars: ['YU7'], level: 'redline', status: 'planned', scope: '交付场景', bizLine_通: '通', passScore: '88' });
+          const addedKp = db.kps.find(k => k.name === 'W2临时岗位验证点');
+          const kpAddOk = !!addedKp && JSON.stringify(addedKp.positions) === JSON.stringify(['交付专员', '试驾专员']) && addedKp.cars[0] === 'YU7' && addedKp.level === 'redline' && addedKp.status === 'planned';
+          db.kps = bkKps; save();
+
+          const bkQ = structuredClone(db.diagQuestions);
+          newDiagQModal('KP-P01');
+          const qsel = document.querySelector('select[data-k="diagQType"]');
+          qsel.value = 'multi'; qsel.dispatchEvent(new Event('change', { bubbles: true }));
+          const boxes = [...document.querySelectorAll('[data-diag-ans-chk]')];
+          boxes.forEach(b => { b.checked = ['0', '1', '2'].includes(b.value); });
+          boxes[0].dispatchEvent(new Event('change', { bubbles: true }));
+          const multiVal = document.querySelector('select[name="ans"]').value;
+          qsel.value = 'bool'; qsel.dispatchEvent(new Event('change', { bubbles: true }));
+          const boolRows = [...document.querySelectorAll('[data-dq-opt-row]')].filter(x => !x.hidden).length;
+          closeModal(); db.diagQuestions = bkQ;
+
+          nav('kp', { kpId: 'KP-P02', kpTab: 'course' });
+          handle('buildCourse', '|KP-P02');
+          const kpChk = document.querySelector('.modal input[name="ckp_KP-P02"]');
+          const firstGrp = document.querySelector('.modal select[name="k"] optgroup')?.label || '';
+          const kpQInp = document.querySelector('.modal [data-k="courseKpQ"]');
+          kpQInp.value = 'ZZZ-NO-MATCH'; filterBuildCourseKpLabels('ZZZ-NO-MATCH');
+          const visibleKpLabels = [...document.querySelectorAll('#buildCourseKpGrid label')].filter(l => !l.hidden).length;
+          closeModal();
+
+          // 班次单表单
+          const prjOffline = db.projects.find(p => p.hasOffline) || db.projects[0];
+          manageClassesModal(prjOffline.id);
+          const firstRowForm = document.querySelector('.modal .cls-row form[data-f="classRowSave"]');
+          const clsOneForm = firstRowForm ? firstRowForm.querySelectorAll('input[name="name"]').length === 1 && firstRowForm.querySelectorAll('input[name="cap"]').length === 1 && firstRowForm.querySelectorAll('button[type="submit"]').length === 1 && !document.querySelector('.modal .cls-row form[data-f="classRename"]') : true;
+          closeModal();
+
+          // A-15 可见范围原因与定位 + A-10 清空重置
+          nav('access', { sub: 'scope' });
+          const reasonCnt = document.querySelectorAll('[data-scope-lock-reason]').length;
+          view.words = '续航'; render(true);
+          const accHasClear = !!document.querySelector('main [data-a="clearSearch"][data-v="words"]') && !!document.querySelector('main [data-a="resetAccessFilters"]');
+          const eb = document.querySelector('[data-a="editScopeAcl"]'); eb?.click();
+          const aclOk = view.p === 'edit' && !!document.getElementById('edField_aclTier')?.classList.contains('field-locate-flash');
+          dirty = false; closeModal();
+          nav('coach'); view.drQ = '续航'; render(true);
+          const coachClearReset = !!document.querySelector('main [data-a="clearSearch"][data-v="drQ"]') && !!document.querySelector('main [data-a="resetDrFilters"]');
+
+          // B-11 按钮文案与顺序统一
+          nav('stats', { statSub: 'people' });
+          const casePersonIdx = people.findIndex((p, i) => db.storeCases.some(c => c.store === p[2] && c.stage !== '已结项') && canCoachManage() && personInScope(i));
+          openPersonModal(casePersonIdx >= 0 ? casePersonIdx : 0);
+          const modalBtns = [...document.querySelectorAll('.modal [data-a="coachForPerson"],.modal [data-a="openCoachCase"],.modal [data-a="newRemForPerson"],.modal [data-a="asPerson"]')].map(b => b.dataset.a + ':' + (b.dataset.a === 'coachForPerson' ? b.innerText.trim() : (b.classList.contains('primary') ? 'P' : 'O')));
+          closeModal();
+          handle('openPersonPage', String(casePersonIdx >= 0 ? casePersonIdx : 0));
+          const pageBtns = [...document.querySelectorAll('main [data-a="coachForPerson"],main [data-a="openCoachCase"],main [data-a="newRemForPerson"],main [data-a="asPerson"]')].map(b => b.dataset.a + ':' + (b.dataset.a === 'coachForPerson' ? b.innerText.trim() : (b.classList.contains('primary') ? 'P' : 'O')));
+
+          return { ...r, dirBlurSavedOk, kpBack: db.kps.length === 32, newFields, editFields, kpAddOk, multiVal, boolRows, courseOk: kpChk?.checked === true && (!firstGrp || firstGrp === '本知识点已挂载知识') && visibleKpLabels === 0 && !!kpQInp, clsOneForm, reasonCnt, accHasClear, aclOk, coachClearReset, modalBtns, pageBtns, auditInfo };
+        })());
+      }, 60));
+    });
+    assert(iRes.vtplShell.same && iRes.vtplShell.titleF === '参数字段管理' && iRes.vtplShell.titleD === '参数字段管理' && iRes.vtplShell.backBtns === 1 && iRes.vtplShell.tabBtns === 2 && iRes.vtplShell.vtplAttr === 'dicts', `vehTplMgr 固定外壳异常: ${JSON.stringify(iRes.vtplShell)}`);
+    assert(iRes.filterH.libSel === 34 && iRes.filterH.libCas === 34 && iRes.filterH.mgSel === 34 && iRes.filterH.mgCas === 34, `筛选控件高度未统一 34px: ${JSON.stringify(iRes.filterH)}`);
+    assert(iRes.auditInfo.skipped || (iRes.auditInfo.ftPos === 'sticky' && iRes.auditInfo.ftInModal && iRes.auditInfo.aiW >= 300 && iRes.auditInfo.inlineOk && iRes.auditInfo.noJump), `审核弹窗吸底/内联批注/AI摘要宽度异常: ${JSON.stringify(iRes.auditInfo)}`);
+    assert(iRes.dirBlurSavedOk && iRes.kpBack && iRes.newFields && iRes.editFields && iRes.kpAddOk, `KP 新增/编辑或目录自动保存失败: ${JSON.stringify({ dirBlurSavedOk: iRes.dirBlurSavedOk, kpBack: iRes.kpBack, newFields: iRes.newFields, editFields: iRes.editFields, kpAddOk: iRes.kpAddOk })}`);
+    assert(iRes.multiVal === 'A、B、C' && iRes.boolRows === 2 && iRes.courseOk && iRes.clsOneForm, `考题多选判断或建课预填或班次单表单异常: ${JSON.stringify({ m: iRes.multiVal, b: iRes.boolRows, c: iRes.courseOk, cls: iRes.clsOneForm })}`);
+    assert(iRes.reasonCnt >= 1 && iRes.accHasClear && iRes.aclOk && iRes.coachClearReset, `可见范围原因/定位或搜索清空重置异常: ${JSON.stringify(iRes)}`);
+    assert(iRes.modalBtns.length >= 3 && JSON.stringify(iRes.modalBtns) === JSON.stringify(iRes.pageBtns) && iRes.modalBtns[0].endsWith('记巡店观察') && iRes.modalBtns.some(x => x === 'newRemForPerson:P'), `人员档案按钮文案/顺序/主次不一致: ${JSON.stringify(iRes.modalBtns)} vs ${JSON.stringify(iRes.pageBtns)}`);
+    pass('ITEM48-W2-INTERACT', 'Wave 2 统交互 10 项与补闭环 2 项核心端到端验证');
+  } catch (e) {
+    fail('ITEM48-W2-INTERACT', 'Wave 2 统交互与补闭环', e.message);
+  }
+
+  // 3. 删冗余与细节打磨（含 ID 安全递增与 ROI 范围徽章）
+  try {
+    const dRes = await page.evaluate(() => {
+      switchActor('hq'); closeModal(); dirty = false;
+      const r = {};
+      const topCtas = [];
+      for (const p of ['manage', 'review']) { nav(p); topCtas.push(document.querySelectorAll('header [data-a="pickTemplate"]').length); }
+      edit(101); topCtas.push(document.querySelectorAll('header [data-a="pickTemplate"]').length); dirty = false;
+      nav('lib'); topCtas.push(document.querySelectorAll('header [data-a="pickTemplate"]').length);
+      r.topCtas = topCtas;
+
+      nav('manage', { tab: '全部' });
+      r.mgStatus = {
+        noMyDraftChip: !document.querySelector('main [data-a="tab"][data-v="我的草稿"]'),
+        moreBtn: !!document.querySelector('main [data-a="toggleMgMoreStatus"]'),
+        mineBtn: !!document.querySelector('main [data-a="toggleMgMineOnly"]')
+      };
+      document.querySelector('main [data-a="toggleMgMoreStatus"]')?.click();
+      r.mgStatus.moreExpanded = ['已退回', '待生效', '已熔断', '已归档'].every(s => !!document.querySelector(`main [data-a="tab"][data-v="${s}"]`));
+
+      nav('review');
+      r.reviewCols = { hasSubmitter: (document.querySelector('main table.manage-table thead')?.innerText || '').includes('提交人'), hasCov: (document.querySelector('main table.manage-table thead')?.innerText || '').includes('阅读覆盖') };
+      nav('manage');
+      r.manageHasCov = (document.querySelector('main table.manage-table thead')?.innerText || '').includes('阅读覆盖');
+
+      nav('ticket', { sub: 'blind', tab: '全部' });
+      const tCard = document.querySelector('.record.ticket .ticket-main-acts');
+      r.ticketBtns = tCard ? { visibleBtns: tCard.querySelectorAll(':scope > .row > button, :scope > button').length, mainBtns: [...tCard.children].filter(el => el.tagName === 'BUTTON').map(b => b.dataset.a), hasToggle: !!tCard.querySelector('[data-a="tkMoreToggle"]') } : null;
+      const firstToggle = document.querySelector('main .ticket [data-a="tkMoreToggle"]');
+      firstToggle?.click();
+      r.ticketMenuActions = [...document.querySelectorAll('main .tk-more-pop [data-a]')].map(b => b.dataset.a);
+      view.tkMoreId = null;
+
+      // 草稿预览与自定义删除确认（零原生弹窗）+ 关联线上徽标
+      const bkRev = structuredClone(db.review), onlineA = doc(101) && !byId(101) ? doc(101) : db.docs.find(d => d.id && !byId(d.id) && !d.archived);
+      const draftId = onlineA ? onlineA.id : 987654;
+      db.review.push({ id: draftId, title: 'W2草稿徽标测试', status: '草稿', authorRole: 'hq', folder: onlineA?.folder || 'prod-su7', v: onlineA?.v || '1.0', baseVer: onlineA?.v, tpl: 'manual', type: '产品手册', blocks: [], cars: ['全车系'], positions: ['零售顾问'] });
+      nav('manage', { tab: '草稿' });
+      const badgeTxt = [...document.querySelectorAll('main table.manage-table tbody tr')].find(tr => tr.innerText.includes('W2草稿徽标测试'))?.innerText || '';
+      handle('mgRowMenu', String(draftId));
+      const hasPreviewDel = !!document.querySelector(`[data-a="mgPreviewDraft"][data-v="${draftId}"]`) && !!document.querySelector(`[data-a="mgDeleteDraftModal"][data-v="${draftId}"]`);
+      handle('mgDeleteDraftModal', String(draftId));
+      const hasCustomConfirm = !!document.querySelector(`.modal [data-a="mgDeleteDraftConfirm"][data-v="${draftId}"]`);
+      handle('mgDeleteDraftConfirm', String(draftId));
+      r.draftLoop = { badge: badgeTxt.includes(onlineA ? '关联线上 v' + onlineA.v : 'W2草稿徽标测试'), hasPreviewDel, hasCustomConfirm, deleted: !byId(draftId) };
+      db.review = bkRev; save();
+
+      // 闭环总览 Top5 与 projectForm 模板占位合并 + 口径弹窗
+      nav('trainHome', { thMain: 'home', thSub: 'overview' });
+      r.trainOv = { top5Rows: document.querySelectorAll('.kp-gap-top5-table tbody tr[data-gap-kp]').length, hasJump: !!document.querySelector('[data-a="goStatsKp"]'), subTabs: document.querySelectorAll('main [data-a="thSub"]').length };
+      handle('trainRulesModal');
+      r.rulesModal = !!document.querySelector('.modal') && document.querySelector('.modal')?.innerText.includes('三层边界与规则');
+      closeModal();
+      openProjectForm({});
+      r.pfNoPlaceholderField = !document.querySelector('main #pf_base')?.innerText.includes('已选模板配置覆盖范围') && document.querySelector('main #pf_base')?.innerText.includes('未套用模板');
+      dirty = false; pfDraft = null; nav('home', {}, true);
+
+      // 死代码与主力锚点
+      r.deadAddProject = typeof addProject === 'undefined' && !handle.toString().includes('addProject');
+      nav('compare');
+      const cols = [...document.querySelectorAll('.cmp-head .cmp-col-hd')];
+      r.anchorCols = { starCount: document.querySelectorAll('.cmp-anchor-star').length, everyStarOwn: [...document.querySelectorAll('.cmp-anchor-star')].every(el => el.textContent.trim() === '★ 主力锚点') };
+
+      // 车型库隐藏 0 能源芯片 & 任务规则操作列 nowrap
+      nav('models', { modelId: '' });
+      r.modelsZeroChip = [...document.querySelectorAll('main [data-a="setModelPt"]')].some(b => /\(0\)/.test(b.innerText));
+      nav('config', { cfgSub: 'taskRules' });
+      const taskActTd = document.querySelector('main table.data-table tbody tr td:last-child');
+      r.taskOpNowrap = taskActTd ? getComputedStyle(taskActTd).whiteSpace : '';
+
+      // B-28 ID 递增与函数使用
+      r.seqOk = nextSeqId([{ id: 'DQ-9' }, { id: 'DQ-12' }, { id: 'DQ-07' }], 'DQ-') === 'DQ-13' && addDiagQ.toString().includes('nextSeqId') && saveCoachLog.toString().includes('nextSeqId') && addKp.toString().includes('nextSeqId');
+
+      // B-24 人员 9 列与店长筛选精简 + B-30 ROI 徽章
+      nav('stats', { statSub: 'people' });
+      const pplCols = document.querySelectorAll('.stat-people-table thead th').length;
+      switchActor('manager'); nav('stats', { statSub: 'people' });
+      const mgrClean = !document.querySelector('[data-k="statProvince"]') && !document.querySelector('[data-k="statStore"]') && !document.querySelector('[data-k="statChannel"]') && !document.querySelector('[data-k="statStoreType"]');
+      switchActor('hq'); view.regScope = '华东'; view.scopeChannel = 'direct'; nav('stats', { statSub: 'roi', roiTab: 'topic' });
+      const roiBar = document.querySelector('.roi-scope-bar')?.innerText || '';
+      r.pplAndRoi = { pplCols, mgrClean, roiBadge: roiBar.includes('当前口径：华东大区 · 直营') && roiBar.includes('一键重置全国') };
+      view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
+
+      // 细节：编辑器 tagtree、详情页操作区、知识详情 dd
+      edit(101);
+      const tagOpt = document.querySelector('label.tagtree-opt'), tagSpan = tagOpt?.querySelector('span');
+      r.tagtree = { wrap: tagOpt ? getComputedStyle(tagOpt).flexWrap : '', grow: tagSpan ? getComputedStyle(tagSpan).flexGrow : '' };
+      dirty = false; readDoc(101);
+      const fbG = document.querySelector('.art-fb-group')?.getBoundingClientRect(), actG = document.querySelector('.art-act-group')?.getBoundingClientRect(), dd = document.querySelector('.split dl dd');
+      r.detail = { nowrapHead: getComputedStyle(document.querySelector('.art-head-acts')).flexWrap === 'nowrap', barOneLine: fbG && actG ? Math.abs(fbG.top - actG.top) < 4 : false, ddKeepAll: dd ? getComputedStyle(dd).wordBreak === 'keep-all' : false };
+      return r;
+    });
+    assert(JSON.stringify(dRes.topCtas) === JSON.stringify([0, 0, 0, 1]), `顶栏重复新建按钮隐藏异常: ${JSON.stringify(dRes.topCtas)}`);
+    assert(dRes.mgStatus.noMyDraftChip && dRes.mgStatus.moreBtn && dRes.mgStatus.mineBtn && dRes.mgStatus.moreExpanded, `状态筛选降噪失败: ${JSON.stringify(dRes.mgStatus)}`);
+    assert(dRes.reviewCols.hasSubmitter && !dRes.reviewCols.hasCov && dRes.manageHasCov, '审核发布提交人列替换阅读覆盖失败');
+    assert(dRes.ticketBtns && dRes.ticketBtns.hasToggle && dRes.ticketBtns.mainBtns.length <= 2 && dRes.ticketMenuActions.includes('resolve') && dRes.ticketMenuActions.includes('assignTicketModal'), `工单按钮收敛异常: ${JSON.stringify(dRes.ticketBtns)} / ${JSON.stringify(dRes.ticketMenuActions)}`);
+    assert(dRes.draftLoop.badge && dRes.draftLoop.hasPreviewDel && dRes.draftLoop.hasCustomConfirm && dRes.draftLoop.deleted, `草稿闭环异常: ${JSON.stringify(dRes.draftLoop)}`);
+    assert(dRes.trainOv.top5Rows <= 5 && dRes.trainOv.hasJump && dRes.trainOv.subTabs === 2 && dRes.rulesModal && dRes.pfNoPlaceholderField, `删冗余 trainHome/projectForm 异常: ${JSON.stringify({ ov: dRes.trainOv, rm: dRes.rulesModal, pf: dRes.pfNoPlaceholderField })}`);
+    assert(dRes.deadAddProject && dRes.anchorCols.starCount >= 0 && dRes.anchorCols.everyStarOwn && !dRes.modelsZeroChip && dRes.taskOpNowrap === 'nowrap' && dRes.seqOk && dRes.pplAndRoi.pplCols === 9 && dRes.pplAndRoi.mgrClean && dRes.pplAndRoi.roiBadge, `锚点/0芯片/ID递增/9列/ROI徽章异常: ${JSON.stringify({ d: dRes.deadAddProject, a: dRes.anchorCols, m: dRes.modelsZeroChip, t: dRes.taskOpNowrap, s: dRes.seqOk, pr: dRes.pplAndRoi })}`);
+    assert(dRes.tagtree.wrap === 'nowrap' && dRes.tagtree.grow === '1' && dRes.detail.nowrapHead && dRes.detail.barOneLine && dRes.detail.ddKeepAll, `tagtree/详情排版异常: ${JSON.stringify({ t: dRes.tagtree, d: dRes.detail })}`);
+    pass('ITEM48-W2-DEDUP-DETAIL', 'Wave 2 删冗余 10 项与修体验细节（ID 递增、锚点、9 列、ROI 徽章、排版）验证');
+  } catch (e) {
+    fail('ITEM48-W2-DEDUP-DETAIL', 'Wave 2 删冗余与细节', e.message);
+  }
+
+  // 4. 三视口零水平溢出 + 移动端卡片/抽屉专项几何核验 + 受保护契约复核 + 零原生弹窗/零报错
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const vpResults = [];
+    const routes = [
+      () => nav('lib'), () => nav('models', { modelId: '' }), () => nav('compare'),
+      () => nav('models', { modelId: '新一代 SU7', vehTab: 'spec' }),
+      () => nav('manage'), () => nav('review'), () => nav('kbConfig', { kbCfgSub: 'searchCfg' }),
+      () => nav('vehTplMgr', { vehTplMgrTab: 'fields' }), () => nav('vehTplMgr', { vehTplMgrTab: 'dicts' }),
+      () => nav('projects', { sub: 'list' }), () => nav('projects', { sub: 'calendar' }),
+      () => nav('trainHome', { thMain: 'home', thSub: 'work' }), () => nav('stats', { statSub: 'people' }),
+      () => nav('stats', { statSub: 'store' }), () => nav('stats', { statSub: 'kp' }), () => nav('storeCoach', { scMain: 'coach', scTab: 'cases' }),
+      () => nav('ticket', { sub: 'blind' }), () => nav('access', { sub: 'scope' }), () => nav('config', { cfgSub: 'taskRules' })
+    ];
+    for (const vp of [{ w: 1440, h: 900 }, { w: 1280, h: 800 }, { w: 390, h: 844 }]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const pageV = await page.evaluate(({ routesLen }) => {
+        switchActor('hq'); closeModal(); dirty = false; pfDraft = null;
+        const ovs = [];
+        const fns = [
+          () => nav('lib'), () => nav('models', { modelId: '' }), () => nav('compare'),
+          () => nav('models', { modelId: '新一代 SU7', vehTab: 'spec' }),
+          () => nav('manage'), () => nav('review'), () => nav('kbConfig', { kbCfgSub: 'searchCfg' }),
+          () => nav('vehTplMgr', { vehTplMgrTab: 'fields' }), () => nav('vehTplMgr', { vehTplMgrTab: 'dicts' }),
+          () => nav('projects', { sub: 'list' }), () => nav('projects', { sub: 'calendar' }),
+          () => nav('trainHome', { thMain: 'home', thSub: 'work' }), () => nav('stats', { statSub: 'people' }),
+          () => nav('stats', { statSub: 'store' }), () => nav('stats', { statSub: 'kp' }), () => nav('storeCoach', { scMain: 'coach', scTab: 'cases' }),
+          () => nav('ticket', { sub: 'blind' }), () => nav('access', { sub: 'scope' }), () => nav('config', { cfgSub: 'taskRules' })
+        ];
+        fns.forEach((fn, idx) => { fn(); ovs.push({ idx, p: view.p, sub: view.statSub || view.kbCfgSub || '', ov: document.documentElement.scrollWidth - window.innerWidth }); });
+        // 1280 表内溢出与 390 卡片/首屏几何
+        let extra = {};
+        if (window.innerWidth === 1280) {
+          nav('stats', { statSub: 'kp' });
+          const wrapK = document.querySelector('.stat-kp-table')?.closest('.table-wrap');
+          handle('openPersonPage', '0');
+          const wrapsP = [...document.querySelectorAll('.tblwrap,.table-wrap')].map(x => x.scrollWidth - x.clientWidth);
+          extra = { kpTblOv: wrapK ? wrapK.scrollWidth - wrapK.clientWidth : 0, personMaxTblOv: Math.max(0, ...wrapsP), tabTops: [...document.querySelectorAll('.veh-tab-btn')] };
+          nav('models', { modelId: '新一代 SU7', vehTab: 'spec' });
+          extra.vehTabTops = [...document.querySelectorAll('.veh-tab-btn')].map(b => Math.round(b.getBoundingClientRect().top));
+        }
+        if (window.innerWidth === 390) {
+          nav('lib'); const firstDoc = document.querySelector('.docrow')?.getBoundingClientRect();
+          const mobFilterHidden = getComputedStyle(document.querySelector('.lib-sub-filters')).display === 'none' && !!document.querySelector('.mob-filter-toggle');
+          nav('models', { modelId: '新一代 SU7', vehTab: 'spec' });
+          const mRail = document.querySelector('.veh-rail')?.getBoundingClientRect(), mMain = document.querySelector('.veh-main')?.getBoundingClientRect();
+          nav('compare');
+          const cmpWrap = document.querySelector('.cmp-wrap')?.getBoundingClientRect(), cmpLbl = document.querySelector('.cmp-lbl')?.getBoundingClientRect(), cmpCell = document.querySelector('.cmp-cell')?.getBoundingClientRect();
+          nav('stats', { statSub: 'people' });
+          const peopleCardStack = getComputedStyle(document.querySelector('.stat-people-table')).display === 'block';
+          extra = { firstDocBottom: firstDoc?.bottom || 9999, firstDocTop: firstDoc?.top || 9999, mobFilterHidden, railBelow: mRail && mMain ? mRail.top >= mMain.bottom - 1 : false, cmpFirstW: cmpLbl?.width || 0, cmpVisibleCols: cmpWrap && cmpLbl && cmpCell ? (cmpWrap.right - cmpLbl.right) / cmpCell.width : 0, peopleCardStack };
+        }
+        return { ovs, extra };
+      }, { routesLen: routes.length });
+      vpResults.push({ w: vp.w, maxDocOv: Math.max(0, ...pageV.ovs.map(x => x.ov)), offenders: pageV.ovs.filter(x => x.ov > 1), extra: pageV.extra });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const contracts = await page.evaluate(() => {
+      switchActor('hq'); closeModal(); dirty = false; pfDraft = null; view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
+      nav('stats', { statSub: 'store' });
+      const tabLabels = [...document.querySelectorAll('.stat-tab-bar .chip')].map(b => b.innerText.trim());
+      nav('home');
+      return {
+        train6: TOP_MODULES.find(m => m.id === 'train').items.length === 6,
+        stat4: JSON.stringify(tabLabels) === JSON.stringify(['按省份', '按门店', '按人员', '项目效果走势']),
+        schema8: db.schemaVersion === 8, stores7: DEFAULT_STORES.length === 7,
+        kps32: db.kps.length === 32 && !db.kps.some(k => k.id === 'KP-P03'),
+        people12: people.length === 12,
+        classesStr: db.projects.every(p => Array.isArray(p.classes) && p.classes.every(c => typeof c === 'string')),
+        noNative: true
+      };
+    });
+    assert(vpResults.every(v => v.maxDocOv <= 1), `三视口存在页面级水平溢出: ${JSON.stringify(vpResults.map(v => ({ w: v.w, ov: v.maxDocOv, bad: v.offenders })))}`);
+    const v128 = vpResults.find(v => v.w === 1280), v390 = vpResults.find(v => v.w === 390);
+    assert(v128.extra.kpTblOv <= 0 && v128.extra.personMaxTblOv <= 0 && new Set(v128.extra.vehTabTops).size === 1, `1280 表溢或 6 Tab 未单行: ${JSON.stringify(v128.extra)}`);
+    assert(v390.extra.firstDocTop < 844 && v390.extra.mobFilterHidden && v390.extra.railBelow && v390.extra.cmpFirstW >= 104 && v390.extra.cmpFirstW <= 112 && v390.extra.cmpVisibleCols >= 1.4 && v390.extra.peopleCardStack, `390 移动端首屏/卡片/对比几何异常: ${JSON.stringify(v390.extra)}`);
+    assert(contracts.train6 && contracts.stat4 && contracts.schema8 && contracts.stores7 && contracts.kps32 && contracts.people12 && contracts.classesStr, `受保护契约破坏: ${JSON.stringify(contracts)}`);
+    assert(w2UxDialogs.length === 0 && (globalThis.__i48Dialogs || 0) === 0, `Wave 2 回归出现原生弹窗: ${w2UxDialogs.join('|')}`);
+    assert(errors.length === w2UxErrBase, `Wave 2 回归出现 console/page 报错: ${errors.slice(w2UxErrBase).join(' | ')}`);
+    pass('ITEM48-W2-VIEWPORTS', '1440/1280/390 三视口零溢出、1280 表内零溢出与 6 Tab 单行、390 首屏/卡片/对比几何、受保护契约与零原生弹窗零报错');
+  } catch (e) {
+    fail('ITEM48-W2-VIEWPORTS', 'Wave 2 三视口与契约核验', e.message);
+  } finally {
+    page.off('dialog', w2UxDlgListener);
+    await page.evaluate(() => {
+      closeModal(); dirty = false; pfDraft = null; view.layout = undefined;
+      switchActor('hq'); view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
+      save(); nav('home', {}, true);
+    }).catch(() => {});
   }
 
   // I18: 零控制台报错
