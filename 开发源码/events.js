@@ -91,6 +91,460 @@ function handle(act,v){
  case 'customer':return release(doc(id))?customer(release(doc(id)).body):toast('暂无有效对外卡片')
  case 'showCompare':return customer(v)
  case 'json':return jsonView(doc(id))
+ case 'tsSelFacet':{
+  const b=event?.target?.closest('[data-a="tsSelFacet"]')
+  const key=b?.getAttribute('data-ts-key')
+  const facet=b?.getAttribute('data-ts-facet')
+  const val=b?.getAttribute('data-ts-val')
+  if(key&&facet&&val){
+   if(!view.tsSessions)view.tsSessions={}
+   const a=typeof findTsDocBySessionKey==='function'?findTsDocBySessionKey(key):view.data
+   const ts=typeof getTsData==='function'?getTsData(a):(a?.troubleshoot||{steps:[]})
+   if(!view.tsSessions[key]){
+    const defs=typeof inferDefaultTsFacets==='function'?inferDefaultTsFacets(ts,''):{q1:null,q2:null}
+    view.tsSessions[key]={q1:defs.q1,q2:defs.q2,queryText:'',focusStepId:null,doneSteps:{},skippedSteps:{},abnSteps:{},noteMap:{},rlChecked:{}}
+   }
+   const sess=view.tsSessions[key]
+   sess[facet]=val
+   const matched=typeof getTsMatchedSteps==='function'?getTsMatchedSteps(ts,sess.q1,sess.q2):(ts.steps||[])
+   const firstPending=matched.find(s=>!sess.doneSteps?.[s.id]&&!sess.skippedSteps?.[s.id])
+   sess.focusStepId=(firstPending||matched[0])?.id||null
+   render()
+  }
+  return
+ }
+ case 'tsFocusStep':{
+  const b=event?.target?.closest('[data-a="tsFocusStep"]')
+  const key=b?.getAttribute('data-ts-key')
+  const stepId=b?.getAttribute('data-ts-step')
+  if(key&&stepId){
+   if(!view.tsSessions)view.tsSessions={}
+   if(!view.tsSessions[key])view.tsSessions[key]={q1:null,q2:null,focusStepId:null,doneSteps:{},skippedSteps:{},abnSteps:{},noteMap:{},rlChecked:{}}
+   view.tsSessions[key].focusStepId=stepId
+   render()
+  }
+  return
+ }
+ case 'tsStepOk':case 'tsStepNext':{
+  const b=event?.target?.closest('[data-a]')
+  const key=b?.getAttribute('data-ts-key')
+  const stepId=b?.getAttribute('data-ts-step')
+  if(key&&stepId){
+   const sess=view.tsSessions?.[key]
+   if(sess){
+    sess.doneSteps[stepId]=true
+    delete sess.abnSteps[stepId]
+    delete sess.skippedSteps[stepId]
+    const a=typeof findTsDocBySessionKey==='function'?findTsDocBySessionKey(key):view.data
+    const ts=typeof getTsData==='function'?getTsData(a):(a?.troubleshoot||{steps:[]})
+    const matched=typeof getTsMatchedSteps==='function'?getTsMatchedSteps(ts,sess.q1,sess.q2):(ts.steps||[])
+    const currIdx=matched.findIndex(s=>s.id===stepId)
+    if(currIdx>=0&&currIdx<matched.length-1){
+     sess.focusStepId=matched[currIdx+1].id
+    }
+    render()
+   }
+  }
+  return
+ }
+ case 'tsStepJump':{
+  const b=event?.target?.closest('[data-a="tsStepJump"]')
+  const key=b?.getAttribute('data-ts-key')
+  const stepId=b?.getAttribute('data-ts-step')
+  const targetId=b?.getAttribute('data-ts-target')
+  if(key&&stepId&&targetId){
+   const sess=view.tsSessions?.[key]
+   if(sess){
+    sess.doneSteps[stepId]=true
+    delete sess.abnSteps[stepId]
+    const a=typeof findTsDocBySessionKey==='function'?findTsDocBySessionKey(key):view.data
+    const ts=typeof getTsData==='function'?getTsData(a):(a?.troubleshoot||{steps:[]})
+    const matched=typeof getTsMatchedSteps==='function'?getTsMatchedSteps(ts,sess.q1,sess.q2):(ts.steps||[])
+    const currIdx=matched.findIndex(s=>s.id===stepId)
+    const targetIdx=matched.findIndex(s=>s.id===targetId)
+    if(currIdx>=0&&targetIdx>currIdx){
+     for(let i=currIdx+1;i<targetIdx;i++){
+      sess.skippedSteps[matched[i].id]=true
+     }
+    }
+    sess.focusStepId=targetId
+    render()
+   }
+  }
+  return
+ }
+ case 'tsStepAbn':{
+  const b=event?.target?.closest('[data-a="tsStepAbn"]')
+  const key=b?.getAttribute('data-ts-key')
+  const stepId=b?.getAttribute('data-ts-step')
+  if(key&&stepId){
+   const sess=view.tsSessions?.[key]
+   if(sess){
+    sess.abnSteps[stepId]=true
+    delete sess.doneSteps[stepId]
+    render()
+   }
+  }
+  return
+ }
+ case 'tsToggleRl':{
+  const b=event?.target?.closest('[data-a="tsToggleRl"]')
+  const key=b?.getAttribute('data-ts-key')
+  const stepId=b?.getAttribute('data-ts-step')
+  if(key&&stepId){
+   const sess=view.tsSessions?.[key]
+   if(sess){
+    sess.rlChecked[stepId]=!sess.rlChecked[stepId]
+    render()
+   }
+  }
+  return
+ }
+ case 'tsResetRun':{
+  const b=event?.target?.closest('[data-a="tsResetRun"]')
+  const key=b?.getAttribute('data-ts-key')
+  if(key&&view.tsSessions){
+   const prevQ=view.tsSessions[key]?.queryText||''
+   const a=typeof findTsDocBySessionKey==='function'?findTsDocBySessionKey(key):view.data
+   const ts=typeof getTsData==='function'?getTsData(a):(a?.troubleshoot||{steps:[]})
+   const defs=typeof inferDefaultTsFacets==='function'?inferDefaultTsFacets(ts,prevQ):{q1:null,q2:null}
+   view.tsSessions[key]={q1:defs.q1,q2:defs.q2,queryText:prevQ,focusStepId:null,doneSteps:{},skippedSteps:{},abnSteps:{},noteMap:{},rlChecked:{}}
+   render()
+   toast('已重置本次排障轨迹')
+  }
+  return
+ }
+ case 'tsCopyScript':return copyText(v)
+ case 'tsCopyTrace':{
+  const b=event?.target?.closest('[data-a="tsCopyTrace"]')
+  const key=b?.getAttribute('data-ts-key')
+  let liveTrace=v||''
+  if(key){
+   const a=typeof findTsDocBySessionKey==='function'?findTsDocBySessionKey(key):view.data
+   const ts=typeof getTsData==='function'?getTsData(a):(a?.troubleshoot||{steps:[]})
+   const sess=view.tsSessions?.[key]||{q1:null,q2:null,doneSteps:{},skippedSteps:{},abnSteps:{},noteMap:{}}
+   const matched=typeof getTsMatchedSteps==='function'?getTsMatchedSteps(ts,sess.q1,sess.q2):(ts.steps||[])
+   if(typeof buildTsTraceText==='function')liveTrace=buildTsTraceText(a,ts,sess,matched)
+  }
+  copyText(liveTrace)
+  return toast('已复制结构化排障轨迹摘要（供粘贴进工单系统）')
+ }
+ case 'tsPreviewMedia':{
+  const b=event?.target?.closest('[data-a="tsPreviewMedia"]')
+  const preset=b?.getAttribute('data-ts-preset')
+  const title=b?.getAttribute('data-ts-title')||'媒体大图预览'
+  if(preset){
+   const svg=typeof renderTsPresetSvg==='function'?renderTsPresetSvg(preset,true):''
+   if(svg){
+    openModal('图卡大图预览 · '+title,`<div style="text-align:center"><div class="ts-preview-svg-box" style="max-width:760px;margin:0 auto">${svg}</div><p class="muted" style="margin-top:10px;font-size:13px">${esc(title)}</p></div>`,true)
+   }
+   return
+  }
+  const src=String(v||'').trim()
+  const okSrc=/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(src)||/^https:\/\/[^\s"'<>]+$/i.test(src)
+  if(!okSrc)return toast('不支持预览该媒体链接')
+  openModal('媒体大图预览 · '+title,`<div style="text-align:center"><img src="${esc(src)}" style="max-width:100%;max-height:70vh;border-radius:8px"></div>`,true)
+  return
+ }
+ case 'tsDemoPlay':{
+  const b=event?.target?.closest('[data-a="tsDemoPlay"]')
+  const key=b?.getAttribute('data-ts-key')
+  const stepId=b?.getAttribute('data-ts-step')
+  const frameVal=b?.getAttribute('data-ts-frame')
+  if(key&&stepId){
+   if(!view.tsDemoState)view.tsDemoState={}
+   const stateKey=key+':'+stepId
+   const st=view.tsDemoState[stateKey]||{activeIdx:0,playing:false}
+   const total=Math.max(1,+(b?.getAttribute('data-ts-total'))||3)
+   if(frameVal!==null&&frameVal!==undefined){
+    st.activeIdx=Math.max(0,Math.min(total-1,+frameVal))
+    st.playing=false
+   }else{
+    if(st.playing){
+     st.playing=false
+    }else{
+     st.playing=true
+     st.activeIdx=(st.activeIdx+1)%total
+    }
+   }
+   view.tsDemoState[stateKey]=st
+   render()
+  }
+  return
+ }
+ case 'tsEdParseOld':view.tsEdParseOpen=!view.tsEdParseOpen;render();return
+ case 'tsEdDoParse':{
+  const text=$('#tsParseInput')?.value||''
+  if(!text.trim())return toast('请先输入老文档正文')
+  if(!view.data.troubleshoot)view.data.troubleshoot={emergencyText:'',q1:null,q2:null,steps:[]}
+  const lines=text.split('\n').map(l=>l.trim()).filter(Boolean)
+  const emgLine=lines.find(l=>l.includes('应急')||l.includes('救场'))
+  if(emgLine)view.data.troubleshoot.emergencyText=emgLine
+  const parsedSteps=[]
+  lines.forEach(l=>{
+   if(/步骤|第.*步|首先|再次|最后|断电|检查|确认/.test(l)&&l.length>5){
+    parsedSteps.push({
+     id:'st_'+(parsedSteps.length+1),
+     title:l.slice(0,20),
+     script:l,
+     why:'来源于存量老文档拆解',
+     scope:'all',
+     q1:null,q2:null,
+     redline:/严禁|必须|红线|禁止/.test(l),
+     redlineText:/严禁|必须|红线|禁止/.test(l)?'请确认严格按操作规范要求执行':'',
+     altAction:'none',altLabel:'',altTarget:'',media:[]
+    })
+   }
+  })
+  if(parsedSteps.length)view.data.troubleshoot.steps=parsedSteps
+  view.tsEdParseOpen=false
+  dirty=true;view.data.hasUserModified=true
+  if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+  render()
+  toast('已成功一键拆解 '+parsedSteps.length+' 个排障步骤')
+  return
+ }
+ case 'tsEdSetQCount':{
+  if(!view.data.troubleshoot)view.data.troubleshoot={emergencyText:'',q1:null,q2:null,steps:[]}
+  const count=+v
+  if(count===0){
+   view.data.troubleshoot.q1=null
+   view.data.troubleshoot.q2=null
+  }else if(count===1){
+   view.data.troubleshoot.q1=view.data.troubleshoot.q1||{label:'分类提问',options:[{id:'opt1',label:'场景一'},{id:'opt2',label:'场景二'}]}
+   view.data.troubleshoot.q2=null
+  }else if(count===2){
+   view.data.troubleshoot.q1=view.data.troubleshoot.q1||{label:'分类一',options:[{id:'opt1',label:'场景一'},{id:'opt2',label:'场景二'}]}
+   view.data.troubleshoot.q2=view.data.troubleshoot.q2||{label:'分类二',options:[{id:'sub1',label:'子现象一'},{id:'sub2',label:'子现象二'}]}
+  }
+  dirty=true;view.data.hasUserModified=true
+  if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+  render()
+  return
+ }
+ case 'tsEdSelFacet':{
+  const b=event?.target?.closest('[data-a="tsEdSelFacet"]')
+  const facet=b?.getAttribute('data-ts-facet')
+  const val=b?.getAttribute('data-ts-val')
+  if(facet&&val){
+   if(!view.tsEdFacet)view.tsEdFacet={q1:null,q2:null}
+   view.tsEdFacet[facet]=val
+   render()
+  }
+  return
+ }
+ case 'tsEdAddOption':{
+  const b=event?.target?.closest('[data-a="tsEdAddOption"]')
+  const facet=b?.getAttribute('data-ts-facet')
+  if(!view.data?.troubleshoot||!view.data.troubleshoot[facet])return
+  openModal('新增分流子场景',`<form data-f="tsEdAddOptionSubmit">
+   <input type="hidden" name="facet" value="${esc(facet)}">
+   ${field('子场景选项名称 *',input('label','','例如：鸿蒙 / 超充桩 / 共享钥匙异常'))}
+   <div class="row spacing" style="justify-content:flex-end;gap:8px">${btn('close','取消','','outline')}<button type="submit" class="primary">确认新增</button></div>
+  </form>`)
+  return
+ }
+ case 'tsEdDelOption':{
+  const b=event?.target?.closest('[data-a="tsEdDelOption"]')
+  const facet=b?.getAttribute('data-ts-facet')
+  const optId=b?.getAttribute('data-ts-optid')
+  if(view.data.troubleshoot&&view.data.troubleshoot[facet]){
+   view.data.troubleshoot[facet].options=(view.data.troubleshoot[facet].options||[]).filter(o=>o.id!==optId)
+   dirty=true;view.data.hasUserModified=true
+   if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+   render()
+  }
+  return
+ }
+ case 'tsEdAddStep':{
+  if(!view.data.troubleshoot)view.data.troubleshoot={emergencyText:'',q1:null,q2:null,steps:[]}
+  const ts=view.data.troubleshoot
+  ts.steps=ts.steps||[]
+  const active=typeof getTsEdActiveFacet==='function'?getTsEdActiveFacet(ts):{q1:null,q2:null}
+  const hasFacet=!!(ts.q1||ts.q2)
+  const newStepId='st_'+Date.now().toString(36).slice(-4)+'_'+(ts.steps.length+1)
+  ts.steps.push({
+   id:newStepId,
+   title:'新排查步骤 '+(ts.steps.length+1),
+   script:'指导客户按步骤进行排查验证。',
+   why:'检验系统状态。',
+   scope:hasFacet?'this':'all',
+   q1:ts.q1?active.q1:null,
+   q2:ts.q2?active.q2:null,
+   redline:false,
+   redlineText:'',
+   altAction:'none',
+   altLabel:'',
+   altTarget:'',
+   media:[]
+  })
+  dirty=true;view.data.hasUserModified=true
+  if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+  render()
+  return
+ }
+ case 'tsEdDelStep':{
+  const b=event?.target?.closest('[data-a="tsEdDelStep"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  if(view.data.troubleshoot?.steps){
+   view.data.troubleshoot.steps=view.data.troubleshoot.steps.filter(s=>s.id!==stepId)
+   dirty=true;view.data.hasUserModified=true
+   if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+   render()
+  }
+  return
+ }
+ case 'tsEdMoveStep':{
+  const b=event?.target?.closest('[data-a="tsEdMoveStep"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  const dir=b?.getAttribute('data-v')
+  if(view.data.troubleshoot?.steps){
+   const ts=view.data.troubleshoot
+   const steps=ts.steps
+   const active=typeof getTsEdActiveFacet==='function'?getTsEdActiveFacet(ts):{q1:null,q2:null}
+   const visible=typeof getTsMatchedSteps==='function'?getTsMatchedSteps(ts,active.q1,active.q2):steps
+   const vIdx=visible.findIndex(s=>s.id===stepId)
+   const neighborId=dir==='up'&&vIdx>0?visible[vIdx-1].id:dir==='down'&&vIdx>=0&&vIdx<visible.length-1?visible[vIdx+1].id:null
+   if(neighborId){
+    const i1=steps.findIndex(s=>s.id===stepId)
+    const i2=steps.findIndex(s=>s.id===neighborId)
+    if(i1>=0&&i2>=0){[steps[i1],steps[i2]]=[steps[i2],steps[i1]]}
+   }
+   dirty=true;view.data.hasUserModified=true
+   if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+   render()
+  }
+  return
+ }
+ case 'tsEdUploadPhoto':{
+  const b=event?.target?.closest('[data-a="tsEdUploadPhoto"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  const inputs=[...document.querySelectorAll('input[data-ts-upload-photo="1"]')]
+  const target=inputs.find(el=>el.getAttribute('data-ts-step')===stepId)
+  if(target){target.value='';target.click()}
+  return
+ }
+ case 'tsEdUploadVideo':{
+  const b=event?.target?.closest('[data-a="tsEdUploadVideo"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  const inputs=[...document.querySelectorAll('input[data-ts-upload-video="1"]')]
+  const target=inputs.find(el=>el.getAttribute('data-ts-step')===stepId)
+  if(target){target.value='';target.click()}
+  return
+ }
+ case 'tsEdPickPresetPhoto':{
+  const b=event?.target?.closest('[data-a="tsEdPickPresetPhoto"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  const presets=[
+   {id:'ios_loc',title:'iOS 权限与定位服务设置指引'},
+   {id:'mi_bat',title:'系统省电策略与后台保活设置'},
+   {id:'nfc_card',title:'实体 NFC 卡片贴卡解绑与验卡区域'},
+   {id:'charge_ring',title:'充电口指示灯环状态与锁止位置'}
+  ]
+  openModal('选择内置红框指引图卡',`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">
+   ${presets.map(p=>`<button type="button" class="subcard" style="text-align:left;cursor:pointer;padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff" data-a="tsEdConfirmPresetPhoto" data-ts-step="${esc(stepId||'')}" data-ts-preset="${esc(p.id)}" data-ts-title="${esc(p.title)}">
+    ${typeof renderTsPresetSvg==='function'?renderTsPresetSvg(p.id):''}
+    <b style="display:block;margin-top:6px;font-size:12.5px;color:#1e3a8a">${esc(p.title)}</b>
+   </button>`).join('')}
+  </div>`,true)
+  return
+ }
+ case 'tsEdConfirmPresetPhoto':{
+  const b=event?.target?.closest('[data-a="tsEdConfirmPresetPhoto"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  const preset=b?.getAttribute('data-ts-preset')
+  const title=b?.getAttribute('data-ts-title')||('内置图卡 '+preset)
+  if(preset&&['ios_loc','mi_bat','nfc_card','charge_ring'].includes(preset)){
+   const step=view.data?.troubleshoot?.steps?.find(s=>s.id===stepId)
+   if(step){
+    step.media=step.media||[]
+    step.media.push({kind:'image',title,preset,desc:'预设矢量卡'})
+    dirty=true;view.data.hasUserModified=true
+    if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+    closeModal()
+    render()
+    toast('已挂载内置红框图卡')
+   }
+  }
+  return
+ }
+ case 'tsEdPickPresetVideo':{
+  const b=event?.target?.closest('[data-a="tsEdPickPresetVideo"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  const demos=[
+   {id:'ios_perm',title:'iOS 蓝牙与定位权限设置演示',frames:['步骤 1：打开手机系统设置','步骤 2：允许蓝牙与始终定位','步骤 3：返回 App 自动连接']},
+   {id:'nfc_unlock',title:'实体 NFC 卡片 B 柱刷卡解锁演示',frames:['步骤 1：拿出实体 NFC 卡片','步骤 2：对准主驾 B 柱感应区','步骤 3：停留 1-2 秒解锁车辆']},
+   {id:'charge_unlock',title:'后备箱应急拉环拔枪操作演示',frames:['步骤 1：先停止充电并确认断电','步骤 2：打开后备箱右侧检修盖','步骤 3：匀速拉动绿色应急拉环拔枪']}
+  ]
+  openModal('添加演示动画或视频链接',`<div style="margin-bottom:12px">
+   <b style="font-size:13px;display:block;margin-bottom:8px">🎬 快捷挂载离线演示动画：</b>
+   <div class="row wrap" style="gap:8px">
+    ${demos.map(d=>`<button type="button" class="btn outline slim" data-a="tsEdConfirmPresetDemo" data-ts-step="${esc(stepId||'')}" data-ts-preset="${esc(d.id)}" data-ts-title="${esc(d.title)}">+ ${esc(d.title)}</button>`).join('')}
+   </div>
+  </div>
+  <div class="divider"></div>
+  <form data-f="tsEdAddVideoUrlSubmit">
+   <input type="hidden" name="stepId" value="${esc(stepId||'')}">
+   ${field('视频标题',input('title','操作演示视频','例如：快充口解锁视频'))}
+   ${field('视频链接（支持 https:// 视频直链/外链，或 ≤8MB 的 data:video/mp4） *',input('url','','https://example.com/demo.mp4'))}
+   <div class="row spacing" style="justify-content:flex-end;gap:8px">${btn('close','取消','','outline')}<button type="submit" class="primary">确认添加</button></div>
+  </form>`,true)
+  return
+ }
+ case 'tsEdConfirmPresetDemo':{
+  const b=event?.target?.closest('[data-a="tsEdConfirmPresetDemo"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  const preset=b?.getAttribute('data-ts-preset')
+  const title=b?.getAttribute('data-ts-title')||'离线演示动画'
+  if(preset&&['ios_perm','nfc_unlock','charge_unlock'].includes(preset)){
+   const step=view.data?.troubleshoot?.steps?.find(s=>s.id===stepId)
+   if(step){
+    step.media=step.media||[]
+    step.media.push({kind:'demo_video',title,preset})
+    dirty=true;view.data.hasUserModified=true
+    if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+    closeModal()
+    render()
+    toast('已挂载离线演示动画')
+   }
+  }
+  return
+ }
+ case 'tsEdDelMedia':{
+  const b=event?.target?.closest('[data-a="tsEdDelMedia"]')
+  const stepId=b?.getAttribute('data-ts-step')
+  const mIdx=+b?.getAttribute('data-ts-midx')
+  const step=view.data.troubleshoot?.steps?.find(s=>s.id===stepId)
+  if(step&&step.media&&step.media[mIdx]!==undefined){
+   step.media.splice(mIdx,1)
+   dirty=true;view.data.hasUserModified=true
+   if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+   render()
+  }
+  return
+ }
+ case 'tsEdFixCoverage':{
+  if(!view.data?.troubleshoot)return
+  const ts=view.data.troubleshoot
+  ts.steps=ts.steps||[]
+  ts.steps.push({
+   id:'st_auto_'+Date.now().toString(36).slice(-4),
+   title:'通用排查兜底步',
+   script:'指导客户检查基础状态并联系官方客服进一步排查。',
+   why:'全场景覆盖兜底。',
+   scope:'all',
+   q1:null,q2:null,
+   redline:false,
+   redlineText:'',
+   altAction:'none',altLabel:'',altTarget:'',media:[]
+  })
+  dirty=true;view.data.hasUserModified=true
+  if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+  const inModal=!!document.querySelector('.modal .pf-guard-card')
+  if(inModal){closeModal();render();preflight()}else{render()}
+  toast('已自动补充全场景通用排查兜底步骤')
+  return
+ }
  case 'helpful':toast(toggle(db.likes,id)?'已标记有帮助，感谢反馈':'已取消标记');break
  case 'dislike':{
   db.dislikes||=[]
@@ -2265,6 +2719,45 @@ document.addEventListener('submit',e=>{
  if(f=='card')return submitCard(x)
  if(f=='recallDoc')return confirmRecall(x)
  if(f=='addCityNote')return saveCityNote(x)
+ if(f=='tsEdAddOptionSubmit'){
+  const facet=x.facet,label=String(x.label||'').trim()
+  if(!label)return toast('请填写子场景选项名称')
+  const qObj=view.data?.troubleshoot?.[facet]
+  if(qObj){
+   qObj.options=qObj.options||[]
+   const newId='opt_'+Date.now().toString(36).slice(-4)
+   qObj.options.push({id:newId,label})
+   if(!view.tsEdFacet)view.tsEdFacet={q1:null,q2:null}
+   view.tsEdFacet[facet]=newId
+   dirty=true;view.data.hasUserModified=true
+   if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+   closeModal()
+   render()
+   toast('已新增子场景：'+label)
+  }
+  return
+ }
+ if(f=='tsEdAddVideoUrlSubmit'){
+  const stepId=x.stepId,title=String(x.title||'操作演示视频').trim()||'操作演示视频',trimmed=String(x.url||'').trim()
+  if(!trimmed)return toast('请填写视频链接')
+  const step=view.data?.troubleshoot?.steps?.find(s=>s.id===stepId)
+  if(!step)return closeModal()
+  if(trimmed.startsWith('data:video/')){
+   if(typeof isSafeTsVideoSrc!=='function'||!isSafeTsVideoSrc(trimmed)){
+    return toast('视频超过 8MB，请压缩后上传或改用视频链接')
+   }
+  }else if(!/^https:\/\/[^\s"'<>]+$/i.test(trimmed)){
+   return toast('仅支持 https:// 视频链接或 ≤8MB 的 MP4/WebM 视频')
+  }
+  step.media=step.media||[]
+  step.media.push({kind:'video',title,src:trimmed,desc:'视频链接'})
+  dirty=true;view.data.hasUserModified=true
+  if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+  closeModal()
+  render()
+  toast('已添加视频媒体')
+  return
+ }
  if(f=='addFolder')return saveNewFolder(x)
  if(f=='addPrimaryFolder')return saveNewPrimaryFolder(x)
  if(f=='addDirGroup')return saveNewDirGroup(x)
@@ -2430,6 +2923,45 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
  }
 })
 document.addEventListener('input',e=>{
+ if(e.target.dataset.tsNoteInput==='1'){
+  const key=e.target.getAttribute('data-ts-key')
+  const stepId=e.target.getAttribute('data-ts-step')
+  if(key&&stepId){
+   if(!view.tsSessions)view.tsSessions={}
+   if(!view.tsSessions[key])view.tsSessions[key]={q1:null,q2:null,focusStepId:null,doneSteps:{},skippedSteps:{},abnSteps:{},noteMap:{},rlChecked:{}}
+   if(!view.tsSessions[key].noteMap)view.tsSessions[key].noteMap={}
+   view.tsSessions[key].noteMap[stepId]=e.target.value
+   const a=typeof findTsDocBySessionKey==='function'?findTsDocBySessionKey(key):view.data
+   const ts=typeof getTsData==='function'?getTsData(a):(a?.troubleshoot||{steps:[]})
+   const sess=view.tsSessions[key]
+   const matched=typeof getTsMatchedSteps==='function'?getTsMatchedSteps(ts,sess.q1,sess.q2):(ts.steps||[])
+   if(typeof buildTsTraceText==='function'){
+    const liveTrace=buildTsTraceText(a,ts,sess,matched)
+    document.querySelectorAll('.ts-trace-text').forEach(el=>{
+     if(el.getAttribute('data-ts-trace-for')===key)el.textContent=liveTrace
+    })
+   }
+  }
+  return
+ }
+ if(e.target.dataset.tsEdField){
+  const field=e.target.dataset.tsEdField
+  if(!view.data)return
+  if(!view.data.troubleshoot)view.data.troubleshoot={emergencyText:'',q1:null,q2:null,steps:[]}
+  const ts=view.data.troubleshoot
+  if(field==='emergencyText'){ts.emergencyText=e.target.value}
+  else if(field==='q1Label'&&ts.q1){ts.q1.label=e.target.value}
+  else if(field==='q2Label'&&ts.q2){ts.q2.label=e.target.value}
+  else if(['title','script','why','altLabel','redlineText'].includes(field)){
+   const stepId=e.target.getAttribute('data-ts-step')
+   const step=(ts.steps||[]).find(s=>s.id===stepId)
+   if(step)step[field]=e.target.value
+  }
+  dirty=true;view.data.hasUserModified=true
+  if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+  if(typeof scheduleReadiness==='function')scheduleReadiness()
+  return
+ }
  if(e.target.dataset.k==='fieldDictQ'){
   if(e.isComposing||window.__imeComposing?.fieldDictQ)return
   const pos=e.target.selectionStart
@@ -2756,6 +3288,99 @@ function refreshCascadeTrigger(cid){
 }
 document.addEventListener('change',e=>{
  const el=e.target,k=el.dataset.k,v=el.value
+ if(el.dataset.tsUploadPhoto==='1'){
+  const stepId=el.getAttribute('data-ts-step')
+  const file=el.files?.[0]
+  el.value=''
+  if(!file)return
+  if(file.size>25*1024*1024){toast('图片超过 25MB，请压缩后再上传');return}
+  Promise.resolve().then(()=>photoSrc(file)).then(src=>{
+   const step=view.data?.troubleshoot?.steps?.find(s=>s.id===stepId)
+   if(step){
+    step.media=step.media||[]
+    step.media.push({kind:'image',title:file.name,src,desc:'本地图片'})
+    dirty=true;view.data.hasUserModified=true
+    if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+    render()
+    toast('已上传并压缩图片')
+   }
+  }).catch(err=>toast(err?.message||'请选择 25 MB 内的 PNG、JPG、GIF 或 WebP 图片'))
+  return
+ }
+ if(el.dataset.tsUploadVideo==='1'){
+  const stepId=el.getAttribute('data-ts-step')
+  const file=el.files?.[0]
+  el.value=''
+  if(!file)return
+  if(!/^video\/(mp4|webm)$/i.test(file.type)&&!/\.(mp4|webm)$/i.test(file.name)){
+   toast('仅支持 MP4 或 WebM 格式视频')
+   return
+  }
+  if(file.size>8*1024*1024){
+   toast('视频超过 8MB，请压缩后上传或改用视频链接')
+   return
+  }
+  const reader=new FileReader()
+  reader.onload=ev=>{
+   const src=String(ev.target?.result||'')
+   if(typeof isSafeTsVideoSrc!=='function'||!isSafeTsVideoSrc(src)){
+    toast('视频超过 8MB，请压缩后上传或改用视频链接')
+    return
+   }
+   const step=view.data?.troubleshoot?.steps?.find(s=>s.id===stepId)
+   if(step){
+    step.media=step.media||[]
+    step.media.push({kind:'video',title:file.name,src,desc:'本地视频'})
+    dirty=true;view.data.hasUserModified=true
+    if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+    render()
+    toast('已上传本地演示视频')
+   }
+  }
+  reader.readAsDataURL(file)
+  return
+ }
+ if(el.dataset.tsEdField){
+  const field=el.dataset.tsEdField
+  if(!view.data)return
+  if(!view.data.troubleshoot)view.data.troubleshoot={emergencyText:'',q1:null,q2:null,steps:[]}
+  const ts=view.data.troubleshoot
+  const stepId=el.getAttribute('data-ts-step')
+  const step=stepId?(ts.steps||[]).find(s=>s.id===stepId):null
+  let needRender=false
+  if(field==='emergencyText'){ts.emergencyText=v}
+  else if(field==='q1Label'&&ts.q1){ts.q1.label=v;needRender=true}
+  else if(field==='q2Label'&&ts.q2){ts.q2.label=v;needRender=true}
+  else if(step){
+   if(field==='scope'){
+    const active=typeof getTsEdActiveFacet==='function'?getTsEdActiveFacet(ts):{q1:null,q2:null}
+    step.scope=v
+    if(v==='all'){step.q1=null;step.q2=null}
+    else if(v==='all_q1'){step.q1=null;step.q2=ts.q2?(step.q2||active.q2):null}
+    else{step.q1=ts.q1?(step.q1||active.q1):null;step.q2=ts.q2?(step.q2||active.q2):null}
+    needRender=true
+   }else if(field==='altAction'){
+    step.altAction=v
+    if(v==='jump'){
+     const others=(ts.steps||[]).filter(o=>o.id!==step.id)
+     if(others.length&&(!step.altTarget||!others.some(o=>o.id===step.altTarget)))step.altTarget=others[0].id
+    }
+    needRender=true
+   }else if(field==='altTarget'){
+    step.altTarget=v
+   }else if(field==='redline'){
+    step.redline=!!el.checked
+    needRender=true
+   }else if(['title','script','why','altLabel','redlineText'].includes(field)){
+    step[field]=v
+   }
+  }
+  dirty=true;view.data.hasUserModified=true
+  if(typeof syncTroubleshootToDraft==='function')syncTroubleshootToDraft(view.data,true)
+  if(needRender)render()
+  else if(typeof scheduleReadiness==='function')scheduleReadiness()
+  return
+ }
  if(el.matches?.('input[name="vehicleTypes"]')){
   const form=el.closest('form')
   const boxes=form?[...form.querySelectorAll('input[name="vehicleTypes"]')]:[el]

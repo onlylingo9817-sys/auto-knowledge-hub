@@ -254,6 +254,16 @@ const TEMPLATES={
    {k:'escalation',short:'升级转单边界',label:'升级转单边界与采集信息 *',ph:'例如：记录时间、版本与脱敏报错转数字服务工单。',rows:2}
   ]
  },
+ troubleshoot:{
+  id:'troubleshoot',name:'排障引导',badge:'排障引导',icon:'git-branch',color:'blue',
+  granularity:'standard',type:'排障引导',reviewCycle:90,needRich:true,needSteps:false,
+  desc:'结构化交互排障引导（应急卡、分流提问、焦点步进、轻量跳步与图片/视频指引）',
+  fields:[
+   {k:'emergency',short:'适用现象与应急提示',label:'适用现象与应急提示 *',ph:'例如：App 蓝牙连不上时指导客户进行 30 秒应急重连操作。',rows:2},
+   {k:'stepsDesc',short:'分步排查说明',label:'分步排查说明 *',ph:'例如：1. 检查权限 2. 确认实体 NFC 3. 删除重绑。',rows:2},
+   {k:'boundary',short:'对客话术与红线边界',label:'对客话术与红线边界 *',ph:'例如：分步向客户口播话术，涉及拔枪断电等红线操作需二次确认。',rows:2}
+  ]
+ },
  script:{
   id:'script',name:'销售话术卡',badge:'话术卡',icon:'message-square-text',color:'red',
   granularity:'qa',type:'销售话术',reviewCycle:90,needRich:false,needSteps:false,
@@ -314,6 +324,7 @@ const tplOf=a=>tplById(a?.tpl)||tplById(inferTpl(a))||TEMPLATES.manual
 function inferTpl(a){
  if(!a)return 'manual'
  if(a.tpl&&tplById(a.tpl))return a.tpl
+ if(a.type==='排障引导')return 'troubleshoot'
  if(a.type=='高频 QA'||a.type=='常见问题'&&a.granularity=='qa')return 'qa'
  if(a.type=='流程 SOP')return 'sop'
  if(a.type=='政策通知'||a.type=='合规红线')return 'policy'
@@ -331,6 +342,16 @@ function buildTemplateBlocks(a){
    const body=sec.defaultHtml||'<p></p>'
    return freshPage(body,sec.label||('章节 '+(idx+1)),a.ref||tpl.name,sec.access||'inherit')
   })
+ }
+ if(tpl.id==='troubleshoot'){
+  const ts=a.troubleshoot||{}
+  const emg=ts.emergencyText||'按规则执行 30 秒应急对客告知与初步判定。'
+  const stepsText=(ts.steps||[]).map((s,i)=>`${i+1}. ${s.title}: ${s.script||''}`).join('\n')||'暂无排查步骤'
+  return [
+   freshPage(`<h3>适用现象与应急提示</h3>${p(emg)}`,'适用现象与应急提示',a.ref||'排障引导模板'),
+   freshPage(`<h3>分步排查说明</h3>${p(stepsText)}`,'分步排查说明',a.ref||'排障引导模板'),
+   freshPage('<h3>对客话术与红线边界</h3><p>按排障引导分步执行标准话术，如涉及红线操作必须严格按规范确认。</p>','对客话术与红线边界',a.ref||'排障引导模板')
+  ]
  }
  if(tpl.id=='trouble'){
   if(!hasLegacy){
@@ -431,7 +452,7 @@ function calcNextReview(fromDate,cycle=90){
  return new Date(Date.parse(fromDate||today())+cycle*864e5).toISOString().slice(0,10)
 }
 
-// 8 种内容类型
+// 9 种内容类型
 const types={
  '高频 QA':'message-circle-question-mark',
  '产品手册':'book-open',
@@ -440,9 +461,10 @@ const types={
  '销售话术':'message-square-text',
  '服务指引':'wrench',
  '合规红线':'triangle-alert',
- '培训课件':'layers'
+ '培训课件':'layers',
+ '排障引导':'git-branch'
 }
-const palette=['teal','blue','teal','orange','blue','orange','red','purple']
+const palette=['teal','blue','teal','orange','blue','orange','red','purple','blue']
 
 // 5 大一级 × 16 二级知识目录树（单选定责，支持自定义扩展二级目录）
 const BASE_CATALOG=[
@@ -852,7 +874,7 @@ function dirRuleOf(id){
 function approvalFlowFor(a){
  const tplId=a?.tpl||(typeof tplOf==='function'?tplOf(a).id:'manual')
  if(tplId==='policy'||tplId==='sop')return APPROVAL_FLOWS.policy
- if(tplId==='material'||tplId==='trouble')return APPROVAL_FLOWS.standard
+ if(['material','trouble','troubleshoot'].includes(tplId))return APPROVAL_FLOWS.standard
  return APPROVAL_FLOWS.light
 }
 
@@ -927,7 +949,231 @@ const EXTRA_DOCS=[
  {id:140,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'授权门店报价透明化与禁飞单十条红线',m:'通用',cars:['全车系'],positions:['门店店长','零售顾问'],kps:['KP-C03'],v:'1.0',hits:495,tags:'报价透明 禁飞单 十条红线 私下返利 窜货 授权门店 渠道纪律',answer:'授权门店须做到官方指导价透明公示、权益与订单条款一致、严禁飞单窜货与私下返现。对于违规口头承诺、捆绑收费或跨区域挖单行为，一经查实按十条渠道红线从严问责。',steps:['公开公示｜展厅报价牌与官方 App 同步一致，不得隐藏任何必选费用或虚构限时涨价。','严禁捆绑｜不得强制搭售未授权装潢精品、保险或高息金融方案。','线索保护｜严格遵守区域线索归属规则，严禁通过第三方渠道私下飞单或返现截流。'],say:'我们门店执行全国统一官方报价，所有车价、选装和当期权益都可以在您的官方订单页面逐项查验，没有任何隐性捆绑收费。',redline:'严禁私下返现或承诺未授权精品抵扣车价；严禁跨区飞单窜货；严禁强制搭售金融/保险。',tplData:{eligibility:'全国所有授权经销门店与直营门店销售、店长及运营支持岗位。',exceptions:'仅经总部渠道合规部书面批准的专项区域营销活动可按备案范围执行。',enforcement:'按渠道十条红线月度暗访与订单抽检，触犯飞单或私下返现直接触发黄牌/取消授权机制。'},ref:'渠道报价透明化与禁飞单十条红线',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:141,d:2,tpl:'sop',folder:'after-diag',granularity:'standard',type:'流程 SOP',title:'高压维修下电挂牌与钣喷危废暂存操作卡',m:'通用',cars:['全车系'],positions:['技术专员','备件专员','门店店长'],kps:['KP-A03'],v:'1.0',hits:440,tags:'高压下电 上锁挂牌 验电 绝缘工具 钣喷危废 废机油 环保台账',answer:'高压作业严格执行“双人复核、断电等待、零压验电、上锁挂牌”操作卡；钣喷与维保产出的废机油、含漆抹布、废动力电池包须分类密封贴标，当日转入合规危废暂存间并登记联单。',steps:['工位隔离｜拉设高压作业警示带，放置绝缘急救钩与专用灭火器具。','下电验电｜穿戴合格绝缘手套护目镜，断开维修开关等待放电，双人确认万用表零压后挂牌上锁。','危废入库｜废油液、废滤芯、废漆渣严禁混放或倾倒，密封贴标并完成危废间出入库双签。'],say:'本次维修涉及高压系统，我们已完成工位隔离、断电验电和双人上锁挂牌确认，确保作业全程安全规范。',redline:'严禁单人违规高压作业；严禁未验电即拆线；严禁危废与生活垃圾混放。',tplData:{prereq:'作业人员须持有有效低压/高压电工证，防护具与验电仪器在检定有效期内。',verify:'工单附高压下电双人复核照及危废暂存当日台账记录。',exception:'发现电池包冒烟、异味或漏液异常时，立即启动紧急疏散并按消防应急预案上报。'},ref:'售后高压作业与危废环保操作卡 A-03',area:'全国',end:'',date:'2026-12-13',reviewCycle:90,nextReviewAt:'2027-03-13',owner:'服务支持部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:142,d:3,tpl:'policy',folder:'ops-comp',granularity:'standard',type:'合规红线',title:'客户隐私脱敏录入与对外截屏五不准',m:'通用',cars:['全车系'],positions:ALL_POS_NAMES,kps:['KP-O04'],v:'1.0',hits:620,tags:'隐私脱敏 截屏五不准 个人信息 车架号打码 飞书群规范 数据安全',answer:'一线登记工单、案例或晨会复盘时须对客户姓名、手机号、证件号与完整车架号脱敏；严禁对外截屏流转内部受控文档、未发布政策、红线备注、客户清单与系统后台数据。',steps:['录入脱敏｜仅在官方业务系统记录必需信息，知识库与工单复盘统一脱敏处理。','截屏五不准｜不准截屏内部受控文档、不准截屏未发布价格政策、不准截屏红线备注、不准截屏含客户信息列表、不准传至非授权外部群。','异常处置｜一旦发生误发或疑似泄露，立即撤回并在 30 分钟内上报信息安全与门店店长。'],say:'您的联系方式与证件信息仅用于本次官方业务办理并受系统脱敏保护，不会在任何外部渠道泄露或二次传播。',redline:'严禁在外部社交平台或客户聊天中发送内部受控截屏；严禁在公共群传递未脱敏客户表格。',tplData:{eligibility:'全国直营与授权体系全体员工及外包协作人员。',exceptions:'无例外豁免。涉及监管协查须经法务与信息安全部书面审批。',enforcement:'信息安全巡检每双周开展一次，违反截屏五不准定性为一级合规红线。'},ref:'信息安全与对外截屏五不准规定',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'总部运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
- {id:143,d:1,tpl:'script',folder:'deliv-exc',granularity:'qa',type:'销售话术',title:'交付延误主动同步与代步车升级安抚话术',m:'通用',cars:['全车系'],positions:['交付专员','客服专员','门店店长'],kps:['KP-D02'],v:'1.0',hits:695,tags:'交付延误 主动同步 代步车 关怀安抚 排期变更 客诉升级',answer:'一旦系统提示交付排期顺延，必须在客户主动催问前同步已确认原因、最新预计时间窗与下次沟通节点；情绪激动或连续延期客户须及时升级主管并评估代步车或出行关怀方案。',steps:['前置同步｜确认排期变更后第一时间主动致电或企微告知，不隐瞒不拖延。','方案给到｜清晰说明当下可提供的备选时段及门店关怀评估标准。','升级留痕｜单笔订单顺延超 7 天或客户明确不满时，同步升级交付主管并记录跟进纪要。'],say:'张先生您好，我主动来同步一下您的交车排期情况。由于物流排产调整，原定交车日需往后顺延几天，我理解您一直盼着提车的心情。目前我们已为您锁定优先排车，明天下午 16:00 前我会再次向您汇报最新节点，同时帮您申请门店出行关怀评估。',redline:'严禁在无系统确认依据下口头保证“三天内肯定能提车”；严禁擅自承诺超出总部标准的现金补偿。',tplData:{objection:'“我早就把旧车卖了，你们现在说交车要延误，这段时间我怎么通勤？”',strategy:'先共情道歉并确认客户真实出行急迫度，再给出确定的主动回访节点与合规关怀升级通道。',nextAction:'在交付工单标注高优跟进，当日同步交付主管评估代步或出行补贴资格。'},ref:'交付异常主动沟通与关怀安抚指引',area:'全国',end:'',date:'2026-12-13',reviewCycle:90,nextReviewAt:'2027-03-13',owner:'交付运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0}
+ {id:143,d:1,tpl:'script',folder:'deliv-exc',granularity:'qa',type:'销售话术',title:'交付延误主动同步与代步车升级安抚话术',m:'通用',cars:['全车系'],positions:['交付专员','客服专员','门店店长'],kps:['KP-D02'],v:'1.0',hits:695,tags:'交付延误 主动同步 代步车 关怀安抚 排期变更 客诉升级',answer:'一旦系统提示交付排期顺延，必须在客户主动催问前同步已确认原因、最新预计时间窗与下次沟通节点；情绪激动或连续延期客户须及时升级主管并评估代步车或出行关怀方案。',steps:['前置同步｜确认排期变更后第一时间主动致电或企微告知，不隐瞒不拖延。','方案给到｜清晰说明当下可提供的备选时段及门店关怀评估标准。','升级留痕｜单笔订单顺延超 7 天或客户明确不满时，同步升级交付主管并记录跟进纪要。'],say:'张先生您好，我主动来同步一下您的交车排期情况。由于物流排产调整，原定交车日需往后顺延几天，我理解您一直盼着提车的心情。目前我们已为您锁定优先排车，明天下午 16:00 前我会再次向您汇报最新节点，同时帮您申请门店出行关怀评估。',redline:'严禁在无系统确认依据下口头保证“三天内肯定能提车”；严禁擅自承诺超出总部标准的现金补偿。',tplData:{objection:'“我早就把旧车卖了，你们现在说交车要延误，这段时间我怎么通勤？”',strategy:'先共情道歉并确认客户真实出行急迫度，再给出确定的主动回访节点与合规关怀升级通道。',nextAction:'在交付工单标注高优跟进，当日同步交付主管评估代步或出行补贴资格。'},ref:'交付异常主动沟通与关怀安抚指引',area:'全国',end:'',date:'2026-12-13',reviewCycle:90,nextReviewAt:'2027-03-13',owner:'交付运营部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
+ {
+  id: 144,
+  d: 2,
+  tpl: 'troubleshoot',
+  folder: 'after-diag',
+  granularity: 'standard',
+  type: '排障引导',
+  title: '蓝牙钥匙异常处理（线上客服）',
+  m: '通用',
+  cars: ['全车系'],
+  positions: ['客服专员', '服务顾问', '技术专员', '门店店长'],
+  kps: [],
+  v: '1.0',
+  hits: 120,
+  tags: '蓝牙钥匙 数字钥匙 解锁异常 排障引导',
+  answer: '30秒应急处理：指导用户开启App蓝牙权限与位置服务，靠近车门解封。如仍失败请按照排障引导进行分步判定。',
+  steps: ['检查 App 权限与蓝牙开关', '确认是否携带实体 NFC 卡片', '删除旧解绑与重新绑定', '无备用钥匙应急解锁兜底'],
+  say: '请您先确认手机 App 的蓝牙与定位权限均已开启，并留在车辆旁 1-2 米内稍作等待。',
+  redline: '删除旧配对重新绑定属于高敏重置动作，必须先向客户确认无实体卡或无法即刻恢复。',
+  tplData: {},
+  troubleshoot: {
+   emergencyText: '30秒应急救场：确认手机 App 保持后台运行，蓝牙与定位权限已开启，离车 1-2 米稍作等待。',
+   tempNotice: null,
+   q1: { label: '手机系统', options: [{ id: 'ios', label: 'iPhone' }, { id: 'mi', label: '小米' }, { id: 'hw', label: '华为' }, { id: 'android', label: '其他安卓' }] },
+   q2: { label: '核心现象', options: [{ id: 'unlock', label: '靠近不解锁' }, { id: 'bind', label: '换机或绑定失败' }, { id: 'share', label: '共享钥匙异常' }] },
+   steps: [
+    {
+     id: 'st1',
+     title: '检查 App 权限与蓝牙开关',
+     script: '请确认手机 App 的蓝牙与定位权限已设置为『始终允许』，并打开手机蓝牙总开关。',
+     why: '蓝牙钥匙依赖低功耗蓝牙广播与定位权限定位车辆所在区域。',
+     scope: 'all',
+     q1: null, q2: null,
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: 'iOS 权限指引图', preset: 'ios_loc', desc: '确认定位与蓝牙已开启' }]
+    },
+    {
+     id: 'st_mi_bat',
+     title: '检查系统省电策略与后台自启动',
+     script: '请进入手机设置-应用设置-小米汽车 App，将省电策略改为『无限制』并开启后台自启动。',
+     why: '安卓/小米系统激进后台省电会清理蓝牙保活进程，导致靠近无感解锁失效。',
+     scope: 'this',
+     q1: 'mi', q2: 'unlock',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: '系统省电策略指引图', preset: 'mi_bat', desc: '设置后台无限制与自启动' }]
+    },
+    {
+     id: 'st2',
+     title: '确认是否携带实体 NFC 卡片',
+     script: '请问您随身是否携带有车辆实体 NFC 卡片或备用钥匙？',
+     why: '轻量跳步判定：没带实体卡片时跳过本地删重绑步，直达无卡兜底流程。',
+     scope: 'all_q1',
+     q1: null, q2: 'unlock',
+     redline: false, redlineText: '',
+     altAction: 'jump', altLabel: '没带卡片 · 跳至无卡兜底', altTarget: 'st_nocard',
+     media: [{ kind: 'demo_video', title: '离线步骤演示动画', preset: 'ios_perm', frames: ['步骤1: 打开设置', '步骤2: 检查蓝牙权限', '步骤3: 重新打开App'] }]
+    },
+    {
+     id: 'st3',
+     title: '删除旧解绑与重新绑定',
+     script: '在手机 App 设为解绑蓝牙钥匙，并清除手机系统蓝牙已配对列表中该车机，重新发起绑定。',
+     why: '清空过载握手缓存，重新建立 BLE 安全配对。',
+     scope: 'all_q1',
+     q1: null, q2: 'unlock',
+     redline: true, redlineText: '已向客户确认删除配对操作并告知需重新绑定',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: 'NFC 贴卡解绑图示', preset: 'nfc_card', desc: '贴卡近场确认' }]
+    },
+    {
+     id: 'st_bind',
+     title: '核验旧设备解绑状态与蓝牙配对清单',
+     script: '请确认旧手机已在 App 中删除蓝牙钥匙，并在新手机系统蓝牙列表中忽略旧车机记录后，携带实体 NFC 卡在车内重新发起绑定。',
+     why: '换机未清理旧端配对或未通过实体卡鉴权会导致蓝牙密钥握手失败。',
+     scope: 'all_q1',
+     q1: null, q2: 'bind',
+     redline: true, redlineText: '已确认客户在车内且已携带实体 NFC 卡片后再引导重绑',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: 'NFC 贴卡解绑图示', preset: 'nfc_card', desc: '车内贴卡鉴权重绑' }]
+    },
+    {
+     id: 'st_share',
+     title: '核验主账号共享授权状态与有效期',
+     script: '请主车主打开小米汽车 App-车辆-钥匙管理，确认共享钥匙仍处于『已生效』状态且未过期，被共享人账号已开启定位与蓝牙权限。',
+     why: '共享钥匙受主账号授权有效期及单端登录限制影响，过期或收回权限后会立即失效。',
+     scope: 'all_q1',
+     q1: null, q2: 'share',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
+     id: 'st_nocard',
+     title: '无备用钥匙应急解锁兜底',
+     script: '指导客户在 App 首页点击『远程解锁』并输入安全密码，确保紧急下先能用车。',
+     why: '在本地蓝牙链路无法即刻恢复且无实体卡时保障出行。',
+     scope: 'all',
+     q1: null, q2: null,
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    }
+   ]
+  },
+  ref: '售后服务故障排查指引 TS-01',
+  area: '全国',
+  end: '',
+  date: '2026-12-15',
+  reviewCycle: 90,
+  nextReviewAt: '2027-03-15',
+  owner: '服务支持部',
+  srcType: '总部直发',
+  customerType: '通用',
+  status: '已发布',
+  scenes: ['ai', 'study'],
+  authority: 'standard',
+  similarQs: ['蓝牙钥匙连不上怎么办', '蓝牙钥匙无法解锁', '蓝牙钥匙异常怎么处理', '蓝牙钥匙打不开车门'],
+  regionNotes: {},
+  roleNotes: {},
+  past: [],
+  down: 0
+ },
+ {
+  id: 145,
+  d: 2,
+  tpl: 'troubleshoot',
+  folder: 'after-diag',
+  granularity: 'standard',
+  type: '排障引导',
+  title: '快充中途跳枪或无法启动充电排查',
+  m: '通用',
+  cars: ['全车系'],
+  positions: ['客服专员', '服务顾问', '技术专员', '门店店长'],
+  kps: [],
+  v: '1.0',
+  hits: 95,
+  tags: '快充跳枪 充电故障 排障引导 充电桩',
+  answer: '30秒应急处理：指导用户按下充电枪按键重插，检查枪口无异物，在枪头插紧后重新刷卡扫码启动。',
+  steps: ['检查枪口物理锁止与接地指示', '应急拉环机械解锁拔枪'],
+  say: '请您先确认充电枪枪头已完全插紧，听到咔哒锁止声，稍等片刻再重新在屏幕或 App 启动充电。',
+  redline: '拉动应急拉环解锁前必须先确认充电桩已停止供电断电，严禁带电拉拔。',
+  tplData: {},
+  troubleshoot: {
+   emergencyText: '30秒应急救场：确认充电枪已完全插紧锁止，枪口无异物，仪表盘显示充电连接建立。',
+   tempNotice: null,
+   q1: { label: '桩类型', options: [{ id: 'home', label: '家充桩' }, { id: 'super', label: '超充桩' }, { id: 'third', label: '第三方桩' }] },
+   q2: { label: '核心现象', options: [{ id: 'trip', label: '中途跳枪' }, { id: 'lock', label: '枪拔不下来' }] },
+   steps: [
+    {
+     id: 'st1',
+     title: '检查枪口物理锁止与接地指示',
+     script: '请确认充电枪拔下后枪头插针有无异物或水渍，重新重插至听到『咔哒』锁止声。',
+     why: '握手信号线与电子锁若未到位会触发充电保护跳枪。',
+     scope: 'all',
+     q1: null, q2: null,
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '充电灯环指示' }]
+    },
+    {
+     id: 'st_trip_check',
+     title: '核查车端充电限值与桩端保护告警',
+     script: '请帮我确认中控屏充电上限是否已达到设定值，以及充电桩屏幕是否有过温、过流或绝缘接地告警。',
+     why: '车端 SOC 上限到达、枪温过高或桩端保护阈值触发均会导致充电中途自动停止。',
+     scope: 'all_q1',
+     q1: null, q2: 'trip',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
+     id: 'st_third_compat',
+     title: '第三方桩协议兼容性核验与换桩测试',
+     script: '部分第三方充电桩存在国标握手波动，请先停止订单并重新扫码启动一次；若再次跳枪，请优先更换相邻枪位或桩体测试。',
+     why: '排查单枪通讯超时或第三方桩固件兼容问题，快速区分车端与桩端原因。',
+     scope: 'this',
+     q1: 'third', q2: 'trip',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
+     id: 'st_lock_soft',
+     title: '中控屏 / App 先行软解锁尝试',
+     script: '请先在充电桩或 App 上点击『停止充电』，确认指示灯熄灭后在中控屏点击『解锁充电口』并尝试拔枪。',
+     why: '优先通过车端电子锁释放指令解锁，避免不必要的机械拉拔。',
+     scope: 'all_q1',
+     q1: null, q2: 'lock',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
+     id: 'st2',
+     title: '应急拉环机械解锁拔枪',
+     script: '如充电枪被卡住拔不出，打开后备箱右侧检修盖板，按指示顺时针拉动应急解锁拉环。',
+     why: '机械强制解脱充电枪电磁锁。',
+     scope: 'all_q1',
+     q1: null, q2: 'lock',
+     redline: true, redlineText: '已告知客户拉动应急拉环前必须先断开充电停止按钮并确认断电，严禁带电拉拔',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'demo_video', title: '应急拉环操作视频', preset: 'charge_unlock', frames: ['1: 打开后备箱检修盖', '2: 找到绿色解锁拉环', '3: 匀速轻拉即可拔枪'] }]
+    }
+   ]
+  },
+  ref: '售后服务充电排障指引 TS-02',
+  area: '全国',
+  end: '',
+  date: '2026-12-15',
+  reviewCycle: 90,
+  nextReviewAt: '2027-03-15',
+  owner: '服务支持部',
+  srcType: '总部直发',
+  customerType: '通用',
+  status: '已发布',
+  scenes: ['ai', 'study'],
+  authority: 'standard',
+  similarQs: ['快充中途跳枪怎么办', '无法启动充电怎么处理', '快充跳枪怎么回事', '充电桩无法启动充电'],
+  regionNotes: {},
+  roleNotes: {},
+  past: [],
+  down: 0
+ }
 ]
 
 /* ========== 3. 初始化统一融合数据库 ========== */
@@ -1017,7 +1263,9 @@ const SEED_VIEW_PLAN=[
  [4,141,1,'学习项目',2,'10:05'],[6,141,2,'定向必签',1,'09:20'],[9,141,0,'知识中心',1,'14:30'],
  [0,142,1,'定向必签',1,'09:00'],[1,142,2,'定向必签',1,'09:30'],[2,142,3,'知识中心',1,'10:15'],[3,142,1,'首页推荐',1,'11:40'],
  [4,142,2,'定向必签',1,'13:50'],[6,142,0,'定向必签',2,'08:25'],[7,142,2,'学习项目',1,'15:10'],[8,142,1,'AI搜问',1,'16:00'],
- [1,143,0,'AI搜问',2,'10:10'],[5,143,1,'知识中心',2,'14:40'],[6,143,2,'首页推荐',1,'09:45']
+ [1,143,0,'AI搜问',2,'10:10'],[5,143,1,'知识中心',2,'14:40'],[6,143,2,'首页推荐',1,'09:45'],
+ [2,144,1,'AI搜问',2,'09:20'],[5,144,2,'知识中心',1,'11:30'],[6,144,0,'AI搜问',1,'15:10'],
+ [2,145,0,'AI搜问',2,'10:15'],[4,145,1,'知识中心',1,'14:20'],[6,145,2,'AI搜问',1,'16:30']
 ]
 function buildSeedViewLogs(docs=[],baseDate=today()){
  const verMap=new Map((docs||[]).map(d=>[+d.id,d.v||'1.0']))
@@ -2112,6 +2360,7 @@ const DEFAULT_KNOWLEDGE_TEMPLATES=Object.values(TEMPLATES).map(t=>({
  sections:(
   t.id==='trouble'?[{label:'事件背景与环境',access:'inherit',defaultHtml:'<h3>现象与背景</h3><p></p>'},{label:'排查与临时规避',access:'inherit',defaultHtml:'<h3>排查步骤与临时规避</h3><p></p>'},{label:'对外段落',access:'inherit',defaultHtml:'<h3>对外解释与客户口语</h3><p></p>'},{label:'内部根因与升级',access:'tech',defaultHtml:'<h3>已知原因</h3><p></p>'}]:
   t.id==='sop'?[{label:'前置条件与准备',access:'inherit',defaultHtml:'<h3>流程目标与前置条件</h3><p></p>'},{label:'标准操作步骤',access:'inherit',defaultHtml:'<ol><li></li></ol>'},{label:'验收与异常阻断',access:'inherit',defaultHtml:'<h3>完成验收标准</h3><p></p>'}]:
+  t.id==='troubleshoot'?[{label:'适用现象与应急提示',access:'inherit',defaultHtml:'<h3>适用现象与应急提示</h3><p></p>'},{label:'分步排查说明',access:'inherit',defaultHtml:'<h3>分步排查说明</h3><p></p>'},{label:'对客话术与红线边界',access:'inherit',defaultHtml:'<h3>对客话术与红线边界</h3><p></p>'}]:
   t.id==='policy'?[{label:'政策口径与门槛',access:'inherit',defaultHtml:'<h3>政策核心声明</h3><p></p>'},{label:'例外条款与红线',access:'inherit',defaultHtml:'<h3>互斥规则与例外条款</h3><p></p>'}]:
   t.id==='script'?[{label:'客户异议与应对思路',access:'inherit',defaultHtml:'<h3>典型客户异议原话</h3><p></p>'},{label:'对外话术与下一步',access:'inherit',defaultHtml:'<h3>推荐对客金句</h3><p></p>'}]:
   t.id==='qa'?[{label:'核心回答与对客段落',access:'inherit',defaultHtml:'<h3>直接回答与对客口径</h3><p></p>'},{label:'适用边界与红线',access:'inherit',defaultHtml:'<h3>适用前提与边界条件</h3><p></p>'}]:
@@ -3831,7 +4080,25 @@ async function startApp(callback){
    if(!db?.docs)throw Error()
   }catch{$('#app').textContent='浏览器未能读取本地资料，请确认浏览器存储可用后刷新。本次未覆盖原有进度。';return}
  }
- migrateWorkspace(db);const logsBackfilled=ensureSeedViewLogsCompat(db);if(db._migratedFromV7){delete db._migratedFromV7;save()}else if(logsBackfilled)save();prepareAssets();if(typeof syncTrainingTasks==='function')syncTrainingTasks();callback()
+ function ensureTroubleshootDocs(d){
+  if(!d||!Array.isArray(d.docs))return false
+  let added=0
+  if(Array.isArray(d.knowledgeTemplates)&&!d.knowledgeTemplates.some(t=>t&&t.id==='troubleshoot')){
+   const tsTpl=DEFAULT_KNOWLEDGE_TEMPLATES.find(t=>t.id==='troubleshoot')
+   if(tsTpl){
+    d.knowledgeTemplates.push(structuredClone({...tsTpl,status:'published'}))
+    added++
+   }
+  }
+  EXTRA_DOCS.filter(x=>x.id===144||x.id===145).forEach(docSeed=>{
+   if(!d.docs.some(a=>a.id===docSeed.id)){
+    d.docs.push(structuredClone(docSeed))
+    added++
+   }
+  })
+  return added>0
+ }
+ migrateWorkspace(db);const logsBackfilled=ensureSeedViewLogsCompat(db);const tsDocsAdded=ensureTroubleshootDocs(db);if(db._migratedFromV7){delete db._migratedFromV7;save()}else if(logsBackfilled||tsDocsAdded)save();prepareAssets();if(typeof syncTrainingTasks==='function')syncTrainingTasks();callback()
 }
 
 const doc=id=>db.docs.find(a=>a.id==id),valid=a=>canRead(a)&&effective(a),live=()=>db.docs.filter(valid),byId=id=>db.review.find(a=>a.id==id)

@@ -983,6 +983,7 @@ function renderUnifiedPreviewModal(){
     <h2 style="margin-top:0">${esc(a.title||'（未命名草稿）')}</h2>
     ${row(scopeTag(a),tag(tplOf(a).name,tplOf(a).color),impTopTag,tag(folderName(a.folder),'blue'),tag((a.cars||['全车系']).join('/'),'blue'),tag(effDateText,a.end?'orange':'gray'))}
     ${a.answer?.trim()?`<div class="doc-summary-card"><div class="doc-summary-hd"><span>💡</span><b>核心结论 / 摘要</b></div><p class="pre">${esc(a.answer.trim())}</p></div>`:''}
+    ${isTroubleshootDoc(a)?renderTroubleshootPanelHtml(a,'preview:'+(a.id||'draft')):''}
     ${a.contentMode==='import'&&a.importLead?.trim()?`<div class="imp-lead-read"><b>导读说明</b><p>${esc(a.importLead.trim())}</p></div>`:''}
     ${secHtml||'<p class="muted">（正文暂空）</p>'}
    </div>`)
@@ -1156,6 +1157,11 @@ function applyTypeChangeToDraft(cur,targetTplId,nextBlocks){
  if(cur.baseVer&&!cur.switchedTypeFrom)cur.switchedTypeFrom=prevTplId
  cur.tpl=nextTpl.id;cur.granularity=nextTpl.granularity;cur.type=nextTpl.type
  if(!cur.reviewCycleEdited)cur.reviewCycle=nextTpl.reviewCycle
+ if(targetTplId!=='troubleshoot'){
+  delete cur.troubleshoot
+ }else if(!cur.troubleshoot){
+  cur.troubleshoot={emergencyText:cur.answer||'',tempNotice:null,q1:{label:'分类提问',options:[{id:'opt1',label:'场景一'},{id:'opt2',label:'场景二'}]},q2:null,steps:[]}
+ }
  cur.blocks=nextBlocks
  pages=nextBlocks
  if(targetTplId==='script')view.showSay=true
@@ -1207,8 +1213,33 @@ function getReadinessChecks(a,actor=whoAmI()){
  if(!scopeOf(a))checks.push({id:'C05',level:'block',message:'还没选谁能看',anchor:{field:'aclTier'}})
  if(!scenesOf(a).length)checks.push({id:'C13',level:'block',message:'请至少勾选 1 个应用场景',anchor:{field:'scenes'}})
 
- // C06：SOP 必须有操作步骤；新建非自由文档必须有正文内容
- if(tpl.id==='sop'&&a.contentMode!=='import'){
+ // C06：SOP 必须有操作步骤；排障引导做专属完整性检查；新建非自由文档必须有正文内容
+ if(tpl.id==='troubleshoot'){
+  const ts=a.troubleshoot||{}
+  const tsSteps=Array.isArray(ts.steps)?ts.steps:[]
+  if(!String(ts.emergencyText||'').trim()){
+   checks.push({id:'C_TS1',level:'block',message:'排障「30 秒应急救场提示」还是空的',anchor:{field:'tsEmergency'}})
+  }
+  if(!tsSteps.length){
+   checks.push({id:'C_TS2',level:'block',message:'排障引导至少需要配置 1 个排查步骤',anchor:{field:'tsSteps'}})
+  }
+  if(tsSteps.some(s=>s.redline&&!String(s.redlineText||'').trim())){
+   checks.push({id:'C_TS3',level:'block',message:'已启用强制红线的步骤未填写红线确认说明',anchor:{field:'tsSteps'}})
+  }
+  if(tsSteps.length&&(ts.q1?.options?.length||ts.q2?.options?.length)&&typeof getTsMatchedSteps==='function'){
+   const q1List=ts.q1?.options?.length?ts.q1.options:[{id:null,label:''}]
+   const q2List=ts.q2?.options?.length?ts.q2.options:[{id:null,label:''}]
+   const uncovered=[]
+   q1List.forEach(o1=>q2List.forEach(o2=>{
+    if(!getTsMatchedSteps(ts,o1.id,o2.id).length){
+     uncovered.push([o1.label,o2.label].filter(Boolean).join(' × '))
+    }
+   }))
+   if(uncovered.length){
+    checks.push({id:'W_TS_COV',level:'warn',message:`有 ${uncovered.length} 个分流组合暂无命中步骤（${uncovered.slice(0,3).join('、')}${uncovered.length>3?'…':''}）`,anchor:{field:'tsSteps'}})
+   }
+  }
+ }else if(tpl.id==='sop'&&a.contentMode!=='import'){
   const stepSec=blocks.find(b=>b.kind==='steps')
   if(!a.steps?.length||(stepSec&&rulesOf(stepSec).length)){
    checks.push({id:'C06',level:'block',message:'「标准操作步骤」还是空的',anchor:{field:'section',sectionIdx:Math.max(0,blocks.indexOf(stepSec))}})
@@ -1294,6 +1325,7 @@ function renderReadinessListHtml(checks){
  const rowHtml=(c,i)=>`<div class="rd-item is-${c.level}">
   <button type="button" class="rd-jump" data-a="jumpCheckAnchor" data-v="${i}"><span>${c.level==='block'?'必须':'建议'}</span><b>${esc(c.message)}</b></button>
   ${c.id==='C12'?`<div class="row" style="gap:5px;margin-top:4px">${btn('maskPii','一键脱敏','shield-check','outline slim')}${btn('exemptPiiPrompt','说明为示例数据并放行','','link blueText')}</div>`:''}
+  ${(c.id==='C_TS2'||c.id==='W_TS_COV')?`<div class="row" style="gap:5px;margin-top:4px">${btn('tsEdFixCoverage','一键补齐通用排查步','sparkles','outline slim')}</div>`:''}
  </div>`
  window._lastReadinessChecks=checks
  return (blocks.length?`<div class="rd-grp-lbl">必须处理（${blocks.length}）</div>${blocks.map((c,i)=>rowHtml(c,i)).join('')}`:'')+
@@ -1310,6 +1342,8 @@ function jumpToReadinessAnchor(idx){
  if(window.innerWidth<1280){view.edPropsDrawer=true;$('.ed3-props')?.classList.add('is-drawer-open')}
  if(anc.field==='section'){return focusSectionInEditor(anc.sectionIdx||0,true)}
  if(anc.field==='reviewComments'){const el=$('#edCommentsBox');el?.scrollIntoView({behavior:'smooth',block:'center'});return}
+ if(anc.field==='tsEmergency'){const el=$('.ts-editor-panel [data-ts-ed-field="emergencyText"]')||$('.ts-editor-panel');if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.focus?.()};return}
+ if(anc.field==='tsSteps'){const el=$('.ts-ed-steps-section')||$('.ts-editor-panel');el?.scrollIntoView({behavior:'smooth',block:'center'});return}
  const target=$(`#editor [name="${anc.field}"]`)||$(`#edField_${anc.field}`)||$('#editor')
  if(target){
   target.scrollIntoView({behavior:'smooth',block:'center'})
@@ -1650,6 +1684,7 @@ function editor(){
   </div>
 
   <div class="kbs-main ed3-center">
+   ${(tpl.id==='troubleshoot'||tplOf(a).id==='troubleshoot')?renderTroubleshootEditorPanelHtml(a,ro):''}
    <section class="panel ed-title-card">
     ${sourceTopHtml}
     <div class="ed-ctx-bar">
@@ -1736,7 +1771,7 @@ function getDraft(){
  const tagPaths=tagPickDom?[...form.querySelectorAll('input[name="tagPathPick"]:checked')].map(el=>el.value):(Array.isArray(view.data.tagPaths)?[...view.data.tagPaths]:[])
  const authority=raw.authority||authorityOf(view.data)
  const synced=typeof extractFieldsFromBlocks==='function'?extractFieldsFromBlocks(blocks,view.data):{redline:view.data.redline||'',say:view.data.say||'',regionNotes:view.data.regionNotes||{},roleNotes:view.data.roleNotes||{}}
- return {
+ const draft={
   ...view.data,
   _bodyCanonical:(view.data.contentMode||'manual')==='manual',
   tplData:view.data._resetTplData?{}:structuredClone(view.data.tplData||{}),
@@ -1772,6 +1807,8 @@ function getDraft(){
   blocks,
   authorRole:view.data.authorRole||whoAmI(),released:null,date:today(),archived:false,recalled:false,recallReason:''
  }
+ if(tpl.id==='troubleshoot'&&draft.troubleshoot)syncTroubleshootToDraft(draft,false)
+ return draft
 }
 
 function maskPiiInForm(){
@@ -1810,6 +1847,245 @@ function detectCarsInText(fullTxt){
  if(/Ultra/i.test(fullTxt))found.push('SU7 Ultra')
  if(/YU7/i.test(fullTxt))found.push('YU7')
  return found
+}
+function getTsEdActiveFacet(ts){
+ const q1Opts=ts?.q1?.options||[]
+ const q2Opts=ts?.q2?.options||[]
+ if(!view.tsEdFacet)view.tsEdFacet={q1:null,q2:null}
+ const q1=q1Opts.length?(q1Opts.some(o=>o.id===view.tsEdFacet.q1)?view.tsEdFacet.q1:q1Opts[0].id):null
+ const q2=q2Opts.length?(q2Opts.some(o=>o.id===view.tsEdFacet.q2)?view.tsEdFacet.q2:q2Opts[0].id):null
+ view.tsEdFacet.q1=q1
+ view.tsEdFacet.q2=q2
+ return {q1,q2}
+}
+function syncTroubleshootToDraft(a,syncPages=false){
+ if(!a||tplOf(a).id!=='troubleshoot'||!a.troubleshoot)return a
+ const ts=a.troubleshoot
+ const emg=String(ts.emergencyText||'').trim()
+ const stepsList=Array.isArray(ts.steps)?ts.steps:[]
+ const defaultSkel='按规则执行 30 秒应急对客告知与初步判定。'
+ const defaultEdSkel='30秒应急处理：指导用户开启App蓝牙权限与位置服务，靠近车门解封。'
+ const prevEmg=a._lastTsSyncedEmg||''
+ const isAutoAnswer=v=>!v||v===defaultSkel||v===defaultEdSkel||v===prevEmg||v.startsWith('按规则执行 30 秒应急对客告知')
+ const curAns=String(a.answer||'').trim()
+ if(emg&&isAutoAnswer(curAns)){
+  a.answer=emg
+ }
+ if(syncPages&&emg&&typeof document!=='undefined'){
+  const ansEl=document.querySelector('#editor [name="answer"]')
+  if(ansEl&&isAutoAnswer(String(ansEl.value||'').trim())){
+   ansEl.value=emg
+  }
+ }
+ a._lastTsSyncedEmg=emg
+ const stepSummaryText=stepsList.map((s,i)=>`${i+1}. ${s.title||'步骤'+(i+1)}${s.script?'：'+s.script:''}`).join('；')
+ a.answerFallback=(emg||stepSummaryText).slice(0,140)
+ a.steps=stepsList.map(s=>`${s.title||'排查步骤'}｜${s.script||''}`)
+ const rlList=stepsList.filter(s=>s.redline&&String(s.redlineText||'').trim()).map(s=>s.redlineText.trim())
+ if(rlList.length&&(!a.redline||a.redline===a._lastTsSyncedRl)){
+  a.redline=rlList.join('；')
+  a._lastTsSyncedRl=a.redline
+ }
+ const emgHtml=`<h3>适用现象与应急提示</h3><p>${esc(emg||defaultSkel)}</p>`
+ const stepsHtml=stepsList.length
+  ?`<h3>分步排查说明</h3><ol>${stepsList.map(s=>`<li><strong>${esc(s.title||'排查步骤')}</strong>${s.script?'：'+esc(s.script):''}</li>`).join('')}</ol>`
+  :`<h3>分步排查说明</h3><p>暂无排查步骤</p>`
+ const boundaryHtml=rlList.length
+  ?`<h3>对客话术与红线边界</h3><div data-type="feishu-callout" data-theme="danger" data-icon="⚠️"><p><strong>强制红线：</strong>${esc(rlList.join('；'))}</p></div>`
+  :`<h3>对客话术与红线边界</h3><p>按排障引导分步执行标准话术，如涉及红线操作必须严格按规范确认。</p>`
+ const syncBlockList=list=>{
+  if(!Array.isArray(list)||!list.length)return [
+   freshPage(emgHtml,'适用现象与应急提示',a.ref||'排障引导模板'),
+   freshPage(stepsHtml,'分步排查说明',a.ref||'排障引导模板'),
+   freshPage(boundaryHtml,'对客话术与红线边界',a.ref||'排障引导模板')
+  ]
+  const map={'适用现象与应急提示':emgHtml,'分步排查说明':stepsHtml,'对客话术与红线边界':boundaryHtml}
+  let matchedAny=false
+  const next=list.map(b=>{
+   if(map[b.label]){matchedAny=true;return {...b,html:map[b.label]}}
+   return b
+  })
+  return matchedAny?next:list
+ }
+ a.blocks=syncBlockList(a.blocks)
+ if(syncPages&&Array.isArray(pages)){
+  pages=syncBlockList(pages)
+ }
+ return a
+}
+function renderTroubleshootEditorPanelHtml(a,ro=false){
+ const ts=a.troubleshoot||{
+  emergencyText:a.answer||'30秒应急处理：指导用户开启App蓝牙权限与位置服务，靠近车门解封。',
+  tempNotice:null,
+  q1:{label:'手机系统',options:[{id:'ios',label:'iPhone'},{id:'mi',label:'小米'}]},
+  q2:null,
+  steps:[]
+ }
+ if(!a.troubleshoot)a.troubleshoot=ts
+ const parseAreaOpen=!!view.tsEdParseOpen
+ const q1Opts=ts.q1?.options||[]
+ const q2Opts=ts.q2?.options||[]
+ const qCount=ts.q1?(ts.q2?2:1):0
+ const activeFacet=getTsEdActiveFacet(ts)
+ const allSteps=Array.isArray(ts.steps)?ts.steps:[]
+ // D9.5: 保障跳步步骤 altTarget 自动有有效默认值
+ allSteps.forEach(s=>{
+  if(s.altAction==='jump'){
+   const others=allSteps.filter(o=>o.id!==s.id)
+   if(others.length&&(!s.altTarget||!others.some(o=>o.id===s.altTarget))){
+    s.altTarget=others[0].id
+   }
+  }
+ })
+ const visibleSteps=(typeof getTsMatchedSteps==='function')?getTsMatchedSteps(ts,activeFacet.q1,activeFacet.q2):allSteps
+ const q1CurLabel=q1Opts.find(o=>o.id===activeFacet.q1)?.label||''
+ const q2CurLabel=q2Opts.find(o=>o.id===activeFacet.q2)?.label||''
+ const curComboLabel=[q1CurLabel,q2CurLabel].filter(Boolean).join(' × ')||'全场景（0 问线性）'
+ return `<div class="ts-editor-panel panel" style="border:1px solid #3b82f6;background:#f0f7ff;padding:16px;border-radius:10px;margin-bottom:16px">
+  <div class="between wrap" style="gap:8px;margin-bottom:12px;border-bottom:1px solid #bfdbfe;padding-bottom:8px">
+   <b style="font-size:15px;color:#1e40af">🛠️ 排障引导所见即所得编排区</b>
+   ${ro?'':`<div class="row" style="gap:6px">
+    <button type="button" class="btn outline slim" data-a="tsEdParseOld">${parseAreaOpen?'收起一键拆解':'⚡ 粘贴老文档一键拆解'}</button>
+   </div>`}
+  </div>
+  ${parseAreaOpen&&!ro?`<div class="ts-ed-parse-box" style="background:#ffffff;border:1px solid #93c5fd;border-radius:8px;padding:12px;margin-bottom:12px">
+   <b style="font-size:12.5px;color:#1d4ed8">粘贴老文档一键智能拆解排障步骤：</b>
+   <textarea id="tsParseInput" rows="4" style="width:100%;margin-top:6px;padding:8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px" placeholder="粘贴存量老文档正文，系统将按行自动识别「应急：」以及包含「严禁/必须/红线/步骤」的句子生成草稿步骤…"></textarea>
+   <div class="row wrap" style="gap:6px;margin-top:6px;justify-content:flex-end">
+    <button type="button" class="btn primary slim" data-a="tsEdDoParse">开始智能拆解</button>
+   </div>
+  </div>`:''}
+  <div class="ts-ed-basic-grid" style="display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:12px">
+   <div class="field" style="margin:0">
+    <b style="font-size:12.5px;color:#1e3a8a">30 秒应急救场提示文案 *</b>
+    <input type="text" data-ts-ed-field="emergencyText" value="${esc(ts.emergencyText||'')}" placeholder="例如：30秒应急救场：确认 App 保持后台运行，蓝牙与定位权限已开启…" ${ro?'disabled':''} style="width:100%;padding:6px 10px;border:1px solid #93c5fd;border-radius:6px;margin-top:4px">
+   </div>
+  </div>
+  <div class="ts-ed-facets-section" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:12px">
+   <div class="between wrap" style="gap:8px;margin-bottom:8px">
+    <b style="font-size:13px;color:#0f172a">🎯 分流提问配置（支持 0 / 1 / 2 问切换）</b>
+    ${ro?'':`<div class="ts-ed-qseg">
+     <button type="button" class="btn ${qCount===0?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="0">0 问线性版</button>
+     <button type="button" class="btn ${qCount===1?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="1">1 问分流</button>
+     <button type="button" class="btn ${qCount===2?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="2">2 问分流</button>
+    </div>`}
+   </div>
+   ${qCount===0?`<small class="muted" style="display:block;font-size:12px">当前为 0 问线性排查模式，所有步骤按顺序统一展示。如需按车型/手机/故障现象分流，可点击上方切换为 1 问或 2 问。</small>`:''}
+   ${ts.q1?`<div class="ts-ed-qrow" style="background:#f8fafc;padding:8px 10px;border-radius:6px;margin-bottom:8px">
+    <div class="row wrap" style="gap:8px;align-items:center">
+     <b>问1标题：</b>
+     <input type="text" data-ts-ed-field="q1Label" value="${esc(ts.q1.label||'')}" placeholder="如：手机系统" ${ro?'disabled':''} style="width:140px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+     <span style="font-size:12px;color:#475569">选项:</span>
+     ${q1Opts.map(o=>`<span class="ts-chip is-active" style="font-size:11.5px;padding:2px 8px">${esc(o.label)}${ro?'':`<button type="button" class="ts-chip-del" data-a="tsEdDelOption" data-ts-facet="q1" data-ts-optid="${esc(o.id)}" title="删除选项" aria-label="删除选项">×</button>`}</span>`).join('')}
+     ${ro?'':`<button type="button" class="btn link blueText slim" data-a="tsEdAddOption" data-ts-facet="q1">+ 新增子场景</button>`}
+    </div>
+   </div>`:''}
+   ${ts.q2?`<div class="ts-ed-qrow" style="background:#f8fafc;padding:8px 10px;border-radius:6px">
+    <div class="row wrap" style="gap:8px;align-items:center">
+     <b>问2标题：</b>
+     <input type="text" data-ts-ed-field="q2Label" value="${esc(ts.q2.label||'')}" placeholder="如：核心现象" ${ro?'disabled':''} style="width:140px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+     <span style="font-size:12px;color:#475569">选项:</span>
+     ${q2Opts.map(o=>`<span class="ts-chip is-active" style="font-size:11.5px;padding:2px 8px">${esc(o.label)}${ro?'':`<button type="button" class="ts-chip-del" data-a="tsEdDelOption" data-ts-facet="q2" data-ts-optid="${esc(o.id)}" title="删除选项" aria-label="删除选项">×</button>`}</span>`).join('')}
+     ${ro?'':`<button type="button" class="btn link blueText slim" data-a="tsEdAddOption" data-ts-facet="q2">+ 新增子场景</button>`}
+    </div>
+   </div>`:''}
+  </div>
+  ${(ts.q1||ts.q2)?`<div class="ts-ed-facet-bar">
+   <div class="between wrap" style="gap:6px;margin-bottom:6px">
+    <b style="font-size:12.5px;color:#1e40af">👁️ 所见即所得：选择当前编排的场景组合</b>
+    <small class="muted">当前：<b>${esc(curComboLabel)}</b>（命中 ${visibleSteps.length} 步 / 总计 ${allSteps.length} 步）</small>
+   </div>
+   ${ts.q1?`<div class="row wrap" style="gap:6px;align-items:center;margin-bottom:${ts.q2?'6px':'0'}"><span style="font-size:12px;color:#334155;font-weight:600">${esc(ts.q1.label||'问1')}：</span>${q1Opts.map(o=>`<button type="button" class="ts-chip ${activeFacet.q1===o.id?'is-active':''}" data-a="tsEdSelFacet" data-ts-facet="q1" data-ts-val="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`:''}
+   ${ts.q2?`<div class="row wrap" style="gap:6px;align-items:center"><span style="font-size:12px;color:#334155;font-weight:600">${esc(ts.q2.label||'问2')}：</span>${q2Opts.map(o=>`<button type="button" class="ts-chip ${activeFacet.q2===o.id?'is-active':''}" data-a="tsEdSelFacet" data-ts-facet="q2" data-ts-val="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`:''}
+  </div>`:''}
+  <div class="ts-ed-steps-section" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:12px">
+   <div class="between wrap" style="gap:8px;margin-bottom:10px">
+    <b style="font-size:13px;color:#0f172a">🪜 当前场景排查步骤 (${visibleSteps.length} 步 · 共 ${allSteps.length} 个节点)</b>
+    ${ro?'':`<button type="button" class="btn primary slim" data-a="tsEdAddStep">+ 新增排查步骤</button>`}
+   </div>
+   <div class="column" style="gap:10px">
+    ${!visibleSteps.length?`<div style="padding:16px;text-align:center;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;font-size:12.5px;color:#64748b">
+     <p style="margin:0 0 8px">当前场景「${esc(curComboLabel)}」暂未命中任何排查步骤。</p>
+     ${ro?'':`<div class="row wrap" style="justify-content:center;gap:8px"><button type="button" class="btn primary slim" data-a="tsEdAddStep">+ 为当前场景新增步骤</button><button type="button" class="btn outline slim" data-a="tsEdFixCoverage">一键补充全场景通用步</button></div>`}
+    </div>`:visibleSteps.map((s,idx)=>{
+     const sc=s.scope||'all'
+     const scopeBadge=sc==='all'?'全场景通用':sc==='all_q1'?'同步全部问1':'仅当前组合独有'
+     return `<div class="ts-ed-step-item" style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;background:#ffffff">
+      <div class="between wrap" style="gap:6px;margin-bottom:8px;background:#f8fafc;padding:6px 10px;border-radius:6px">
+       <div class="row wrap" style="gap:6px;align-items:center"><b style="font-size:13px;color:#1e40af">步骤 ${idx+1}</b>${tag(scopeBadge,'blue')}</div>
+       ${ro?'':`<div class="row" style="gap:4px">
+        <button type="button" class="btn outline slim" data-a="tsEdMoveStep" data-ts-step="${esc(s.id)}" data-v="up" ${idx===0?'disabled':''}>↑ 上移</button>
+        <button type="button" class="btn outline slim" data-a="tsEdMoveStep" data-ts-step="${esc(s.id)}" data-v="down" ${idx===(visibleSteps.length-1)?'disabled':''}>↓ 下移</button>
+        <button type="button" class="btn danger slim" data-a="tsEdDelStep" data-ts-step="${esc(s.id)}">× 删除</button>
+       </div>`}
+      </div>
+      <div class="column" style="gap:8px">
+       <div class="row wrap" style="gap:8px">
+        <div style="flex:2;min-width:200px">
+         <small class="muted">步骤标题 *</small>
+         <input type="text" data-ts-ed-field="title" data-ts-step="${esc(s.id)}" value="${esc(s.title||'')}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+        </div>
+        <div style="flex:1;min-width:160px">
+         <small class="muted">同步覆盖范围</small>
+         <select data-ts-ed-field="scope" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+          <option value="this" ${sc==='this'?'selected':''}>仅当前组合独有 (this)</option>
+          <option value="all_q1" ${sc==='all_q1'?'selected':''}>同步全部问1 (all_q1)</option>
+          <option value="all" ${sc==='all'?'selected':''}>全场景通用 (all)</option>
+         </select>
+        </div>
+       </div>
+       <div>
+        <small class="muted">对客口播话术 *</small>
+        <textarea rows="2" data-ts-ed-field="script" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px">${esc(s.script||'')}</textarea>
+       </div>
+       <div>
+        <small class="muted">底层原理 (why) *</small>
+        <input type="text" data-ts-ed-field="why" data-ts-step="${esc(s.id)}" value="${esc(s.why||'')}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+       </div>
+       <div class="row wrap" style="gap:8px">
+        <div style="flex:1;min-width:140px">
+         <small class="muted">轻量跳步动作</small>
+         <select data-ts-ed-field="altAction" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+          <option value="none" ${s.altAction!=='jump'?'selected':''}>默认无跳步</option>
+          <option value="jump" ${s.altAction==='jump'?'selected':''}>跳至目标步骤</option>
+         </select>
+        </div>
+        ${s.altAction==='jump'?`<div style="flex:1;min-width:140px">
+         <small class="muted">跳步文案</small>
+         <input type="text" data-ts-ed-field="altLabel" data-ts-step="${esc(s.id)}" value="${esc(s.altLabel||'')}" placeholder="如：没带卡片 · 跳至无卡兜底" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+        </div>
+        <div style="flex:1;min-width:140px">
+         <small class="muted">目标步骤</small>
+         <select data-ts-ed-field="altTarget" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+          ${allSteps.filter(other=>other.id!==s.id).map(other=>`<option value="${esc(other.id)}" ${s.altTarget===other.id?'selected':''}>${esc(other.title||'未命名步骤')}</option>`).join('')}
+         </select>
+        </div>`:''}
+       </div>
+       <div style="background:#fef2f2;border:1px solid #fecaca;padding:8px 10px;border-radius:6px">
+        <label class="row" style="gap:6px;cursor:pointer;font-size:12px;color:#991b1b">
+         <input type="checkbox" data-ts-ed-field="redline" data-ts-step="${esc(s.id)}" ${s.redline?'checked':''} ${ro?'disabled':''}>
+         <b>勾选启用强制红线控制</b>
+        </label>
+        ${s.redline?`<input type="text" data-ts-ed-field="redlineText" data-ts-step="${esc(s.id)}" value="${esc(s.redlineText||'')}" placeholder="填写强制红线说明…" ${ro?'disabled':''} style="width:100%;margin-top:6px;padding:4px 8px;border:1px solid #fca5a5;border-radius:4px">`:''}
+       </div>
+       <div style="border-top:1px dashed #cbd5e1;padding-top:8px">
+        <small class="muted" style="display:block;margin-bottom:4px">🖼️ / 📹 步骤挂载媒体 (${(s.media||[]).length} 项)</small>
+        <div class="row wrap" style="gap:6px">
+         ${(s.media||[]).map((m,mIdx)=>`<span class="ts-chip" style="font-size:11.5px">${m.preset?'预设:'+esc(m.preset):m.kind==='image'?'图片':'视频'} ${esc(m.title||'')}${ro?'':`<button type="button" class="ts-chip-del-dark" data-a="tsEdDelMedia" data-ts-step="${esc(s.id)}" data-ts-midx="${mIdx}" title="移除媒体" aria-label="移除媒体">×</button>`}</span>`).join('')}
+         ${ro?'':`<button type="button" class="btn outline slim" data-a="tsEdPickPresetPhoto" data-ts-step="${esc(s.id)}">+ 内置图卡</button>
+         <button type="button" class="btn outline slim" data-a="tsEdUploadPhoto" data-ts-step="${esc(s.id)}">+ 上传图片</button>
+         <input type="file" accept="image/*" data-ts-upload-photo="1" data-ts-step="${esc(s.id)}" style="display:none">
+         <button type="button" class="btn outline slim" data-a="tsEdUploadVideo" data-ts-step="${esc(s.id)}">+ 上传本地视频(≤8MB)</button>
+         <input type="file" accept="video/mp4,video/webm" data-ts-upload-video="1" data-ts-step="${esc(s.id)}" style="display:none">
+         <button type="button" class="btn outline slim" data-a="tsEdPickPresetVideo" data-ts-step="${esc(s.id)}">+ 内置/网络视频</button>`}
+        </div>
+       </div>
+      </div>
+     </div>`
+    }).join('')}
+   </div>
+  </div>
+ </div>`
 }
 function preflight(){
  const dirCheckFolder=$('#editor [name=folder]')?.value||view.data?.folder||''
@@ -1872,6 +2148,13 @@ function preflight(){
   <span>✨ 自动识别到正文涉及车型：<b>${esc(detectedCars.join('、'))}</b>（当前为全车系）</span>
   <button type="button" class="light slim" data-a="pfAcceptCars" data-v="${esc(detectedCars.join('|'))}">一键采纳</button>
  </div>`:''
+ const tsCovWarn=warns.find(w=>w.id==='W_TS_COV')
+ const tsCovHtml=tsCovWarn?`<div class="warn pf-guard-card">
+  <div class="between wrap" style="gap:8px">
+   <div><b>🛠️ 排障分流覆盖缺口提醒</b><p style="margin:3px 0 0;font-size:12.5px">${esc(tsCovWarn.message)}</p></div>
+   <button type="button" class="outline slim" data-a="tsEdFixCoverage">一键补齐通用排查步</button>
+  </div>
+ </div>`:''
 
  openModal(canMinorFast?'确认发布（轻量修订免审） · v'+nextVer(old,'minor'):'提交审核 · v'+a.v,`
   <div class="summary" style="margin-top:0"><b>${esc(a.title)}</b><div class="row wrap" style="gap:6px;margin-top:6px">${scopeTag(a)}${tag(tpl.name,tpl.color)}${tag(a.folder?folderShort(a.folder):'待选目录','blue')}${tag((a.cars||['全车系']).join('/'),'blue')}</div><small class="muted" style="display:block;margin-top:5px">目录负责人：${esc(dirR.owner)} · 流程：${esc(canMinorFast?'轻量修订直通发布（并通知目录负责人）':flow.name)}</small></div>
@@ -1879,6 +2162,7 @@ function preflight(){
   ${sensWarnHtml}
   ${timeWarnHtml}
   ${carDetectHtml}
+  ${tsCovHtml}
   ${revNote}
   ${warns.length?`<div class="warn" style="margin:10px 0"><b>⚠️ 提交前提醒：</b>${warns.map(w=>'<p style="margin:2px 0">· '+esc(w.message)+'</p>').join('')}</div>`:(!inlineFixHtml&&!sensWarnHtml&&!timeWarnHtml?`<div class="kp-state-note is-ok" style="margin:10px 0">${ic('shield-check',14)}<span>必填信息、范围权限与敏感信息检查全部通过。</span></div>`:'')}
   <div class="field">
@@ -2040,7 +2324,8 @@ function previewArticle(a,withAuditAnnotate=false){
  const commentsHtml=(a.reviewComments||[]).length?`<div class="subcard spacing"><b>💬 段落批注 (${a.reviewComments.length})</b>${a.reviewComments.map(c=>`<div style="margin-top:6px;padding:6px 8px;border-radius:7px;background:#fffaf2;border:1px solid #ffe4b5;font-size:12px"><div class="between"><b>${esc(c.sectionLabel||'正文')} · ${esc(c.author)}</b>${tag(c.status==='resolved'?'已解决':'待处理',c.status==='resolved'?'teal':'orange')}</div><p style="margin:3px 0 0">${esc(c.body)}</p>${c.reply?`<p style="margin:3px 0 0;color:#0a7c66">作者回复：${esc(c.reply)}</p>`:''}</div>`).join('')}</div>`:''
  const effLine=(a.start?('生效 '+a.start+' ~ '):'')+(a.end?'有效至 '+a.end:'长期有效')
  const impLine=a.importInfo?(a.importInfo.kind==='feishu'?'🔗 引用飞书：'+a.importInfo.name:'📄 导入文件：'+a.importInfo.name):''
- return `<div class="sample"><h2>${esc(a.title)}</h2>${row(scopeTag(a),tag(tplOf(a).name,tplOf(a).color),tag(folderName(a.folder),'blue'),tag(a.type),tag((a.cars||[a.m]).join('/'),'blue'),tag(effLine))}${impLine?`<p class="muted" style="font-size:12.5px">${esc(impLine)}</p>`:''}${a.answer?.trim()?`<div class="doc-summary-card"><div class="doc-summary-hd"><span>💡</span><b>核心结论 / 摘要</b></div><p class="pre">${esc(a.answer.trim())}</p></div>`:''}${richSection}${commentsHtml}<p>可见与适用岗位 · ${esc(posSummary(a))}</p><p>应用场景 · ${esc(scenesLabelText(a))}　|　权威度 · ${esc(authorityMeta(a).label)}</p><p>依据来源 · ${esc(a.ref)}</p><p>相似问法 · ${esc(a.tags)}</p><p>变更摘要 · ${esc(a.note||'首版')}</p></div>`
+ const tsPreviewHtml=typeof isTroubleshootDoc==='function'&&isTroubleshootDoc(a)?renderTroubleshootPanelHtml(a,'audit:'+(a.id||'draft'),{readOnly:true}):''
+ return `<div class="sample"><h2>${esc(a.title)}</h2>${row(scopeTag(a),tag(tplOf(a).name,tplOf(a).color),tag(folderName(a.folder),'blue'),tag(a.type),tag((a.cars||[a.m]).join('/'),'blue'),tag(effLine))}${impLine?`<p class="muted" style="font-size:12.5px">${esc(impLine)}</p>`:''}${a.answer?.trim()?`<div class="doc-summary-card"><div class="doc-summary-hd"><span>💡</span><b>核心结论 / 摘要</b></div><p class="pre">${esc(a.answer.trim())}</p></div>`:''}${tsPreviewHtml}${richSection}${commentsHtml}<p>可见与适用岗位 · ${esc(posSummary(a))}</p><p>应用场景 · ${esc(scenesLabelText(a))}　|　权威度 · ${esc(authorityMeta(a).label)}</p><p>依据来源 · ${esc(a.ref)}</p><p>相似问法 · ${esc(a.tags)}</p><p>变更摘要 · ${esc(a.note||'首版')}</p></div>`
 }
 
 function isSelfReviewer(a){

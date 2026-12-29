@@ -18025,6 +18025,375 @@ async function run() {
     }).catch(() => {});
   }
 
+  // [ITEM55-TROUBLESHOOT] 排障引导知识类型与交互排障卡全功能回归（覆盖 D1/D3-D9）
+  try {
+    const dialogTriggered = [];
+    const onDialog = d => { dialogTriggered.push(d.type() + ':' + d.message()); d.dismiss().catch(() => {}); };
+    page.on('dialog', onDialog);
+    await page.evaluate(() => {
+      window.__i55DbSnap = JSON.stringify(db);
+      window.__i55RoleSnap = db.role;
+      window.__i55PersonSnap = db.person;
+    });
+    try {
+      // 1. 种子文档、角色可读性与 AI 检索路由验证
+      const tsCheck = await page.evaluate(() => {
+        const d144 = doc(144);
+        const d145 = doc(145);
+        const canSupport144 = canActorReadDoc(d144, 'support');
+        const canService144 = canActorReadDoc(d144, 'service');
+        const canTech144 = canActorReadDoc(d144, 'tech');
+        const canSupport145 = canActorReadDoc(d145, 'support');
+        const canService145 = canActorReadDoc(d145, 'service');
+        const canTech145 = canActorReadDoc(d145, 'tech');
+        const ans144 = resolveAnswer('蓝牙钥匙无法解锁', { m: '全部车型', area: '全国' });
+        const ans145 = resolveAnswer('快充中途跳枪怎么办', { m: '全部车型', area: '全国' });
+        const ansBrake = resolveAnswer('车辆刹车故障怎么处理', { m: '全部车型', area: '全国' });
+        const origTicketLen = db.tickets.length;
+        return {
+          has144: !!d144,
+          has145: !!d145,
+          type144: d144?.type,
+          type145: d145?.type,
+          tpl144: d144?.tpl,
+          tpl145: d145?.tpl,
+          canRead144: canSupport144 && canService144 && canTech144,
+          canRead145: canSupport145 && canService145 && canTech145,
+          ans144Hit: ans144?.id === 144,
+          ans145Hit: ans145?.id === 145,
+          ansBrakeManual: !!ansBrake?.manual,
+          origTicketLen
+        };
+      });
+      assert(tsCheck.has144 && tsCheck.has145, 'Seed docs 144 & 145 must exist in db.docs');
+      assert(tsCheck.type144 === '排障引导', 'Doc 144 type must be 排障引导');
+      assert(tsCheck.type145 === '排障引导', 'Doc 145 type must be 排障引导');
+      assert(tsCheck.tpl144 === 'troubleshoot', 'Doc 144 tpl must be troubleshoot');
+      assert(tsCheck.tpl145 === 'troubleshoot', 'Doc 145 tpl must be troubleshoot');
+      assert(tsCheck.canRead144 && tsCheck.canRead145, 'Support, service, tech roles must be able to read 144 & 145');
+      assert(tsCheck.ans144Hit, 'AI search 蓝牙钥匙无法解锁 must hit doc 144');
+      assert(tsCheck.ans145Hit, 'AI search 快充中途跳枪怎么办 must hit doc 145');
+      assert(tsCheck.ansBrakeManual, 'AI search 车辆刹车故障怎么处理 must trigger manual interception');
+
+      // 2. D5 默认态完整步骤 + D9.1 预设 SVG 点击放大 + D9.2 实时备注与版本号轨迹 + 离线视频暂停不递增
+      await page.evaluate(() => {
+        if (view.tsSessions) delete view.tsSessions['detail:144'];
+        if (view.tsDemoState) view.tsDemoState = {};
+        nav('detail', { id: 144 });
+      });
+      await page.waitForSelector('.ts-panel');
+      const d144Init = await page.evaluate(() => {
+        const sess = view.tsSessions['detail:144'];
+        const stepCount = document.querySelectorAll('.ts-steps-box > *').length;
+        const trace = document.querySelector('.ts-trace-text')?.textContent || '';
+        const hasInlineOnchange = !!document.querySelector('.ts-panel [onchange]');
+        return { q1: sess?.q1, q2: sess?.q2, stepCount, trace, hasInlineOnchange };
+      });
+      assert(d144Init.q1 === 'ios' && d144Init.q2 === 'unlock', 'D5: 144 default facets must be ios × unlock');
+      assert(d144Init.stepCount >= 4, 'D5: 144 default state must show full 4 steps, got ' + d144Init.stepCount);
+      assert(d144Init.trace.includes('v1.0'), 'D9.2: trace text must include version v1.0');
+      assert(!d144Init.hasInlineOnchange, 'D4: .ts-panel must have zero inline onchange handlers');
+
+      // D9.1 点击预设 SVG 图卡打开放大预览弹窗
+      await page.click('.ts-preset-click');
+      const svgModalOk = await page.evaluate(() => !!document.querySelector('.modal .ts-preview-svg-box svg'));
+      assert(svgModalOk, 'D9.1: clicking preset SVG card must open zoom modal');
+      await page.evaluate(() => closeModal());
+
+      // D9.2 实时输入备注即刻反映在 DOM 轨迹摘要
+      await page.fill('.ts-note-box .ts-input', 'ERR-7788');
+      const traceWithNote = await page.evaluate(() => document.querySelector('.ts-trace-text')?.textContent || '');
+      assert(traceWithNote.includes('ERR-7788'), 'D9.2: live note input must immediately update trace DOM');
+
+      // 前进到 st2，验证离线演示视频播放与暂停不递增帧号 + 跳步跳过 st3
+      await page.click('.ts-step-card [data-a="tsStepNext"]');
+      await page.click('.ts-demo-card [data-a="tsDemoPlay"]:not([data-ts-frame])');
+      const demoAfterPlay = await page.evaluate(() => ({ ...view.tsDemoState['detail:144:st2'] }));
+      await page.click('.ts-demo-card [data-a="tsDemoPlay"]:not([data-ts-frame])');
+      const demoAfterPause = await page.evaluate(() => ({ ...view.tsDemoState['detail:144:st2'] }));
+      assert(demoAfterPlay.playing === true && demoAfterPause.playing === false && demoAfterPause.activeIdx === demoAfterPlay.activeIdx, 'Demo video pause must not increment frame index');
+
+      await page.click('.ts-step-card [data-a="tsStepJump"]');
+      const afterJump = await page.evaluate(() => ({
+        skippedSt3: !!view.tsSessions['detail:144']?.skippedSteps?.st3,
+        focus: view.tsSessions['detail:144']?.focusStepId
+      }));
+      assert(afterJump.skippedSt3 && afterJump.focus === 'st_nocard', 'Jump branch must skip st3 and land on st_nocard');
+
+      // 3. D3 重置并验证筛选态点「正常·下一步」焦点正确前进 + 点击已选芯片不反选为 null
+      await page.click('[data-a="tsResetRun"]');
+      const resetOk = await page.evaluate(() => view.tsSessions['detail:144']?.q1 === 'ios' && view.tsSessions['detail:144']?.q2 === 'unlock');
+      assert(resetOk, 'tsResetRun must restore default facets ios × unlock, not null');
+      await page.click('.ts-chip[data-ts-val="ios"]');
+      const keepSelected = await page.evaluate(() => view.tsSessions['detail:144']?.q1);
+      assert(keepSelected === 'ios', 'D3: clicking already-selected chip must keep it selected, not null');
+      await page.click('.ts-chip[data-ts-val="bind"]');
+      const bindStep1 = await page.evaluate(() => ({
+        focus: view.tsSessions['detail:144']?.focusStepId,
+        title: document.querySelector('.ts-step-card b')?.textContent || ''
+      }));
+      assert(bindStep1.focus === 'st1', 'D3: fresh switch to bind must focus st1');
+      await page.click('.ts-step-card [data-a="tsStepNext"]');
+      const bindStep2 = await page.evaluate(() => ({
+        focus: view.tsSessions['detail:144']?.focusStepId,
+        title: document.querySelector('.ts-step-card b')?.textContent || ''
+      }));
+      assert(bindStep2.focus === 'st_bind' && bindStep2.title !== bindStep1.title, 'D3: tsStepNext in filtered state must advance focus to next matched step');
+
+      // 红线确认解锁测试 + 继续步进到 st_nocard
+      const rlLockedBefore = await page.evaluate(() => !!document.querySelector('.ts-step-card [data-a="tsStepOk"]')?.disabled);
+      assert(rlLockedBefore, 'Redline step action button must be disabled before confirmation');
+      await page.click('.ts-redline-box input[type="checkbox"]');
+      const rlLockedAfter = await page.evaluate(() => !!document.querySelector('.ts-step-card [data-a="tsStepOk"]')?.disabled);
+      assert(!rlLockedAfter, 'Redline step action button must unlock after confirmation');
+      await page.click('.ts-step-card [data-a="tsStepNext"]');
+      const bindStep3 = await page.evaluate(() => view.tsSessions['detail:144']?.focusStepId);
+      assert(bindStep3 === 'st_nocard', 'D3: tsStepNext from st_bind must advance to st_nocard');
+
+      // 4. D5 145 快充种子：家充/超充/第三方 × 枪拔不下来 全部命中拉环红线 + 第三方 × 中途跳枪 ≥2步
+      await page.evaluate(() => {
+        if (view.tsSessions) delete view.tsSessions['detail:145'];
+        nav('detail', { id: 145 });
+      });
+      await page.waitForSelector('.ts-panel');
+      const d145Check = await page.evaluate(() => {
+        const ts = doc(145).troubleshoot;
+        const homeLock = getTsMatchedSteps(ts, 'home', 'lock');
+        const superLock = getTsMatchedSteps(ts, 'super', 'lock');
+        const thirdLock = getTsMatchedSteps(ts, 'third', 'lock');
+        const thirdTrip = getTsMatchedSteps(ts, 'third', 'trip');
+        const homeTrip = getTsMatchedSteps(ts, 'home', 'trip');
+        return {
+          homeLockHasSt2: homeLock.some(s => s.id === 'st2' && s.redline),
+          superLockHasSt2: superLock.some(s => s.id === 'st2' && s.redline),
+          thirdLockHasSt2: thirdLock.some(s => s.id === 'st2' && s.redline),
+          thirdTripCnt: thirdTrip.length,
+          homeTripCnt: homeTrip.length
+        };
+      });
+      assert(d145Check.homeLockHasSt2 && d145Check.superLockHasSt2 && d145Check.thirdLockHasSt2, 'D5: 145 st2 pull-ring redline must match home/super/third × lock');
+      assert(d145Check.thirdTripCnt >= 2 && d145Check.homeTripCnt >= 2, 'D5: 145 trip combos must have >= 2 real steps');
+
+      // D5 AI 内嵌卡自动预选并露出完整步骤
+      const aiCheck = await page.evaluate(() => {
+        const html144 = answerBox({ q: '蓝牙钥匙无法解锁', id: 144, v: doc(144).v }, false, 0);
+        const html145 = answerBox({ q: '第三方充电桩枪拔不下来', id: 145, v: doc(145).v }, false, 1);
+        const s144 = view.tsSessions['ai:0:144'];
+        const s145 = view.tsSessions['ai:1:145'];
+        return {
+          m144: getTsMatchedSteps(doc(144).troubleshoot, s144?.q1, s144?.q2).length,
+          q145: s145?.q1 + ':' + s145?.q2,
+          hasPanel: html144.includes('ts-panel') && html145.includes('ts-panel'),
+          hasRedline145: html145.includes('拉动应急拉环')
+        };
+      });
+      assert(aiCheck.hasPanel && aiCheck.m144 >= 4 && aiCheck.q145 === 'third:lock' && aiCheck.hasRedline145, 'D5: AI inline card must auto-preselect and show full steps');
+
+      // 5. D4 XSS 防护（option.id / step.id / 恶意媒体 URL）
+      const xssRes = await page.evaluate(() => {
+        window.__i55XssHit = 0;
+        const xDoc = structuredClone(doc(144));
+        xDoc.id = 9944;
+        xDoc.troubleshoot.q1.options[0].id = 'x" autofocus onfocus="window.__i55XssHit=1';
+        xDoc.troubleshoot.steps[0].id = 's\'"><img src=x onerror="window.__i55XssHit=2">';
+        xDoc.troubleshoot.steps[0].media = [
+          { kind: 'image', title: 'bad', src: 'javascript:alert(1)' },
+          { kind: 'video', title: 'badv', src: 'data:text/html,<script>window.__i55XssHit=3</script>' },
+          { kind: 'video', title: 'bigv', src: 'data:video/mp4;base64,' + 'A'.repeat(12 * 1024 * 1024 + 100) }
+        ];
+        const html = renderTroubleshootPanelHtml(xDoc, 'xss:9944');
+        const box = document.createElement('div');
+        box.innerHTML = html;
+        const badFocus = box.querySelector('[onfocus]');
+        const badOnchange = box.querySelector('[onchange]');
+        const badVideo = box.querySelector('video');
+        const badImg = box.querySelector('img[src^="javascript"]');
+        return {
+          hit: window.__i55XssHit,
+          hasBadFocus: !!badFocus,
+          hasBadOnchange: !!badOnchange,
+          hasBadVideo: !!badVideo,
+          hasBadImg: !!badImg
+        };
+      });
+      assert(xssRes.hit === 0 && !xssRes.hasBadFocus && !xssRes.hasBadOnchange && !xssRes.hasBadVideo && !xssRes.hasBadImg, 'D4/D8: XSS payloads & >8MB video data URI must be strictly neutralized');
+
+      // 6. D8/D9 编辑器无原生弹窗 + 0/1/2 问切换 + WYSIWYG 绑定 + 跳步默认目标 + 8MB 视频拦截 + D9.6 类型切换 + D6 审核预览与完整发布闭环
+      await page.evaluate(() => {
+        db.role = 'hq'; db.person = 0;
+        edit(null, { tpl: 'troubleshoot', folder: 'after-diag', title: 'Item55 回归验证排障文档' });
+      });
+      await page.waitForSelector('.ts-editor-panel');
+
+      // D9.3: 0 / 1 / 2 问完整切换
+      await page.click('.ts-ed-qseg [data-v="0"]');
+      const q0Ok = await page.evaluate(() => !view.data.troubleshoot.q1 && !view.data.troubleshoot.q2);
+      await page.click('.ts-ed-qseg [data-v="2"]');
+      const q2Ok = await page.evaluate(() => !!(view.data.troubleshoot.q1 && view.data.troubleshoot.q2));
+      assert(q0Ok && q2Ok, 'D9.3: editor must support switching 0/1/2 questions');
+
+      // D8: 新增子场景走自定义弹窗（零原生 prompt）
+      await page.click('[data-a="tsEdAddOption"][data-ts-facet="q1"]');
+      await page.waitForSelector('.modal form[data-f="tsEdAddOptionSubmit"]');
+      await page.fill('.modal form[data-f="tsEdAddOptionSubmit"] input[name="label"]', '鸿蒙测试场景');
+      await page.click('.modal form[data-f="tsEdAddOptionSubmit"] button[type="submit"]');
+      const optAdded = await page.evaluate(() => view.data.troubleshoot.q1.options.some(o => o.label === '鸿蒙测试场景'));
+      assert(optAdded, 'D8: tsEdAddOption must add option via custom modal with zero prompt()');
+
+      // D9.4: 新增两步验证 q1/q2 绑定 + WYSIWYG 过滤
+      await page.click('[data-a="tsEdAddStep"]');
+      await page.click('[data-a="tsEdAddStep"]');
+      const edBindCheck = await page.evaluate(() => {
+        const ts = view.data.troubleshoot;
+        const s0 = ts.steps[0];
+        const hasInline = !!document.querySelector('.ts-editor-panel [onchange]');
+        const hasVideoInput = !!document.querySelector('.ts-editor-panel input[type="file"][accept="video/mp4,video/webm"]');
+        const hasRawId = (document.querySelector('.ts-ed-step-item')?.textContent || '').includes('ID: st_');
+        return {
+          q1: s0?.q1,
+          q2: s0?.q2,
+          activeQ1: view.tsEdFacet?.q1,
+          hasInline,
+          hasVideoInput,
+          hasRawId
+        };
+      });
+      assert(edBindCheck.q1 && edBindCheck.q1 === edBindCheck.activeQ1 && edBindCheck.q2, 'D9.4: new editor step must bind current active q1/q2');
+      assert(!edBindCheck.hasInline, 'D4: editor panel must have zero inline onchange handlers');
+      assert(edBindCheck.hasVideoInput, 'D8: editor must provide local video file input accept=video/mp4,video/webm');
+      assert(!edBindCheck.hasRawId, 'Visual polish: step header must not expose raw ID: st_');
+
+      // D9.5: 切换轻量跳步自动落默认 altTarget
+      await page.selectOption('.ts-ed-step-item:first-child select[data-ts-ed-field="altAction"]', 'jump');
+      const jumpDefaultOk = await page.evaluate(() => {
+        const steps = view.data.troubleshoot.steps;
+        return steps[0].altAction === 'jump' && steps[0].altTarget === steps[1].id;
+      });
+      assert(jumpDefaultOk, 'D9.5: switching to jump must auto-assign first non-self step as altTarget');
+
+      // D8: 本地视频 >8MB 严格拦截
+      const bigBuf = Buffer.alloc(8 * 1024 * 1024 + 1024, 0);
+      await page.setInputFiles('.ts-ed-step-item:first-child input[data-ts-upload-video="1"]', {
+        name: 'oversize.mp4',
+        mimeType: 'video/mp4',
+        buffer: bigBuf
+      });
+      const bigVideoRejected = await page.evaluate(() => (view.data.troubleshoot.steps[0].media || []).length === 0);
+      assert(bigVideoRejected, 'D8: >8MB local video upload must be rejected');
+
+      // D8: 内置图卡与视频链接均走自定义弹窗（零 prompt）
+      await page.click('.ts-ed-step-item:first-child [data-a="tsEdPickPresetPhoto"]');
+      await page.waitForSelector('.modal [data-a="tsEdConfirmPresetPhoto"]');
+      await page.click('.modal [data-a="tsEdConfirmPresetPhoto"][data-ts-preset="ios_loc"]');
+      await page.click('.ts-ed-step-item:first-child [data-a="tsEdPickPresetVideo"]');
+      await page.waitForSelector('.modal form[data-f="tsEdAddVideoUrlSubmit"]');
+      await page.fill('.modal form[data-f="tsEdAddVideoUrlSubmit"] input[name="url"]', 'https://example.com/demo.mp4');
+      await page.click('.modal form[data-f="tsEdAddVideoUrlSubmit"] button[type="submit"]');
+      const mediaAttached = await page.evaluate(() => (view.data.troubleshoot.steps[0].media || []).length === 2);
+      assert(mediaAttached, 'D8: preset photo & https video must attach via custom modal with zero prompt()');
+      assert(dialogTriggered.length === 0, 'D8: zero native alert/confirm/prompt dialogs allowed, got: ' + dialogTriggered.join(';'));
+
+      // D9.7: preflight 排障查漏校验（空应急文案/空红线说明阻断 + 覆盖缺口警告）
+      const pfCheck = await page.evaluate(() => {
+        const d = getDraft();
+        const savedEmg = d.troubleshoot.emergencyText;
+        d.troubleshoot.emergencyText = '';
+        const chk1 = getReadinessChecks(d).some(c => c.id === 'C_TS1');
+        d.troubleshoot.emergencyText = savedEmg || '30秒应急测试话术';
+        const chkCov = getReadinessChecks(d).some(c => c.id === 'W_TS_COV');
+        return { chk1, chkCov };
+      });
+      assert(pfCheck.chk1 && pfCheck.chkCov, 'D9.7: getReadinessChecks must detect missing emergencyText & facet coverage gaps');
+
+      // D9.6: 切换类型后 isTroubleshootDoc 必须严格为 false
+      const switchCheck = await page.evaluate(() => {
+        const fakeQa = { tpl: 'qa', type: '高频 QA', troubleshoot: { steps: [{ id: 'x', title: 'x' }] } };
+        return isTroubleshootDoc(fakeQa);
+      });
+      assert(switchCheck === false, 'D9.6: isTroubleshootDoc must return false for non-troubleshoot tpl even if troubleshoot field exists');
+
+      // D6: 提审 -> previewArticle 渲染排障卡 -> 逐级审批 + 非自审终审发布
+      const pubRes = await page.evaluate(async () => {
+        view.data.troubleshoot.emergencyText = '30秒应急救场：同步验证测试话术';
+        view.data.troubleshoot.steps[0].scope = 'all';
+        view.data.troubleshoot.steps[0].q1 = null;
+        view.data.troubleshoot.steps[0].q2 = null;
+        syncTroubleshootToDraft(view.data, true);
+        await saveDraft(true);
+        const rev = db.review.find(r => r.title === 'Item55 回归验证排障文档');
+        if (!rev) return { ok: false, reason: 'not in review' };
+        const pvHtml = previewArticle(rev, true);
+        // 切换非自审身份推进至终审并发布
+        db.person = 1;
+        const flow = approvalFlowFor(rev);
+        while ((rev.approvalStep || 1) < flow.steps.length - 1) {
+          rev.approvalStep = (rev.approvalStep || 1) + 1;
+        }
+        audit(rev.id);
+        const chk = document.querySelector('#verified');
+        if (chk) chk.checked = true;
+        await decide(rev.id, true);
+        const pubDoc = db.docs.find(d => d.id === rev.id);
+        return {
+          ok: !!pubDoc,
+          pvHasTsPanel: pvHtml.includes('ts-panel'),
+          pvHasStepTitle: pvHtml.includes('新排查步骤 1'),
+          syncedAnswer: pubDoc?.answer || '',
+          stepsKept: pubDoc?.troubleshoot?.steps?.length || 0,
+          mediaKept: pubDoc?.troubleshoot?.steps?.[0]?.media?.length || 0
+        };
+      });
+      assert(pubRes.ok && pubRes.pvHasTsPanel && pubRes.pvHasStepTitle, 'D6: previewArticle must render troubleshoot card and multi-step approval must publish');
+      assert(pubRes.syncedAnswer.includes('30秒应急救场：同步验证测试话术') && pubRes.stepsKept === 2 && pubRes.mediaKept === 2, 'D6: published doc must keep synced answer, steps, and media');
+
+      // D7: 旧 v8 存档缺少 troubleshoot 模板时重载自动幂等补齐且不写 customTemplates
+      const d7Res = await page.evaluate(() => {
+        const wsKey = typeof primaryKey !== 'undefined' ? primaryKey : 'mi.auto.fusion.202612.v7';
+        const legacy = JSON.parse(window.__i55DbSnap);
+        legacy.schemaVersion = 8;
+        legacy.knowledgeTemplates = (legacy.knowledgeTemplates || []).filter(t => t.id !== 'troubleshoot');
+        legacy.docs = (legacy.docs || []).filter(d => d.id !== 144 && d.id !== 145);
+        legacy.customTemplates = [];
+        localStorage.setItem(wsKey, JSON.stringify(legacy));
+        return true;
+      });
+      assert(d7Res, 'D7 setup ok');
+      await page.reload();
+      await page.waitForSelector('header');
+      const d7After = await page.evaluate(() => ({
+        hasTsTpl: (db.knowledgeTemplates || []).some(t => t.id === 'troubleshoot' && t.status === 'published'),
+        inTemplatesAll: templatesAll().some(t => t.id === 'troubleshoot'),
+        has144: !!doc(144),
+        has145: !!doc(145),
+        customTplLen: (db.customTemplates || []).length
+      }));
+      assert(d7After.hasTsTpl && d7After.inTemplatesAll && d7After.has144 && d7After.has145 && d7After.customTplLen === 0, 'D7: legacy v8 workspace must backfill troubleshoot template & 144/145 without touching customTemplates');
+
+      // 零工单增长契约
+      const postTicketLen = await page.evaluate(() => db.tickets.length);
+      assert(postTicketLen === tsCheck.origTicketLen, 'db.tickets length must strictly NOT change when operating troubleshoot card');
+
+      pass('ITEM55-TROUBLESHOOT', '知识库「排障引导」全功能回归（D1/D3-D9 步进、XSS、默认态、145拉环红线、审核预览发布、v8补齐、≤8MB视频校验与零原生弹窗）');
+    } finally {
+      page.off('dialog', onDialog);
+      await page.evaluate(() => {
+        if (window.__i55DbSnap) {
+          db = JSON.parse(window.__i55DbSnap);
+          db.role = window.__i55RoleSnap || 'hq';
+          db.person = window.__i55PersonSnap ?? 0;
+          delete window.__i55DbSnap;
+          delete window.__i55RoleSnap;
+          delete window.__i55PersonSnap;
+          save();
+        }
+        closeModal();
+        nav('home', {}, true);
+      }).catch(() => {});
+    }
+  } catch (e) {
+    fail('ITEM55-TROUBLESHOOT', '排障引导功能回归', e.message);
+  }
+
   // I18: 零控制台报错
   if (errors.length === 0) {
     pass('I18', '全流程零控制台报错');

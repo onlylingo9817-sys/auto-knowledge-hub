@@ -4,7 +4,7 @@
 >
 > 定位：改动任何页面 / Tab / 动作 / 表单 / `db.*` 表或字段 / 权限守卫前，先用本图谱与 `impact.mjs` 查询上下游影响面，并用 `check-impact-graph.mjs` 做 5 类坏味道体检。
 >
-> 源码内容指纹：`645de15d5f4c3fa095e515accaf2c361`（确定性生成，不含时间戳；扫描文件 25 个业务 JS + 5 个测试文件，未执行 build、未修改任何业务代码）。
+> 源码内容指纹：`379e56b44d70bf5865772e761efd0ce8`（确定性生成，不含时间戳；扫描文件 25 个业务 JS + 5 个测试文件，未执行 build、未修改任何业务代码）。
 
 ## 0. 常用命令速查
 
@@ -20,17 +20,17 @@
 
 ## 1. 图谱规模与节点/边构成
 
-- 节点总数：**4443**；边总数：**23220**（每条边均携带精确 `file` / `line`，`lines` 记录合并后的多处行号）。
-- 函数总数：**1566**（其中弹窗/抽屉打开函数 **147** 个）；渲染路由 **45** 个；一级模块 **3** 个。
+- 节点总数：**4485**；边总数：**23454**（每条边均携带精确 `file` / `line`，`lines` 记录合并后的多处行号）。
+- 函数总数：**1580**（其中弹窗/抽屉打开函数 **147** 个）；渲染路由 **45** 个；一级模块 **3** 个。
 
 | 节点类型 | 数量 | 含义 |
 |---|---:|---|
-| `action` | 839 | UI 动作（data-a / btn / mini） |
-| `constant` | 17 | DEFAULT_* 等常量 |
+| `action` | 868 | UI 动作（data-a / btn / mini） |
+| `constant` | 13 | DEFAULT_* 等常量 |
 | `field` | 1374 | 子字段 / 嵌套字典路径 |
 | `file` | 30 | 源码/测试文件 |
-| `form` | 140 | 表单提交（data-f） |
-| `function` | 1419 | 普通函数 |
+| `form` | 142 | 表单提交（data-f） |
+| `function` | 1433 | 普通函数 |
 | `modal` | 147 | 弹窗 / 抽屉函数（与函数同 ID 命名空间 fn:<name>） |
 | `module` | 3 | 一级模块（TOP_MODULES） |
 | `permission` | 2 | 权限守卫函数（maySeePage / guardAction） |
@@ -38,29 +38,29 @@
 | `storage` | 19 | localStorage 键 |
 | `store` | 84 | 顶层数据表（db.<store>） |
 | `subtab` | 103 | 页内子 Tab / 子视图 |
-| `test` | 221 | 测试用例块 |
+| `test` | 222 | 测试用例块 |
 
 | 边类型 | 数量 | 含义 |
 |---|---:|---|
-| `calls` | 7180 | 函数间调用 |
-| `contains` | 1913 | 包含关系（模块→侧栏路由、路由→子 Tab、文件→定义项） |
+| `calls` | 7216 | 函数间调用 |
+| `contains` | 1928 | 包含关系（模块→侧栏路由、路由→子 Tab、文件→定义项） |
 | `controlled-by` | 102 | 子 Tab 由对应动作控制 |
 | `dual-track` | 11 | 双轨表关联提醒 |
 | `guards` | 376 | 权限守卫约束（maySeePage / guardAction） |
-| `handles` | 1024 | 事件处理分发（动作/表单 → 下游函数） |
-| `initializes` | 4 | 默认值常量初始化数据表 |
+| `handles` | 1114 | 事件处理分发（动作/表单 → 下游函数） |
+| `initializes` | 2 | 默认值常量初始化数据表 |
 | `navigates` | 101 | 路由跳转（nav / go / changePage） |
-| `opens` | 268 | 打开弹窗/抽屉（调用方 → 弹窗函数） |
+| `opens` | 271 | 打开弹窗/抽屉（调用方 → 弹窗函数） |
 | `reads` | 5276 | 读取数据表/字段/localStorage |
 | `renders` | 353 | 渲染实现（路由/子 Tab → 渲染/面板函数） |
-| `tests` | 3749 | 测试锁定（测试块 → 路由/动作/表单/表/字段/函数） |
-| `ui-action` | 1170 | 界面产出动作（容器函数 → 动作） |
-| `ui-form` | 142 | 界面产出表单（容器函数 → 表单） |
+| `tests` | 3789 | 测试锁定（测试块 → 路由/动作/表单/表/字段/函数） |
+| `ui-action` | 1220 | 界面产出动作（容器函数 → 动作） |
+| `ui-form` | 144 | 界面产出表单（容器函数 → 表单） |
 | `writes` | 1551 | 写入数据表/字段/localStorage（赋值/突变方法/Object.assign/delete） |
 
 ## 2. 一级模块 → 侧栏分组 → 菜单/隐藏页 → 子 Tab 树
 
-### 工作台（`workhub` · 默认首页 `home` · data.js:3865）
+### 工作台（`workhub` · 默认首页 `home` · data.js:4132）
 
 - **侧栏分组：查与比**
   - **工作台** (`home` → `home()`) — shell.js:433；可见性 `true` (`all`)；侧栏分组「查与比」
@@ -79,8 +79,8 @@
     - 子 Tab：首页推荐位 (`pubTab=feat` · train_pages.js:1183)
     - 子 Tab：已上架 (`pubTab=on` · train_pages.js:1183)
     - …… 其余 10 个子视图略（见 JSON）
-  - **AI 搜问** (`ai` → `chat()`) — read.js:580；可见性 `true` (`all`)；侧栏分组「查与比」
-  - **知识中心** (`lib` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **AI 搜问** (`ai` → `chat()`) — read.js:583；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **知识中心** (`lib` → `library()`) — read.js:407；可见性 `true` (`all`)；侧栏分组「查与比」
   - **车型库** (`models` → `catalog()`) — operations.js:3874；可见性 `true` (`all`)；侧栏分组「查与比」
     - 子 Tab：竞品对标 (`vehTab=comp` · operations.js:3717)
     - 子 Tab：选装试驾 (`vehTab=delivery` · operations.js:3717)
@@ -110,17 +110,17 @@
 - **隐藏/子页路由（不在左侧主菜单直接列出，按 moduleOfPage 归属本模块）**：
   - **模拟交付实操** (`check` → `checklist()`) — operations.js:4700；可见性 `true` (`all`)；侧栏分组「查与比」
   - **场景训练** (`course` → `coursePage()`) — training.js:646；可见性 `true` (`all`)；侧栏分组「学与练」
-  - **知识详情** (`detail` → `article()`) — read.js:547；可见性 `true` (`all`)；侧栏分组「查与比」
-  - **我的收藏** (`fav` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **知识详情** (`detail` → `article()`) — read.js:550；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **我的收藏** (`fav` → `library()`) — read.js:407；可见性 `true` (`all`)；侧栏分组「查与比」
   - **演示指南** (`guide` → `guide()`) — shell.js:456；可见性 `true` (`all`)；侧栏分组「查与比」
   - **消息中心** (`inbox` → `inbox()`) — shell.js:453；可见性 `true` (`all`)；侧栏分组「查与比」
   - **方案说明** (`plan` → `planPage()`) — shell.js:454；可见性 `isHQ()` (`hq`)；侧栏分组「查与比」
-  - **最近浏览** (`recent` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
-  - **搜索结果** (`search` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **最近浏览** (`recent` → `library()`) — read.js:407；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **搜索结果** (`search` → `library()`) — read.js:407；可见性 `true` (`all`)；侧栏分组「查与比」
   - **服务排查** (`trouble` → `trouble()`) — tools.js:2；可见性 `true` (`all`)；侧栏分组「查与比」
-  - **业务专区** (`zone` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **业务专区** (`zone` → `library()`) — read.js:407；可见性 `true` (`all`)；侧栏分组「查与比」
 
-### 知识管理（`gov` · 默认首页 `manage` · data.js:3865）
+### 知识管理（`gov` · 默认首页 `manage` · data.js:4132）
 
 - - **可见范围** (`access` → `accessPage()`) — visibility.js:543；可见性 `isOwner()||isManager()||isRegional()` (`custom`)
 -   - 子 Tab：岗位 × 地区透视矩阵 (`sub=matrix` · visibility.js:545)
@@ -149,15 +149,15 @@
   - **全局设置** (`config` → `configPage()`) — train_pages.js:2136；可见性 `isHQ()` (`hq`)
     - 子 Tab：自动化任务流转规则 (`cfgSub=taskRules` · shell.js:168)
     - 子 Tab：系统状态与角色权限 (`cfgSub=data` · shell.js:169)
-  - **编辑知识** (`edit` → `editor()`) — manage.js:1464；可见性 `isOwner()` (`owner`)
-    - 子 Tab：文档属性 <button type="button" cla… (`edRightTab=props` · manage.js:1675)
-    - 子 Tab：审核意见 (`edRightTab=comments` · manage.js:1676)
+  - **编辑知识** (`edit` → `editor()`) — manage.js:1498；可见性 `isOwner()` (`owner`)
+    - 子 Tab：文档属性 <button type="button" cla… (`edRightTab=props` · manage.js:1710)
+    - 子 Tab：审核意见 (`edRightTab=comments` · manage.js:1711)
   - **知识运营通晒** (`kbOps` → `kbOpsPage()`) — kp_projects.js:2023；可见性 `isHQ()||isManager()||isRegional()||isExpert()` (`custom`)
   - **参数字段管理** (`vehTplMgr` → `vehTplMgrPage()`) — operations.js:7497；可见性 `isOwner()` (`owner`)
     - 子 Tab：能源与车身字典 (`vehTplMgrTab=dicts` · operations.js:7502)
     - 子 Tab：参数字段主表 (`vehTplMgrTab=fields` · operations.js:7502)
 
-### 培训管理（`train` · 默认首页 `trainHome` · data.js:3865）
+### 培训管理（`train` · 默认首页 `trainHome` · data.js:4132）
 
 - - **知识点与备料** (`kp` → `kpPage()`) — kp_projects.js:25；可见性 `isOwner()||isManager()||isRegional()` (`custom`)
 -   - 子 Tab：全部 (`kpTreeFilter=all` · kp_projects.js:56)
@@ -214,11 +214,11 @@
 |---|---|---|---|---|
 | `recordCoach` | 历史演练 | coach.js:136 | `coachReply` | `recordCoach` |
 | `openCorpusIngestModal` | CorpusIngest | corpus_diag.js:1826 | `saveCorpusSignalIngest` | `openCorpusIngestModal` |
-| `copyText` | 长按或选中文本复制 | events.js:1 | - | `compCopyScript`, `copy` |
+| `copyText` | 长按或选中文本复制 | events.js:1 | - | `compCopyScript`, `copy`, `tsCopyScript`, `tsCopyTrace` |
 | `customer` | 对客展示 | events.js:5 | - | `customer`, `showCompare` |
 | `globalSearch` | ⌘K 全局速搜（支持双模检索与过期拦截） | events.js:8 | - | `find` |
 | `archive` | 确认归档 | events.js:27 | - | `archive` |
-| `handle` | handle | events.js:43 | `editProjTpl`, `saveCoachSummary`, `saveVehicleBase` | (函数内打开) |
+| `handle` | 图卡大图预览 · | events.js:43 | `editProjTpl`, `saveCoachSummary`, `saveVehicleBase`, `tsEdAddOptionSubmit` | (函数内打开) |
 | `openIngest` | Ingest | ingest.js:25 | - | `newModalDemoCsv`, `replaceImportedFile` |
 | `renderLinkerModal` | renderLinker | kp_projects.js:459 | - | `lkPage` |
 | `newKpModal` | 新增知识点 | kp_projects.js:568 | `addKp` | `newKpModal` |
@@ -242,17 +242,17 @@
 | `renderNewKnowledgeModal` | 导入文件 / 飞书（仅预览） | manage.js:296 | - | `newModalMode`, `newModalRemoveAtt`, `pickNewAuthority`, `pickNewTpl` |
 | `edit` | 已归档知识不可直接编辑 | manage.js:582 | - | `createWithTpl`, `edit`, `editScopeAcl`, `newQa`, `restore` |
 | `renderUnifiedPreviewModal` | 预览 · | manage.js:940 | - | `probeAddSimQ`, `pvProofIdx`, `pvTab`, `pvViewport` |
-| `renderSwitchTypeModal` | renderSwitchType | manage.js:1074 | - | (函数内打开) |
-| `openApplyTypeSkeletonModal` | 套用知识类型骨架（覆盖整个编辑框） | manage.js:1164 | - | `openApplyTypeSkeletonModal` |
-| `exemptPiiModal` | 说明为示例数据并放行 | manage.js:1321 | `exemptPii` | `exemptPiiPrompt` |
-| `openRevDiffDrawer` | 左右对照改动比对 · v | manage.js:1439 | - | `openRevDiffDrawer` |
-| `openRevImpactDrawer` | 下游影响范围 · 共 | manage.js:1445 | - | `openRevImpactDrawer` |
-| `newFolderModal` | 新增二级知识目录 | manage.js:1794 | `addFolder` | `newFolderInParent`, `newFolderModal` |
-| `preflight` | preflight | manage.js:1814 | - | `pfAcceptCars`, `pfNarrowInternal`, `preflight` |
-| `audit` | 审核发布 · KB- | manage.js:2051 | - | `advanceApprovalStep`, `audit`, `saveAuditComment`, `switchReviewerIdentity` |
-| `decide` | 发布成功 · 后续任务 | manage.js:2115 | - | `publish`, `reject` |
-| `versions` | 版本记录 · KB- | manage.js:2187 | - | `versions` |
-| `feedback` | 提交反馈 / 搜问盲区 / 合规举报 | manage.js:2198 | `feedback` | `dislike`, `fb`, `gap`, `serviceTicket`, `trainFeedback` |
+| `renderSwitchTypeModal` | renderSwitchType | manage.js:1075 | - | (函数内打开) |
+| `openApplyTypeSkeletonModal` | 套用知识类型骨架（覆盖整个编辑框） | manage.js:1170 | - | `openApplyTypeSkeletonModal` |
+| `exemptPiiModal` | 说明为示例数据并放行 | manage.js:1355 | `exemptPii` | `exemptPiiPrompt` |
+| `openRevDiffDrawer` | 左右对照改动比对 · v | manage.js:1473 | - | `openRevDiffDrawer` |
+| `openRevImpactDrawer` | 下游影响范围 · 共 | manage.js:1479 | - | `openRevImpactDrawer` |
+| `newFolderModal` | 新增二级知识目录 | manage.js:1831 | `addFolder` | `newFolderInParent`, `newFolderModal` |
+| `preflight` | preflight | manage.js:2090 | - | `pfAcceptCars`, `pfNarrowInternal`, `preflight`, `tsEdFixCoverage` |
+| `audit` | 审核发布 · KB- | manage.js:2336 | - | `advanceApprovalStep`, `audit`, `saveAuditComment`, `switchReviewerIdentity` |
+| `decide` | 发布成功 · 后续任务 | manage.js:2400 | - | `publish`, `reject` |
+| `versions` | 版本记录 · KB- | manage.js:2472 | - | `versions` |
+| `feedback` | 提交反馈 / 搜问盲区 / 合规举报 | manage.js:2483 | `feedback` | `dislike`, `fb`, `gap`, `serviceTicket`, `trainFeedback` |
 | `openVehDiffModal` | VehDiff | operations.js:799 | - | `vehOpenDiff` |
 | `openVehPublishModal` | VehPublish | operations.js:814 | `submitVehPublish` | `vehOpenPublish` |
 | `openVehAuditModal` | VehAudit | operations.js:947 | - | `vehOpenAudit` |
@@ -291,8 +291,8 @@
 | `openL3RowEditModal` | L3RowEdit | operations.js:7345 | `saveL3RowEdit` | `vehL3EditRow`, `vehL3RowEdit` |
 | `openL3RowDeleteModal` | L3RowDelete | operations.js:7393 | - | `vehL3DelRow`, `vehL3RowDel` |
 | `openFieldTplMgrModal` | FieldTplMgr | operations.js:7415 | - | `vehFieldTplMgr` |
-| `cityNoteModal` | 添加城市贴士 | read.js:515 | `addCityNote` | `addCityNote` |
-| `jsonView` | 结构化知识 · KB- | read.js:586 | - | `json` |
+| `cityNoteModal` | 添加城市贴士 | read.js:516 | `addCityNote` | `addCityNote` |
+| `jsonView` | 结构化知识 · KB- | read.js:872 | - | `json` |
 | `openFlowchartDesigner` | 可视化流程图编辑 | rich.js:545 | - | (函数内打开) |
 | `richAction` | 身份预览 · 当前草稿 | rich.js:1000 | - | (函数内打开) |
 | `promptDeleteRoiSlot` | promptDeleteRoiSlot | roi_plan.js:1018 | - | `roiDelSlot` |
@@ -366,90 +366,90 @@
 
 | 表 (`db.*`) | 中文名 | 业务域 | 写函数数 | 读函数数 | 代表写方（file:line） | 代表读方（file:line） |
 |---|---|---|---:|---:|---|---|
-| `db._deletedVehicleFieldKeys` | _deletedVehicleFieldKeys | 基础框架与通用状态 | 1 | 5 | deleteUnifiedVehicleField(operations.js:7712) | collectUnifiedVehicleRowDefs(operations.js:2276)<br>deleteUnifiedVehicleField(operations.js:7712)<br>dynamicTrimAddFieldsForVehicle(operations.js:2836)<br>ensureVehicleFieldTemplates(data.js:2496)<br>listUnifiedVehicleFields(data.js:2786) |
+| `db._deletedVehicleFieldKeys` | _deletedVehicleFieldKeys | 基础框架与通用状态 | 1 | 5 | deleteUnifiedVehicleField(operations.js:7712) | collectUnifiedVehicleRowDefs(operations.js:2276)<br>deleteUnifiedVehicleField(operations.js:7712)<br>dynamicTrimAddFieldsForVehicle(operations.js:2836)<br>ensureVehicleFieldTemplates(data.js:2745)<br>listUnifiedVehicleFields(data.js:3035) |
 | `db._erevSeeded` | _erevSeeded | 基础框架与通用状态 | 1 | 1 | ensureVehicles(operations.js:288) | ensureVehicles(operations.js:287) |
 | `db._item23Seeded` | _item23Seeded | 基础框架与通用状态 | 0 | 1 | - | ensureVehicles(operations.js:339) |
 | `db._item42R3Migrated` | _item42R3Migrated | 基础框架与通用状态 | 0 | 1 | - | ensureVehicles(operations.js:366) |
-| `db._migratedFromV7` | _migratedFromV7 | 基础框架与通用状态 | 1 | 1 | startApp(data.js:3834) | startApp(data.js:3834) |
+| `db._migratedFromV7` | _migratedFromV7 | 基础框架与通用状态 | 1 | 1 | startApp(data.js:4101) | startApp(data.js:4101) |
 | `db._yu7gtL2Seeded` | _yu7gtL2Seeded | 基础框架与通用状态 | 1 | 1 | ensureVehicles(operations.js:350) | ensureVehicles(operations.js:349) |
 | `db._yu7gtTaglineSeeded` | _yu7gtTaglineSeeded | 基础框架与通用状态 | 1 | 1 | ensureVehicles(operations.js:341) | ensureVehicles(operations.js:340) |
 | `db.actor` | actor | 基础框架与通用状态 | 2 | 3 | accessInit(visibility.js:467)<br>switchActor(visibility.js:510) | acceptWorkspace(workspace.js:62)<br>receiveWorkspace(workspace.js:24)<br>whoAmI(visibility.js:35) |
 | `db.attemptLog` | attemptLog | 基础框架与通用状态 | 7 | 10 | enrollmentChange(workflow.js:566)<br>prepareAssets(workflow.js:36)<br>quiz(training.js:701)<br>recordPractice(workflow.js:679)<br>submitCoach(coach.js:101) | enrollmentAllowed(workflow.js:239)<br>enrollmentChange(workflow.js:566)<br>personEvalIssuesOf(corpus_diag.js:1686)<br>projectEffectMetrics(kp_projects.js:902)<br>quiz(training.js:701) |
-| `db.cfg` | 全局运行参数 | 配置中心与系统字典 | 3 | 22 | toggleAi(events.js:292)<br>saveCfg(events.js:2322)<br>saveKbGovCfg(events.js:2323) | toggleAi(events.js:292)<br>defaultModulesForType(train_pages.js:1288)<br>diagnosticItems(workflow.js:728)<br>feishuDigestModal(signoff_governance.js:480)<br>getReadinessChecks(manage.js:1257) |
+| `db.cfg` | 全局运行参数 | 配置中心与系统字典 | 3 | 22 | toggleAi(events.js:746)<br>saveCfg(events.js:2815)<br>saveKbGovCfg(events.js:2816) | toggleAi(events.js:746)<br>defaultModulesForType(train_pages.js:1288)<br>diagnosticItems(workflow.js:728)<br>feishuDigestModal(signoff_governance.js:480)<br>getReadinessChecks(manage.js:1288) |
 | `db.changeEvents` | changeEvents | 自动化任务流转与规则 | 2 | 1 | emitChangeEvent(task_engine.js:301)<br>ensureTaskStore(task_engine.js:4) | emitChangeEvent(task_engine.js:301) |
-| `db.classes` | 课程/班次表 | 培训项目、学习与效果 | 3 | 45 | accessInit(visibility.js:483)<br>makeCourse(training.js:1540)<br>saveLinker(kp_projects.js:514) | accessInit(visibility.js:482)<br>audit(manage.js:2090)<br>badgeFor(shell.js:128)<br>classOf(training.js:13)<br>computeDirImpact(train_pages.js:174) |
+| `db.classes` | 课程/班次表 | 培训项目、学习与效果 | 3 | 45 | accessInit(visibility.js:483)<br>makeCourse(training.js:1540)<br>saveLinker(kp_projects.js:514) | accessInit(visibility.js:482)<br>audit(manage.js:2375)<br>badgeFor(shell.js:128)<br>classOf(training.js:13)<br>computeDirImpact(train_pages.js:174) |
 | `db.coaching` | 情景演练点评记录 | 门店辅导与日常带教 | 1 | 7 | submitCoach(coach.js:100) | coaching(coach.js:3)<br>guardAction(visibility.js:714)<br>kpSignalDiagnosis(corpus_diag.js:255)<br>personEvalIssuesOf(corpus_diag.js:1685)<br>personRadarItems(kp_projects.js:1792) |
 | `db.commodityCatalog` | 商品中台车型池 | 基础框架与通用状态 | 1 | 13 | ensureCommodityCatalog(operations.js:228) | applyVehCommoditySync(operations.js:1310)<br>commodityByName(operations.js:238)<br>commodityBySpu(operations.js:235)<br>computeCommoditySyncChanges(operations.js:1238)<br>deleteVehicle(operations.js:1577) |
-| `db.competitors` | 竞品对标库 | 车型主数据、参数字段与能源 | 3 | 25 | deleteCompetitor(operations.js:6690)<br>saveCompetitorFromModal(operations.js:6656)<br>toggleCompetitorStatus(operations.js:6673) | cmpPickerOpen(events.js:585)<br>compareWithComp(events.js:401)<br>allCompetitors(operations.js:4743)<br>cmpEditPage(operations.js:6307)<br>compByCol(operations.js:4164) |
+| `db.competitors` | 竞品对标库 | 车型主数据、参数字段与能源 | 3 | 25 | deleteCompetitor(operations.js:6690)<br>saveCompetitorFromModal(operations.js:6656)<br>toggleCompetitorStatus(operations.js:6673) | cmpPickerOpen(events.js:1039)<br>compareWithComp(events.js:855)<br>allCompetitors(operations.js:4743)<br>cmpEditPage(operations.js:6307)<br>compByCol(operations.js:4164) |
 | `db.corpusRichProfiles` | corpusRichProfiles | 基础框架与通用状态 | 0 | 2 | - | personTenureInfo(corpus_diag.js:1069)<br>statsPersonPageHtml(corpus_diag.js:1294) |
 | `db.corpusSignals` | corpusSignals | 基础框架与通用状态 | 4 | 19 | importExternalCorpusJson(corpus_diag.js:641)<br>resolveCorpusDispute(corpus_diag.js:370)<br>saveCorpusSignalIngest(corpus_diag.js:475)<br>submitCorpusDispute(corpus_diag.js:355) | corpusEscalateHq(corpus_diag.js:433)<br>corpusPromoteShowcase(corpus_diag.js:455)<br>corpusSignalsList(corpus_diag.js:204)<br>findCorpusSignal(corpus_diag.js:208)<br>guardAction(visibility.js:758) |
-| `db.customFolders` | 自定义二级目录 | 知识库、模板与目录治理 | 2 | 5 | confirmDelFolder(train_pages.js:226)<br>saveNewFolder(manage.js:1801) | catalogCfgPage(train_pages.js:629)<br>catalogTree(data.js:482)<br>confirmDelFolder(train_pages.js:219)<br>openDelFolderModal(train_pages.js:198)<br>saveNewFolder(manage.js:1801) |
-| `db.customPrimaryFolders` | 自定义一级目录 | 知识库、模板与目录治理 | 1 | 2 | saveNewPrimaryFolder(train_pages.js:157) | catalogTree(data.js:483)<br>saveNewPrimaryFolder(train_pages.js:157) |
-| `db.customTemplates` | 自定义目录模板表 | 知识库、模板与目录治理 | 2 | 2 | ensureCustomTemplates(data.js:795)<br>ensureKnowledgeTemplates(data.js:299) | ensureCustomTemplates(data.js:796)<br>ensureKnowledgeTemplates(data.js:283) |
-| `db.customTrainTypes` | 历史自定义培训类型表 | 培训项目、学习与效果 | 1 | 2 | clearLegacyCustomTrainTypes(data.js:1626) | clearLegacyCustomTrainTypes(data.js:1626)<br>ensureTrainDicts(data.js:1615) |
-| `db.diagQuestions` | 诊断题库 | 知识点、题库与演练备料 | 12 | 59 | confirmAllKpQs(events.js:901)<br>confirmKpQ(events.js:895)<br>confirmPaperPendingQs(events.js:1476)<br>unbindKpQ(events.js:1370)<br>addDiagQ(kp_projects.js:753) | confirmAllKpQs(events.js:901)<br>confirmKpQ(events.js:894)<br>confirmPaperPendingQs(events.js:1475)<br>pickMistakeOpt(events.js:1754)<br>submitMistakeRetry(events.js:1785) |
-| `db.dicts` | 全局字典集合 | 配置中心与系统字典 | 14 | 47 | addTrainType(train_pages.js:2171)<br>confirmDelNodeKind(train_pages.js:2266)<br>confirmDelRelMethod(train_pages.js:2318)<br>confirmDelTrainType(train_pages.js:2211)<br>delSearchRule(vehicle_tpl.js:659) | addTrainType(train_pages.js:2172)<br>applyPfType(train_pages.js:1553)<br>buildCompSeriesBandHtml(operations.js:6142)<br>buildCompareEnergyKpiRows(operations.js:4428)<br>buildFieldVehicleTypeDefs(data.js:2600) |
-| `db.dirRules` | 目录权限与审批规则表 | 知识库、模板与目录治理 | 11 | 30 | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:389) | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1230)<br>toggleDirCoOwner(events.js:1210)<br>toggleDirDefScene(events.js:1236)<br>toggleDirReviewRole(events.js:1221) |
-| `db.dislikes` | dislikes | 基础框架与通用状态 | 1 | 2 | dislike(events.js:96) | dislike(events.js:97)<br>articleBodyHtml(read.js:541) |
-| `db.docs` | 知识文档主表 | 知识库、模板与目录治理 | 8 | 57 | accessInit(visibility.js:468)<br>cascadeVehicleName(operations.js:1587)<br>confirmDelFolder(train_pages.js:224)<br>decide(manage.js:2159)<br>deleteVehicle(operations.js:1563) | aiGenDrillScript(events.js:270)<br>newDrillAiModal(events.js:261)<br>pfOpenAiWorkbench(events.js:152)<br>pfPaperDoGen(events.js:1513)<br>accessInit(visibility.js:468) |
+| `db.customFolders` | 自定义二级目录 | 知识库、模板与目录治理 | 2 | 5 | confirmDelFolder(train_pages.js:226)<br>saveNewFolder(manage.js:1838) | catalogCfgPage(train_pages.js:629)<br>catalogTree(data.js:504)<br>confirmDelFolder(train_pages.js:219)<br>openDelFolderModal(train_pages.js:198)<br>saveNewFolder(manage.js:1838) |
+| `db.customPrimaryFolders` | 自定义一级目录 | 知识库、模板与目录治理 | 1 | 2 | saveNewPrimaryFolder(train_pages.js:157) | catalogTree(data.js:505)<br>saveNewPrimaryFolder(train_pages.js:157) |
+| `db.customTemplates` | 自定义目录模板表 | 知识库、模板与目录治理 | 2 | 2 | ensureCustomTemplates(data.js:817)<br>ensureKnowledgeTemplates(data.js:309) | ensureCustomTemplates(data.js:818)<br>ensureKnowledgeTemplates(data.js:293) |
+| `db.customTrainTypes` | 历史自定义培训类型表 | 培训项目、学习与效果 | 1 | 2 | clearLegacyCustomTrainTypes(data.js:1874) | clearLegacyCustomTrainTypes(data.js:1874)<br>ensureTrainDicts(data.js:1863) |
+| `db.diagQuestions` | 诊断题库 | 知识点、题库与演练备料 | 12 | 59 | confirmAllKpQs(events.js:1355)<br>confirmKpQ(events.js:1349)<br>confirmPaperPendingQs(events.js:1930)<br>unbindKpQ(events.js:1824)<br>addDiagQ(kp_projects.js:753) | confirmAllKpQs(events.js:1355)<br>confirmKpQ(events.js:1348)<br>confirmPaperPendingQs(events.js:1929)<br>pickMistakeOpt(events.js:2208)<br>submitMistakeRetry(events.js:2239) |
+| `db.dicts` | 全局字典集合 | 配置中心与系统字典 | 14 | 47 | addTrainType(train_pages.js:2171)<br>confirmDelNodeKind(train_pages.js:2266)<br>confirmDelRelMethod(train_pages.js:2318)<br>confirmDelTrainType(train_pages.js:2211)<br>delSearchRule(vehicle_tpl.js:659) | addTrainType(train_pages.js:2172)<br>applyPfType(train_pages.js:1553)<br>buildCompSeriesBandHtml(operations.js:6142)<br>buildCompareEnergyKpiRows(operations.js:4428)<br>buildFieldVehicleTypeDefs(data.js:2849) |
+| `db.dirRules` | 目录权限与审批规则表 | 知识库、模板与目录治理 | 11 | 30 | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:389) | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1684)<br>toggleDirCoOwner(events.js:1664)<br>toggleDirDefScene(events.js:1690)<br>toggleDirReviewRole(events.js:1675) |
+| `db.dislikes` | dislikes | 基础框架与通用状态 | 1 | 2 | dislike(events.js:550) | dislike(events.js:551)<br>articleBodyHtml(read.js:544) |
+| `db.docs` | 知识文档主表 | 知识库、模板与目录治理 | 8 | 57 | accessInit(visibility.js:468)<br>cascadeVehicleName(operations.js:1587)<br>confirmDelFolder(train_pages.js:224)<br>decide(manage.js:2444)<br>deleteVehicle(operations.js:1563) | aiGenDrillScript(events.js:724)<br>newDrillAiModal(events.js:715)<br>pfOpenAiWorkbench(events.js:606)<br>pfPaperDoGen(events.js:1967)<br>accessInit(visibility.js:468) |
 | `db.drills` | 情景演练库 | 知识点、题库与演练备料 | 2 | 41 | saveDrill(kp_projects.js:844)<br>saveLinker(kp_projects.js:529) | allDrills(coach.js:1)<br>badgeFor(shell.js:128)<br>computeDirImpact(train_pages.js:175)<br>computeImpact(task_engine.js:81)<br>configPage(train_pages.js:2150) |
 | `db.editLocks` | editLocks | 基础框架与通用状态 | 4 | 4 | cleanExpiredLocks(manage.js:536)<br>edit(manage.js:656)<br>releaseMyEditLock(manage.js:554)<br>startLockHeartbeat(manage.js:548) | cleanExpiredLocks(manage.js:538)<br>edit(manage.js:606)<br>releaseMyEditLock(manage.js:552)<br>startLockHeartbeat(manage.js:547) |
-| `db.enrollments` | enrollments | 基础框架与通用状态 | 14 | 46 | markProjDocRead(events.js:648)<br>enrollProject(workflow.js:201)<br>enrollmentChange(workflow.js:516)<br>markProjectDocRead(workflow.js:88)<br>markProjectDrillDone(workflow.js:111) | markProjDocRead(events.js:645)<br>startProjDrill(events.js:641)<br>badgeFor(shell.js:131)<br>batchAdminSign(workflow.js:578)<br>batchAssignModal(kp_projects.js:1236) |
-| `db.evalDims` | 能力评价维度 | 培训项目、学习与效果 | 1 | 15 | saveEvalDims(events.js:2319) | aggregatePersonDiagnosis(training.js:794)<br>confirmIssueVerified(corpus_diag.js:1862)<br>evalDimsOf(kp_projects.js:1772)<br>evalIssueDocAndDrill(corpus_diag.js:1547)<br>groupRadarItems(kp_projects.js:1816) |
-| `db.fav` | 收藏记录 | 基础框架与通用状态 | 0 | 5 | - | fav(events.js:109)<br>favBtn(shell.js:452)<br>home(shell.js:436)<br>library(read.js:414)<br>switchActor(visibility.js:509) |
+| `db.enrollments` | enrollments | 基础框架与通用状态 | 14 | 46 | markProjDocRead(events.js:1102)<br>enrollProject(workflow.js:201)<br>enrollmentChange(workflow.js:516)<br>markProjectDocRead(workflow.js:88)<br>markProjectDrillDone(workflow.js:111) | markProjDocRead(events.js:1099)<br>startProjDrill(events.js:1095)<br>badgeFor(shell.js:131)<br>batchAdminSign(workflow.js:578)<br>batchAssignModal(kp_projects.js:1236) |
+| `db.evalDims` | 能力评价维度 | 培训项目、学习与效果 | 1 | 15 | saveEvalDims(events.js:2812) | aggregatePersonDiagnosis(training.js:794)<br>confirmIssueVerified(corpus_diag.js:1862)<br>evalDimsOf(kp_projects.js:1772)<br>evalIssueDocAndDrill(corpus_diag.js:1547)<br>groupRadarItems(kp_projects.js:1816) |
+| `db.fav` | 收藏记录 | 基础框架与通用状态 | 0 | 5 | - | fav(events.js:563)<br>favBtn(shell.js:452)<br>home(shell.js:436)<br>library(read.js:415)<br>switchActor(visibility.js:509) |
 | `db.fieldScores` | fieldScores | 基础框架与通用状态 | 0 | 3 | - | aggregatePersonDiagnosis(training.js:790)<br>personRadarItems(kp_projects.js:1785)<br>statsKpRows(stats_views.js:230) |
-| `db.focus` | focus | 基础框架与通用状态 | 5 | 4 | vehClearFocus(events.js:538)<br>confirmVehOffline(operations.js:1227)<br>deleteVehicle(operations.js:1568)<br>setFocus(operations.js:482)<br>switchActor(visibility.js:512) | actionFor(read.js:506)<br>comparisonCols(operations.js:4304)<br>contextPicker(operations.js:480)<br>focusCar(operations.js:479) |
-| `db.folderOverrides` | folderOverrides | 基础框架与通用状态 | 3 | 4 | moveChildFolder(train_pages.js:128)<br>reorderChildFolder(train_pages.js:145)<br>saveDirRule(train_pages.js:21) | catalogTree(data.js:484)<br>moveChildFolder(train_pages.js:129)<br>reorderChildFolder(train_pages.js:146)<br>saveDirRule(train_pages.js:22) |
-| `db.groupRegistry` | groupRegistry | 基础框架与通用状态 | 1 | 3 | ensureGroupRegistry(data.js:534) | allDirGroupNames(data.js:538)<br>ensureGroupRegistry(data.js:535)<br>groupInfoByName(data.js:541) |
-| `db.huddleVotes` | huddleVotes | 基础框架与通用状态 | 2 | 1 | huddleVote(events.js:689)<br>huddle(training.js:1605) | huddle(training.js:1606) |
-| `db.indicators` | 业务评估指标库 | 培训项目、学习与效果 | 2 | 5 | toggleIndicator(events.js:1417)<br>addIndicator(train_pages.js:2346) | toggleIndicator(events.js:1417)<br>addIndicator(train_pages.js:2347)<br>newTypeModal(train_pages.js:2160)<br>projectFormPage(train_pages.js:1706)<br>trainConfigPage(train_pages.js:2063) |
+| `db.focus` | focus | 基础框架与通用状态 | 5 | 4 | vehClearFocus(events.js:992)<br>confirmVehOffline(operations.js:1227)<br>deleteVehicle(operations.js:1568)<br>setFocus(operations.js:482)<br>switchActor(visibility.js:512) | actionFor(read.js:507)<br>comparisonCols(operations.js:4304)<br>contextPicker(operations.js:480)<br>focusCar(operations.js:479) |
+| `db.folderOverrides` | folderOverrides | 基础框架与通用状态 | 3 | 4 | moveChildFolder(train_pages.js:128)<br>reorderChildFolder(train_pages.js:145)<br>saveDirRule(train_pages.js:21) | catalogTree(data.js:506)<br>moveChildFolder(train_pages.js:129)<br>reorderChildFolder(train_pages.js:146)<br>saveDirRule(train_pages.js:22) |
+| `db.groupRegistry` | groupRegistry | 基础框架与通用状态 | 1 | 3 | ensureGroupRegistry(data.js:556) | allDirGroupNames(data.js:560)<br>ensureGroupRegistry(data.js:557)<br>groupInfoByName(data.js:563) |
+| `db.huddleVotes` | huddleVotes | 基础框架与通用状态 | 2 | 1 | huddleVote(events.js:1143)<br>huddle(training.js:1605) | huddle(training.js:1606) |
+| `db.indicators` | 业务评估指标库 | 培训项目、学习与效果 | 2 | 5 | toggleIndicator(events.js:1871)<br>addIndicator(train_pages.js:2346) | toggleIndicator(events.js:1871)<br>addIndicator(train_pages.js:2347)<br>newTypeModal(train_pages.js:2160)<br>projectFormPage(train_pages.js:1706)<br>trainConfigPage(train_pages.js:2063) |
 | `db.issueVerifications` | issueVerifications | 基础框架与通用状态 | 1 | 2 | confirmIssueVerified(corpus_diag.js:1872) | confirmIssueVerified(corpus_diag.js:1872)<br>personEvalIssuesOf(corpus_diag.js:1693) |
-| `db.knowledgeTemplates` | 知识模板配置表 | 知识库、模板与目录治理 | 5 | 24 | copyKnowTpl(vehicle_tpl.js:459)<br>ensureKnowledgeTemplates(data.js:280)<br>publishKnowTpl(vehicle_tpl.js:469)<br>saveDirCustomTemplate(manage.js:263)<br>saveKnowTpl(vehicle_tpl.js:428) | applySkeletonTypeDirect(manage.js:1173)<br>applyTemplateFromGallery(manage.js:222)<br>applyTypeChangeToDraft(manage.js:1157)<br>catalogCfgPage(train_pages.js:769)<br>confirmSwitchType(manage.js:1121) |
-| `db.kps` | 知识点表 | 知识点、题库与演练备料 | 7 | 92 | adoptSubPoint(events.js:853)<br>addKp(kp_projects.js:583)<br>cascadeVehicleName(operations.js:1594)<br>deleteKp(kp_projects.js:2349)<br>deleteVehicle(operations.js:1566) | adoptSubPoint(events.js:853)<br>newDrillAiModal(events.js:259)<br>newQaForKp(events.js:1155)<br>newStdForKp(events.js:1156)<br>pfOpenAiWorkbench(events.js:154) |
-| `db.largeKB` | largeKB | 基础框架与通用状态 | 0 | 1 | - | startApp(data.js:3823) |
-| `db.lecturers` | 讲师库 | 培训项目、学习与效果 | 3 | 19 | deleteLecturer(roi_plan.js:1256)<br>saveLecturer(roi_plan.js:1143)<br>toggleLecturerStatus(roi_plan.js:1178) | lecViewSchedule(events.js:1620)<br>affectedScheduleCount(roi_plan.js:1164)<br>confirmDeleteLecturer(roi_plan.js:1280)<br>deleteKp(kp_projects.js:2340)<br>deleteLecturer(roi_plan.js:1249) |
-| `db.likes` | 点赞记录 | 基础框架与通用状态 | 0 | 4 | - | helpful(events.js:94)<br>articleBodyHtml(read.js:541)<br>switchActor(visibility.js:509)<br>tickets(signoff_governance.js:519) |
+| `db.knowledgeTemplates` | 知识模板配置表 | 知识库、模板与目录治理 | 5 | 24 | copyKnowTpl(vehicle_tpl.js:459)<br>ensureKnowledgeTemplates(data.js:290)<br>publishKnowTpl(vehicle_tpl.js:469)<br>saveDirCustomTemplate(manage.js:263)<br>saveKnowTpl(vehicle_tpl.js:428) | applySkeletonTypeDirect(manage.js:1179)<br>applyTemplateFromGallery(manage.js:222)<br>applyTypeChangeToDraft(manage.js:1158)<br>catalogCfgPage(train_pages.js:769)<br>confirmSwitchType(manage.js:1122) |
+| `db.kps` | 知识点表 | 知识点、题库与演练备料 | 7 | 92 | adoptSubPoint(events.js:1307)<br>addKp(kp_projects.js:583)<br>cascadeVehicleName(operations.js:1594)<br>deleteKp(kp_projects.js:2349)<br>deleteVehicle(operations.js:1566) | adoptSubPoint(events.js:1307)<br>newDrillAiModal(events.js:713)<br>newQaForKp(events.js:1609)<br>newStdForKp(events.js:1610)<br>pfOpenAiWorkbench(events.js:608) |
+| `db.largeKB` | largeKB | 基础框架与通用状态 | 0 | 1 | - | startApp(data.js:4072) |
+| `db.lecturers` | 讲师库 | 培训项目、学习与效果 | 3 | 19 | deleteLecturer(roi_plan.js:1256)<br>saveLecturer(roi_plan.js:1143)<br>toggleLecturerStatus(roi_plan.js:1178) | lecViewSchedule(events.js:2074)<br>affectedScheduleCount(roi_plan.js:1164)<br>confirmDeleteLecturer(roi_plan.js:1280)<br>deleteKp(kp_projects.js:2340)<br>deleteLecturer(roi_plan.js:1249) |
+| `db.likes` | 点赞记录 | 基础框架与通用状态 | 0 | 4 | - | helpful(events.js:548)<br>articleBodyHtml(read.js:544)<br>switchActor(visibility.js:509)<br>tickets(signoff_governance.js:519) |
 | `db.logs` | logs | 基础框架与通用状态 | 1 | 2 | logAnswer(read.js:269) | logAnswer(read.js:269)<br>statsPage(kp_projects.js:2080) |
-| `db.mistakes` | mistakes | 基础框架与通用状态 | 3 | 17 | ackStaleMistake(events.js:1806)<br>submitMistakeRetry(events.js:1790)<br>recordMistakesRemedialsAndClose(workflow.js:731) | ackStaleMistake(events.js:1804)<br>submitMistakeRetry(events.js:1784)<br>aggregatePersonDiagnosis(training.js:804)<br>diagnosticItems(workflow.js:697)<br>kpSignalDiagnosis(corpus_diag.js:234) |
-| `db.next` | next | 自动化任务流转与规则 | 2 | 1 | makeTaskId(task_engine.js:111)<br>saveDraft(manage.js:1984) | makeTaskId(task_engine.js:110) |
-| `db.notices` | 消息通知 | 反馈工单、复核与消息 | 29 | 31 | dispatchPersonDiag(events.js:724)<br>dispatchStoreDiag(events.js:718)<br>notice(events.js:1862)<br>readAll(events.js:1861)<br>remind(events.js:694) | dispatchPersonDiag(events.js:724)<br>dispatchStoreDiag(events.js:718)<br>notice(events.js:1862)<br>readAll(events.js:1861)<br>remind(events.js:694) |
+| `db.mistakes` | mistakes | 基础框架与通用状态 | 3 | 17 | ackStaleMistake(events.js:2260)<br>submitMistakeRetry(events.js:2244)<br>recordMistakesRemedialsAndClose(workflow.js:731) | ackStaleMistake(events.js:2258)<br>submitMistakeRetry(events.js:2238)<br>aggregatePersonDiagnosis(training.js:804)<br>diagnosticItems(workflow.js:697)<br>kpSignalDiagnosis(corpus_diag.js:234) |
+| `db.next` | next | 自动化任务流转与规则 | 2 | 1 | makeTaskId(task_engine.js:111)<br>saveDraft(manage.js:2268) | makeTaskId(task_engine.js:110) |
+| `db.notices` | 消息通知 | 反馈工单、复核与消息 | 29 | 31 | dispatchPersonDiag(events.js:1178)<br>dispatchStoreDiag(events.js:1172)<br>notice(events.js:2316)<br>readAll(events.js:2315)<br>remind(events.js:1148) | dispatchPersonDiag(events.js:1178)<br>dispatchStoreDiag(events.js:1172)<br>notice(events.js:2316)<br>readAll(events.js:2315)<br>remind(events.js:1148) |
 | `db.permissionsV5` | permissionsV5 | 基础框架与通用状态 | 1 | 1 | accessInit(visibility.js:467) | accessInit(visibility.js:466) |
-| `db.person` | person | 基础框架与通用状态 | 5 | 100 | asPerson(events.js:684)<br>notice(events.js:1862)<br>switchLearnDemo(events.js:1855)<br>switchReviewerIdentity(events.js:1179)<br>ensureLearnerInScope(training.js:39) | ackStaleMistake(events.js:1804)<br>clearLearnReadsQ(events.js:1849)<br>learnReadsPg(events.js:1848)<br>markProjDocRead(events.js:648)<br>openPersonPage(events.js:1559) |
-| `db.personWeakNotes` | personWeakNotes | 基础框架与通用状态 | 2 | 6 | delPersonWeakNote(events.js:777)<br>savePersonWeakNote(training.js:1229) | delPersonWeakNote(events.js:776)<br>aggregatePersonDiagnosis(training.js:826)<br>editPersonWeakModal(training.js:1213)<br>openPersonModal(kp_projects.js:1951)<br>savePersonWeakNote(training.js:1231) |
+| `db.person` | person | 基础框架与通用状态 | 5 | 100 | asPerson(events.js:1138)<br>notice(events.js:2316)<br>switchLearnDemo(events.js:2309)<br>switchReviewerIdentity(events.js:1633)<br>ensureLearnerInScope(training.js:39) | ackStaleMistake(events.js:2258)<br>clearLearnReadsQ(events.js:2303)<br>learnReadsPg(events.js:2302)<br>markProjDocRead(events.js:1102)<br>openPersonPage(events.js:2013) |
+| `db.personWeakNotes` | personWeakNotes | 基础框架与通用状态 | 2 | 6 | delPersonWeakNote(events.js:1231)<br>savePersonWeakNote(training.js:1229) | delPersonWeakNote(events.js:1230)<br>aggregatePersonDiagnosis(training.js:826)<br>editPersonWeakModal(training.js:1213)<br>openPersonModal(kp_projects.js:1951)<br>savePersonWeakNote(training.js:1231) |
 | `db.privateState` | privateState | 基础框架与通用状态 | 1 | 1 | switchActor(visibility.js:508) | switchActor(visibility.js:511) |
-| `db.projects` | 学习项目表 | 培训项目、学习与效果 | 20 | 73 | markProjDocRead(events.js:648)<br>addProjectClass(kp_projects.js:1022)<br>batchAdminSign(workflow.js:595)<br>closeProject(kp_projects.js:1629)<br>deleteProjectClass(kp_projects.js:1110) | markProjDocRead(events.js:645)<br>startProjDrill(events.js:640)<br>addProjectClass(kp_projects.js:1012)<br>applyProjectTemplate(train_pages.js:1473)<br>article(read.js:574) |
-| `db.projectTemplates` | 项目模板表 | 培训项目、学习与效果 | 4 | 11 | delProjTpl(events.js:882)<br>projectTemplatesAll(data.js:1639)<br>saveProjectTemplate(train_pages.js:1527)<br>editProjTpl(events.js:2395) | delProjTpl(events.js:879)<br>editProjTpl(events.js:887)<br>applyProjectTemplate(train_pages.js:1467)<br>delTrainType(train_pages.js:2193)<br>initProjectForm(train_pages.js:1421) |
+| `db.projects` | 学习项目表 | 培训项目、学习与效果 | 20 | 73 | markProjDocRead(events.js:1102)<br>addProjectClass(kp_projects.js:1022)<br>batchAdminSign(workflow.js:595)<br>closeProject(kp_projects.js:1629)<br>deleteProjectClass(kp_projects.js:1110) | markProjDocRead(events.js:1099)<br>startProjDrill(events.js:1094)<br>addProjectClass(kp_projects.js:1012)<br>applyProjectTemplate(train_pages.js:1473)<br>article(read.js:577) |
+| `db.projectTemplates` | 项目模板表 | 培训项目、学习与效果 | 4 | 11 | delProjTpl(events.js:1336)<br>projectTemplatesAll(data.js:1887)<br>saveProjectTemplate(train_pages.js:1527)<br>editProjTpl(events.js:2888) | delProjTpl(events.js:1333)<br>editProjTpl(events.js:1341)<br>applyProjectTemplate(train_pages.js:1467)<br>delTrainType(train_pages.js:2193)<br>initProjectForm(train_pages.js:1421) |
 | `db.readiness` | readiness | 基础框架与通用状态 | 4 | 17 | enrollmentChange(workflow.js:562)<br>quiz(training.js:697)<br>submitDiag(workflow.js:792)<br>submitProjectExam(workflow.js:424) | calcReadiness(training.js:72)<br>corpusEscalateHq(corpus_diag.js:433)<br>enrollmentChange(workflow.js:567)<br>kpDomainGroupsOf(training.js:227)<br>kpPositionFullMapHtml(training.js:261) |
-| `db.recent` | recent | 基础框架与通用状态 | 2 | 7 | wikiDoc(events.js:122)<br>readDoc(read.js:496) | wikiDoc(events.js:122)<br>globalSearch(events.js:9)<br>home(shell.js:436)<br>library(read.js:414)<br>readDoc(read.js:496) |
-| `db.remedials` | remedials | 基础框架与通用状态 | 10 | 43 | remindRem(events.js:1688)<br>addRem(kp_projects.js:1569)<br>closeRemedials(workflow.js:647)<br>confirmDispatchPdca(training.js:1421)<br>confirmVerifyRem(kp_projects.js:1596) | remindCaseTasks(events.js:839)<br>remindRem(events.js:1680)<br>addRem(kp_projects.js:1563)<br>aggregatePersonDiagnosis(training.js:805)<br>badgeFor(shell.js:124) |
-| `db.resources` | 培训资源库 | 培训项目、学习与效果 | 3 | 16 | cycleResourceStatus(roi_plan.js:1224)<br>deleteResource(roi_plan.js:1294)<br>saveResource(roi_plan.js:1196) | resViewSchedule(events.js:1635)<br>affectedScheduleCount(roi_plan.js:1164)<br>confirmDeleteResource(roi_plan.js:1318)<br>cycleResourceStatus(roi_plan.js:1219)<br>deleteResource(roi_plan.js:1289) |
-| `db.review` | 审核发布队列 | 知识库、模板与目录治理 | 8 | 21 | abandonRevision(events.js:1031)<br>deleteMyDraft(events.js:1039)<br>mgDeleteDraftConfirm(events.js:1078)<br>restoreArchived(events.js:1026)<br>confirmDelFolder(train_pages.js:225) | abandonRevision(events.js:1031)<br>deleteMyDraft(events.js:1039)<br>mgDeleteDraftConfirm(events.js:1078)<br>restoreArchived(events.js:1026)<br>badgeFor(shell.js:125) |
-| `db.revision` | revision | 基础框架与通用状态 | 3 | 5 | ackRevision(workspace.js:59)<br>prepareAssets(workflow.js:35)<br>save(data.js:3782) | acceptWorkspace(workspace.js:61)<br>importLegacy(workspace.js:183)<br>previewLegacy(workspace.js:172)<br>receiveWorkspace(workspace.js:23)<br>save(data.js:3782) |
+| `db.recent` | recent | 基础框架与通用状态 | 2 | 7 | wikiDoc(events.js:576)<br>readDoc(read.js:497) | wikiDoc(events.js:576)<br>globalSearch(events.js:9)<br>home(shell.js:436)<br>library(read.js:415)<br>readDoc(read.js:497) |
+| `db.remedials` | remedials | 基础框架与通用状态 | 10 | 43 | remindRem(events.js:2142)<br>addRem(kp_projects.js:1569)<br>closeRemedials(workflow.js:647)<br>confirmDispatchPdca(training.js:1421)<br>confirmVerifyRem(kp_projects.js:1596) | remindCaseTasks(events.js:1293)<br>remindRem(events.js:2134)<br>addRem(kp_projects.js:1563)<br>aggregatePersonDiagnosis(training.js:805)<br>badgeFor(shell.js:124) |
+| `db.resources` | 培训资源库 | 培训项目、学习与效果 | 3 | 16 | cycleResourceStatus(roi_plan.js:1224)<br>deleteResource(roi_plan.js:1294)<br>saveResource(roi_plan.js:1196) | resViewSchedule(events.js:2089)<br>affectedScheduleCount(roi_plan.js:1164)<br>confirmDeleteResource(roi_plan.js:1318)<br>cycleResourceStatus(roi_plan.js:1219)<br>deleteResource(roi_plan.js:1289) |
+| `db.review` | 审核发布队列 | 知识库、模板与目录治理 | 8 | 21 | abandonRevision(events.js:1485)<br>deleteMyDraft(events.js:1493)<br>mgDeleteDraftConfirm(events.js:1532)<br>restoreArchived(events.js:1480)<br>confirmDelFolder(train_pages.js:225) | abandonRevision(events.js:1485)<br>deleteMyDraft(events.js:1493)<br>mgDeleteDraftConfirm(events.js:1532)<br>restoreArchived(events.js:1480)<br>badgeFor(shell.js:125) |
+| `db.revision` | revision | 基础框架与通用状态 | 3 | 5 | ackRevision(workspace.js:59)<br>prepareAssets(workflow.js:35)<br>save(data.js:4031) | acceptWorkspace(workspace.js:61)<br>importLegacy(workspace.js:183)<br>previewLegacy(workspace.js:172)<br>receiveWorkspace(workspace.js:23)<br>save(data.js:4031) |
 | `db.richV4` | richV4 | 基础框架与通用状态 | 1 | 1 | richInit(rich.js:6) | richInit(rich.js:5) |
 | `db.roiSlots` | roiSlots | 基础框架与通用状态 | 2 | 6 | deleteRoiSlot(roi_plan.js:1014)<br>saveRoiSlot(roi_plan.js:988) | deleteRoiSlot(roi_plan.js:1013)<br>exportRoiCsv(roi_plan.js:1043)<br>getScopedRoiSlots(roi_plan.js:215)<br>promptDeleteRoiSlot(roi_plan.js:1020)<br>saveRoiSlot(roi_plan.js:988) |
 | `db.schemaVersion` | schemaVersion | 基础框架与通用状态 | 0 | 1 | - | configPage(train_pages.js:2150) |
-| `db.searchEval` | 检索评测集 | 基础框架与通用状态 | 2 | 4 | addProbeToEval(vehicle_tpl.js:515)<br>searchEvalAll(data.js:1644) | addProbeToEval(vehicle_tpl.js:511)<br>runSearchEval(vehicle_tpl.js:477)<br>searchConfigPanel(vehicle_tpl.js:586)<br>searchEvalAll(data.js:1644) |
+| `db.searchEval` | 检索评测集 | 基础框架与通用状态 | 2 | 4 | addProbeToEval(vehicle_tpl.js:515)<br>searchEvalAll(data.js:1892) | addProbeToEval(vehicle_tpl.js:511)<br>runSearchEval(vehicle_tpl.js:477)<br>searchConfigPanel(vehicle_tpl.js:586)<br>searchEvalAll(data.js:1892) |
 | `db.securityLog` | securityLog | 基础框架与通用状态 | 2 | 2 | accessInit(visibility.js:467)<br>recordSecurityEvent(visibility.js:520) | accessPage(visibility.js:557)<br>recordSecurityEvent(visibility.js:520) |
-| `db.serviceLogs` | serviceLogs | 基础框架与通用状态 | 4 | 3 | clearServiceLogs(events.js:861)<br>delServiceLog(events.js:860)<br>doneIssue(events.js:859)<br>ensureTaskStore(task_engine.js:7) | delServiceLog(events.js:860)<br>ensureTaskStore(task_engine.js:7)<br>trouble(tools.js:11) |
+| `db.serviceLogs` | serviceLogs | 基础框架与通用状态 | 4 | 3 | clearServiceLogs(events.js:1315)<br>delServiceLog(events.js:1314)<br>doneIssue(events.js:1313)<br>ensureTaskStore(task_engine.js:7) | delServiceLog(events.js:1314)<br>ensureTaskStore(task_engine.js:7)<br>trouble(tools.js:11) |
 | `db.sessions` | sessions | 基础框架与通用状态 | 2 | 4 | startCoach(coach.js:78)<br>submitCoach(coach.js:88) | coachCard(coach.js:35)<br>coachingPage(coach.js:60)<br>startCoach(coach.js:78)<br>submitCoach(coach.js:82) |
 | `db.signLogs` | signLogs | 基础框架与通用状态 | 4 | 15 | confirmSign(signoff_governance.js:97)<br>prepareAssets(workflow.js:22)<br>submitDiag(workflow.js:814)<br>verifyTaskSignoff(signoff_governance.js:247) | confirmSign(signoff_governance.js:95)<br>managerCockpitHtml(shell.js:351)<br>myLearningTodoSummary(training.js:87)<br>myPendingSignoffs(signoff_governance.js:20)<br>mySignoffPage(signoff_governance.js:307) |
-| `db.signoffs` | 必签记录 | 必签与合规签收 | 4 | 34 | closeSignoff(signoff_governance.js:265)<br>createSignoff(signoff_governance.js:224)<br>signoffDocUnread(stats_views.js:699)<br>submitTaskSignoff(signoff_governance.js:236) | openSignQuiz(events.js:1329)<br>signToProject(events.js:1345)<br>buildKbOpsRows(kp_projects.js:1983)<br>closeSignoff(signoff_governance.js:261)<br>computeDirImpact(train_pages.js:176) |
-| `db.stats` | stats | 基础框架与通用状态 | 3 | 1 | decide(manage.js:2160)<br>publishMinorFast(manage.js:2017)<br>readDoc(read.js:496) | statsPage(kp_projects.js:2089) |
-| `db.storeCases` | 入店辅导档案 | 门店辅导与日常带教 | 16 | 38 | advanceCaseStage(events.js:745)<br>confirmCloseCoachCase(events.js:799)<br>delPdca(events.js:788)<br>extendCoachCase(events.js:828)<br>promoteCoachShowcase(events.js:820) | advanceCaseStage(events.js:742)<br>checkToPdca(events.js:783)<br>confirmCloseCoachCase(events.js:796)<br>delPdca(events.js:787)<br>dispatchStoreDiag(events.js:713) |
-| `db.storeCoaching` | 巡店随手记 | 门店辅导与日常带教 | 4 | 16 | coachLogStatus(events.js:658)<br>promoteCoachShowcase(events.js:810)<br>deleteKp(kp_projects.js:2341)<br>saveCoachLog(training.js:1325) | coachLogStatus(events.js:655)<br>promoteCoachShowcase(events.js:810)<br>addCoachLogModal(training.js:1280)<br>aggregatePersonDiagnosis(training.js:818)<br>collectUnadoptedSubs(training.js:1066) |
+| `db.signoffs` | 必签记录 | 必签与合规签收 | 4 | 34 | closeSignoff(signoff_governance.js:265)<br>createSignoff(signoff_governance.js:224)<br>signoffDocUnread(stats_views.js:699)<br>submitTaskSignoff(signoff_governance.js:236) | openSignQuiz(events.js:1783)<br>signToProject(events.js:1799)<br>buildKbOpsRows(kp_projects.js:1983)<br>closeSignoff(signoff_governance.js:261)<br>computeDirImpact(train_pages.js:176) |
+| `db.stats` | stats | 基础框架与通用状态 | 3 | 1 | decide(manage.js:2445)<br>publishMinorFast(manage.js:2301)<br>readDoc(read.js:497) | statsPage(kp_projects.js:2089) |
+| `db.storeCases` | 入店辅导档案 | 门店辅导与日常带教 | 16 | 38 | advanceCaseStage(events.js:1199)<br>confirmCloseCoachCase(events.js:1253)<br>delPdca(events.js:1242)<br>extendCoachCase(events.js:1282)<br>promoteCoachShowcase(events.js:1274) | advanceCaseStage(events.js:1196)<br>checkToPdca(events.js:1237)<br>confirmCloseCoachCase(events.js:1250)<br>delPdca(events.js:1241)<br>dispatchStoreDiag(events.js:1167) |
+| `db.storeCoaching` | 巡店随手记 | 门店辅导与日常带教 | 4 | 16 | coachLogStatus(events.js:1112)<br>promoteCoachShowcase(events.js:1264)<br>deleteKp(kp_projects.js:2341)<br>saveCoachLog(training.js:1325) | coachLogStatus(events.js:1109)<br>promoteCoachShowcase(events.js:1264)<br>addCoachLogModal(training.js:1280)<br>aggregatePersonDiagnosis(training.js:818)<br>collectUnadoptedSubs(training.js:1066) |
 | `db.stores` | stores | 基础框架与通用状态 | 0 | 13 | - | grantCourse(visibility.js:841)<br>lecturerInlineFormHtml(roi_plan.js:870)<br>matchCorpusPersonByStoreAndId(corpus_diag.js:607)<br>newCoachCaseModal(training.js:1347)<br>regionOfStore(roi_plan.js:68) |
-| `db.tagTrees` | 自定义标签树 | 知识库、模板与目录治理 | 5 | 12 | addInlineChildTag(train_pages.js:449)<br>confirmDeleteTagNode(train_pages.js:498)<br>ensureTagTrees(data.js:706)<br>saveTagNode(train_pages.js:425)<br>saveTagNodeDetail(train_pages.js:440) | addInlineChildTag(train_pages.js:451)<br>catalogCfgPage(train_pages.js:550)<br>confirmDeleteTagNode(train_pages.js:496)<br>countTagNodes(data.js:721)<br>deleteTagNode(train_pages.js:480) |
+| `db.tagTrees` | 自定义标签树 | 知识库、模板与目录治理 | 5 | 12 | addInlineChildTag(train_pages.js:449)<br>confirmDeleteTagNode(train_pages.js:498)<br>ensureTagTrees(data.js:728)<br>saveTagNode(train_pages.js:425)<br>saveTagNodeDetail(train_pages.js:440) | addInlineChildTag(train_pages.js:451)<br>catalogCfgPage(train_pages.js:550)<br>confirmDeleteTagNode(train_pages.js:496)<br>countTagNodes(data.js:743)<br>deleteTagNode(train_pages.js:480) |
 | `db.taskRules` | 任务流转规则 | 自动化任务流转与规则 | 4 | 7 | applyTaskRulePreset(vehicle_tpl.js:225)<br>ensureTaskStore(task_engine.js:11)<br>saveTaskRuleEdit(vehicle_tpl.js:310)<br>toggleTaskRule(vehicle_tpl.js:284) | applyTaskRulePreset(vehicle_tpl.js:222)<br>applyTaskRules(task_engine.js:160)<br>ensureTaskStore(task_engine.js:11)<br>openTaskRuleEditModal(vehicle_tpl.js:291)<br>saveTaskRuleEdit(vehicle_tpl.js:306) |
-| `db.tasks` | 待办任务表 | 自动化任务流转与规则 | 20 | 33 | remindCaseTasks(events.js:846)<br>remindRem(events.js:1687)<br>applyTaskRules(task_engine.js:253)<br>assignTask(task_engine.js:402)<br>completeTask(task_engine.js:390) | remindCaseTasks(events.js:845)<br>remindRem(events.js:1682)<br>applyTaskRules(task_engine.js:179)<br>assignTask(task_engine.js:397)<br>completeTask(task_engine.js:383) |
-| `db.tickets` | 反馈工单 | 反馈工单、复核与消息 | 6 | 15 | corpusEscalateHq(corpus_diag.js:425)<br>decide(manage.js:2164)<br>saveDraft(manage.js:1986)<br>saveTicketAssign(signoff_governance.js:458)<br>submitTicket(manage.js:2212) | articleBodyHtml(read.js:543)<br>badgeFor(shell.js:126)<br>buildKbOpsRows(kp_projects.js:1982)<br>corpusEscalateHq(corpus_diag.js:426)<br>decide(manage.js:2162) |
-| `db.topicsPool` | 培训课题池 | 知识点、题库与演练备料 | 8 | 18 | topicIgnore(events.js:1351)<br>addTopic(signoff_governance.js:548)<br>closeProject(kp_projects.js:1637)<br>decide(manage.js:2161)<br>saveDraft(manage.js:1989) | topicAdopt(events.js:1349)<br>topicIgnore(events.js:1351)<br>topicToQa(events.js:1350)<br>addTopic(signoff_governance.js:547)<br>assignTopicKpModal(train_pages.js:1062) |
+| `db.tasks` | 待办任务表 | 自动化任务流转与规则 | 20 | 33 | remindCaseTasks(events.js:1300)<br>remindRem(events.js:2141)<br>applyTaskRules(task_engine.js:253)<br>assignTask(task_engine.js:402)<br>completeTask(task_engine.js:390) | remindCaseTasks(events.js:1299)<br>remindRem(events.js:2136)<br>applyTaskRules(task_engine.js:179)<br>assignTask(task_engine.js:397)<br>completeTask(task_engine.js:383) |
+| `db.tickets` | 反馈工单 | 反馈工单、复核与消息 | 6 | 15 | corpusEscalateHq(corpus_diag.js:425)<br>decide(manage.js:2449)<br>saveDraft(manage.js:2270)<br>saveTicketAssign(signoff_governance.js:458)<br>submitTicket(manage.js:2497) | articleBodyHtml(read.js:546)<br>badgeFor(shell.js:126)<br>buildKbOpsRows(kp_projects.js:1982)<br>corpusEscalateHq(corpus_diag.js:426)<br>decide(manage.js:2447) |
+| `db.topicsPool` | 培训课题池 | 知识点、题库与演练备料 | 8 | 18 | topicIgnore(events.js:1805)<br>addTopic(signoff_governance.js:548)<br>closeProject(kp_projects.js:1637)<br>decide(manage.js:2446)<br>saveDraft(manage.js:2273) | topicAdopt(events.js:1803)<br>topicIgnore(events.js:1805)<br>topicToQa(events.js:1804)<br>addTopic(signoff_governance.js:547)<br>assignTopicKpModal(train_pages.js:1062) |
 | `db.trainingBudgetPlan` | trainingBudgetPlan | 基础框架与通用状态 | 1 | 2 | saveBudgetPlan(roi_plan.js:1111) | planSubHtml(roi_plan.js:590)<br>saveBudgetPlan(roi_plan.js:1111) |
 | `db.trainingSchedules` | 培训排期 | 培训项目、学习与效果 | 5 | 23 | cancelSchedule(roi_plan.js:1101)<br>deleteLecturer(roi_plan.js:1253)<br>deleteResource(roi_plan.js:1292)<br>deleteSchedule(roi_plan.js:1328)<br>saveSchedule(roi_plan.js:1071) | affectedScheduleCount(roi_plan.js:1164)<br>cancelSchedule(roi_plan.js:1098)<br>confirmDeleteSchedule(roi_plan.js:1351)<br>deleteLecturer(roi_plan.js:1252)<br>deleteResource(roi_plan.js:1292) |
-| `db.vehicleFieldTemplates` | 参数字段主表 | 车型主数据、参数字段与能源 | 8 | 24 | addManualCompExtraField(operations.js:6089)<br>deleteUnifiedVehicleField(operations.js:7711)<br>ensureVehicleFieldTemplates(data.js:2486)<br>promoteCustomFieldToTemplate(operations.js:6849)<br>saveCompetitorFromModal(operations.js:6515) | addAiExtraRow(operations.js:6112)<br>addManualCompExtraField(operations.js:6087)<br>applyTrimFieldToAll(operations.js:2676)<br>buildCompDynamicFieldsHtml(operations.js:6023)<br>buildCompEditorInnerHtml(operations.js:6239) |
-| `db.vehicleL1Fields` | 中台 L1 字段表 | 基础框架与通用状态 | 8 | 26 | addManualCompExtraField(operations.js:6089)<br>deleteUnifiedVehicleField(operations.js:7711)<br>ensureVehicleL1Fields(data.js:2737)<br>promoteCustomFieldToTemplate(operations.js:6849)<br>saveCompetitorFromModal(operations.js:6515) | addAiExtraRow(operations.js:6112)<br>addManualCompExtraField(operations.js:6087)<br>applyTrimFieldToAll(operations.js:2676)<br>buildCompDynamicFieldsHtml(operations.js:6023)<br>buildCompEditorInnerHtml(operations.js:6239) |
-| `db.vehicles` | 车型档案表 | 车型主数据、参数字段与能源 | 44 | 95 | vehPriceAuto(events.js:547)<br>addCustomSpecRow(operations.js:2984)<br>addVehTrim(operations.js:2886)<br>adoptL1PendingMaster(operations.js:7178)<br>applyExcelPaste(operations.js:3014) | vehPriceAuto(events.js:545)<br>vehReadinessModal(events.js:525)<br>vehToggleEditMode(events.js:459)<br>addCustomSpecRow(operations.js:2977)<br>addVehTrim(operations.js:2882) |
-| `db.vehicleTemplates` | 旧车型模板表 | 车型主数据、参数字段与能源 | 1 | 7 | ensureVehicleTemplates(vehicle_tpl.js:18) | ensureVehicleFieldTemplates(data.js:2535)<br>ensureVehicleTemplates(vehicle_tpl.js:17)<br>ensureVehicles(operations.js:269)<br>saveNewVehicle(operations.js:1142)<br>templateOfPowertrain(vehicle_tpl.js:46) |
-| `db.viewLogs` | viewLogs | 基础框架与通用状态 | 1 | 8 | recordDocView(read.js:472) | docReadCoverage(stats_views.js:462)<br>docReadLogsAll(stats_views.js:454)<br>docReadSummary(stats_views.js:506)<br>nextViewLogId(read.js:462)<br>personReadHistoryRows(stats_views.js:881) |
+| `db.vehicleFieldTemplates` | 参数字段主表 | 车型主数据、参数字段与能源 | 8 | 24 | addManualCompExtraField(operations.js:6089)<br>deleteUnifiedVehicleField(operations.js:7711)<br>ensureVehicleFieldTemplates(data.js:2735)<br>promoteCustomFieldToTemplate(operations.js:6849)<br>saveCompetitorFromModal(operations.js:6515) | addAiExtraRow(operations.js:6112)<br>addManualCompExtraField(operations.js:6087)<br>applyTrimFieldToAll(operations.js:2676)<br>buildCompDynamicFieldsHtml(operations.js:6023)<br>buildCompEditorInnerHtml(operations.js:6239) |
+| `db.vehicleL1Fields` | 中台 L1 字段表 | 基础框架与通用状态 | 8 | 26 | addManualCompExtraField(operations.js:6089)<br>deleteUnifiedVehicleField(operations.js:7711)<br>ensureVehicleL1Fields(data.js:2986)<br>promoteCustomFieldToTemplate(operations.js:6849)<br>saveCompetitorFromModal(operations.js:6515) | addAiExtraRow(operations.js:6112)<br>addManualCompExtraField(operations.js:6087)<br>applyTrimFieldToAll(operations.js:2676)<br>buildCompDynamicFieldsHtml(operations.js:6023)<br>buildCompEditorInnerHtml(operations.js:6239) |
+| `db.vehicles` | 车型档案表 | 车型主数据、参数字段与能源 | 44 | 95 | vehPriceAuto(events.js:1001)<br>addCustomSpecRow(operations.js:2984)<br>addVehTrim(operations.js:2886)<br>adoptL1PendingMaster(operations.js:7178)<br>applyExcelPaste(operations.js:3014) | vehPriceAuto(events.js:999)<br>vehReadinessModal(events.js:979)<br>vehToggleEditMode(events.js:913)<br>addCustomSpecRow(operations.js:2977)<br>addVehTrim(operations.js:2882) |
+| `db.vehicleTemplates` | 旧车型模板表 | 车型主数据、参数字段与能源 | 1 | 7 | ensureVehicleTemplates(vehicle_tpl.js:18) | ensureVehicleFieldTemplates(data.js:2784)<br>ensureVehicleTemplates(vehicle_tpl.js:17)<br>ensureVehicles(operations.js:269)<br>saveNewVehicle(operations.js:1142)<br>templateOfPowertrain(vehicle_tpl.js:46) |
+| `db.viewLogs` | viewLogs | 基础框架与通用状态 | 1 | 8 | recordDocView(read.js:473) | docReadCoverage(stats_views.js:462)<br>docReadLogsAll(stats_views.js:454)<br>docReadSummary(stats_views.js:506)<br>nextViewLogId(read.js:463)<br>personReadHistoryRows(stats_views.js:881) |
 
 ## 5. 重点子字段读写消费矩阵（细粒度追踪）
 
@@ -457,17 +457,17 @@
 
 | 字段路径 | 写方（前 6） | 非配置业务读方 / 读方（前 8） | 查询命令 |
 |---|---|---|---|
-| `db.cfg.diagCount` | saveCfg(events.js:2322) | diagnosticItems(workflow.js:728)<br>trainConfigPage(train_pages.js:2062) | `node 开发源码/scripts/impact.mjs cfg.diagCount` |
-| `db.cfg.expWarn` | saveKbGovCfg(events.js:2323) | feishuDigestModal(signoff_governance.js:484)<br>getReadinessChecks(manage.js:1257)<br>isExpiring(visibility.js:309) | `node 开发源码/scripts/impact.mjs cfg.expWarn` |
-| `db.cfg.feishuDigest` | saveKbGovCfg(events.js:2323) | feishuDigestModal(signoff_governance.js:480) | `node 开发源码/scripts/impact.mjs cfg.feishuDigest` |
-| `db.cfg.limit` | saveCfg(events.js:2322) | projectFormPage(train_pages.js:1689)<br>projectLoadSubHtml(kp_projects.js:1353)<br>trainConfigPage(train_pages.js:2062) | `node 开发源码/scripts/impact.mjs cfg.limit` |
-| `db.cfg.passScore` | saveCfg(events.js:2322) | defaultModulesForType(train_pages.js:1288)<br>newKpModal(kp_projects.js:571)<br>openLearnerProjDetailModal(training.js:201)<br>projExamPassScore(workflow.js:303)<br>quiz(training.js:700)<br>renderCoachCaseDetail(training.js:1162)<br>statsPage(kp_projects.js:2235)<br>statsPeopleRows(stats_views.js:89) | `node 开发源码/scripts/impact.mjs cfg.passScore` |
-| `db.cfg.useAi` | toggleAi(events.js:292) | toggleAi(events.js:292)<br>globalSearch(events.js:9)<br>library(read.js:410) | `node 开发源码/scripts/impact.mjs cfg.useAi` |
-| `db.dicts.powertrainTypes` | ensureDicts(vehicle_tpl.js:5) | buildCompareEnergyKpiRows(operations.js:4428)<br>compPowerLabel(operations.js:4751)<br>compPowertrainDefs(operations.js:5151)<br>dictsConfigPanel(vehicle_tpl.js:95)<br>enabledPowertrainTypeDefs(data.js:2593)<br>normalizeLegacyPowertrain(data.js:2145) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes` |
-| `db.dicts.powertrainTypes[]` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4466)<br>compPowerLabel(operations.js:4752)<br>compPowertrainDefs(operations.js:5152)<br>enabledPowertrainTypeDefs(data.js:2594)<br>normalizeLegacyPowertrain(data.js:2146)<br>normalizeOneFieldVehicleType(data.js:2624)<br>openVehTplSettingModal(operations.js:3428)<br>powertrainMeta(vehicle_tpl.js:26) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[]` |
+| `db.cfg.diagCount` | saveCfg(events.js:2815) | diagnosticItems(workflow.js:728)<br>trainConfigPage(train_pages.js:2062) | `node 开发源码/scripts/impact.mjs cfg.diagCount` |
+| `db.cfg.expWarn` | saveKbGovCfg(events.js:2816) | feishuDigestModal(signoff_governance.js:484)<br>getReadinessChecks(manage.js:1288)<br>isExpiring(visibility.js:309) | `node 开发源码/scripts/impact.mjs cfg.expWarn` |
+| `db.cfg.feishuDigest` | saveKbGovCfg(events.js:2816) | feishuDigestModal(signoff_governance.js:480) | `node 开发源码/scripts/impact.mjs cfg.feishuDigest` |
+| `db.cfg.limit` | saveCfg(events.js:2815) | projectFormPage(train_pages.js:1689)<br>projectLoadSubHtml(kp_projects.js:1353)<br>trainConfigPage(train_pages.js:2062) | `node 开发源码/scripts/impact.mjs cfg.limit` |
+| `db.cfg.passScore` | saveCfg(events.js:2815) | defaultModulesForType(train_pages.js:1288)<br>newKpModal(kp_projects.js:571)<br>openLearnerProjDetailModal(training.js:201)<br>projExamPassScore(workflow.js:303)<br>quiz(training.js:700)<br>renderCoachCaseDetail(training.js:1162)<br>statsPage(kp_projects.js:2235)<br>statsPeopleRows(stats_views.js:89) | `node 开发源码/scripts/impact.mjs cfg.passScore` |
+| `db.cfg.useAi` | toggleAi(events.js:746) | toggleAi(events.js:746)<br>globalSearch(events.js:9)<br>library(read.js:411) | `node 开发源码/scripts/impact.mjs cfg.useAi` |
+| `db.dicts.powertrainTypes` | ensureDicts(vehicle_tpl.js:5) | buildCompareEnergyKpiRows(operations.js:4428)<br>compPowerLabel(operations.js:4751)<br>compPowertrainDefs(operations.js:5151)<br>dictsConfigPanel(vehicle_tpl.js:95)<br>enabledPowertrainTypeDefs(data.js:2842)<br>normalizeLegacyPowertrain(data.js:2394) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes` |
+| `db.dicts.powertrainTypes[]` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4466)<br>compPowerLabel(operations.js:4752)<br>compPowertrainDefs(operations.js:5152)<br>enabledPowertrainTypeDefs(data.js:2843)<br>normalizeLegacyPowertrain(data.js:2395)<br>normalizeOneFieldVehicleType(data.js:2873)<br>openVehTplSettingModal(operations.js:3428)<br>powertrainMeta(vehicle_tpl.js:26) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[]` |
 | `db.dicts.powertrainTypes[].badge` | （无直接字段写边/字面量写入） | catalog(operations.js:3914)<br>commodityPreviewHtml(operations.js:1057)<br>renderVehicleDetail(operations.js:3659)<br>vehAdminPage(operations.js:4038) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].badge` |
 | `db.dicts.powertrainTypes[].combCltc` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4473) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].combCltc` |
-| `db.dicts.powertrainTypes[].enabled` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4466)<br>catalog(operations.js:3883)<br>compPowertrainDefs(operations.js:5152)<br>dictsConfigPanel(vehicle_tpl.js:107)<br>enabledPowertrainTypeDefs(data.js:2594)<br>vehAdminPage(operations.js:3992) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].enabled` |
+| `db.dicts.powertrainTypes[].enabled` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4466)<br>catalog(operations.js:3883)<br>compPowertrainDefs(operations.js:5152)<br>dictsConfigPanel(vehicle_tpl.js:107)<br>enabledPowertrainTypeDefs(data.js:2843)<br>vehAdminPage(operations.js:3992) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].enabled` |
 | `db.dicts.powertrainTypes[].energyKpis` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4467)<br>dictsConfigPanel(vehicle_tpl.js:106) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].energyKpis` |
 | `db.dicts.powertrainTypes[].energyKpis[]` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4486) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].energyKpis[]` |
 | `db.dicts.powertrainTypes[].energyKpis[].k` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4486) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].energyKpis[].k` |
@@ -475,10 +475,10 @@
 | `db.dicts.powertrainTypes[].energyKpis[].unit` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4490)<br>dictsConfigPanel(vehicle_tpl.js:106) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].energyKpis[].unit` |
 | `db.dicts.powertrainTypes[].engineSpec` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4478) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].engineSpec` |
 | `db.dicts.powertrainTypes[].fuelCons` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4474) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].fuelCons` |
-| `db.dicts.powertrainTypes[].id` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4466)<br>buildCompSeriesBandHtml(operations.js:6142)<br>buildFieldVehicleTypeDefs(data.js:2600)<br>catalog(operations.js:3914)<br>compPowerLabel(operations.js:4752)<br>compPowertrainDefs(operations.js:5152)<br>compWizBodyHtml(operations.js:5392)<br>dictsConfigPanel(vehicle_tpl.js:103) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].id` |
-| `db.dicts.powertrainTypes[].label` | （无直接字段写边/字面量写入） | buildCompSeriesBandHtml(operations.js:6153)<br>catalog(operations.js:3914)<br>commodityPreviewHtml(operations.js:1057)<br>compPowerLabel(operations.js:4753)<br>compWizBodyHtml(operations.js:5392)<br>dictsConfigPanel(vehicle_tpl.js:104)<br>normalizeOneFieldVehicleType(data.js:2623)<br>openDictAddModal(vehicle_tpl.js:137) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].label` |
+| `db.dicts.powertrainTypes[].id` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4466)<br>buildCompSeriesBandHtml(operations.js:6142)<br>buildFieldVehicleTypeDefs(data.js:2849)<br>catalog(operations.js:3914)<br>compPowerLabel(operations.js:4752)<br>compPowertrainDefs(operations.js:5152)<br>compWizBodyHtml(operations.js:5392)<br>dictsConfigPanel(vehicle_tpl.js:103) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].id` |
+| `db.dicts.powertrainTypes[].label` | （无直接字段写边/字面量写入） | buildCompSeriesBandHtml(operations.js:6153)<br>catalog(operations.js:3914)<br>commodityPreviewHtml(operations.js:1057)<br>compPowerLabel(operations.js:4753)<br>compWizBodyHtml(operations.js:5392)<br>dictsConfigPanel(vehicle_tpl.js:104)<br>normalizeOneFieldVehicleType(data.js:2872)<br>openDictAddModal(vehicle_tpl.js:137) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].label` |
 | `db.dicts.powertrainTypes[].pt` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4473) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].pt` |
-| `db.dicts.powertrainTypes[].short` | （无直接字段写边/字面量写入） | dictsConfigPanel(vehicle_tpl.js:105)<br>normalizeOneFieldVehicleType(data.js:2623)<br>powertrainMeta(vehicle_tpl.js:26)<br>relatedVehicleQuickCardHtml(read.js:367) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].short` |
+| `db.dicts.powertrainTypes[].short` | （无直接字段写边/字面量写入） | dictsConfigPanel(vehicle_tpl.js:105)<br>normalizeOneFieldVehicleType(data.js:2872)<br>powertrainMeta(vehicle_tpl.js:26)<br>relatedVehicleQuickCardHtml(read.js:368) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].short` |
 | `db.dicts.powertrainTypes[].tankVolume` | （无直接字段写边/字面量写入） | buildCompareEnergyKpiRows(operations.js:4480) | `node 开发源码/scripts/impact.mjs dicts.powertrainTypes[].tankVolume` |
 | `db.vehicleTemplates[].desc` | （无直接字段写边/字面量写入） | **0（疑似零消费）** | `node 开发源码/scripts/impact.mjs vehicleTemplates[].desc` |
 | `db.vehicleTemplates[].id` | （无直接字段写边/字面量写入） | ensureVehicles(operations.js:269)<br>saveNewVehicle(operations.js:1142)<br>templateOfVehicle(vehicle_tpl.js:55) | `node 开发源码/scripts/impact.mjs vehicleTemplates[].id` |
@@ -502,32 +502,32 @@
 | `db.vehicleTemplates[].trimColumns[].required` | （无直接字段写边/字面量写入） | trimColumnsOf(vehicle_tpl.js:87) | `node 开发源码/scripts/impact.mjs vehicleTemplates[].trimColumns[].required` |
 | `db.vehicleTemplates[].trimColumns[].unit` | （无直接字段写边/字面量写入） | trimColumnsOf(vehicle_tpl.js:87) | `node 开发源码/scripts/impact.mjs vehicleTemplates[].trimColumns[].unit` |
 | `db.vehicleTemplates[].version` | （无直接字段写边/字面量写入） | saveNewVehicle(operations.js:1142) | `node 开发源码/scripts/impact.mjs vehicleTemplates[].version` |
-| `dirRule.approvalFlow` | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>catalogCfgPage(train_pages.js:562)<br>confirmPosScopePicker(train_pages.js:395)<br>enableDirCustomRule(train_pages.js:82)<br>patchDirAuthRule(train_pages.js:102)<br>removeDirScopeChip(train_pages.js:252) | `node 开发源码/scripts/impact.mjs dirRule.approvalFlow` |
-| `dirRule.coOwners` | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1210)<br>toggleDirReviewRole(events.js:1223)<br>_effectiveRawDirRule(visibility.js:233)<br>catalogCfgPage(train_pages.js:660)<br>confirmPosScopePicker(train_pages.js:394)<br>enableDirCustomRule(train_pages.js:81) | `node 开发源码/scripts/impact.mjs dirRule.coOwners` |
-| `dirRule.coOwners[]` | （无直接字段写边/字面量写入） | toggleDirCoOwner(events.js:1210) | `node 开发源码/scripts/impact.mjs dirRule.coOwners[]` |
-| `dirRule.customRule` | enableDirCustomRule(train_pages.js:78)<br>saveDirRule(train_pages.js:34) | _effectiveRawDirRule(visibility.js:233)<br>dirRuleOf(data.js:844) | `node 开发源码/scripts/impact.mjs dirRule.customRule` |
+| `dirRule.approvalFlow` | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>catalogCfgPage(train_pages.js:562)<br>confirmPosScopePicker(train_pages.js:395)<br>enableDirCustomRule(train_pages.js:82)<br>patchDirAuthRule(train_pages.js:102)<br>removeDirScopeChip(train_pages.js:252) | `node 开发源码/scripts/impact.mjs dirRule.approvalFlow` |
+| `dirRule.coOwners` | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1664)<br>toggleDirReviewRole(events.js:1677)<br>_effectiveRawDirRule(visibility.js:233)<br>catalogCfgPage(train_pages.js:660)<br>confirmPosScopePicker(train_pages.js:394)<br>enableDirCustomRule(train_pages.js:81) | `node 开发源码/scripts/impact.mjs dirRule.coOwners` |
+| `dirRule.coOwners[]` | （无直接字段写边/字面量写入） | toggleDirCoOwner(events.js:1664) | `node 开发源码/scripts/impact.mjs dirRule.coOwners[]` |
+| `dirRule.customRule` | enableDirCustomRule(train_pages.js:78)<br>saveDirRule(train_pages.js:34) | _effectiveRawDirRule(visibility.js:233)<br>dirRuleOf(data.js:866) | `node 开发源码/scripts/impact.mjs dirRule.customRule` |
 | `dirRule.defaultAuthority` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | catalogCfgPage(train_pages.js:760)<br>edit(manage.js:621)<br>enableDirCustomRule(train_pages.js:87)<br>patchDirAuthRule(train_pages.js:105)<br>saveDirRule(train_pages.js:44) | `node 开发源码/scripts/impact.mjs dirRule.defaultAuthority` |
 | `dirRule.defaultReviewCycle` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | catalogCfgPage(train_pages.js:765)<br>edit(manage.js:622)<br>enableDirCustomRule(train_pages.js:88)<br>patchDirAuthRule(train_pages.js:106)<br>saveDirRule(train_pages.js:45) | `node 开发源码/scripts/impact.mjs dirRule.defaultReviewCycle` |
-| `dirRule.defaultScenes` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | toggleDirDefScene(events.js:1236)<br>catalogCfgPage(train_pages.js:754)<br>edit(manage.js:620)<br>enableDirCustomRule(train_pages.js:86)<br>patchDirAuthRule(train_pages.js:104)<br>saveDirRule(train_pages.js:43) | `node 开发源码/scripts/impact.mjs dirRule.defaultScenes` |
-| `dirRule.defaultScenes[]` | （无直接字段写边/字面量写入） | toggleDirDefScene(events.js:1236) | `node 开发源码/scripts/impact.mjs dirRule.defaultScenes[]` |
-| `dirRule.dept` | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:389)<br>removeDirScopeChip(train_pages.js:252) | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:392)<br>dirRuleOf(data.js:844)<br>removeDirScopeChip(train_pages.js:252) | `node 开发源码/scripts/impact.mjs dirRule.dept` |
-| `dirRule.editScope` | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>_effectiveRawDirRule(visibility.js:233)<br>canEditDir(visibility.js:269)<br>catalogCfgPage(train_pages.js:560)<br>confirmPosScopePicker(train_pages.js:396) | `node 开发源码/scripts/impact.mjs dirRule.editScope` |
+| `dirRule.defaultScenes` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | toggleDirDefScene(events.js:1690)<br>catalogCfgPage(train_pages.js:754)<br>edit(manage.js:620)<br>enableDirCustomRule(train_pages.js:86)<br>patchDirAuthRule(train_pages.js:104)<br>saveDirRule(train_pages.js:43) | `node 开发源码/scripts/impact.mjs dirRule.defaultScenes` |
+| `dirRule.defaultScenes[]` | （无直接字段写边/字面量写入） | toggleDirDefScene(events.js:1690) | `node 开发源码/scripts/impact.mjs dirRule.defaultScenes[]` |
+| `dirRule.dept` | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:389)<br>removeDirScopeChip(train_pages.js:252) | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:392)<br>dirRuleOf(data.js:866)<br>removeDirScopeChip(train_pages.js:252) | `node 开发源码/scripts/impact.mjs dirRule.dept` |
+| `dirRule.editScope` | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>_effectiveRawDirRule(visibility.js:233)<br>canEditDir(visibility.js:269)<br>catalogCfgPage(train_pages.js:560)<br>confirmPosScopePicker(train_pages.js:396) | `node 开发源码/scripts/impact.mjs dirRule.editScope` |
 | `dirRule.editScope[]` | （无直接字段写边/字面量写入） | canEditDir(visibility.js:273) | `node 开发源码/scripts/impact.mjs dirRule.editScope[]` |
-| `dirRule.enableCars` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | catalogCfgPage(train_pages.js:651)<br>editor(manage.js:1470)<br>enableDirCustomRule(train_pages.js:91)<br>getReadinessChecks(manage.js:1205)<br>patchDirAuthRule(train_pages.js:109)<br>saveDirRule(train_pages.js:49) | `node 开发源码/scripts/impact.mjs dirRule.enableCars` |
-| `dirRule.inherited` | （无直接字段写边/字面量写入） | audit(manage.js:2065)<br>catalogCfgPage(train_pages.js:563)<br>saveDirRule(train_pages.js:32) | `node 开发源码/scripts/impact.mjs dirRule.inherited` |
-| `dirRule.isChild` | （无直接字段写边/字面量写入） | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:391)<br>patchDirAuthRule(train_pages.js:101)<br>removeDirScopeChip(train_pages.js:252) | `node 开发源码/scripts/impact.mjs dirRule.isChild` |
+| `dirRule.enableCars` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | catalogCfgPage(train_pages.js:651)<br>editor(manage.js:1504)<br>enableDirCustomRule(train_pages.js:91)<br>getReadinessChecks(manage.js:1211)<br>patchDirAuthRule(train_pages.js:109)<br>saveDirRule(train_pages.js:49) | `node 开发源码/scripts/impact.mjs dirRule.enableCars` |
+| `dirRule.inherited` | （无直接字段写边/字面量写入） | audit(manage.js:2350)<br>catalogCfgPage(train_pages.js:563)<br>saveDirRule(train_pages.js:32) | `node 开发源码/scripts/impact.mjs dirRule.inherited` |
+| `dirRule.isChild` | （无直接字段写边/字面量写入） | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:391)<br>patchDirAuthRule(train_pages.js:101)<br>removeDirScopeChip(train_pages.js:252) | `node 开发源码/scripts/impact.mjs dirRule.isChild` |
 | `dirRule.knowledgeTemplateId` | saveDirRule(train_pages.js:34) | catalogCfgPage(train_pages.js:768)<br>saveDirRule(train_pages.js:46) | `node 开发源码/scripts/impact.mjs dirRule.knowledgeTemplateId` |
-| `dirRule.minorAutoPublish` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | catalogCfgPage(train_pages.js:651)<br>editor(manage.js:1661)<br>enableDirCustomRule(train_pages.js:92)<br>patchDirAuthRule(train_pages.js:110)<br>preflight(manage.js:1847)<br>saveDirRule(train_pages.js:50) | `node 开发源码/scripts/impact.mjs dirRule.minorAutoPublish` |
-| `dirRule.owner` | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>audit(manage.js:2065)<br>buildKbOpsRows(kp_projects.js:1992)<br>canReviewDir(visibility.js:297)<br>catalogCfgPage(train_pages.js:576) | `node 开发源码/scripts/impact.mjs dirRule.owner` |
+| `dirRule.minorAutoPublish` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | catalogCfgPage(train_pages.js:651)<br>editor(manage.js:1696)<br>enableDirCustomRule(train_pages.js:92)<br>patchDirAuthRule(train_pages.js:110)<br>preflight(manage.js:2123)<br>saveDirRule(train_pages.js:50) | `node 开发源码/scripts/impact.mjs dirRule.minorAutoPublish` |
+| `dirRule.owner` | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>audit(manage.js:2350)<br>buildKbOpsRows(kp_projects.js:1992)<br>canReviewDir(visibility.js:297)<br>catalogCfgPage(train_pages.js:576) | `node 开发源码/scripts/impact.mjs dirRule.owner` |
 | `dirRule.parentName` | （无直接字段写边/字面量写入） | catalogCfgPage(train_pages.js:641) | `node 开发源码/scripts/impact.mjs dirRule.parentName` |
-| `dirRule.requireEndDate` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | applyPreflightModalInputs(manage.js:1921)<br>catalogCfgPage(train_pages.js:651)<br>editor(manage.js:1476)<br>enableDirCustomRule(train_pages.js:89)<br>getReadinessChecks(manage.js:1222)<br>patchDirAuthRule(train_pages.js:107)<br>saveDirRule(train_pages.js:47) | `node 开发源码/scripts/impact.mjs dirRule.requireEndDate` |
+| `dirRule.requireEndDate` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | applyPreflightModalInputs(manage.js:2205)<br>catalogCfgPage(train_pages.js:651)<br>editor(manage.js:1510)<br>enableDirCustomRule(train_pages.js:89)<br>getReadinessChecks(manage.js:1253)<br>patchDirAuthRule(train_pages.js:107)<br>saveDirRule(train_pages.js:47) | `node 开发源码/scripts/impact.mjs dirRule.requireEndDate` |
 | `dirRule.requireRef` | enableDirCustomRule(train_pages.js:78)<br>patchDirAuthRule(train_pages.js:99)<br>saveDirRule(train_pages.js:34) | catalogCfgPage(train_pages.js:785)<br>enableDirCustomRule(train_pages.js:90)<br>patchDirAuthRule(train_pages.js:108)<br>saveDirRule(train_pages.js:48) | `node 开发源码/scripts/impact.mjs dirRule.requireRef` |
-| `dirRule.reviewGroup` | （无直接字段写边/字面量写入） | audit(manage.js:2065) | `node 开发源码/scripts/impact.mjs dirRule.reviewGroup` |
-| `dirRule.reviewRoles` | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1221)<br>_effectiveRawDirRule(visibility.js:233)<br>canReviewDir(visibility.js:290)<br>catalogCfgPage(train_pages.js:706)<br>confirmPosScopePicker(train_pages.js:397) | `node 开发源码/scripts/impact.mjs dirRule.reviewRoles` |
-| `dirRule.reviewRoles[]` | （无直接字段写边/字面量写入） | toggleDirReviewRole(events.js:1221)<br>canReviewDir(visibility.js:294) | `node 开发源码/scripts/impact.mjs dirRule.reviewRoles[]` |
+| `dirRule.reviewGroup` | （无直接字段写边/字面量写入） | audit(manage.js:2350) | `node 开发源码/scripts/impact.mjs dirRule.reviewGroup` |
+| `dirRule.reviewRoles` | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1675)<br>_effectiveRawDirRule(visibility.js:233)<br>canReviewDir(visibility.js:290)<br>catalogCfgPage(train_pages.js:706)<br>confirmPosScopePicker(train_pages.js:397) | `node 开发源码/scripts/impact.mjs dirRule.reviewRoles` |
+| `dirRule.reviewRoles[]` | （无直接字段写边/字面量写入） | toggleDirReviewRole(events.js:1675)<br>canReviewDir(visibility.js:294) | `node 开发源码/scripts/impact.mjs dirRule.reviewRoles[]` |
 | `dirRule.viewPositions` | （无直接字段写边/字面量写入） | canActorReadDoc(visibility.js:204) | `node 开发源码/scripts/impact.mjs dirRule.viewPositions` |
-| `dirRule.viewScope` | （无直接字段写边/字面量写入） | setDirViewScope(events.js:1230)<br>canActorReadDoc(visibility.js:202)<br>catalogCfgPage(train_pages.js:723)<br>dirRuleOf(data.js:844) | `node 开发源码/scripts/impact.mjs dirRule.viewScope` |
-| `dirRule.viewScopeObj` | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1231)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1216)<br>setDirViewScope(events.js:1230)<br>toggleDirCoOwner(events.js:1211)<br>toggleDirReviewRole(events.js:1223)<br>catalogCfgPage(train_pages.js:561)<br>confirmPosScopePicker(train_pages.js:398)<br>dirRuleOf(data.js:844)<br>enableDirCustomRule(train_pages.js:85) | `node 开发源码/scripts/impact.mjs dirRule.viewScopeObj` |
+| `dirRule.viewScope` | （无直接字段写边/字面量写入） | setDirViewScope(events.js:1684)<br>canActorReadDoc(visibility.js:202)<br>catalogCfgPage(train_pages.js:723)<br>dirRuleOf(data.js:866) | `node 开发源码/scripts/impact.mjs dirRule.viewScope` |
+| `dirRule.viewScopeObj` | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1685)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>confirmPosScopePicker(train_pages.js:389)<br>enableDirCustomRule(train_pages.js:78) | setDirFlow(events.js:1670)<br>setDirViewScope(events.js:1684)<br>toggleDirCoOwner(events.js:1665)<br>toggleDirReviewRole(events.js:1677)<br>catalogCfgPage(train_pages.js:561)<br>confirmPosScopePicker(train_pages.js:398)<br>dirRuleOf(data.js:866)<br>enableDirCustomRule(train_pages.js:85) | `node 开发源码/scripts/impact.mjs dirRule.viewScopeObj` |
 
 ## 6. 双轨并行与域分组提醒表
 
@@ -578,13 +578,13 @@
 
 共 **82** 个函数自身含 `db.*` 写边但函数体无 `isHQ()/isOwner()` 等角色前置守卫（其中部分由 `guardAction` 或页面权限兜底，具体口径见 `check-impact-graph.mjs` 的 `perm-split` 告警）：
 
-` accessInit(visibility.js:465)、ackRevision(workspace.js:59)、addDiagQ(kp_projects.js:718)、addProbeToEval(vehicle_tpl.js:507)、applyTaskRules(task_engine.js:158)、batchAdminSign(workflow.js:577)、cascadeVehicleName(operations.js:1582)、cleanExpiredLocks(manage.js:535)、clearEdAutoDraft(manage.js:579)、clearLegacyCustomTrainTypes(data.js:1625)、closeRemedials(workflow.js:639)、commitPaperQuestionsToBank(train_pages.js:1260)、confirmAllVehFlags(operations.js:617)、confirmVehReviewFlag(operations.js:2808)、createTaskRecord(task_engine.js:115)、emitChangeEvent(task_engine.js:291)、enrollmentChange(workflow.js:495)、enrollProject(workflow.js:192)、ensureCoachData(training.js:864)、ensureCommodityCatalog(operations.js:225)、ensureCustomTemplates(data.js:794)、ensureDicts(vehicle_tpl.js:3)、ensureDirRules(data.js:790)、ensureGroupRegistry(data.js:533)、ensureKnowledgeTemplates(data.js:278)、ensureLearnerInScope(training.js:34)、ensureTagTrees(data.js:705)、ensureTaskStore(task_engine.js:3)、ensureTrainDicts(data.js:1601)、ensureVehicleFieldTemplates(data.js:2482)、ensureVehicleL1Fields(data.js:2734)、ensureVehicles(operations.js:257)、ensureVehicleTemplates(vehicle_tpl.js:16)、huddle(training.js:1598)、logAnswer(read.js:267)、makeTaskId(task_engine.js:108)、markProjectDocRead(workflow.js:82)、markProjectDrillDone(workflow.js:103)、markProjectExtDone(workflow.js:92)、migrateWorkspace(data.js:3614)、moveChildFolder(train_pages.js:121)、prepareAssets(workflow.js:11)、projectFormPage(train_pages.js:1663)、projectTemplatesAll(data.js:1637)、recordDocView(read.js:465)、recordMistakesRemedialsAndClose(workflow.js:730)、recordNotice(data.js:3839)、recordPractice(workflow.js:675)、recordSecurityEvent(visibility.js:520)、refreshOverdueTasks(task_engine.js:313)、releaseMyEditLock(manage.js:551)、reorderChildFolder(train_pages.js:140)、richInit(rich.js:4)、save(data.js:3781)、saveEdAutoDraft(manage.js:559)、saveNewFolder(manage.js:1797)、saveNewPrimaryFolder(train_pages.js:154)、saveNewVehicle(operations.js:1127)、searchEvalAll(data.js:1642)、setFocus(operations.js:481)、setLastUsedTpl(manage.js:178)、signoffDocUnread(stats_views.js:662)、startApp(data.js:3821)、startCoach(coach.js:74)、startLockHeartbeat(manage.js:543)、submitCoach(coach.js:81)、submitDiag(workflow.js:764)、submitProjectExam(workflow.js:384)、submitTicket(manage.js:2202)、switchActor(visibility.js:505)、syncDocReviewTaskDone(task_engine.js:465)、syncDocReviewTasksAssignee(task_engine.js:483)、syncProjectAssignments(workflow.js:204)、syncRemedialTask(task_engine.js:700)、syncRemedialTaskDone(task_engine.js:768)、syncTicketTaskAssignee(task_engine.js:450)、syncTicketTaskStatus(task_engine.js:432)、syncTrainingTasks(task_engine.js:521)、tickets(signoff_governance.js:498)、vehSaveDraftExit(operations.js:769) …… `
+` accessInit(visibility.js:465)、ackRevision(workspace.js:59)、addDiagQ(kp_projects.js:718)、addProbeToEval(vehicle_tpl.js:507)、applyTaskRules(task_engine.js:158)、batchAdminSign(workflow.js:577)、cascadeVehicleName(operations.js:1582)、cleanExpiredLocks(manage.js:535)、clearEdAutoDraft(manage.js:579)、clearLegacyCustomTrainTypes(data.js:1873)、closeRemedials(workflow.js:639)、commitPaperQuestionsToBank(train_pages.js:1260)、confirmAllVehFlags(operations.js:617)、confirmVehReviewFlag(operations.js:2808)、createTaskRecord(task_engine.js:115)、emitChangeEvent(task_engine.js:291)、enrollmentChange(workflow.js:495)、enrollProject(workflow.js:192)、ensureCoachData(training.js:864)、ensureCommodityCatalog(operations.js:225)、ensureCustomTemplates(data.js:816)、ensureDicts(vehicle_tpl.js:3)、ensureDirRules(data.js:812)、ensureGroupRegistry(data.js:555)、ensureKnowledgeTemplates(data.js:288)、ensureLearnerInScope(training.js:34)、ensureTagTrees(data.js:727)、ensureTaskStore(task_engine.js:3)、ensureTrainDicts(data.js:1849)、ensureVehicleFieldTemplates(data.js:2731)、ensureVehicleL1Fields(data.js:2983)、ensureVehicles(operations.js:257)、ensureVehicleTemplates(vehicle_tpl.js:16)、huddle(training.js:1598)、logAnswer(read.js:267)、makeTaskId(task_engine.js:108)、markProjectDocRead(workflow.js:82)、markProjectDrillDone(workflow.js:103)、markProjectExtDone(workflow.js:92)、migrateWorkspace(data.js:3863)、moveChildFolder(train_pages.js:121)、prepareAssets(workflow.js:11)、projectFormPage(train_pages.js:1663)、projectTemplatesAll(data.js:1885)、recordDocView(read.js:466)、recordMistakesRemedialsAndClose(workflow.js:730)、recordNotice(data.js:4106)、recordPractice(workflow.js:675)、recordSecurityEvent(visibility.js:520)、refreshOverdueTasks(task_engine.js:313)、releaseMyEditLock(manage.js:551)、reorderChildFolder(train_pages.js:140)、richInit(rich.js:4)、save(data.js:4030)、saveEdAutoDraft(manage.js:559)、saveNewFolder(manage.js:1834)、saveNewPrimaryFolder(train_pages.js:154)、saveNewVehicle(operations.js:1127)、searchEvalAll(data.js:1890)、setFocus(operations.js:481)、setLastUsedTpl(manage.js:178)、signoffDocUnread(stats_views.js:662)、startApp(data.js:4070)、startCoach(coach.js:74)、startLockHeartbeat(manage.js:543)、submitCoach(coach.js:81)、submitDiag(workflow.js:764)、submitProjectExam(workflow.js:384)、submitTicket(manage.js:2487)、switchActor(visibility.js:505)、syncDocReviewTaskDone(task_engine.js:465)、syncDocReviewTasksAssignee(task_engine.js:483)、syncProjectAssignments(workflow.js:204)、syncRemedialTask(task_engine.js:700)、syncRemedialTaskDone(task_engine.js:768)、syncTicketTaskAssignee(task_engine.js:450)、syncTicketTaskStatus(task_engine.js:432)、syncTrainingTasks(task_engine.js:521)、tickets(signoff_governance.js:498)、vehSaveDraftExit(operations.js:769) …… `
 
 ## 8. 测试锁定层摘要
 
 | 测试文件 | 用例块数 | 锁定关系数（tests 边） | 位置范围 |
 |---|---:|---:|---|
-| `iteration.mjs` | 129 | 3091 | iteration.mjs:31–14249 |
+| `iteration.mjs` | 130 | 3131 | iteration.mjs:31–14249 |
 | `memory-storage.test.mjs` | 8 | 50 | memory-storage.test.mjs:42–391 |
 | `review.mjs` | 9 | 45 | review.mjs:26–164 |
 | `search-eval.mjs` | 2 | 7 | search-eval.mjs:32–81 |
@@ -742,7 +742,7 @@ flowchart LR
 ### 10.2 P1 告警清单（共 2 条）
 
 - **[dual-track / store-split]** `kp_projects.js:2342` — 门店辅导数据分散在三张并行表：db.storeCases、db.storeCoaching、db.coaching，门店字段缺乏强外键关联，依赖推断函数兜底。
-- **[dual-track / schema-hydration-track]** `structure_rules.js:134` — 知识正文双轨水合：历史 docs 旧字段（tplData/steps/answer/say/redline）与 canonical blocks 通过 resolvedDocBlocks、extractFieldsFromBlocks 双向兼容转换，切换模板/导入易残留。
+- **[dual-track / schema-hydration-track]** `structure_rules.js:144` — 知识正文双轨水合：历史 docs 旧字段（tplData/steps/answer/say/redline）与 canonical blocks 通过 resolvedDocBlocks、extractFieldsFromBlocks 双向兼容转换，切换模板/导入易残留。
 
 > P2 共 0 条（含 7 个僵尸守卫名与面向用户黑话等），完整列表请运行 `node 开发源码/scripts/check-impact-graph.mjs` 或加 `--json` 查看。
 

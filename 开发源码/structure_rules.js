@@ -50,6 +50,15 @@ const TYPE_META={
    {label:'产品参数与说明',hint:'填写或导入多章节资料正文…'},
    {label:'对外讲解段落',hint:'填写对客讲解重点（可选）…'}
   ]
+ },
+ troubleshoot:{
+  oneLiner:'结构化交互排障引导（应急卡、分流提问、焦点步进、轻量跳步与图片/视频指引）',
+  example:'蓝牙钥匙异常 / 快充跳枪分步交互排查',
+  skeleton:[
+   {label:'适用现象与应急提示',hint:'写明客户 30 秒应急救场指引与适用现象…'},
+   {label:'分步排查说明',hint:'配置分步排查节点、跳步规则与红线说明…',kind:'steps'},
+   {label:'对客话术与红线边界',hint:'写明分步对客口播话术与强关切红线…'}
+  ]
  }
 }
 
@@ -90,7 +99,8 @@ const FIELD_PROFILE={
  policy:{core:['tplSelect','folder','ref','scenes','authority','startEnd','reviewCycle','cars','aclTier','owner','simQs'],flat:true},
  trouble:{core:['tplSelect','folder','ref','scenes','authority','startEnd','reviewCycle','cars','aclTier','owner','simQs'],flat:true},
  script:{core:['tplSelect','folder','ref','scenes','authority','startEnd','reviewCycle','cars','aclTier','owner','simQs'],flat:true},
- manual:{core:['tplSelect','folder','ref','scenes','authority','startEnd','reviewCycle','cars','aclTier','owner','simQs'],flat:true}
+ manual:{core:['tplSelect','folder','ref','scenes','authority','startEnd','reviewCycle','cars','aclTier','owner','simQs'],flat:true},
+ troubleshoot:{core:['tplSelect','folder','ref','scenes','authority','startEnd','reviewCycle','cars','aclTier','owner','simQs'],flat:true}
 }
 
 // 新增或编辑时的正文快捷可选章节（把合规红线、对客话术/对外客户卡片、城市差异贴士统一收进正文）

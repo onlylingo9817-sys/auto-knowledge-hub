@@ -3872,3 +3872,24 @@ button.kp-filter-chip.chip.is-active,button.kp-level-chip.chip.is-active{backgro
  .read-hist-item{flex-direction:column;align-items:flex-start;gap:5px}
  .read-hist-src-sel{width:100%}
 }
+/* Troubleshoot Card & Editor Styles */
+.ts-panel{border-radius:10px;box-sizing:border-box}
+.ts-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;font-size:12px;border-radius:16px;border:1px solid #cbd5e1;background:#ffffff;color:#334155;cursor:pointer;transition:all 0.15s ease}
+.ts-chip:hover{border-color:#3b82f6;color:#1d4ed8}
+.ts-chip.is-active{background:#2563eb;color:#ffffff;border-color:#1d4ed8;font-weight:500}
+.ts-chip.is-active:hover{color:#ffffff;background:#1d4ed8}
+.ts-chip-del{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:none;border-radius:50%;background:rgba(255,255,255,0.22);color:#ffffff;font-size:12px;font-weight:700;line-height:1;cursor:pointer;margin-left:2px;padding:0}
+.ts-chip-del:hover{background:rgba(255,255,255,0.38)}
+.ts-chip-del-dark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:none;border-radius:50%;background:rgba(239,68,68,0.12);color:#dc2626;font-size:12px;font-weight:700;line-height:1;cursor:pointer;margin-left:2px;padding:0}
+.ts-chip-del-dark:hover{background:rgba(239,68,68,0.24)}
+.ts-preset-click{transition:transform 0.15s ease,box-shadow 0.15s ease;border-radius:8px}
+.ts-preset-click:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(37,99,235,0.15)}
+.ts-step-compact{transition:border-color 0.15s ease,background-color 0.15s ease}
+.ts-step-compact:hover{border-color:#3b82f6 !important;background:#f8fafc !important}
+.ts-step-compact.is-done{border-color:#86efac !important;background:#f0fdf4 !important}
+.ts-step-compact.is-skipped{border-color:#cbd5e1 !important;background:#f8fafc !important;opacity:0.75}
+.ts-step-compact.is-abn{border-color:#fca5a5 !important;background:#fef2f2 !important}
+.ts-editor-panel{box-sizing:border-box}
+.ts-editor-panel input,.ts-editor-panel select,.ts-editor-panel textarea{box-sizing:border-box}
+.ts-ed-qseg{display:inline-flex;gap:4px;flex-wrap:wrap}
+.ts-ed-facet-bar{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;margin-bottom:10px}

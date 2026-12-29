@@ -328,7 +328,8 @@ function answerBox(ans,compact=false,index=0){
  const expNotice=auth.id==='experience'?`<div class="warn" style="margin:8px 0"><b>💡 一线实战经验参考</b><p style="margin:3px 0 0;font-size:12.5px">源自内部实战分享/经验专栏，非总部强制政策；对外沟通请以官方口径为准。</p></div>`:''
  const ref=`<button class="source" data-a="${compact?'jumpOrig':'doc'}" data-v="${a.id}">${ic('file-check-2',19)}<div><b>[1] ${esc(a.title)}</b><small>${esc(auth.label)} · ${esc(folderName(a.folder))} · ${esc(GRANULARITIES[a.granularity||'standard'].short)} · v${esc(a.v)} · ${esc((a.cars||[a.m]).join('/'))}</small></div>${ic('chevron-right',16)}</button>`
  const quickChips=compact?row(release(a)?btn('searchQuickFollow','对客怎么说？','','chip','对客怎么说？'):'',(a.steps||[]).length?btn('searchQuickFollow','展开步骤','','chip','展开步骤'):''):''
- return `<div class="aibox">${head}<div class="row" style="gap:6px;margin-bottom:6px">${tag(auth.label,auth.color)}${tag(scenesLabelText(a),'gray')}</div>${expNotice}<p class="pre">${esc(text)} ${btn(compact?'jumpOrig':'doc','[1]','','link blueText',a.id)}</p>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线</b><p>${esc(a.redline)}</p></div>`:''}${areaTip}${roleTip}${ref}${citeLinks(a.id)}<div class="between wrap"><div class="row">${release(a)?btn('copy','复制已审对客口语','copy','link blueText',release(a).body):scopeTag(a)}${btn('fb','纠错反馈','message-square-plus','link subtle',a.id)}${actionFor(a)}${practiceLink(a)}</div>${compact?row(quickChips,btn('continue','进入多轮追问'+ic('arrow-right',15),'','link blueText')):index==conversation.length-1?row(release(a)?btn('follow','对客怎么说？','','chip','对客怎么说？'):'',btn('follow','展开步骤','','chip','展开步骤')):''}</div>${compactFollowForm}</div>`
+ const tsInlineHtml=isTroubleshootDoc(a)?renderTroubleshootPanelHtml(a, 'ai:'+index+':'+a.id, {queryText:ans.q||''}):''
+ return `<div class="aibox">${head}<div class="row" style="gap:6px;margin-bottom:6px">${tag(auth.label,auth.color)}${tag(scenesLabelText(a),'gray')}</div>${expNotice}<p class="pre">${esc(text)} ${btn(compact?'jumpOrig':'doc','[1]','','link blueText',a.id)}</p>${tsInlineHtml}${a.redline?`<div class="redline-box"><b>⚠️ 合规红线</b><p>${esc(a.redline)}</p></div>`:''}${areaTip}${roleTip}${ref}${citeLinks(a.id)}<div class="between wrap"><div class="row">${release(a)?btn('copy','复制已审对客口语','copy','link blueText',release(a).body):scopeTag(a)}${btn('fb','纠错反馈','message-square-plus','link subtle',a.id)}${actionFor(a)}${practiceLink(a)}</div>${compact?row(quickChips,btn('continue','进入多轮追问'+ic('arrow-right',15),'','link blueText')):index==conversation.length-1?row(release(a)?btn('follow','对客怎么说？','','chip','对客怎么说？'):'',btn('follow','展开步骤','','chip','展开步骤')):''}</div>${compactFollowForm}</div>`
 }
 
 function search(q){
@@ -527,6 +528,7 @@ function articleBodyHtml(a,inlineWiki=false){
  const effSpan=(a.start?('生效 '+a.start+' ~ '):'')+(a.end?('有效至 '+a.end):'长期有效')
  const hasTopAnswer=!!(a.answer&&String(a.answer).trim())
  const topSummary=hasTopAnswer?`<div class="doc-summary-card"><div class="doc-summary-hd"><span>💡</span><b>核心结论 / 摘要</b></div><p class="pre">${esc(a.answer.trim())}</p></div>`:''
+ const tsHtml=isTroubleshootDoc(a)?renderTroubleshootPanelHtml(a,'detail:'+a.id):''
  const card=release(a)
  const bodyHtml=richRead(a,'article')
  const hasSayInBody=/data-doc-sec="say"/.test(bodyHtml)
@@ -537,6 +539,7 @@ function articleBodyHtml(a,inlineWiki=false){
  ${docTagPaths(a).length?`<div class="row wrap" style="gap:6px;align-items:center;margin-top:8px"><small class="muted">专题标签：</small>${docTagBadgesHtml(a)}</div>`:''}
  ${isStale(a)?`<div class="warn"><div class="between wrap"><span>本知识已超过计划复核日（${esc(a.nextReviewAt)}），请确认口径是否仍然有效。</span>${canEdit(a)?btn('confirmFresh','确认仍有效','check','outline slim',a.id):''}</div></div>`:''}
  ${topSummary}
+ ${tsHtml}
  ${bodyHtml}
  <div class="row articlebar articlebar-split"><div class="row articlebar-group art-fb-group">${btn('helpful',db.likes.includes(a.id)?'已标记有用':'👍 有帮助','thumbs-up',db.likes.includes(a.id)?'light':'outline',a.id)}${btn('dislike','👎 没帮助','thumbs-down',(db.dislikes||[]).includes(a.id)?'danger':'outline',a.id)}${btn('fb','纠错 / 合规举报','triangle-alert','outline',a.id)}</div><div class="row articlebar-group art-act-group">${btn('consult','基于本文追问','sparkles','primary',a.id)}${card&&!hasSayInBody?btn('customer','对客展示','expand','outline',a.id):''}${quickRelBtn}${isHQ()&&signSource(a)?btn('openSignCreate','发起定向必签','badge-check','light',a.id):''}</div></div>
  ${typeof learnLinks==='function'?learnLinks(a):''}
@@ -583,6 +586,289 @@ function chat(){
  <div class="chatfoot"><form class="qbox" data-f="ask">${aiIcon()}<input id="chatinput" name="q" placeholder="${conversation.length?'继续追问，例如“对客怎么说？”“具体步骤是什么？”':'试试问“10月免息还能用吗？”或“20寸轮毂续航”……'}" autocomplete="off"><button class="primary" aria-label="发送">${ic('arrow-up',21)}</button></form><small>AI 回答仅供参考 · 请对照原文引用核验 · 过期/下架政策自动强制拦截</small></div></div>`
 }
 function toEnd(){const t=$('#thread');if(t)t.scrollTop=t.scrollHeight}
+function isTroubleshootDoc(a){
+ return Boolean(a&&tplOf(a).id==='troubleshoot')
+}
+const TS_MAX_VIDEO_BYTES=8*1024*1024
+const TS_MAX_VIDEO_DATA_LEN=Math.ceil(TS_MAX_VIDEO_BYTES*4/3)+64
+function isSafeTsVideoSrc(src){
+ const s=String(src||'').trim()
+ if(/^data:video\/(?:mp4|webm);base64,[a-z0-9+/=]+$/i.test(s)){
+  return s.length<=TS_MAX_VIDEO_DATA_LEN
+ }
+ return /^https:\/\/[^\s"'<>]+\.(mp4|webm)(\?[^\s"'<>]*)?$/i.test(s)
+}
+function getTsData(a){
+ if(!a)return {emergencyText:'',q1:null,q2:null,steps:[]}
+ const raw=a.troubleshoot||(a.tpl==='troubleshoot'?{emergencyText:a.answer||'按规则执行 30 秒应急对客告知与初步判定。',steps:[{id:'st1',title:'初始检查步骤',script:a.say||'请向客户说明处理要求。',why:'初步确认情况。',scope:'all'}]}:{})
+ const steps=Array.isArray(raw.steps)?raw.steps:(Array.isArray(a.steps)?a.steps.map((st,idx)=>({id:'st_'+idx,title:String(st).split('｜')[0]||'步骤 '+(idx+1),script:String(st).split('｜')[1]||'',why:'标准动作',scope:'all'})):[])
+ return {...raw,steps}
+}
+function getTsMatchedSteps(ts,q1Val,q2Val){
+ const allSteps=Array.isArray(ts?.steps)?ts.steps:[]
+ return allSteps.filter(s=>{
+  const sc=s.scope||'all'
+  if(sc==='all')return true
+  if(sc==='all_q1'){
+   if(!ts?.q2)return true
+   return !s.q2||s.q2===q2Val
+  }
+  const matchQ1=!ts?.q1||!s.q1||s.q1===q1Val
+  const matchQ2=!ts?.q2||!s.q2||s.q2===q2Val
+  return matchQ1&&matchQ2
+ })
+}
+function inferDefaultTsFacets(ts,queryText=''){
+ const q=String(queryText||'').toLowerCase()
+ const kwMap={
+  ios:['iphone','苹果','ios'],
+  mi:['小米','红米','澎湃','hyperos'],
+  hw:['华为','鸿蒙','harmony'],
+  android:['安卓','android','三星','oppo','vivo'],
+  unlock:['不解锁','打不开','无法解锁','靠近'],
+  bind:['换机','绑定','重绑','连不上'],
+  share:['共享','家人','分享'],
+  home:['家充','家用','私桩'],
+  super:['超充','自营','小米桩'],
+  third:['第三方','国网','特来电','星星','快充站'],
+  trip:['跳枪','中断','停充','中途'],
+  lock:['拔不下来','拔不出','卡住','锁死','拉环','拔枪']
+ }
+ const pickOpt=facet=>{
+  const opts=facet?.options||[]
+  if(!opts.length)return null
+  if(q){
+   const direct=opts.find(o=>o.label&&q.includes(String(o.label).toLowerCase()))
+   if(direct)return direct.id
+   const aliased=opts.find(o=>(kwMap[o.id]||[]).some(k=>q.includes(k)))
+   if(aliased)return aliased.id
+  }
+  return opts[0].id
+ }
+ return {q1:pickOpt(ts?.q1),q2:pickOpt(ts?.q2)}
+}
+function findTsDocBySessionKey(key){
+ if(!key)return view.data||null
+ const parts=String(key).split(':')
+ const lastId=parts[parts.length-1]
+ if(lastId&&/^\d+$/.test(lastId)){
+  return doc(+lastId)||byId(+lastId)||view.data||null
+ }
+ return view.data||null
+}
+function buildTsTraceText(a,ts,session,matchedSteps){
+ const q1Label=ts?.q1?(ts.q1.options?.find(o=>o.id===session.q1)?.label||'全部'):''
+ const q2Label=ts?.q2?(ts.q2.options?.find(o=>o.id===session.q2)?.label||'全部'):''
+ const facetSummary=[q1Label,q2Label].filter(Boolean).join(' × ')||'全场景'
+ const stepTraces=(matchedSteps||[]).map((s,idx)=>{
+  const status=session.doneSteps?.[s.id]?'[已验证正常]':session.skippedSteps?.[s.id]?'[已按分支跳过]':session.abnSteps?.[s.id]?'[标记异常]':'[待排查]'
+  const note=session.noteMap?.[s.id]?`(备注:${session.noteMap[s.id]})`:''
+  return `${idx+1}.${s.title}${status}${note}`
+ }).join(' -> ')
+ const ver=a?.v?'v'+a.v:'v1.0'
+ return `【排障轨迹摘要】文档：${a?.title||'排障引导'}（${ver}） | 条件：${facetSummary} | 步骤：${stepTraces||'无'}`
+}
+function renderTsPresetSvg(preset,large=false){
+ const sizeStyle=large?'width:100%;max-height:70vh;':'width:100%;max-height:160px;'
+ if(preset==='ios_loc'){
+  return `<svg viewBox="0 0 320 160" class="ts-preset-svg" style="${sizeStyle}background:#f0f7ff;border-radius:8px;border:1px solid #bfdbfe"><rect x="10" y="10" width="300" height="140" rx="8" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5"/><text x="25" y="35" font-size="13" font-weight="bold" fill="#1e40af">iOS 权限与定位服务设置指引</text><rect x="25" y="48" width="270" height="30" rx="5" fill="#eff6ff" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="4 2"/><text x="35" y="68" font-size="12" fill="#1e3a8a">蓝牙 (Bluetooth): 始终允许 [已开启 ✓]</text><rect x="25" y="85" width="270" height="30" rx="5" fill="#eff6ff" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="4 2"/><text x="35" y="105" font-size="12" fill="#1e3a8a">位置权限 (Location): 使用期间及后台 [始终 ✓]</text><rect x="25" y="122" width="270" height="22" rx="4" fill="#dbeafe"/><text x="35" y="137" font-size="11" fill="#1d4ed8">提示：后台App刷新保持开启以确保低功耗蓝牙广播</text></svg>`
+ }
+ if(preset==='mi_bat'){
+  return `<svg viewBox="0 0 320 160" class="ts-preset-svg" style="${sizeStyle}background:#f0fdf4;border-radius:8px;border:1px solid #bbf7d0"><rect x="10" y="10" width="300" height="140" rx="8" fill="#ffffff" stroke="#86efac" stroke-width="1.5"/><text x="25" y="35" font-size="13" font-weight="bold" fill="#166534">系统省电策略与后台保活设置</text><rect x="25" y="50" width="270" height="36" rx="5" fill="#f0fdf4" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="4 2"/><text x="35" y="72" font-size="12" fill="#15803d">省电策略：设置为「无限制 / 允许后台运行」</text><rect x="25" y="95" width="270" height="36" rx="5" fill="#f0fdf4"/><text x="35" y="117" font-size="12" fill="#15803d">自启动权限：开启允许系统后台自启动握手</text></svg>`
+ }
+ if(preset==='nfc_card'){
+  return `<svg viewBox="0 0 320 160" class="ts-preset-svg" style="${sizeStyle}background:#fff7ed;border-radius:8px;border:1px solid #fed7aa"><rect x="10" y="10" width="300" height="140" rx="8" fill="#ffffff" stroke="#fdba74" stroke-width="1.5"/><text x="25" y="35" font-size="13" font-weight="bold" fill="#9a3412">实体 NFC 卡片贴卡解绑与验卡区域</text><rect x="25" y="50" width="130" height="85" rx="6" fill="#ffedd5" stroke="#f97316"/><text x="40" y="85" font-size="12" font-weight="bold" fill="#c2410c">NFC 钥匙卡</text><text x="40" y="105" font-size="11" fill="#ea580c">贴近 B 柱感应区</text><rect x="170" y="50" width="125" height="85" rx="6" fill="#f8fafc" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4 2"/><text x="182" y="85" font-size="12" font-weight="bold" fill="#475569">B 柱感应区 📶</text><text x="182" y="105" font-size="11" fill="#64748b">停留 1-2 秒响应</text></svg>`
+ }
+ if(preset==='charge_ring'){
+  return `<svg viewBox="0 0 320 160" class="ts-preset-svg" style="${sizeStyle}background:#faf5ff;border-radius:8px;border:1px solid #e9d5ff"><rect x="10" y="10" width="300" height="140" rx="8" fill="#ffffff" stroke="#c084fc" stroke-width="1.5"/><text x="25" y="35" font-size="13" font-weight="bold" fill="#6b21a8">充电口指示灯环状态与锁止位置</text><circle cx="80" cy="95" r="32" fill="#f3e8ff" stroke="#a855f7" stroke-width="3"/><circle cx="80" cy="95" r="18" fill="#9333ea"/><text x="130" y="75" font-size="12" font-weight="bold" fill="#7e22ce">🔵 蓝色呼吸：正在建立握手</text><text x="130" y="98" font-size="12" font-weight="bold" fill="#15803d">🟢 绿色长亮：正常充电中</text><text x="130" y="121" font-size="12" font-weight="bold" fill="#b91c1c">🔴 红色闪烁：未插紧或拔枪未解锁</text></svg>`
+ }
+ return ''
+}
+function renderTsDemoVideo(preset,stepId,sessionKey,frames=[]){
+ if(!view.tsDemoState)view.tsDemoState={}
+ const key=sessionKey+':'+stepId
+ const st=view.tsDemoState[key]||{activeIdx:0,playing:false}
+ view.tsDemoState[key]=st
+ const frameList=Array.isArray(frames)&&frames.length?frames:(preset==='nfc_unlock'?['帧 1：拿出实体 NFC 卡片','帧 2：对准主驾 B 柱感应区','帧 3：刷卡车辆蜂鸣解锁']:preset==='ios_perm'?['帧 1：打开手机系统设置','帧 2：找到 App 允许蓝牙/定位','帧 3：返回 App 自动恢复连接']:['帧 1：打开后备箱右侧检修盖','帧 2：找到绿色应急解锁拉环','帧 3：匀速轻拉拉环拔下充电枪'])
+ const safeIdx=Math.max(0,Math.min(frameList.length-1,st.activeIdx||0))
+ const curFrame=frameList[safeIdx]||frameList[0]
+ return `<div class="ts-demo-card" style="border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--panel,#f8fafc);margin:8px 0">
+  <div class="between wrap" style="gap:6px;margin-bottom:6px">
+   <b style="font-size:12.5px;color:var(--brand,#2563eb)">🎬 离线步骤演示动画 (${safeIdx+1}/${frameList.length})</b>
+   <button type="button" class="btn outline slim" data-a="tsDemoPlay" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(stepId)}" data-ts-total="${frameList.length}">${st.playing?'⏸ 暂停演示':'▶ 播放下一帧'}</button>
+  </div>
+  <div style="background:#0f172a;color:#f8fafc;padding:20px;border-radius:6px;text-align:center;font-size:13.5px;min-height:75px;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 10px rgba(0,0,0,0.5)">
+   <span>${esc(curFrame)}</span>
+  </div>
+  <div class="row wrap" style="gap:4px;margin-top:6px;justify-content:center">
+   ${frameList.map((f,idx)=>`<button type="button" class="ts-chip ${safeIdx===idx?'is-active':''}" data-a="tsDemoPlay" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(stepId)}" data-ts-frame="${idx}" data-ts-total="${frameList.length}" style="font-size:11px;padding:2px 8px">${idx+1}</button>`).join('')}
+  </div>
+ </div>`
+}
+function renderTsMediaHtml(item,stepId,sessionKey){
+ if(!item)return ''
+ if(item.kind==='demo_video'||item.preset){
+  if(item.kind==='demo_video')return renderTsDemoVideo(item.preset,stepId,sessionKey,item.frames)
+  const svg=renderTsPresetSvg(item.preset)
+  if(svg)return `<div class="ts-media-wrap" style="margin:8px 0"><div class="ts-preset-click" data-a="tsPreviewMedia" data-ts-preset="${esc(item.preset)}" data-ts-title="${esc(item.title||item.desc||'内置红框指引图卡')}" style="cursor:pointer" title="点击放大预览图卡">${svg}</div><div class="ts-media-lbl muted" style="font-size:11.5px;margin-top:2px">${esc(item.title||item.desc||'点击可放大预览图卡')}</div></div>`
+ }
+ if(item.kind==='image'&&item.src){
+  const src=String(item.src).trim()
+  const okSrc=/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(src)||/^https:\/\/[^\s"'<>]+$/i.test(src)
+  if(!okSrc)return ''
+  return `<div class="ts-media-wrap" style="margin:8px 0"><img src="${esc(src)}" alt="${esc(item.title||'')}" data-a="tsPreviewMedia" data-v="${esc(src)}" data-ts-title="${esc(item.title||item.desc||'图片预览')}" style="max-width:100%;max-height:220px;border-radius:8px;cursor:pointer;object-fit:cover;border:1px solid var(--line)"><div class="ts-media-lbl muted" style="font-size:11.5px;margin-top:2px">${esc(item.title||item.desc||'点击可放大预览图卡')}</div></div>`
+ }
+ if(item.kind==='video'&&item.src){
+  const src=String(item.src).trim()
+  if(isSafeTsVideoSrc(src)){
+   return `<div class="ts-media-wrap" style="margin:8px 0"><video controls playsinline preload="metadata" style="max-width:100%;max-height:240px;border-radius:8px;width:100%" src="${esc(src)}"></video><div class="ts-media-lbl muted" style="font-size:11.5px;margin-top:2px">${esc(item.title||'操作演示视频')}</div></div>`
+  }
+  if(/^https:\/\/[^\s"'<>]+$/i.test(src)){
+   return `<div class="ts-media-wrap" style="margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel,#f8fafc)"><div class="between"><b>📹 ${esc(item.title||'操作演示视频')}</b><a href="${esc(src)}" target="_blank" rel="noopener noreferrer" class="btn outline slim">打开视频外链 ↗</a></div></div>`
+  }
+ }
+ return ''
+}
+function renderTroubleshootPanelHtml(a,sessionKey='detail:'+a.id,opts={}){
+ const ts=getTsData(a)
+ const allSteps=ts.steps||[]
+ const isRo=!!opts.readOnly
+ if(isRo){
+  const q1Summary=ts.q1?`${ts.q1.label||'提问一'}：${(ts.q1.options||[]).map(o=>o.label).join(' / ')}`:''
+  const q2Summary=ts.q2?`${ts.q2.label||'提问二'}：${(ts.q2.options||[]).map(o=>o.label).join(' / ')}`:''
+  const scopeLabelOf=s=>{
+   const sc=s.scope||'all'
+   if(sc==='all')return '全场景通用'
+   if(sc==='all_q1'){
+    const q2l=ts.q2?.options?.find(o=>o.id===s.q2)?.label
+    return q2l?`同步全部问1 × ${q2l}`:'同步全部问1'
+   }
+   const q1l=ts.q1?.options?.find(o=>o.id===s.q1)?.label
+   const q2l=ts.q2?.options?.find(o=>o.id===s.q2)?.label
+   return [q1l,q2l].filter(Boolean).join(' × ')||'当前组合独有'
+  }
+  return `<div class="ts-panel ts-panel-ro panel" style="border:1px solid #93c5fd;background:#f0f7ff;padding:14px;border-radius:10px;margin:12px 0">
+   <div class="between wrap" style="gap:6px;margin-bottom:10px">
+    <b style="color:#1e40af;font-size:14px">🛠️ 排障引导卡预览（审核只读视图 · 共 ${allSteps.length} 步）</b>
+    ${tag('v'+(a.v||'1.0'),'blue')}
+   </div>
+   <div class="ts-emergency-card" style="background:#ffffff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;margin-bottom:10px">
+    <b style="color:#1d4ed8;font-size:13px">⚡ 30 秒应急救场指引</b>
+    <p style="margin:4px 0 0;font-size:12.5px;color:#1e3a8a;line-height:1.5">${esc(ts.emergencyText||a.answer||'按规则执行 30 秒应急对客告知与初步判定。')}</p>
+    ${ts.tempNotice&&ts.tempNotice.until>=today()?`<div class="ts-temp-notice" style="margin-top:6px;padding:6px 8px;background:#fef3c7;border:1px solid #fde68a;border-radius:6px;font-size:12px;color:#92400e">📢 <b>临时公告：</b>${esc(ts.tempNotice.text)}（有效至 ${esc(ts.tempNotice.until)}）</div>`:''}
+   </div>
+   ${(q1Summary||q2Summary)?`<div class="ts-facets-box" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#334155">
+    ${q1Summary?`<div><b>分流问1：</b>${esc(q1Summary)}</div>`:''}
+    ${q2Summary?`<div style="margin-top:3px"><b>分流问2：</b>${esc(q2Summary)}</div>`:''}
+   </div>`:''}
+   <div class="ts-steps-box" style="display:flex;flex-direction:column;gap:8px">
+    ${allSteps.length?allSteps.map((step,idx)=>{
+     const targetTitle=step.altAction==='jump'&&step.altTarget?(allSteps.find(x=>x.id===step.altTarget)?.title||step.altTarget):''
+     const mediaHtml=(step.media||[]).map(m=>renderTsMediaHtml(m,step.id,sessionKey)).join('')
+     return `<div class="ts-step-card" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px">
+      <div class="between wrap" style="gap:6px;margin-bottom:6px">
+       <b style="font-size:13px;color:#1e3a8a">步骤 ${idx+1}：${esc(step.title||'未命名步骤')}</b>
+       ${tag(scopeLabelOf(step),'blue')}
+      </div>
+      ${mediaHtml}
+      <div style="font-size:12.5px;color:#0f172a;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:7px 9px;margin-bottom:6px"><b>💬 对客话术：</b>${esc(step.script||'无特定口播话术')}</div>
+      <div style="font-size:12px;color:#475569;margin-bottom:4px">💡 <b>底层原理：</b>${esc(step.why||'标准校验动作。')}</div>
+      ${step.altAction==='jump'&&step.altTarget?`<div style="font-size:12px;color:#6d28d9;margin-top:4px">↷ <b>轻量跳步：</b>${esc(step.altLabel||'跳至目标步')} → ${esc(targetTitle)}</div>`:''}
+      ${step.redline?`<div class="ts-redline-box" style="background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;padding:6px 9px;margin-top:6px;font-size:12px;color:#991b1b"><b>⚠️ 强制红线：</b>${esc(step.redlineText||'请严格确认合规要求')}</div>`:''}
+     </div>`
+    }).join(''):'<p class="muted" style="margin:0;font-size:12.5px">（暂未配置排查步骤）</p>'}
+   </div>
+  </div>`
+ }
+ if(!view.tsSessions)view.tsSessions={}
+ const defaults=inferDefaultTsFacets(ts,opts.queryText||'')
+ let session=view.tsSessions[sessionKey]
+ if(!session){
+  session={q1:defaults.q1,q2:defaults.q2,queryText:opts.queryText||'',focusStepId:null,doneSteps:{},skippedSteps:{},abnSteps:{},noteMap:{},rlChecked:{}}
+  view.tsSessions[sessionKey]=session
+ }else{
+  if(opts.queryText&&!session.queryText)session.queryText=opts.queryText
+  if(ts.q1?.options?.length&&!ts.q1.options.some(o=>o.id===session.q1))session.q1=defaults.q1
+  if(ts.q2?.options?.length&&!ts.q2.options.some(o=>o.id===session.q2))session.q2=defaults.q2
+  if(!ts.q1)session.q1=null
+  if(!ts.q2)session.q2=null
+ }
+ const matchedSteps=getTsMatchedSteps(ts,session.q1,session.q2)
+ const focusStepId=session.focusStepId&&matchedSteps.some(s=>s.id===session.focusStepId)?session.focusStepId:(matchedSteps[0]?.id||null)
+ const q1Label=ts.q1?(ts.q1.options?.find(o=>o.id===session.q1)?.label||'全部'):''
+ const q2Label=ts.q2?(ts.q2.options?.find(o=>o.id===session.q2)?.label||'全部'):''
+ const facetSummary=[q1Label,q2Label].filter(Boolean).join(' × ')||'全场景'
+ const traceText=buildTsTraceText(a,ts,session,matchedSteps)
+ return `<div class="ts-panel panel" style="border:1px solid #93c5fd;background:#f0f7ff;padding:16px;border-radius:10px;margin-bottom:16px">
+  <div class="ts-emergency-card" style="background:#ffffff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 14px;margin-bottom:12px">
+   <div class="between wrap" style="gap:6px;margin-bottom:4px">
+    <b style="color:#1d4ed8;font-size:14px">⚡ 30 秒应急救场指引</b>
+    <button type="button" class="btn link blueText slim" data-a="tsCopyScript" data-v="${esc(ts.emergencyText||a.answer||'')}">一键复制应急话术</button>
+   </div>
+   <p style="margin:0;font-size:13px;color:#1e3a8a;line-height:1.5">${esc(ts.emergencyText||a.answer||'按规则执行 30 秒应急对客告知与初步判定。')}</p>
+   ${ts.tempNotice&&ts.tempNotice.until>=today()?`<div class="ts-temp-notice" style="margin-top:8px;padding:6px 10px;background:#fef3c7;border:1px solid #fde68a;border-radius:6px;font-size:12px;color:#92400e">📢 <b>临时公告：</b>${esc(ts.tempNotice.text)} <small class="muted">（有效期至 ${esc(ts.tempNotice.until)}）</small></div>`:''}
+  </div>
+  ${(ts.q1||ts.q2)?`<div class="ts-facets-box" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:12px">
+   ${ts.q1?`<div class="ts-facet-row" style="margin-bottom:6px"><b style="font-size:12.5px;color:#334155">${esc(ts.q1.label||'提问一')}：</b><div class="row wrap" style="gap:6px;display:inline-flex;margin-left:6px">${(ts.q1.options||[]).map(o=>`<button type="button" class="ts-chip ${session.q1===o.id?'is-active':''}" data-a="tsSelFacet" data-ts-key="${esc(sessionKey)}" data-ts-facet="q1" data-ts-val="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div></div>`:''}
+   ${ts.q2?`<div class="ts-facet-row"><b style="font-size:12.5px;color:#334155">${esc(ts.q2.label||'提问二')}：</b><div class="row wrap" style="gap:6px;display:inline-flex;margin-left:6px">${(ts.q2.options||[]).map(o=>`<button type="button" class="ts-chip ${session.q2===o.id?'is-active':''}" data-a="tsSelFacet" data-ts-key="${esc(sessionKey)}" data-ts-facet="q2" data-ts-val="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div></div>`:''}
+   <small class="muted" style="display:block;margin-top:6px;font-size:11px">已选条件：${esc(facetSummary)}（命中 ${matchedSteps.length} 个排查节点）</small>
+  </div>`:''}
+  <div class="ts-steps-box" style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">
+   ${matchedSteps.map((step,sIdx)=>{
+    const isFocus=step.id===focusStepId;
+    const isDone=session.doneSteps[step.id];
+    const isSkipped=session.skippedSteps[step.id];
+    const isAbn=session.abnSteps[step.id];
+    const mediaHtml=(step.media||[]).map(m=>renderTsMediaHtml(m,step.id,sessionKey)).join('');
+    if(!isFocus){
+     return `<div class="ts-step-compact ${isDone?'is-done':''} ${isSkipped?'is-skipped':''} ${isAbn?'is-abn':''}" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;cursor:pointer" data-a="tsFocusStep" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(step.id)}">
+      <div class="between wrap" style="gap:6px">
+       <span style="font-size:13px;font-weight:600;${isSkipped?'text-decoration:line-through;color:#94a3b8':isDone?'color:#15803d':isAbn?'color:#b91c1c':''}">${sIdx+1}. ${esc(step.title)} ${isDone?'✓':isSkipped?'(已跳过)':isAbn?'⚠️':''}</span>
+       <small class="link blueText" style="font-size:12px">展开排查 ∨</small>
+      </div>
+     </div>`
+    }
+    const rlNeed=step.redline;
+    const rlPass=!rlNeed||session.rlChecked[step.id];
+    return `<div class="ts-step-card is-active" style="background:#ffffff;border:2px solid #3b82f6;border-radius:8px;padding:14px;box-shadow:0 2px 6px rgba(59,130,246,0.15)">
+     <div class="between wrap" style="gap:6px;margin-bottom:8px">
+      <b style="font-size:14px;color:#1e3a8a">📌 焦点步骤 ${sIdx+1}：${esc(step.title)}</b>
+      ${tag(step.scope==='all'?'全场景通用':step.scope==='all_q1'?'同步全部问1':'当前特定组合','blue')}
+     </div>
+     ${mediaHtml}
+     <div class="ts-script-box" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;margin-bottom:8px">
+      <div class="between" style="margin-bottom:4px"><b style="font-size:12.5px;color:#334155">💬 对客口播话术</b><button type="button" class="btn link blueText slim" data-a="tsCopyScript" data-v="${esc(step.script||'')}">一键复制</button></div>
+      <p style="margin:0;font-size:13px;color:#0f172a;line-height:1.5">${esc(step.script||'无特定口播话术')}</p>
+     </div>
+     <div class="ts-why-box" style="font-size:12px;color:#475569;margin-bottom:8px">💡 <b>底层原理：</b>${esc(step.why||'标准校验动作。')}</div>
+     <div class="ts-note-box" style="margin-bottom:8px">
+      <input type="text" class="ts-input" data-ts-note-input="1" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(step.id)}" placeholder="输入报错码或现场排查备注（可选）" value="${esc(session.noteMap[step.id]||'')}" style="width:100%;padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">
+     </div>
+     ${step.redline?`<div class="ts-redline-box" style="background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;padding:8px 10px;margin-bottom:10px">
+      <label class="row" style="gap:6px;cursor:pointer;font-size:12.5px;color:#991b1b">
+       <input type="checkbox" data-a="tsToggleRl" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(step.id)}" ${session.rlChecked[step.id]?'checked':''}>
+       <b>⚠️ 强制红线确认：</b><span>${esc(step.redlineText||'请严格确认合规要求')}</span>
+      </label>
+     </div>`:''}
+     <div class="row wrap" style="gap:8px">
+      <button type="button" class="btn primary slim" data-a="tsStepOk" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(step.id)}" ${!rlPass?'disabled title="请先勾选强制红线确认"':''}>✓ 已解决</button>
+      <button type="button" class="btn outline slim" data-a="tsStepNext" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(step.id)}" ${!rlPass?'disabled title="请先勾选强制红线确认"':''}>正常·下一步 ↓</button>
+      ${(step.altAction==='jump'&&step.altTarget)?`<button type="button" class="btn purple slim" data-a="tsStepJump" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(step.id)}" data-ts-target="${esc(step.altTarget)}" ${!rlPass?'disabled title="请先勾选强制红线确认"':''}>${esc(step.altLabel||'跳至目标步 ↷')}</button>`:''}
+      <button type="button" class="btn danger slim" data-a="tsStepAbn" data-ts-key="${esc(sessionKey)}" data-ts-step="${esc(step.id)}">⚠ 标记异常</button>
+     </div>
+    </div>`
+   }).join('')}
+  </div>
+  <div class="ts-trace-footer" style="background:#ffffff;border:1px solid #bfdbfe;border-radius:8px;padding:12px">
+   <b style="font-size:12.5px;color:#1e40af">📋 结构化排障轨迹摘要</b>
+   <p class="ts-trace-text" data-ts-trace-for="${esc(sessionKey)}" style="margin:4px 0 8px;font-size:12px;color:#334155;background:#f8fafc;padding:8px;border-radius:6px;word-break:break-all">${esc(traceText)}</p>
+   <div class="row wrap" style="gap:8px">
+    <button type="button" class="btn primary slim" data-a="tsCopyTrace" data-ts-key="${esc(sessionKey)}">复制排障轨迹（供粘贴进工单系统）</button>
+    <button type="button" class="btn outline slim" data-a="tsResetRun" data-ts-key="${esc(sessionKey)}">重置本次排障</button>
+   </div>
+  </div>
+ </div>`
+}
 function jsonView(a){
  const str=JSON.stringify({knowledge_id:'KB-'+a.id,version:a.v,granularity:a.granularity||'standard',folder:folderName(a.folder),status:'published',title:a.title,type:a.type,applicability:{cars:a.cars||[a.m],positions:a.positions||[],customer_type:a.customerType||'通用',market:a.area,effective_from:a.date,expires_on:a.end||null},kps:a.kps||[],redline:a.redline||null,region_notes:a.regionNotes||{},role_notes:a.roleNotes||{},aliases:(a.tags||'').split(/\s+/).filter(Boolean),visibility:scopeOf(a),internal_only:!!a.internalOnly,external_card:!!release(a),source:a.ref,owner:a.owner},null,2)
  openModal('结构化知识 · KB-'+a.id,`<pre>${esc(str)}</pre>${btn('copy','复制结构化数据','copy','primary',str)}`,true)

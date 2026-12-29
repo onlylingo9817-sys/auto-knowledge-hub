@@ -316,7 +316,7 @@ function knowTplConfigPanel(){
  const list=ensureKnowledgeTemplates()
  const docs=db.docs||[]
  return section('知识模板配置（驱动新建知识向导、正文骨架与审核周期）',
-  `<p class="muted" style="margin-top:0">内置 6 大标准模板支持编辑、复制扩展与发布新版本；新增的自定义模板会即时出现在新建知识弹窗与模板库中，无需改代码。</p>
+  `<p class="muted" style="margin-top:0">内置标准模板支持编辑、复制扩展与发布新版本；新增的自定义模板会即时出现在新建知识弹窗与模板库中，无需改代码。</p>
   <div class="column" style="gap:10px">${list.map(t=>{
    const used=docs.filter(a=>!a.archived&&(a.tpl===t.id||(!a.tpl&&inferTpl(a)===t.id))).length
    return `<div class="panel" style="padding:14px">
