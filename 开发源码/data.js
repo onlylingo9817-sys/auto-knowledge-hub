@@ -965,8 +965,8 @@ const EXTRA_DOCS=[
   v: '1.0',
   hits: 120,
   tags: '蓝牙钥匙 数字钥匙 解锁异常 排障引导',
-  answer: '30秒应急处理：指导用户开启App蓝牙权限与位置服务，靠近车门解封。如仍失败请按照排障引导进行分步判定。',
-  steps: ['检查 App 权限与蓝牙开关', '确认是否携带实体 NFC 卡片', '删除旧解绑与重新绑定', '无备用钥匙应急解锁兜底'],
+  answer: '适用于线上客服处理手机蓝牙钥匙靠近不解锁、换机重绑及共享钥匙异常，请按下方排障引导分步核查并复制轨迹。',
+  steps: ['按手机系统核查权限与后台保活', '确认是否携带实体 NFC 卡片', '核验旧设备解绑与重绑/共享授权', '无备用钥匙应急解锁兜底'],
   say: '请您先确认手机 App 的蓝牙与定位权限均已开启，并留在车辆旁 1-2 米内稍作等待。',
   redline: '删除旧配对重新绑定属于高敏重置动作，必须先向客户确认无实体卡或无法即刻恢复。',
   tplData: {},
@@ -977,37 +977,65 @@ const EXTRA_DOCS=[
    q2: { label: '核心现象', options: [{ id: 'unlock', label: '靠近不解锁' }, { id: 'bind', label: '换机或绑定失败' }, { id: 'share', label: '共享钥匙异常' }] },
    steps: [
     {
-     id: 'st1',
-     title: '检查 App 权限与蓝牙开关',
-     script: '请确认手机 App 的蓝牙与定位权限已设置为『始终允许』，并打开手机蓝牙总开关。',
-     why: '蓝牙钥匙依赖低功耗蓝牙广播与定位权限定位车辆所在区域。',
-     scope: 'all',
-     q1: null, q2: null,
+     id: 'st_ios_unlock',
+     title: '核查 iOS 定位权限为「始终」+「精确位置」',
+     script: '请打开 iPhone 设置-隐私与安全性-定位服务-小米汽车，将定位设为「始终」并打开「精确位置」，同时确认蓝牙与后台 App 刷新均为开启状态。',
+     why: 'iOS 系统在定位权限未设为「始终」或关闭后台刷新时，锁屏状态下会中断低功耗蓝牙靠近广播。',
+     scope: 'this',
+     q1: 'ios', q2: 'unlock',
      redline: false, redlineText: '',
      altAction: 'none', altLabel: '', altTarget: '',
-     media: [{ kind: 'image', title: 'iOS 权限指引图', preset: 'ios_loc', desc: '确认定位与蓝牙已开启' }]
+     media: [
+      { kind: 'image', title: 'iOS 权限与定位服务设置指引', preset: 'ios_loc', desc: '确认定位设为始终并开启蓝牙' },
+      { kind: 'demo_video', title: 'iOS 蓝牙与定位权限设置演示', preset: 'ios_perm', frames: ['步骤 1：打开 iPhone 系统设置-小米汽车', '步骤 2：将位置设为「始终」并开启「精确位置」', '步骤 3：确认蓝牙与后台 App 刷新开启后返回 App'] }
+     ]
     },
     {
-     id: 'st_mi_bat',
-     title: '检查系统省电策略与后台自启动',
-     script: '请进入手机设置-应用设置-小米汽车 App，将省电策略改为『无限制』并开启后台自启动。',
-     why: '安卓/小米系统激进后台省电会清理蓝牙保活进程，导致靠近无感解锁失效。',
+     id: 'st_mi_unlock',
+     title: '核查小米澎湃 OS 省电策略为「无限制」并锁定后台',
+     script: '请进入小米手机设置-应用设置-小米汽车 App，将省电策略改为「无限制」、开启自启动，并在最近任务界面下拉锁定 App 后台。',
+     why: '小米澎湃 OS 激进省电会冻结蓝牙保活进程，关闭限制并锁定后台才能稳定维持靠近无感解锁。',
      scope: 'this',
      q1: 'mi', q2: 'unlock',
      redline: false, redlineText: '',
      altAction: 'none', altLabel: '', altTarget: '',
-     media: [{ kind: 'image', title: '系统省电策略指引图', preset: 'mi_bat', desc: '设置后台无限制与自启动' }]
+     media: [{ kind: 'image', title: '小米澎湃 OS 省电策略与后台保活指引', preset: 'mi_bat', desc: '设置省电策略无限制与自启动保活' }]
+    },
+    {
+     id: 'st_hw_unlock',
+     title: '核查华为应用启动管理改为「手动管理」三项全开',
+     script: '请进入华为手机设置-应用和服务-应用启动管理，找到小米汽车 App 关闭「自动管理」，改为「手动管理」并同时开启「允许自启动」「允许关联启动」「允许后台活动」三项开关。',
+     why: '华为鸿蒙/EMUI 默认自动管理会在熄屏后终止蓝牙广播服务，必须手动开启三项启动权限才能保持蓝牙钥匙常驻。',
+     scope: 'this',
+     q1: 'hw', q2: 'unlock',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
+     id: 'st_and_unlock',
+     title: '核查安卓「附近设备/蓝牙」权限与电池优化白名单',
+     script: '请进入手机设置-应用管理-小米汽车，将「附近设备（蓝牙）」与「位置信息」权限设为始终允许，并在电池优化设置中将该 App 设为「不优化/允许后台高耗电」。',
+     why: '安卓 12 及以上系统拆分了「附近设备」独立权限，若未授予或被系统电池优化限制，蓝牙扫描与靠近握手会被系统拦截。',
+     scope: 'this',
+     q1: 'android', q2: 'unlock',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
     },
     {
      id: 'st2',
      title: '确认是否携带实体 NFC 卡片',
-     script: '请问您随身是否携带有车辆实体 NFC 卡片或备用钥匙？',
+     script: '请问您随身是否携带有车辆实体 NFC 卡片或备用钥匙？如有卡片可先贴主驾 B 柱感应区应急解锁。',
      why: '轻量跳步判定：没带实体卡片时跳过本地删重绑步，直达无卡兜底流程。',
      scope: 'all_q1',
      q1: null, q2: 'unlock',
      redline: false, redlineText: '',
      altAction: 'jump', altLabel: '没带卡片 · 跳至无卡兜底', altTarget: 'st_nocard',
-     media: [{ kind: 'demo_video', title: '离线步骤演示动画', preset: 'ios_perm', frames: ['步骤1: 打开设置', '步骤2: 检查蓝牙权限', '步骤3: 重新打开App'] }]
+     media: [
+      { kind: 'image', title: '实体 NFC 卡片贴卡感应区图示', preset: 'nfc_card', desc: '贴近主驾 B 柱感应区验卡解锁' },
+      { kind: 'demo_video', title: '实体 NFC 卡片刷卡解锁演示', preset: 'nfc_unlock', frames: ['步骤 1：拿出实体 NFC 卡片', '步骤 2：对准主驾 B 柱感应区贴合', '步骤 3：停留 1-2 秒听蜂鸣声解锁车辆'] }
+     ]
     },
     {
      id: 'st3',
@@ -1021,10 +1049,54 @@ const EXTRA_DOCS=[
      media: [{ kind: 'image', title: 'NFC 贴卡解绑图示', preset: 'nfc_card', desc: '贴卡近场确认' }]
     },
     {
+     id: 'st_ios_bind',
+     title: '核查 iPhone 换机 iCloud 恢复未迁移证书并忽略旧蓝牙配对',
+     script: '通过 iCloud 或快速开始换机后，安全钥匙证书不会自动迁移。请先在 iPhone 设置-蓝牙中点击旧车机记录右侧「i」选择「忽略此设备」，确认定位与蓝牙权限开启后再发起蓝牙钥匙绑定。',
+     why: '苹果安全隔区密钥绑定硬件芯片，旧机迁移残留的蓝牙配对信息会阻塞新机安全握手。',
+     scope: 'this',
+     q1: 'ios', q2: 'bind',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: 'iOS 权限与定位服务设置指引', preset: 'ios_loc', desc: '确认新 iPhone 蓝牙与定位权限已开启' }]
+    },
+    {
+     id: 'st_mi_bind',
+     title: '核查小米换机迁移后重开澎湃 OS 蓝牙与无限制保活',
+     script: '使用小米换机迁移后，请先在系统蓝牙列表取消旧车机配对，并重新进入设置-应用设置-小米汽车 App，确认蓝牙权限与省电策略「无限制」已重新生效，再发起绑定。',
+     why: '小米换机助手迁移应用数据不会同步系统级省电白名单与硬件蓝牙密钥，需重新授权并重建配对。',
+     scope: 'this',
+     q1: 'mi', q2: 'bind',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: '小米澎湃 OS 省电策略与后台保活指引', preset: 'mi_bat', desc: '确认新小米手机省电策略为无限制' }]
+    },
+    {
+     id: 'st_hw_bind',
+     title: '核查华为鸿蒙换机后重开应用启动手动管理与蓝牙权限',
+     script: '华为手机克隆迁移后，请先在系统蓝牙中取消旧车机配对，进入应用启动管理将小米汽车改为「手动管理」三项全开并授予蓝牙与位置权限，再启动绑定流程。',
+     why: '鸿蒙系统在换机后会重置应用后台启动策略与硬件安全凭据，必须重新放行权限后方可完成绑定。',
+     scope: 'this',
+     q1: 'hw', q2: 'bind',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
+     id: 'st_and_bind',
+     title: '核查安卓新机「附近设备」与定位权限并清除旧蓝牙配对',
+     script: '换机后请先在新安卓手机设置中授予小米汽车 App「附近设备（蓝牙）」与「始终定位」权限，删除系统蓝牙列表内残留车机记录，并确保网络畅通后重新绑定。',
+     why: '安卓新机首次安装或迁移后默认拦截附近设备扫描，残留的旧蓝牙缓存也会导致密钥交换超时。',
+     scope: 'this',
+     q1: 'android', q2: 'bind',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
      id: 'st_bind',
-     title: '核验旧设备解绑状态与蓝牙配对清单',
-     script: '请确认旧手机已在 App 中删除蓝牙钥匙，并在新手机系统蓝牙列表中忽略旧车机记录后，携带实体 NFC 卡在车内重新发起绑定。',
-     why: '换机未清理旧端配对或未通过实体卡鉴权会导致蓝牙密钥握手失败。',
+     title: '核验旧设备解绑与钥匙数量上限',
+     script: '请确认旧手机已在 App 中删除蓝牙钥匙且当前绑定钥匙总数未超过上限，携带实体 NFC 卡在车内贴卡鉴权并重新发起绑定。',
+     why: '换机未清理旧端配对、钥匙数量达上限或未通过实体卡鉴权会导致蓝牙密钥握手失败。',
      scope: 'all_q1',
      q1: null, q2: 'bind',
      redline: true, redlineText: '已确认客户在车内且已携带实体 NFC 卡片后再引导重绑',
@@ -1032,9 +1104,53 @@ const EXTRA_DOCS=[
      media: [{ kind: 'image', title: 'NFC 贴卡解绑图示', preset: 'nfc_card', desc: '车内贴卡鉴权重绑' }]
     },
     {
+     id: 'st_ios_share',
+     title: '核查被共享 iPhone 定位「始终」并点击激活共享钥匙',
+     script: '请被共享人使用受邀账号登录 iPhone 端小米汽车 App，进入「钥匙管理」点击激活共享钥匙，并在系统设置确认定位已设为「始终」且蓝牙权限开启。',
+     why: 'iPhone 接收共享邀请后需主动触发证书下载与激活，且定位权限不足会导致靠近无响应。',
+     scope: 'this',
+     q1: 'ios', q2: 'share',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: 'iOS 权限与定位服务设置指引', preset: 'ios_loc', desc: '确认被共享 iPhone 定位与蓝牙已开启' }]
+    },
+    {
+     id: 'st_mi_share',
+     title: '核查被共享小米手机登录受邀账号并放行省电无限制',
+     script: '请确认被共享人小米手机已登录与主车主授权一致的受邀手机号，在 App 钥匙管理点击接收激活，并将小米汽车 App 省电策略设为「无限制」。',
+     why: '小米手机若登录错账号或后台被省电限制拦截，会导致共享凭证无法同步或靠近失灵。',
+     scope: 'this',
+     q1: 'mi', q2: 'share',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: '小米澎湃 OS 省电策略与后台保活指引', preset: 'mi_bat', desc: '放行被共享小米手机省电无限制' }]
+    },
+    {
+     id: 'st_hw_share',
+     title: '核查被共享华为手机手动管理后台并激活共享凭证',
+     script: '请被共享人在华为手机登录受邀账号并在 App 接受共享钥匙激活，同时在设置-应用启动管理中将小米汽车改为「手动管理」三项全开。',
+     why: '华为手机后台管控未放行时，共享钥匙下载后的后台蓝牙保活会被系统挂起。',
+     scope: 'this',
+     q1: 'hw', q2: 'share',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
+     id: 'st_and_share',
+     title: '核查被共享安卓手机授予附近设备权限并激活共享凭证',
+     script: '请被共享人在安卓手机登录受邀账号接受钥匙激活，同时授予小米汽车 App「附近设备（蓝牙）」与「位置」权限并加入电池优化白名单。',
+     why: '安卓终端缺少附近设备权限或未点击接收激活时，共享数字钥匙无法下发至本地安全存储。',
+     scope: 'this',
+     q1: 'android', q2: 'share',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: []
+    },
+    {
      id: 'st_share',
      title: '核验主账号共享授权状态与有效期',
-     script: '请主车主打开小米汽车 App-车辆-钥匙管理，确认共享钥匙仍处于『已生效』状态且未过期，被共享人账号已开启定位与蓝牙权限。',
+     script: '请主车主打开小米汽车 App-车辆-钥匙管理，确认共享钥匙仍处于『已生效』状态且未过期，且未被重复收回或被其他设备顶掉。',
      why: '共享钥匙受主账号授权有效期及单端登录限制影响，过期或收回权限后会立即失效。',
      scope: 'all_q1',
      q1: null, q2: 'share',
@@ -1088,8 +1204,8 @@ const EXTRA_DOCS=[
   v: '1.0',
   hits: 95,
   tags: '快充跳枪 充电故障 排障引导 充电桩',
-  answer: '30秒应急处理：指导用户按下充电枪按键重插，检查枪口无异物，在枪头插紧后重新刷卡扫码启动。',
-  steps: ['检查枪口物理锁止与接地指示', '应急拉环机械解锁拔枪'],
+  answer: '适用于线上客服及售后处理家充/超充/第三方桩中途跳枪与充电枪拔不下来异常，请按下方步骤核查。',
+  steps: ['按桩类型核查供电/温控/协议或停充断电', '核查车端充电限值与桩端保护告警', '应急拉环机械解锁拔枪'],
   say: '请您先确认充电枪枪头已完全插紧，听到咔哒锁止声，稍等片刻再重新在屏幕或 App 启动充电。',
   redline: '拉动应急拉环解锁前必须先确认充电桩已停止供电断电，严禁带电拉拔。',
   tplData: {},
@@ -1100,21 +1216,43 @@ const EXTRA_DOCS=[
    q2: { label: '核心现象', options: [{ id: 'trip', label: '中途跳枪' }, { id: 'lock', label: '枪拔不下来' }] },
    steps: [
     {
-     id: 'st1',
-     title: '检查枪口物理锁止与接地指示',
-     script: '请确认充电枪拔下后枪头插针有无异物或水渍，重新重插至听到『咔哒』锁止声。',
-     why: '握手信号线与电子锁若未到位会触发充电保护跳枪。',
-     scope: 'all',
-     q1: null, q2: null,
+     id: 'st_home_trip',
+     title: '核查家充桩空开/接地指示灯与家庭预约功率限流',
+     script: '请检查家充桩配电箱空气开关是否跳闸、桩身接地与故障指示灯颜色，并确认 App 内未开启错峰预约时段或较低电流限流。',
+     why: '家充桩供电电压波动、接地阻值偏高或家庭错峰预约策略触发均会导致充电中途断开。',
+     scope: 'this',
+     q1: 'home', q2: 'trip',
      redline: false, redlineText: '',
      altAction: 'none', altLabel: '', altTarget: '',
-     media: [{ kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '充电灯环指示' }]
+     media: [{ kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '核对充电灯环与家充桩状态指示' }]
+    },
+    {
+     id: 'st_super_trip',
+     title: '核查小米超充枪口温控、80% 充电上限与桩屏报错码',
+     script: '请查看小米超充桩屏幕是否提示枪温过高、功率分配调整或具体故障码，同时核对车端中控屏充电上限是否设为 80% 已自动满停。',
+     why: '大功率超充对枪口温控与车端 SOC 上限敏感，到达保护阈值或预设上限会主动停充保护。',
+     scope: 'this',
+     q1: 'super', q2: 'trip',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '核对超充枪锁止与灯环状态' }]
+    },
+    {
+     id: 'st_third_trip',
+     title: '核查第三方桩协议握手兼容性、重新扫码并换相邻枪位复测',
+     script: '第三方公共桩存在国标协议握手波动或单枪通信超时风险，请先停止订单并重新插紧扫码一次；若再次跳枪，优先更换相邻枪位或桩体复测以区分车端与桩端原因。',
+     why: '排查单枪通讯超时或第三方桩固件兼容问题，快速区分车端与桩端原因。',
+     scope: 'this',
+     q1: 'third', q2: 'trip',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '核对第三方桩插紧锁止与灯环状态' }]
     },
     {
      id: 'st_trip_check',
      title: '核查车端充电限值与桩端保护告警',
-     script: '请帮我确认中控屏充电上限是否已达到设定值，以及充电桩屏幕是否有过温、过流或绝缘接地告警。',
-     why: '车端 SOC 上限到达、枪温过高或桩端保护阈值触发均会导致充电中途自动停止。',
+     script: '请帮我确认中控屏充电上限是否已达到设定值，查看充电枪头插针有无异物或水渍，以及桩屏是否有过温、过流或绝缘接地告警。',
+     why: '车端 SOC 上限到达、插针接触不良或桩端保护阈值触发均会导致充电中途自动停止。',
      scope: 'all_q1',
      q1: null, q2: 'trip',
      redline: false, redlineText: '',
@@ -1122,37 +1260,51 @@ const EXTRA_DOCS=[
      media: []
     },
     {
-     id: 'st_third_compat',
-     title: '第三方桩协议兼容性核验与换桩测试',
-     script: '部分第三方充电桩存在国标握手波动，请先停止订单并重新扫码启动一次；若再次跳枪，请优先更换相邻枪位或桩体测试。',
-     why: '排查单枪通讯超时或第三方桩固件兼容问题，快速区分车端与桩端原因。',
+     id: 'st_home_lock',
+     title: '家充桩先在 App 或刷卡结束充电并尝试中控屏软解锁',
+     script: '请先在小米汽车 App 点击「停止充电」或刷家充卡结束充电，确认指示灯熄灭后点击中控屏「解锁充电口」，轻推枪头后再外拔。',
+     why: '家充桩需先结束订单并释放电子锁，先轻推消除机械卡滞再拔枪成功率最高。',
      scope: 'this',
-     q1: 'third', q2: 'trip',
+     q1: 'home', q2: 'lock',
      redline: false, redlineText: '',
      altAction: 'none', altLabel: '', altTarget: '',
-     media: []
+     media: [{ kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '确认家充桩灯环熄灭后再软解锁' }]
     },
     {
-     id: 'st_lock_soft',
-     title: '中控屏 / App 先行软解锁尝试',
-     script: '请先在充电桩或 App 上点击『停止充电』，确认指示灯熄灭后在中控屏点击『解锁充电口』并尝试拔枪。',
-     why: '优先通过车端电子锁释放指令解锁，避免不必要的机械拉拔。',
-     scope: 'all_q1',
-     q1: null, q2: 'lock',
+     id: 'st_super_lock',
+     title: '小米超充在桩屏/App 结算断电并尝试中控屏软解锁',
+     script: '请先在小米超充桩屏幕或 App 订单页点击「结束充电」完成结算断电，确认桩屏显示已停止供电后，在中控屏点击「解锁充电口」并尝试拔枪。',
+     why: '超充大电流场景下必须先完成桩端结算断电，电子锁才会响应车端软解锁指令。',
+     scope: 'this',
+     q1: 'super', q2: 'lock',
      redline: false, redlineText: '',
      altAction: 'none', altLabel: '', altTarget: '',
-     media: []
+     media: [{ kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '确认超充断电后中控软解锁' }]
+    },
+    {
+     id: 'st_third_lock',
+     title: '第三方桩联系桩企远程停充或按急停断电并尝试中控屏软解锁',
+     script: '请先在第三方充电小程序结束订单；若平台卡死未断电，请致电桩身客服远程停充，或确认安全后按下桩体急停开关断电，再通过中控屏软解锁拔枪。',
+     why: '第三方桩平台通信中断时车端无法单方面释放枪锁，必须先确保桩端物理或远程断电。',
+     scope: 'this',
+     q1: 'third', q2: 'lock',
+     redline: false, redlineText: '',
+     altAction: 'none', altLabel: '', altTarget: '',
+     media: [{ kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '确认第三方桩断电后再尝试拔枪' }]
     },
     {
      id: 'st2',
      title: '应急拉环机械解锁拔枪',
-     script: '如充电枪被卡住拔不出，打开后备箱右侧检修盖板，按指示顺时针拉动应急解锁拉环。',
+     script: '如充电枪软解锁后仍被卡住拔不出，确认充电桩已彻底断电后打开后备箱右侧检修盖板，按指示顺时针匀速拉动应急解锁拉环拔枪。',
      why: '机械强制解脱充电枪电磁锁。',
      scope: 'all_q1',
      q1: null, q2: 'lock',
      redline: true, redlineText: '已告知客户拉动应急拉环前必须先断开充电停止按钮并确认断电，严禁带电拉拔',
      altAction: 'none', altLabel: '', altTarget: '',
-     media: [{ kind: 'demo_video', title: '应急拉环操作视频', preset: 'charge_unlock', frames: ['1: 打开后备箱检修盖', '2: 找到绿色解锁拉环', '3: 匀速轻拉即可拔枪'] }]
+     media: [
+      { kind: 'image', title: '充电口锁止图卡', preset: 'charge_ring', desc: '确认充电灯环熄灭断电后再拉环' },
+      { kind: 'demo_video', title: '应急拉环操作视频', preset: 'charge_unlock', frames: ['1: 先确认充电桩停止供电断电', '2: 打开后备箱右侧检修盖找到绿色解锁拉环', '3: 匀速轻拉拉环即可拔枪'] }
+     ]
     }
    ]
   },
@@ -1733,6 +1885,7 @@ function initial(){
   docs,review,tickets,kps,stores:structuredClone(DEFAULT_STORES),topicsPool,signoffs,signLogs,projects,enrollments,storeCoaching:storeCoaching.map(x=>({...x,province:cityToProvince(x.city)})),storeCases:storeCases.map(x=>({...x,province:cityToProvince(x.city)})),diagQuestions,readiness,mistakes,drills,remedials,indicators,evalDims,fieldScores,personWeakNotes:{},
   viewLogs:buildSeedViewLogs(docs),
   viewLogsSeeded:true,
+  _tsSeedV2:true,
   orgProvinceMap:Object.fromEntries(people.filter(p=>p[2]&&p[5]).map(p=>[p[2],p[5]])),
   customFolders:[],
   dirRules:structuredClone(DEFAULT_DIR_RULES),
@@ -4091,11 +4244,21 @@ async function startApp(callback){
    }
   }
   EXTRA_DOCS.filter(x=>x.id===144||x.id===145).forEach(docSeed=>{
-   if(!d.docs.some(a=>a.id===docSeed.id)){
+   const existing=d.docs.find(a=>a.id===docSeed.id)
+   if(!existing){
     d.docs.push(structuredClone(docSeed))
+    added++
+   }else if(!d._tsSeedV2&&String(existing.v||'1.0')==='1.0'&&!existing.hasUserModified){
+    existing.troubleshoot=structuredClone(docSeed.troubleshoot)
+    existing.answer=docSeed.answer
+    existing.steps=structuredClone(docSeed.steps)
     added++
    }
   })
+  if(!d._tsSeedV2){
+   d._tsSeedV2=true
+   added++
+  }
   return added>0
  }
  migrateWorkspace(db);const logsBackfilled=ensureSeedViewLogsCompat(db);const tsDocsAdded=ensureTroubleshootDocs(db);if(db._migratedFromV7){delete db._migratedFromV7;save()}else if(logsBackfilled||tsDocsAdded)save();prepareAssets();if(typeof syncTrainingTasks==='function')syncTrainingTasks();callback()

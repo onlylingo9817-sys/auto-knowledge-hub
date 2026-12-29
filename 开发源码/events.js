@@ -105,10 +105,23 @@ function handle(act,v){
     view.tsSessions[key]={q1:defs.q1,q2:defs.q2,queryText:'',focusStepId:null,doneSteps:{},skippedSteps:{},abnSteps:{},noteMap:{},rlChecked:{}}
    }
    const sess=view.tsSessions[key]
+   const changed=sess[facet]!==val
    sess[facet]=val
+   if(changed){
+    sess.doneSteps={}
+    sess.skippedSteps={}
+    sess.abnSteps={}
+    sess.abnormalSteps={}
+    sess.rlChecked={}
+    sess.noteMap={}
+   }
    const matched=typeof getTsMatchedSteps==='function'?getTsMatchedSteps(ts,sess.q1,sess.q2):(ts.steps||[])
-   const firstPending=matched.find(s=>!sess.doneSteps?.[s.id]&&!sess.skippedSteps?.[s.id])
-   sess.focusStepId=(firstPending||matched[0])?.id||null
+   if(changed){
+    sess.focusStepId=matched[0]?.id||null
+   }else{
+    const firstPending=matched.find(s=>!sess.doneSteps?.[s.id]&&!sess.skippedSteps?.[s.id])
+    sess.focusStepId=(sess.focusStepId&&matched.some(s=>s.id===sess.focusStepId)?sess.focusStepId:(firstPending||matched[0])?.id)||null
+   }
    render()
   }
   return
@@ -272,6 +285,126 @@ function handle(act,v){
   }
   return
  }
+ case 'tsEdTogglePreview':{
+  view.tsEdPreviewMode = !view.tsEdPreviewMode;
+  render();
+  return;
+ }
+ case 'tsEdFocusStep':{
+  const b = event?.target?.closest('[data-a="tsEdFocusStep"]');
+  const stepId = b?.getAttribute('data-ts-step');
+  if (stepId) {
+   view.tsEdActiveStepId = stepId;
+   render();
+  }
+  return;
+ }
+ case 'tsEdInitPreset':{
+  if (!view.data.troubleshoot) view.data.troubleshoot = { emergencyText: '', q1: null, q2: null, steps: [] };
+  const ts = view.data.troubleshoot;
+  const kind = v;
+  if (kind === '0') {
+   ts.q1 = null;
+   ts.q2 = null;
+   ts.emergencyText = ts.emergencyText || '30秒应急处理：指导客户确认软件版本及基础配置。';
+   ts.steps = [
+    { id: 'st_init_1', title: '1. 基础软硬件与应用版本核查', script: '指导客户检查 App 版本与系统权限。', why: '排查版本兼容性', scope: 'all', q1: null, q2: null, redline: false, redlineText: '', altAction: 'none', altLabel: '', altTarget: '', media: [] },
+    { id: 'st_init_2', title: '2. 核心功能及开关状态排查', script: '检查相关设置开关是否正确开启。', why: '确认配置状态', scope: 'all', q1: null, q2: null, redline: false, redlineText: '', altAction: 'none', altLabel: '', altTarget: '', media: [] },
+    { id: 'st_init_3', title: '3. 重启及服务恢复确认', script: '重启相关软件或模块并测试功能恢复情况。', why: '清空临时状态', scope: 'all', q1: null, q2: null, redline: false, redlineText: '', altAction: 'none', altLabel: '', altTarget: '', media: [] }
+   ];
+  } else if (kind === '2') {
+   ts.q1 = { label: '手机系统', options: [{ id: 'ios', label: 'iPhone' }, { id: 'mi', label: '小米' }] };
+   ts.q2 = { label: '核心现象', options: [{ id: 'unlock', label: '靠近不解锁' }, { id: 'bind', label: '换机重绑失败' }] };
+   ts.emergencyText = ts.emergencyText || '30秒应急救场：指导用户开启App蓝牙与定位权限，靠近车门稍作等待。';
+   ts.steps = [
+    { id: 'st_init_1', title: '检查 App 权限与蓝牙开关', script: '请确认 App 蓝牙与定位权限已设为始终允许。', why: '版本与权限要求', scope: 'all', q1: null, q2: null, redline: false, redlineText: '', altAction: 'none', altLabel: '', altTarget: '', media: [] },
+    { id: 'st_init_2', title: '确认是否携带实体 NFC 卡片', script: '请问您随身是否携带有车辆实体 NFC 卡片？', why: '鉴权备份', scope: 'all_q1', q1: null, q2: 'unlock', redline: false, redlineText: '', altAction: 'jump', altLabel: '没带卡片 · 跳至无卡兜底', altTarget: 'st_init_4', media: [] },
+    { id: 'st_init_3', title: '删除旧解绑与重新绑定', script: '请在 App 中解绑并重新发起配对。', why: '重置 BLE 安全配对', scope: 'all_q1', q1: null, q2: 'unlock', redline: true, redlineText: '已向客户确认无实体卡或无法恢复后再引导解绑', altAction: 'none', altLabel: '', altTarget: '', media: [] },
+    { id: 'st_init_4', title: '无备用钥匙应急解锁兜底', script: '指导客户在 App 首页点击远程解锁。', why: '远端通信兜底', scope: 'all', q1: null, q2: null, redline: false, redlineText: '', altAction: 'none', altLabel: '', altTarget: '', media: [] }
+   ];
+  }
+  view.tsEdActiveStepId = ts.steps[0]?.id || null;
+  dirty = true; view.data.hasUserModified = true;
+  if (typeof syncTroubleshootToDraft === 'function') syncTroubleshootToDraft(view.data, true);
+  render();
+  toast('已快速初始化排障引导步骤');
+  return;
+ }
+ case 'tsEdOpenAddPhotoModal':{
+  const b = event?.target?.closest('[data-a="tsEdOpenAddPhotoModal"]');
+  const stepId = b?.getAttribute('data-ts-step');
+  const presets = [
+   { id: 'ios_loc', title: 'iOS 权限与定位服务设置指引' },
+   { id: 'mi_bat', title: '系统省电策略与后台保活设置' },
+   { id: 'nfc_card', title: '实体 NFC 卡片贴卡解绑与验卡区域' },
+   { id: 'charge_ring', title: '充电口指示灯环状态与锁止位置' }
+  ];
+  openModal('添加图片到排障步骤', `<div class="ts-modal-sec">
+   <b style="font-size:13.5px;color:#1e3a8a;display:block;margin-bottom:10px">🖼️ 方式一：点选内置红框指引图卡</b>
+   <div class="ts-preset-grid">
+    ${presets.map(p => `<button type="button" class="ts-preset-card" data-a="tsEdConfirmPresetPhoto" data-ts-step="${esc(stepId || '')}" data-ts-preset="${esc(p.id)}" data-ts-title="${esc(p.title)}">
+     ${typeof renderTsPresetSvg === 'function' ? renderTsPresetSvg(p.id) : ''}
+     <span class="ts-preset-card-title">${esc(p.title)}</span>
+    </button>`).join('')}
+   </div>
+  </div>
+  <div class="ts-modal-sec">
+   <b style="font-size:13.5px;color:#1e3a8a;display:block;margin-bottom:8px">📤 方式二：上传本地图片</b>
+   <p class="muted" style="font-size:12px;margin:0 0 10px">支持 JPG / PNG / WebP，自动压缩为轻量图卡直接嵌入排查步骤。</p>
+   <div class="row wrap" style="gap:8px;align-items:center">
+    <button type="button" class="btn primary slim" data-a="tsEdUploadPhoto" data-ts-step="${esc(stepId || '')}">选择本地图片并上传</button>
+   </div>
+  </div>`, true);
+  return;
+ }
+ case 'tsEdOpenAddVideoModal':{
+  const b = event?.target?.closest('[data-a="tsEdOpenAddVideoModal"]');
+  const stepId = b?.getAttribute('data-ts-step');
+  const demos = [
+   { id: 'ios_perm', title: 'iOS 蓝牙与定位权限设置演示', frames: ['步骤 1：打开手机系统设置', '步骤 2：允许蓝牙与始终定位', '步骤 3：返回 App 自动连接'] },
+   { id: 'nfc_unlock', title: '实体 NFC 卡片 B 柱刷卡解锁演示', frames: ['步骤 1：拿出实体 NFC 卡片', '步骤 2：对准主驾 B 柱感应区', '步骤 3：停留 1-2 秒解锁车辆'] },
+   { id: 'charge_unlock', title: '后备箱应急拉环拔枪操作演示', frames: ['步骤 1：先停止充电并确认断电', '步骤 2：打开后备箱右侧检修盖', '步骤 3：匀速拉动绿色应急拉环拔枪'] }
+  ];
+  openModal('添加视频到排障步骤', `<div class="ts-modal-sec">
+   <b style="font-size:13.5px;color:#1e3a8a;display:block;margin-bottom:8px">📤 方式一：上传本地视频 (≤8MB)</b>
+   <p class="muted" style="font-size:12px;margin:0 0 10px">支持 MP4 / WebM，单文件限制 ≤8MB，超限自动拦截提示。</p>
+   <div class="row wrap" style="gap:8px;align-items:center">
+    <button type="button" class="btn primary slim" data-a="tsEdUploadVideo" data-ts-step="${esc(stepId || '')}">选择本地视频 (≤8MB)</button>
+   </div>
+  </div>
+  <div class="ts-modal-sec">
+   <b style="font-size:13.5px;color:#1e3a8a;display:block;margin-bottom:8px">🔗 方式二：粘贴网络视频链接 (https://...)</b>
+   <form data-f="tsEdAddVideoUrlSubmit">
+    <input type="hidden" name="stepId" value="${esc(stepId || '')}">
+    ${field('视频标题', input('title', '操作演示视频', '例如：快充口解锁视频'))}
+    ${field('视频链接 *', input('url', '', 'https://example.com/demo.mp4'))}
+    <div class="row spacing" style="justify-content:flex-end;gap:8px;margin-top:8px">${btn('close', '取消', '', 'outline')}<button type="submit" class="primary slim">确认添加链接</button></div>
+   </form>
+  </div>
+  <div class="ts-modal-sec">
+   <b style="font-size:13.5px;color:#1e3a8a;display:block;margin-bottom:8px">🎬 方式三：点选内置离线演示动画</b>
+   <div class="row wrap" style="gap:8px">
+    ${demos.map(d => `<button type="button" class="btn outline slim" style="white-space:normal;text-align:left" data-a="tsEdConfirmPresetDemo" data-ts-step="${esc(stepId || '')}" data-ts-preset="${esc(d.id)}" data-ts-title="${esc(d.title)}">+ ${esc(d.title)}</button>`).join('')}
+   </div>
+  </div>`, true);
+  return;
+ }
+ case 'tsEdDoUploadPhoto':{
+  const b = event?.target?.closest('[data-a="tsEdDoUploadPhoto"]');
+  const stepId = b?.getAttribute('data-ts-step');
+  const inputs = [...document.querySelectorAll('input[data-ts-upload-photo="1"]')];
+  const target = inputs.find(el => el.getAttribute('data-ts-step') === stepId);
+  if (target) { target.value = ''; target.click(); }
+  return;
+ }
+ case 'tsEdDoUploadVideo':{
+  const b = event?.target?.closest('[data-a="tsEdDoUploadVideo"]');
+  const stepId = b?.getAttribute('data-ts-step');
+  const inputs = [...document.querySelectorAll('input[data-ts-upload-video="1"]')];
+  const target = inputs.find(el => el.getAttribute('data-ts-step') === stepId);
+  if (target) { target.value = ''; target.click(); }
+  return;
+ }
  case 'tsEdParseOld':view.tsEdParseOpen=!view.tsEdParseOpen;render();return
  case 'tsEdDoParse':{
   const text=$('#tsParseInput')?.value||''
@@ -329,6 +462,13 @@ function handle(act,v){
   if(facet&&val){
    if(!view.tsEdFacet)view.tsEdFacet={q1:null,q2:null}
    view.tsEdFacet[facet]=val
+   const ts=view.data?.troubleshoot
+   if(ts){
+    const active=typeof getTsEdActiveFacet==='function'?getTsEdActiveFacet(ts):view.tsEdFacet
+    const visible=typeof getTsMatchedSteps==='function'?getTsMatchedSteps(ts,active.q1,active.q2):(ts.steps||[])
+    const firstThis=visible.find(s=>(s.scope||'all')==='this')
+    view.tsEdActiveStepId=(firstThis||visible[0])?.id||null
+   }
    render()
   }
   return
@@ -363,6 +503,7 @@ function handle(act,v){
   const active=typeof getTsEdActiveFacet==='function'?getTsEdActiveFacet(ts):{q1:null,q2:null}
   const hasFacet=!!(ts.q1||ts.q2)
   const newStepId='st_'+Date.now().toString(36).slice(-4)+'_'+(ts.steps.length+1)
+  view.tsEdActiveStepId=newStepId;
   ts.steps.push({
    id:newStepId,
    title:'新排查步骤 '+(ts.steps.length+1),
@@ -441,10 +582,10 @@ function handle(act,v){
    {id:'nfc_card',title:'实体 NFC 卡片贴卡解绑与验卡区域'},
    {id:'charge_ring',title:'充电口指示灯环状态与锁止位置'}
   ]
-  openModal('选择内置红框指引图卡',`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">
-   ${presets.map(p=>`<button type="button" class="subcard" style="text-align:left;cursor:pointer;padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff" data-a="tsEdConfirmPresetPhoto" data-ts-step="${esc(stepId||'')}" data-ts-preset="${esc(p.id)}" data-ts-title="${esc(p.title)}">
+  openModal('选择内置红框指引图卡',`<div class="ts-preset-grid">
+   ${presets.map(p=>`<button type="button" class="ts-preset-card" data-a="tsEdConfirmPresetPhoto" data-ts-step="${esc(stepId||'')}" data-ts-preset="${esc(p.id)}" data-ts-title="${esc(p.title)}">
     ${typeof renderTsPresetSvg==='function'?renderTsPresetSvg(p.id):''}
-    <b style="display:block;margin-top:6px;font-size:12.5px;color:#1e3a8a">${esc(p.title)}</b>
+    <span class="ts-preset-card-title">${esc(p.title)}</span>
    </button>`).join('')}
   </div>`,true)
   return

@@ -18132,7 +18132,7 @@ async function run() {
         focus: view.tsSessions['detail:144']?.focusStepId,
         title: document.querySelector('.ts-step-card b')?.textContent || ''
       }));
-      assert(bindStep1.focus === 'st1', 'D3: fresh switch to bind must focus st1');
+      assert(bindStep1.focus === 'st_ios_bind', 'D3: fresh switch to bind must focus st_ios_bind');
       await page.click('.ts-step-card [data-a="tsStepNext"]');
       const bindStep2 = await page.evaluate(() => ({
         focus: view.tsSessions['detail:144']?.focusStepId,
@@ -18173,6 +18173,93 @@ async function run() {
       });
       assert(d145Check.homeLockHasSt2 && d145Check.superLockHasSt2 && d145Check.thirdLockHasSt2, 'D5: 145 st2 pull-ring redline must match home/super/third × lock');
       assert(d145Check.thirdTripCnt >= 2 && d145Check.homeTripCnt >= 2, 'D5: 145 trip combos must have >= 2 real steps');
+
+      // 4.5 Item 57 R3 严格分流联动与防串图回归（KB-144 全 12 组合 + KB-145 全 6 组合 + 跨组合状态清零）
+      await page.evaluate(() => {
+        if (view.tsSessions) delete view.tsSessions['detail:144'];
+        nav('detail', { id: 144 });
+      });
+      await page.waitForSelector('.ts-panel');
+      const r3Linkage144 = await page.evaluate(() => {
+        const ts = doc(144).troubleshoot;
+        const q1s = ['ios', 'mi', 'hw', 'android'];
+        const q2s = ['unlock', 'bind', 'share'];
+        const nonIosLeaks = [];
+        const firstByQ2 = { unlock: [], bind: [], share: [] };
+        const firstByQ1 = { ios: [], mi: [], hw: [], android: [] };
+        for (const q1 of q1s) {
+          for (const q2 of q2s) {
+            const steps = getTsMatchedSteps(ts, q1, q2);
+            const firstTitle = steps[0]?.title || '';
+            firstByQ2[q2].push(firstTitle);
+            firstByQ1[q1].push(firstTitle);
+            if (q1 !== 'ios') {
+              const badPreset = steps.some(s => (s.media || []).some(m => m.preset === 'ios_loc' || m.preset === 'ios_perm'));
+              const badText = steps.some(s => [s.title, s.script, s.why, ...(s.media || []).map(m => (m.title || '') + ' ' + (m.desc || ''))].join(' ').includes('iOS 权限'));
+              if (badPreset || badText) nonIosLeaks.push(`${q1}x${q2}`);
+            }
+          }
+        }
+        return {
+          nonIosLeaks,
+          distinctUnlock: new Set(firstByQ2.unlock).size,
+          distinctBind: new Set(firstByQ2.bind).size,
+          distinctShare: new Set(firstByQ2.share).size,
+          distinctPerQ1: q1s.every(q1 => new Set(firstByQ1[q1]).size === 3)
+        };
+      });
+      assert(r3Linkage144.nonIosLeaks.length === 0, `R3: 9/9 non-iPhone combos must have zero ios_loc/ios_perm/iOS权限 leaks, got: ${r3Linkage144.nonIosLeaks.join(',')}`);
+      assert(r3Linkage144.distinctUnlock === 4 && r3Linkage144.distinctBind === 4 && r3Linkage144.distinctShare === 4, `R3: 4 phones must have 4 distinct step-1 titles per phenomenon, got ${JSON.stringify(r3Linkage144)}`);
+      assert(r3Linkage144.distinctPerQ1, 'R3: 3 phenomena under each phone must have 3 distinct step-1 titles');
+
+      // 实机点击 KB-144 详情页 4 种手机芯片：校验焦点第 1 步实时切换且 4 个互不相同、非 iPhone 无 iOS 权限文案
+      const liveUnlockTitles = [];
+      for (const q1 of ['ios', 'mi', 'hw', 'android']) {
+        await page.click(`.ts-panel [data-a="tsSelFacet"][data-ts-facet="q1"][data-ts-val="${q1}"]`);
+        const snap = await page.evaluate(() => ({
+          title: document.querySelector('.ts-step-card b')?.textContent || '',
+          panelText: document.querySelector('.ts-panel')?.textContent || '',
+          hasIosPreset: !!document.querySelector('.ts-panel [data-ts-preset="ios_loc"], .ts-panel [data-ts-preset="ios_perm"]')
+        }));
+        liveUnlockTitles.push(snap.title);
+        if (q1 !== 'ios') {
+          assert(!snap.hasIosPreset && !snap.panelText.includes('iOS 权限'), `R3: live DOM for ${q1}×unlock must not contain iOS card/text`);
+        }
+      }
+      assert(new Set(liveUnlockTitles).size === 4, `R3: live clicking 4 phones under unlock must yield 4 distinct step-1 focus titles, got ${JSON.stringify(liveUnlockTitles)}`);
+
+      // 跨手机状态清零：在 iPhone 勾选完成 + 跳步，再切到华为，校验 doneSteps/skippedSteps/abnSteps 全部清空且焦点为 st_hw_unlock
+      await page.click('.ts-panel [data-a="tsSelFacet"][data-ts-facet="q1"][data-ts-val="ios"]');
+      await page.click('.ts-step-card [data-a="tsStepOk"]');
+      await page.click('.ts-step-card [data-a="tsStepJump"]');
+      await page.click('.ts-panel [data-a="tsSelFacet"][data-ts-facet="q1"][data-ts-val="hw"]');
+      const afterSwitchClean = await page.evaluate(() => {
+        const s = view.tsSessions['detail:144'];
+        return {
+          focus: s?.focusStepId,
+          doneCnt: Object.keys(s?.doneSteps || {}).length,
+          skipCnt: Object.keys(s?.skippedSteps || {}).length,
+          abnCnt: Object.keys(s?.abnSteps || {}).length
+        };
+      });
+      assert(afterSwitchClean.focus === 'st_hw_unlock' && afterSwitchClean.doneCnt === 0 && afterSwitchClean.skipCnt === 0 && afterSwitchClean.abnCnt === 0, `R3: switching phone must clear done/skipped/abn state and focus st_hw_unlock, got ${JSON.stringify(afterSwitchClean)}`);
+
+      // 遍历 KB-145 全部 6 组合：校验 home/super/third 在 trip 与 lock 下第 1 步两两不同，且 3 种桩在 lock 下全部命中拉环红线
+      const r3Linkage145 = await page.evaluate(() => {
+        const ts = doc(145).troubleshoot;
+        const q1s = ['home', 'super', 'third'];
+        const tripFirsts = q1s.map(q1 => getTsMatchedSteps(ts, q1, 'trip')[0]?.title || '');
+        const lockFirsts = q1s.map(q1 => getTsMatchedSteps(ts, q1, 'lock')[0]?.title || '');
+        const allLockRedline = q1s.every(q1 => getTsMatchedSteps(ts, q1, 'lock').some(s => s.id === 'st2' && s.redline));
+        const perChargerDiff = q1s.every((q1, i) => tripFirsts[i] && lockFirsts[i] && tripFirsts[i] !== lockFirsts[i]);
+        return {
+          tripDistinct: new Set(tripFirsts).size,
+          lockDistinct: new Set(lockFirsts).size,
+          allLockRedline,
+          perChargerDiff
+        };
+      });
+      assert(r3Linkage145.tripDistinct === 3 && r3Linkage145.lockDistinct === 3 && r3Linkage145.perChargerDiff && r3Linkage145.allLockRedline, `R3: 145 all 6 combos must have distinct step-1 titles & 3/3 lock pull-ring redline, got ${JSON.stringify(r3Linkage145)}`);
 
       // D5 AI 内嵌卡自动预选并露出完整步骤
       const aiCheck = await page.evaluate(() => {
@@ -18218,12 +18305,131 @@ async function run() {
       });
       assert(xssRes.hit === 0 && !xssRes.hasBadFocus && !xssRes.hasBadOnchange && !xssRes.hasBadVideo && !xssRes.hasBadImg, 'D4/D8: XSS payloads & >8MB video data URI must be strictly neutralized');
 
-      // 6. D8/D9 编辑器无原生弹窗 + 0/1/2 问切换 + WYSIWYG 绑定 + 跳步默认目标 + 8MB 视频拦截 + D9.6 类型切换 + D6 审核预览与完整发布闭环
+      // Item 57 R2 体验与盒模型布局验证：无重复 4 节正文、2 列宽幅排障编排区 (>=600px / 右栏 <=420px)、客服视角预览、纯白横排图卡弹窗、3选1快速起步卡、390px 移动端头部不挤碎
+      const item57DetailCheck = await page.evaluate(() => {
+        nav('detail', { id: 144 });
+        const d144 = doc(144);
+        const detailHtml = document.querySelector('article.panel.article')?.innerHTML || '';
+        const dupEmgCount = (detailHtml.match(/30 秒应急救场指引/g) || []).length;
+        const dupStepsCount = (detailHtml.match(/<h3>分步排查说明<\/h3>/g) || []).length;
+        const ansIsScopeStmt = d144.answer.includes('适用于线上客服处理手机蓝牙钥匙');
+        return { dupEmgCount, dupStepsCount, ansIsScopeStmt };
+      });
+      assert(item57DetailCheck.dupStepsCount === 0, 'Item 57: foreground detail page must NOT duplicate 4-section blocks below troubleshoot card');
+      assert(item57DetailCheck.ansIsScopeStmt, 'Item 57: doc 144 answer summary must be 1-sentence scope statement');
+
+      // 1440x900 盒模型：编辑 KB-144 时 .ed3-layout.is-ts-mode 为 2 列，.ts-editor-panel >= 600px，.ed3-props <= 420px，客服视角预览 >= 600px，图片弹窗卡片标题横排 <= 48px
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => {
+        db.role = 'hq'; db.person = 0;
+        edit(144);
+      });
+      await page.waitForSelector('.ts-editor-panel');
+      const box1440 = await page.evaluate(() => {
+        const layout = document.querySelector('.ed3-layout');
+        const toc = document.querySelector('.ed3-toc');
+        const titleCard = document.querySelector('.ed3-center .ed-title-card');
+        const panel = document.querySelector('.ts-editor-panel');
+        const richDetails = document.querySelector('#tsEdRichSection');
+        const props = document.querySelector('.ed3-props');
+        const activeChipDel = document.querySelector('.ts-chip.is-active .ts-chip-del');
+        return {
+          hasTsMode: !!layout?.classList.contains('is-ts-mode'),
+          tocHidden: !toc || getComputedStyle(toc).display === 'none' || toc.getBoundingClientRect().width === 0,
+          panelW: Math.round(panel?.getBoundingClientRect().width || 0),
+          propsW: Math.round(props?.getBoundingClientRect().width || 0),
+          titleAbovePanel: !!(titleCard && panel && titleCard.getBoundingClientRect().bottom <= panel.getBoundingClientRect().top + 4),
+          panelAboveRich: !!(panel && richDetails && panel.getBoundingClientRect().bottom <= richDetails.getBoundingClientRect().top + 4),
+          delColor: activeChipDel ? getComputedStyle(activeChipDel).color : ''
+        };
+      });
+      assert(box1440.hasTsMode && box1440.tocHidden, 'Item 57 R2: troubleshoot editor must apply is-ts-mode and hide left outline (.ed3-toc)');
+      assert(box1440.titleAbovePanel && box1440.panelAboveRich, 'Item 57 R2: editor center order must be .ed-title-card -> .ts-editor-panel -> #tsEdRichSection');
+      assert(box1440.panelW >= 600 && box1440.propsW > 0 && box1440.propsW <= 420, `Item 57 R2: 1440px box model invalid (panelW=${box1440.panelW}, propsW=${box1440.propsW})`);
+      assert(box1440.delColor === 'rgb(255, 255, 255)', `Item 57 R2: active blue chip delete button must be white, got ${box1440.delColor}`);
+
+      // Item 57 R3 编辑页 tsEdSelFacet 实时联动：ios -> mi -> hw 手风琴展开标题同步变为对应手机专属步 + 底部组成小字 + 明确现象徽标
+      const edLinkageTitles = [];
+      let miSummaryTxt = '';
+      let miBadgeHasSpecific = false;
+      for (const q1 of ['ios', 'mi', 'hw']) {
+        const chip = page.locator(`.ts-ed-facets-section [data-a="tsEdSelFacet"][data-ts-facet="q1"][data-ts-val="${q1}"]`);
+        const box = await chip.boundingBox();
+        await page.mouse.click(box.x + 12, box.y + box.height / 2);
+        const edSnap = await page.evaluate(() => {
+          const titleInp = document.querySelector('.ts-ed-step-card.is-active input[data-ts-ed-field="title"]');
+          const summary = document.querySelector('.ts-ed-facet-summary')?.textContent || '';
+          const barsText = [...document.querySelectorAll('.ts-ed-step-bar')].map(el => el.textContent || '').join(' | ');
+          return { title: titleInp?.value || '', summary, barsText };
+        });
+        edLinkageTitles.push(edSnap.title);
+        if (q1 === 'mi') {
+          miSummaryTxt = edSnap.summary;
+          miBadgeHasSpecific = edSnap.barsText.includes('同步全部手机 · 靠近不解锁') && !edSnap.barsText.includes('同步全部问1');
+        }
+      }
+      assert(new Set(edLinkageTitles).size === 3 && edLinkageTitles[0].includes('iOS') && edLinkageTitles[1].includes('小米') && edLinkageTitles[2].includes('华为'), `R3: editor tsEdSelFacet ios->mi->hw must switch expanded card title live, got ${JSON.stringify(edLinkageTitles)}`);
+      assert(miSummaryTxt.includes('小米 × 靠近不解锁') && miSummaryTxt.includes('1 步专属') && miSummaryTxt.includes('2 步同现象') && miSummaryTxt.includes('1 步通用'), `R3: editor facet summary must show step composition breakdown, got: ${miSummaryTxt}`);
+      assert(miBadgeHasSpecific, 'R3: editor summary bar all_q1 badge must display specific phenomenon (同步全部手机 · 靠近不解锁), not generic 同步全部问1');
+      // 切回 ios 保持后续断言基线一致
+      const iosChipBox = await page.locator('.ts-ed-facets-section [data-a="tsEdSelFacet"][data-ts-facet="q1"][data-ts-val="ios"]').boundingBox();
+      await page.mouse.click(iosChipBox.x + 12, iosChipBox.y + iosChipBox.height / 2);
+
+      // 点击「客服视角预览」后主区仍宽敞 >= 600px，再切回编辑模式
+      await page.click('[data-a="tsEdTogglePreview"]');
+      await page.waitForSelector('.ts-editor-panel .ts-panel');
+      const previewBoxW = await page.evaluate(() => Math.round(document.querySelector('.ts-editor-panel')?.getBoundingClientRect().width || 0));
+      assert(previewBoxW >= 600, `Item 57 R2: agent preview panel width must be >= 600px, got ${previewBoxW}`);
+      await page.click('[data-a="tsEdTogglePreview"]');
+      await page.waitForSelector('.ts-ed-step-card');
+
+      // 点击「添加图片」弹窗，断言纯白背景且所有预设图卡标题横排高度 <= 48px
+      await page.click('.ts-ed-step-card [data-a="tsEdOpenAddPhotoModal"]');
+      await page.waitForSelector('.modal .ts-preset-grid .ts-preset-card');
+      const photoModalCheck = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('.modal .ts-preset-card')];
+        const titles = [...document.querySelectorAll('.modal .ts-preset-card-title')];
+        const modalBg = getComputedStyle(document.querySelector('.modal')).backgroundColor;
+        const cardBgs = cards.map(c => getComputedStyle(c).backgroundColor);
+        const titleMetrics = titles.map(el => ({
+          txt: (el.textContent || '').trim(),
+          h: Math.round(el.getBoundingClientRect().height),
+          w: Math.round(el.getBoundingClientRect().width)
+        }));
+        return { cardCount: cards.length, modalBg, cardBgs, titleMetrics };
+      });
+      assert(photoModalCheck.cardCount === 4, `Item 57 R2: photo modal must show 4 preset cards, got ${photoModalCheck.cardCount}`);
+      assert(photoModalCheck.modalBg === 'rgb(255, 255, 255)' && photoModalCheck.cardBgs.every(bg => bg === 'rgb(255, 255, 255)'), `Item 57 R2: photo modal and cards must have solid white bg (${photoModalCheck.modalBg})`);
+      assert(photoModalCheck.titleMetrics.every(m => m.h > 0 && m.h <= 48 && m.w >= 100), `Item 57 R2: preset card title must be horizontal (<=48px high), got ${JSON.stringify(photoModalCheck.titleMetrics)}`);
+      await page.evaluate(() => closeModal());
+
+      // 390x844 移动端详情页：0px 横向溢出 + 顶部标签横排不竖排挤碎
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.evaluate(() => { nav('detail', { id: 144 }); });
+      await page.waitForSelector('.ts-panel');
+      const mobileCheck = await page.evaluate(() => {
+        const ov = document.documentElement.scrollWidth - window.innerWidth;
+        const tagHeights = [...document.querySelectorAll('.article-hd-bar .tag')].map(el => Math.round(el.getBoundingClientRect().height));
+        return { ov, tagHeights };
+      });
+      assert(mobileCheck.ov <= 0, `Item 57 R2: 390px mobile detail page must have 0px horizontal overflow, got ${mobileCheck.ov}`);
+      assert(mobileCheck.tagHeights.length > 0 && mobileCheck.tagHeights.every(h => h <= 44), `Item 57 R2: 390px detail header tags must not crush vertically, got heights=${JSON.stringify(mobileCheck.tagHeights)}`);
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // 6. D8/D9 编辑器无原生弹窗 + 3选1快速起步 + 0/1/2 问切换 + WYSIWYG 绑定 + 跳步默认目标 + 8MB 视频拦截 + D9.6 类型切换 + D6 审核预览与完整发布闭环
       await page.evaluate(() => {
         db.role = 'hq'; db.person = 0;
         edit(null, { tpl: 'troubleshoot', folder: 'after-diag', title: 'Item55 回归验证排障文档' });
       });
       await page.waitForSelector('.ts-editor-panel');
+
+      // 新建空排障引导 3 选 1 快速起步卡可用性验证
+      const starterCnt = await page.locator('.ts-starter-grid .ts-starter-card').count();
+      assert(starterCnt === 3, `Item 57 R2: empty troubleshoot editor must show 3-in-1 quick starter cards, got ${starterCnt}`);
+      await page.click('.ts-starter-card[data-a="tsEdInitPreset"][data-v="0"]');
+      const preset0Steps = await page.evaluate(() => view.data.troubleshoot.steps.length);
+      assert(preset0Steps === 3, `Item 57 R2: 0-question 3-step starter must initialize 3 steps, got ${preset0Steps}`);
+      await page.evaluate(() => { view.data.troubleshoot.steps = []; render(); });
 
       // D9.3: 0 / 1 / 2 问完整切换
       await page.click('.ts-ed-qseg [data-v="0"]');
@@ -18263,6 +18469,10 @@ async function run() {
       assert(edBindCheck.hasVideoInput, 'D8: editor must provide local video file input accept=video/mp4,video/webm');
       assert(!edBindCheck.hasRawId, 'Visual polish: step header must not expose raw ID: st_');
 
+      // 手风琴聚焦：新增第 2 步后默认聚焦第 2 步，点击第 1 步摘要条即可展开第 1 步
+      await page.click('.ts-ed-step-item:first-child[data-a="tsEdFocusStep"]');
+      await page.waitForSelector('.ts-ed-step-item:first-child select[data-ts-ed-field="altAction"]');
+
       // D9.5: 切换轻量跳步自动落默认 altTarget
       await page.selectOption('.ts-ed-step-item:first-child select[data-ts-ed-field="altAction"]', 'jump');
       const jumpDefaultOk = await page.evaluate(() => {
@@ -18282,10 +18492,10 @@ async function run() {
       assert(bigVideoRejected, 'D8: >8MB local video upload must be rejected');
 
       // D8: 内置图卡与视频链接均走自定义弹窗（零 prompt）
-      await page.click('.ts-ed-step-item:first-child [data-a="tsEdPickPresetPhoto"]');
+      await page.click('.ts-ed-step-item:first-child [data-a="tsEdOpenAddPhotoModal"]');
       await page.waitForSelector('.modal [data-a="tsEdConfirmPresetPhoto"]');
       await page.click('.modal [data-a="tsEdConfirmPresetPhoto"][data-ts-preset="ios_loc"]');
-      await page.click('.ts-ed-step-item:first-child [data-a="tsEdPickPresetVideo"]');
+      await page.click('.ts-ed-step-item:first-child [data-a="tsEdOpenAddVideoModal"]');
       await page.waitForSelector('.modal form[data-f="tsEdAddVideoUrlSubmit"]');
       await page.fill('.modal form[data-f="tsEdAddVideoUrlSubmit"] input[name="url"]', 'https://example.com/demo.mp4');
       await page.click('.modal form[data-f="tsEdAddVideoUrlSubmit"] button[type="submit"]');
@@ -18346,13 +18556,27 @@ async function run() {
       assert(pubRes.ok && pubRes.pvHasTsPanel && pubRes.pvHasStepTitle, 'D6: previewArticle must render troubleshoot card and multi-step approval must publish');
       assert(pubRes.syncedAnswer.includes('30秒应急救场：同步验证测试话术') && pubRes.stepsKept === 2 && pubRes.mediaKept === 2, 'D6: published doc must keep synced answer, steps, and media');
 
-      // D7: 旧 v8 存档缺少 troubleshoot 模板时重载自动幂等补齐且不写 customTemplates
+      // D7: 旧 v8 存档缺少 troubleshoot 模板或含旧版 v1.0 串图种子时，重载自动幂等补齐/刷新且不写 customTemplates
       const d7Res = await page.evaluate(() => {
         const wsKey = typeof primaryKey !== 'undefined' ? primaryKey : 'mi.auto.fusion.202612.v7';
         const legacy = JSON.parse(window.__i55DbSnap);
         legacy.schemaVersion = 8;
+        delete legacy._tsSeedV2;
         legacy.knowledgeTemplates = (legacy.knowledgeTemplates || []).filter(t => t.id !== 'troubleshoot');
-        legacy.docs = (legacy.docs || []).filter(d => d.id !== 144 && d.id !== 145);
+        legacy.docs = (legacy.docs || []).filter(d => d.id !== 145).map(d => {
+          if (d.id === 144) {
+            return {
+              ...d,
+              v: '1.0',
+              hasUserModified: false,
+              troubleshoot: {
+                ...d.troubleshoot,
+                steps: [{ id: 'st1', title: '旧通用步', script: '旧话术', why: '旧原理', scope: 'all', q1: null, q2: null, media: [{ kind: 'image', preset: 'ios_loc', title: 'iOS 权限指引图' }] }]
+              }
+            };
+          }
+          return d;
+        });
         legacy.customTemplates = [];
         localStorage.setItem(wsKey, JSON.stringify(legacy));
         return true;
@@ -18365,9 +18589,11 @@ async function run() {
         inTemplatesAll: templatesAll().some(t => t.id === 'troubleshoot'),
         has144: !!doc(144),
         has145: !!doc(145),
+        tsSeedV2: !!db._tsSeedV2,
+        upgraded144: !!(doc(144)?.troubleshoot?.steps || []).some(s => s.id === 'st_mi_unlock') && !(doc(144)?.troubleshoot?.steps || []).some(s => s.id === 'st1'),
         customTplLen: (db.customTemplates || []).length
       }));
-      assert(d7After.hasTsTpl && d7After.inTemplatesAll && d7After.has144 && d7After.has145 && d7After.customTplLen === 0, 'D7: legacy v8 workspace must backfill troubleshoot template & 144/145 without touching customTemplates');
+      assert(d7After.hasTsTpl && d7After.inTemplatesAll && d7After.has144 && d7After.has145 && d7After.tsSeedV2 && d7After.upgraded144 && d7After.customTplLen === 0, 'D7: legacy v8 workspace must backfill/refresh troubleshoot v2 seed without touching customTemplates');
 
       // 零工单增长契约
       const postTicketLen = await page.evaluate(() => db.tickets.length);

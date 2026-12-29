@@ -1630,11 +1630,12 @@ function editor(){
   ${!openComments.length&&!ro?`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">${btn('preflight','全部已解决 · 重新提交审核','send','primary full')}</div>`:''}
  </div>`:`<div class="pos-empty" style="padding:24px 8px">当前暂无审核意见。<br><small class="muted">若文档被审核退回，批注将自动展示在此处并支持逐条定位。</small></div>`
 
+ const isTsDoc=tpl.id==='troubleshoot'||tplOf(a).id==='troubleshoot'
  return `<form id="editor" data-f="editor">
  ${pfStudyDocReturnCtx?`<div class="pf-study-doc-return panel" data-pf-return="1" style="margin-bottom:12px;padding:10px 14px;border-color:#bfdbfe;background:#eff6ff"><div class="between wrap" style="gap:10px"><div><b style="color:#1d4ed8">来自学习项目草稿《${esc(pfStudyDocReturnCtx.projName)}》</b><p class="muted" style="margin:2px 0 0;font-size:12px">正在为该项目「学习资料」节点新建专题知识。保存草稿后可一键返回项目表单并自动勾选到该资料节点，原项目表单内容完整保留。</p></div><div class="row wrap" style="gap:8px">${btn('pfCancelStudyDocReturn','暂不保存 · 返回项目草稿','','outline slim','')}${btn('pfSaveDocAndBack','保存草稿并返回项目','check','primary slim','')}</div></div></div>`:''}
  <div class="ed3-topbar">
   <div class="row" style="gap:8px;min-width:0">
-   <button type="button" class="mini" data-a="toggleEdOutline" title="${outlineOpen?'收起左侧大纲':'展开左侧大纲'}" aria-label="切换目录大纲">${ic('panel-left',16)}</button>
+   ${isTsDoc?'':`<button type="button" class="mini" data-a="toggleEdOutline" title="${outlineOpen?'收起左侧大纲':'展开左侧大纲'}" aria-label="切换目录大纲">${ic('panel-left',16)}</button>`}
    <button type="button" class="mini" data-a="edReturnBack" title="返回" aria-label="返回">${ic('arrow-left',16)}</button>
    <h1 class="ed3-h1">${a.id?'编辑知识 · KB-'+a.id:(isImport?'导入知识 · '+tpl.name:'新建知识')}</h1>
    ${a.status==='已退回'&&openComments.length?`<button type="button" class="tag red" data-a="jumpFirstComment">${esc(topStatusText)}</button>`:tag(topStatusText,a.status==='已退回'?'red':a.baseVer?'orange':'gray')}
@@ -1673,8 +1674,8 @@ function editor(){
  ${a.reason&&!allComments.length?'<div class="warn" style="margin:0 0 10px">退回意见 · '+esc(a.reason)+'</div>':''}
  ${a.ticket?'<div class="summary" style="margin:0 0 10px">关联反馈/盲区 #'+a.ticket+' · '+esc(db.tickets.find(x=>x.id==a.ticket)?.msg)+'</div>':''}
 
- <div class="ed3-layout ${outlineOpen?'':'is-toc-collapsed'} ${propsOpen?'':'is-props-closed'}">
-  <div class="panel ed3-toc ${outlineOpen?'':'is-hidden'}">
+ <div class="ed3-layout ${isTsDoc?'is-ts-mode':(outlineOpen?'':'is-toc-collapsed')} ${propsOpen?'':'is-props-closed'}">
+  <div class="panel ed3-toc ${(outlineOpen&&!isTsDoc)?'':'is-hidden'}">
    <div class="between" style="margin-bottom:8px;flex-wrap:nowrap;gap:4px">
     <b style="font-size:12.5px;color:var(--ink);white-space:nowrap">大纲</b>
     <div class="row" style="gap:4px;flex-wrap:nowrap;white-space:nowrap"><span id="countPages"></span>${ro||isImport?'':rbutton('add','plus','','mini')}</div>
@@ -1684,7 +1685,6 @@ function editor(){
   </div>
 
   <div class="kbs-main ed3-center">
-   ${(tpl.id==='troubleshoot'||tplOf(a).id==='troubleshoot')?renderTroubleshootEditorPanelHtml(a,ro):''}
    <section class="panel ed-title-card">
     ${sourceTopHtml}
     <div class="ed-ctx-bar">
@@ -1700,7 +1700,14 @@ function editor(){
     ${starterStripHtml}
    </section>
 
-   ${richPanel()}
+   ${isTsDoc?renderTroubleshootEditorPanelHtml(a,ro):''}
+
+   ${isTsDoc?`<details id="tsEdRichSection" style="margin-top:4px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 14px">
+    <summary style="cursor:pointer;font-size:12.5px;color:#475569;font-weight:600">▸ 高级：查看或补充传统正文说明（已自动同步，通常无需手写）</summary>
+    <div style="margin-top:12px">
+     ${richPanel()}
+    </div>
+   </details>`:richPanel()}
   </div>
 
   <div class="kbs-side ed3-props ${propsOpen?'':'is-hidden'} ${view.edPropsDrawer?'is-drawer-open':''}">
@@ -1922,13 +1929,24 @@ function renderTroubleshootEditorPanelHtml(a,ro=false){
   steps:[]
  }
  if(!a.troubleshoot)a.troubleshoot=ts
+
+ if(view.tsEdPreviewMode){
+  return `<div class="ts-editor-panel panel" style="border:2px solid #2563eb;background:#eff6ff;padding:16px;border-radius:10px;margin-bottom:16px">
+   <div class="between wrap" style="gap:8px;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #bfdbfe">
+    <b style="font-size:14px;color:#1e40af">👁️ 客服视角实时预览（只读试跑模式）</b>
+    <button type="button" class="btn primary slim" data-a="tsEdTogglePreview">↩️ 返回编辑模式</button>
+   </div>
+   ${renderTroubleshootPanelHtml(a,'ed_preview:'+(a.id||'draft'),{queryText:a.title||''})}
+  </div>`
+ }
+
  const parseAreaOpen=!!view.tsEdParseOpen
  const q1Opts=ts.q1?.options||[]
  const q2Opts=ts.q2?.options||[]
  const qCount=ts.q1?(ts.q2?2:1):0
  const activeFacet=getTsEdActiveFacet(ts)
  const allSteps=Array.isArray(ts.steps)?ts.steps:[]
- // D9.5: 保障跳步步骤 altTarget 自动有有效默认值
+
  allSteps.forEach(s=>{
   if(s.altAction==='jump'){
    const others=allSteps.filter(o=>o.id!==s.id)
@@ -1937,17 +1955,39 @@ function renderTroubleshootEditorPanelHtml(a,ro=false){
    }
   }
  })
+
  const visibleSteps=(typeof getTsMatchedSteps==='function')?getTsMatchedSteps(ts,activeFacet.q1,activeFacet.q2):allSteps
  const q1CurLabel=q1Opts.find(o=>o.id===activeFacet.q1)?.label||''
  const q2CurLabel=q2Opts.find(o=>o.id===activeFacet.q2)?.label||''
- const curComboLabel=[q1CurLabel,q2CurLabel].filter(Boolean).join(' × ')||'全场景（0 问线性）'
+ const curComboLabel=[q1CurLabel,q2CurLabel].filter(Boolean).join(' × ')||
+ '全场景（0 问线性）'
+
+ if(!view.tsEdActiveStepId||!visibleSteps.some(s=>s.id===view.tsEdActiveStepId)){
+  const firstThis=visibleSteps.find(s=>(s.scope||'all')==='this')
+  view.tsEdActiveStepId=(firstThis||visibleSteps[0])?.id||null
+ }
+ const cntThis=visibleSteps.filter(s=>(s.scope||'all')==='this').length
+ const cntQ2=visibleSteps.filter(s=>(s.scope||'all')==='all_q1').length
+ const cntAll=visibleSteps.filter(s=>(s.scope||'all')==='all').length
+ const breakdownParts=[]
+ if(cntThis)breakdownParts.push(`${cntThis} 步专属`)
+ if(cntQ2)breakdownParts.push(`${cntQ2} 步同现象`)
+ if(cntAll)breakdownParts.push(`${cntAll} 步通用`)
+ const breakdownStr=breakdownParts.length?`含 ${breakdownParts.join(' · ')}`:`本篇共 ${allSteps.length} 步`
+ const q1ShortLabel=String(ts.q1?.label||'问1').replace(/(系统|类型)$/,'')||String(ts.q1?.label||'问1')
+
  return `<div class="ts-editor-panel panel" style="border:1px solid #3b82f6;background:#f0f7ff;padding:16px;border-radius:10px;margin-bottom:16px">
   <div class="between wrap" style="gap:8px;margin-bottom:12px;border-bottom:1px solid #bfdbfe;padding-bottom:8px">
-   <b style="font-size:15px;color:#1e40af">🛠️ 排障引导所见即所得编排区</b>
-   ${ro?'':`<div class="row" style="gap:6px">
-    <button type="button" class="btn outline slim" data-a="tsEdParseOld">${parseAreaOpen?'收起一键拆解':'⚡ 粘贴老文档一键拆解'}</button>
+   <div>
+    <b style="font-size:15px;color:#1e40af;display:block">🛠️ 排障引导编排区</b>
+    <small style="color:#3b82f6;font-size:11.5px">排障引导模式：步骤即正文，保存/提审时自动同步检索文本，无需另写传统正文</small>
+   </div>
+   ${ro?'':`<div class="row wrap" style="gap:6px">
+    <button type="button" class="btn outline slim" data-a="tsEdParseOld">${parseAreaOpen?'收起拆解':'⚡ 粘贴老文档拆解'}</button>
+    <button type="button" class="btn primary slim" data-a="tsEdTogglePreview">👁 客服视角预览</button>
    </div>`}
   </div>
+
   ${parseAreaOpen&&!ro?`<div class="ts-ed-parse-box" style="background:#ffffff;border:1px solid #93c5fd;border-radius:8px;padding:12px;margin-bottom:12px">
    <b style="font-size:12.5px;color:#1d4ed8">粘贴老文档一键智能拆解排障步骤：</b>
    <textarea id="tsParseInput" rows="4" style="width:100%;margin-top:6px;padding:8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px" placeholder="粘贴存量老文档正文，系统将按行自动识别「应急：」以及包含「严禁/必须/红线/步骤」的句子生成草稿步骤…"></textarea>
@@ -1955,138 +1995,186 @@ function renderTroubleshootEditorPanelHtml(a,ro=false){
     <button type="button" class="btn primary slim" data-a="tsEdDoParse">开始智能拆解</button>
    </div>
   </div>`:''}
-  <div class="ts-ed-basic-grid" style="display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:12px">
-   <div class="field" style="margin:0">
-    <b style="font-size:12.5px;color:#1e3a8a">30 秒应急救场提示文案 *</b>
-    <input type="text" data-ts-ed-field="emergencyText" value="${esc(ts.emergencyText||'')}" placeholder="例如：30秒应急救场：确认 App 保持后台运行，蓝牙与定位权限已开启…" ${ro?'disabled':''} style="width:100%;padding:6px 10px;border:1px solid #93c5fd;border-radius:6px;margin-top:4px">
-   </div>
+
+  <div class="field" style="margin:0 0 12px">
+   <b style="font-size:12.5px;color:#1e3a8a">30 秒应急救场提示文案 *</b>
+   <input type="text" data-ts-ed-field="emergencyText" value="${esc(ts.emergencyText||'')}" placeholder="例如：30秒应急救场：确认 App 保持后台运行，蓝牙与定位权限已开启…" ${ro?'disabled':''} style="width:100%;padding:6px 10px;border:1px solid #93c5fd;border-radius:6px;margin-top:4px">
   </div>
+
   <div class="ts-ed-facets-section" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:12px">
    <div class="between wrap" style="gap:8px;margin-bottom:8px">
-    <b style="font-size:13px;color:#0f172a">🎯 分流提问配置（支持 0 / 1 / 2 问切换）</b>
-    ${ro?'':`<div class="ts-ed-qseg">
-     <button type="button" class="btn ${qCount===0?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="0">0 问线性版</button>
-     <button type="button" class="btn ${qCount===1?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="1">1 问分流</button>
-     <button type="button" class="btn ${qCount===2?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="2">2 问分流</button>
-    </div>`}
-   </div>
-   ${qCount===0?`<small class="muted" style="display:block;font-size:12px">当前为 0 问线性排查模式，所有步骤按顺序统一展示。如需按车型/手机/故障现象分流，可点击上方切换为 1 问或 2 问。</small>`:''}
-   ${ts.q1?`<div class="ts-ed-qrow" style="background:#f8fafc;padding:8px 10px;border-radius:6px;margin-bottom:8px">
     <div class="row wrap" style="gap:8px;align-items:center">
-     <b>问1标题：</b>
-     <input type="text" data-ts-ed-field="q1Label" value="${esc(ts.q1.label||'')}" placeholder="如：手机系统" ${ro?'disabled':''} style="width:140px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+     <b style="font-size:13px;color:#0f172a">🎯 分流提问（点选即切换当前编辑的场景）</b>
+     <span style="font-size:12px;color:#64748b">提问结构：</span>
+     <div class="ts-ed-qseg">
+      <button type="button" class="btn ${qCount===0?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="0">0 问纯清单</button>
+      <button type="button" class="btn ${qCount===1?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="1">1 问分流</button>
+      <button type="button" class="btn ${qCount===2?'primary':'outline'} slim" data-a="tsEdSetQCount" data-v="2">2 问分流</button>
+     </div>
+    </div>
+   </div>
+
+   ${qCount===0?`<small class="muted" style="display:block;font-size:12px">当前为 0 问线性排查模式，所有步骤按顺序统一展示。如需按车型/手机/故障现象分流，可点击上方切换为 1 问或 2 问。</small>`:''}
+
+   ${ts.q1?`<div class="ts-ed-qrow" style="background:#f8fafc;padding:8px 10px;border-radius:6px;margin-bottom:${ts.q2?'8px':'0'}">
+    <div class="row wrap" style="gap:8px;align-items:center">
+     <b style="font-size:12.5px;color:#334155">问 1：</b>
+     <input type="text" data-ts-ed-field="q1Label" value="${esc(ts.q1.label||'')}" placeholder="如：手机系统" ${ro?'disabled':''} style="width:110px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px">
      <span style="font-size:12px;color:#475569">选项:</span>
-     ${q1Opts.map(o=>`<span class="ts-chip is-active" style="font-size:11.5px;padding:2px 8px">${esc(o.label)}${ro?'':`<button type="button" class="ts-chip-del" data-a="tsEdDelOption" data-ts-facet="q1" data-ts-optid="${esc(o.id)}" title="删除选项" aria-label="删除选项">×</button>`}</span>`).join('')}
-     ${ro?'':`<button type="button" class="btn link blueText slim" data-a="tsEdAddOption" data-ts-facet="q1">+ 新增子场景</button>`}
+     ${q1Opts.map(o=>`<button type="button" class="ts-chip ${activeFacet.q1===o.id?'is-active':''}" data-a="tsEdSelFacet" data-ts-facet="q1" data-ts-val="${esc(o.id)}" style="font-size:11.5px;padding:3px 9px;cursor:pointer">${esc(o.label)}${ro?'':`<span class="ts-chip-del" data-a="tsEdDelOption" data-ts-facet="q1" data-ts-optid="${esc(o.id)}" title="删除选项" aria-label="删除选项">×</span>`}</button>`).join('')}
+     ${ro?'':`<button type="button" class="btn link blueText slim" data-a="tsEdAddOption" data-ts-facet="q1" style="font-size:12px">+ 加选项</button>`}
     </div>
    </div>`:''}
+
    ${ts.q2?`<div class="ts-ed-qrow" style="background:#f8fafc;padding:8px 10px;border-radius:6px">
     <div class="row wrap" style="gap:8px;align-items:center">
-     <b>问2标题：</b>
-     <input type="text" data-ts-ed-field="q2Label" value="${esc(ts.q2.label||'')}" placeholder="如：核心现象" ${ro?'disabled':''} style="width:140px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
+     <b style="font-size:12.5px;color:#334155">问 2：</b>
+     <input type="text" data-ts-ed-field="q2Label" value="${esc(ts.q2.label||'')}" placeholder="如：核心现象" ${ro?'disabled':''} style="width:110px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px">
      <span style="font-size:12px;color:#475569">选项:</span>
-     ${q2Opts.map(o=>`<span class="ts-chip is-active" style="font-size:11.5px;padding:2px 8px">${esc(o.label)}${ro?'':`<button type="button" class="ts-chip-del" data-a="tsEdDelOption" data-ts-facet="q2" data-ts-optid="${esc(o.id)}" title="删除选项" aria-label="删除选项">×</button>`}</span>`).join('')}
-     ${ro?'':`<button type="button" class="btn link blueText slim" data-a="tsEdAddOption" data-ts-facet="q2">+ 新增子场景</button>`}
+     ${q2Opts.map(o=>`<button type="button" class="ts-chip ${activeFacet.q2===o.id?'is-active':''}" data-a="tsEdSelFacet" data-ts-facet="q2" data-ts-val="${esc(o.id)}" style="font-size:11.5px;padding:3px 9px;cursor:pointer">${esc(o.label)}${ro?'':`<span class="ts-chip-del" data-a="tsEdDelOption" data-ts-facet="q2" data-ts-optid="${esc(o.id)}" title="删除选项" aria-label="删除选项">×</span>`}</button>`).join('')}
+     ${ro?'':`<button type="button" class="btn link blueText slim" data-a="tsEdAddOption" data-ts-facet="q2" style="font-size:12px">+ 加现象</button>`}
     </div>
    </div>`:''}
+
+   <div class="ts-ed-facet-summary" style="text-align:right;margin-top:6px;font-size:11.5px;color:#64748b">已选「<b>${esc(curComboLabel)}</b>」：命中 <b>${visibleSteps.length}</b> 步（${esc(breakdownStr)}）</div>
   </div>
-  ${(ts.q1||ts.q2)?`<div class="ts-ed-facet-bar">
-   <div class="between wrap" style="gap:6px;margin-bottom:6px">
-    <b style="font-size:12.5px;color:#1e40af">👁️ 所见即所得：选择当前编排的场景组合</b>
-    <small class="muted">当前：<b>${esc(curComboLabel)}</b>（命中 ${visibleSteps.length} 步 / 总计 ${allSteps.length} 步）</small>
-   </div>
-   ${ts.q1?`<div class="row wrap" style="gap:6px;align-items:center;margin-bottom:${ts.q2?'6px':'0'}"><span style="font-size:12px;color:#334155;font-weight:600">${esc(ts.q1.label||'问1')}：</span>${q1Opts.map(o=>`<button type="button" class="ts-chip ${activeFacet.q1===o.id?'is-active':''}" data-a="tsEdSelFacet" data-ts-facet="q1" data-ts-val="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`:''}
-   ${ts.q2?`<div class="row wrap" style="gap:6px;align-items:center"><span style="font-size:12px;color:#334155;font-weight:600">${esc(ts.q2.label||'问2')}：</span>${q2Opts.map(o=>`<button type="button" class="ts-chip ${activeFacet.q2===o.id?'is-active':''}" data-a="tsEdSelFacet" data-ts-facet="q2" data-ts-val="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`:''}
-  </div>`:''}
+
   <div class="ts-ed-steps-section" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:12px">
    <div class="between wrap" style="gap:8px;margin-bottom:10px">
     <b style="font-size:13px;color:#0f172a">🪜 当前场景排查步骤 (${visibleSteps.length} 步 · 共 ${allSteps.length} 个节点)</b>
     ${ro?'':`<button type="button" class="btn primary slim" data-a="tsEdAddStep">+ 新增排查步骤</button>`}
    </div>
-   <div class="column" style="gap:10px">
-    ${!visibleSteps.length?`<div style="padding:16px;text-align:center;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;font-size:12.5px;color:#64748b">
-     <p style="margin:0 0 8px">当前场景「${esc(curComboLabel)}」暂未命中任何排查步骤。</p>
-     ${ro?'':`<div class="row wrap" style="justify-content:center;gap:8px"><button type="button" class="btn primary slim" data-a="tsEdAddStep">+ 为当前场景新增步骤</button><button type="button" class="btn outline slim" data-a="tsEdFixCoverage">一键补充全场景通用步</button></div>`}
-    </div>`:visibleSteps.map((s,idx)=>{
+
+   ${allSteps.length===0?`<div class="ts-empty-starter" style="padding:16px;background:#f8fafc;border:1px dashed #93c5fd;border-radius:10px">
+    <b style="font-size:14px;color:#1e40af;display:block;margin-bottom:4px">✨ 新建排障引导，请选择快速起步方式</b>
+    <p style="font-size:12px;color:#64748b;margin:0">选一个最贴近当前场景的起步方式，1 秒生成排障骨架</p>
+    <div class="ts-starter-grid">
+     <button type="button" class="ts-starter-card" data-a="tsEdParseOld"><b>✨ 粘贴老文档拆解</b><small>粘贴存量图文或长文本，自动抽取应急提示与排查步骤</small></button>
+     <button type="button" class="ts-starter-card is-primary" data-a="tsEdInitPreset" data-v="0"><b>📋 0 问 3 步极简清单</b><small>不分场景，直接生成 3 个线性标准排查节点</small></button>
+     <button type="button" class="ts-starter-card is-primary" data-a="tsEdInitPreset" data-v="2"><b>🔀 2 问场景分流起步</b><small>预置「手机系统 × 核心现象」分流骨架、跳步与红线</small></button>
+    </div>
+   </div>`:(!visibleSteps.length?`<div style="padding:16px;text-align:center;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;font-size:12.5px;color:#64748b">
+    <p style="margin:0 0 8px">当前场景「${esc(curComboLabel)}」暂未命中任何排查步骤。</p>
+    ${ro?'':`<div class="row wrap" style="justify-content:center;gap:8px"><button type="button" class="btn primary slim" data-a="tsEdAddStep">+ 为当前场景新增步骤</button><button type="button" class="btn outline slim" data-a="tsEdFixCoverage">一键补充全场景通用步</button></div>`}
+   </div>`:`<div class="column" style="gap:10px">
+    ${visibleSteps.map((s,idx)=>{
+     const isExpanded=s.id===view.tsEdActiveStepId
      const sc=s.scope||'all'
-     const scopeBadge=sc==='all'?'全场景通用':sc==='all_q1'?'同步全部问1':'仅当前组合独有'
-     return `<div class="ts-ed-step-item" style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;background:#ffffff">
-      <div class="between wrap" style="gap:6px;margin-bottom:8px;background:#f8fafc;padding:6px 10px;border-radius:6px">
-       <div class="row wrap" style="gap:6px;align-items:center"><b style="font-size:13px;color:#1e40af">步骤 ${idx+1}</b>${tag(scopeBadge,'blue')}</div>
-       ${ro?'':`<div class="row" style="gap:4px">
-        <button type="button" class="btn outline slim" data-a="tsEdMoveStep" data-ts-step="${esc(s.id)}" data-v="up" ${idx===0?'disabled':''}>↑ 上移</button>
-        <button type="button" class="btn outline slim" data-a="tsEdMoveStep" data-ts-step="${esc(s.id)}" data-v="down" ${idx===(visibleSteps.length-1)?'disabled':''}>↓ 下移</button>
-        <button type="button" class="btn danger slim" data-a="tsEdDelStep" data-ts-step="${esc(s.id)}">× 删除</button>
-       </div>`}
+     const scopeBadge=typeof tsScopeBadgeText==='function'?tsScopeBadgeText(ts,s):(sc==='all'?'全场景通用':sc==='all_q1'?'同步全部问1':'仅当前组合独有')
+
+     if(!isExpanded){
+      return `<div class="ts-ed-step-bar ts-ed-step-item" style="border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;background:#ffffff;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer" data-a="tsEdFocusStep" data-ts-step="${esc(s.id)}">
+       <div class="row wrap" style="gap:6px;align-items:center">
+        <b style="font-size:13px;color:#1e3a8a">步骤 ${idx+1} · ${esc(s.title||'未命名步骤')}</b>
+        ${tag(scopeBadge,'blue')}
+        ${(s.media||[]).some(m=>m.preset||m.kind==='image')?tag('含图卡','teal'):''}
+        ${(s.media||[]).some(m=>m.kind==='video'||m.kind==='demo_video')?tag('含视频','purple'):''}
+        ${s.altAction==='jump'?tag('含跳步','orange'):''}
+        ${s.redline?tag('含红线','red'):''}
+       </div>
+       <div class="row" style="gap:4px">
+        ${ro?'':`
+         <button type="button" class="btn outline slim" data-a="tsEdMoveStep" data-ts-step="${esc(s.id)}" data-v="up" ${idx===0?'disabled':''}>↑</button>
+         <button type="button" class="btn outline slim" data-a="tsEdMoveStep" data-ts-step="${esc(s.id)}" data-v="down" ${idx===(visibleSteps.length-1)?'disabled':''}>↓</button>
+         <button type="button" class="btn link blueText slim" data-a="tsEdFocusStep" data-ts-step="${esc(s.id)}">编辑 ✎</button>
+        `}
+       </div>
+      </div>`
+     }
+
+     return `<div class="ts-ed-step-card is-active ts-ed-step-item" style="border:2px solid #3b82f6;border-radius:8px;padding:14px;background:#ffffff;box-shadow:0 2px 6px rgba(59,130,246,0.1)">
+      <div class="between wrap" style="gap:6px;margin-bottom:12px;background:#f0f7ff;padding:8px 12px;border-radius:6px">
+       <div class="row wrap" style="gap:6px;align-items:center">
+        <b style="font-size:13.5px;color:#1e40af">📌 步骤 ${idx+1}（当前聚焦）</b>
+        ${tag(scopeBadge,'blue')}
+       </div>
+       ${ro?'':`
+        <div class="row" style="gap:4px">
+         <button type="button" class="btn outline slim" data-a="tsEdMoveStep" data-ts-step="${esc(s.id)}" data-v="up" ${idx===0?'disabled':''}>↑ 上移</button>
+         <button type="button" class="btn outline slim" data-a="tsEdMoveStep" data-ts-step="${esc(s.id)}" data-v="down" ${idx===(visibleSteps.length-1)?'disabled':''}>↓ 下移</button>
+         <button type="button" class="btn danger slim" data-a="tsEdDelStep" data-ts-step="${esc(s.id)}">× 删除步骤</button>
+        </div>
+       `}
       </div>
-      <div class="column" style="gap:8px">
-       <div class="row wrap" style="gap:8px">
-        <div style="flex:2;min-width:200px">
-         <small class="muted">步骤标题 *</small>
-         <input type="text" data-ts-ed-field="title" data-ts-step="${esc(s.id)}" value="${esc(s.title||'')}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
-        </div>
-        <div style="flex:1;min-width:160px">
-         <small class="muted">同步覆盖范围</small>
-         <select data-ts-ed-field="scope" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
-          <option value="this" ${sc==='this'?'selected':''}>仅当前组合独有 (this)</option>
-          <option value="all_q1" ${sc==='all_q1'?'selected':''}>同步全部问1 (all_q1)</option>
-          <option value="all" ${sc==='all'?'selected':''}>全场景通用 (all)</option>
-         </select>
+
+      <div class="column" style="gap:12px">
+       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px">
+        <b style="font-size:12.5px;color:#0f172a;display:block;margin-bottom:8px">1️⃣ 说什么（对客话术与原理）</b>
+        <div class="column" style="gap:8px">
+         <div>
+          <small class="muted">步骤标题 *</small>
+          <input type="text" data-ts-ed-field="title" data-ts-step="${esc(s.id)}" value="${esc(s.title||'')}" ${ro?'disabled':''} style="width:100%;padding:5px 8px;border:1px solid #cbd5e1;border-radius:4px;margin-top:2px;font-size:12.5px">
+         </div>
+         <div>
+          <small class="muted">对客口播话术 *</small>
+          <textarea rows="2" data-ts-ed-field="script" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;margin-top:2px;font-size:12.5px">${esc(s.script||'')}</textarea>
+         </div>
+         <div>
+          <small class="muted">底层原理 (why) (选填)</small>
+          <input type="text" data-ts-ed-field="why" data-ts-step="${esc(s.id)}" value="${esc(s.why||'')}" ${ro?'disabled':''} placeholder="例如：蓝牙钥匙依赖低功耗蓝牙广播" style="width:100%;padding:5px 8px;border:1px solid #cbd5e1;border-radius:4px;margin-top:2px;font-size:12px">
+         </div>
         </div>
        </div>
-       <div>
-        <small class="muted">对客口播话术 *</small>
-        <textarea rows="2" data-ts-ed-field="script" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px">${esc(s.script||'')}</textarea>
-       </div>
-       <div>
-        <small class="muted">底层原理 (why) *</small>
-        <input type="text" data-ts-ed-field="why" data-ts-step="${esc(s.id)}" value="${esc(s.why||'')}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
-       </div>
-       <div class="row wrap" style="gap:8px">
-        <div style="flex:1;min-width:140px">
-         <small class="muted">轻量跳步动作</small>
-         <select data-ts-ed-field="altAction" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
-          <option value="none" ${s.altAction!=='jump'?'selected':''}>默认无跳步</option>
-          <option value="jump" ${s.altAction==='jump'?'selected':''}>跳至目标步骤</option>
-         </select>
-        </div>
-        ${s.altAction==='jump'?`<div style="flex:1;min-width:140px">
-         <small class="muted">跳步文案</small>
-         <input type="text" data-ts-ed-field="altLabel" data-ts-step="${esc(s.id)}" value="${esc(s.altLabel||'')}" placeholder="如：没带卡片 · 跳至无卡兜底" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
-        </div>
-        <div style="flex:1;min-width:140px">
-         <small class="muted">目标步骤</small>
-         <select data-ts-ed-field="altTarget" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="width:100%;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px">
-          ${allSteps.filter(other=>other.id!==s.id).map(other=>`<option value="${esc(other.id)}" ${s.altTarget===other.id?'selected':''}>${esc(other.title||'未命名步骤')}</option>`).join('')}
-         </select>
+
+       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px">
+        <b style="font-size:12.5px;color:#0f172a;display:block;margin-bottom:8px">2️⃣ 给客户看什么（图片 / 视频）</b>
+        ${(s.media||[]).length?`<div class="row wrap" style="gap:6px;margin-bottom:8px">
+         ${(s.media||[]).map((m,mIdx)=>`<span class="ts-chip" style="font-size:11.5px;background:#e2e8f0;padding:3px 8px">${m.preset?'内置:'+esc(m.preset):m.kind==='image'?'图片':m.kind==='video'?'视频':'演示'} ${esc(m.title||'')}${ro?'':`<button type="button" class="ts-chip-del-dark" data-a="tsEdDelMedia" data-ts-step="${esc(s.id)}" data-ts-midx="${mIdx}" title="移除" aria-label="移除" style="margin-left:4px">×</button>`}</span>`).join('')}
         </div>`:''}
-       </div>
-       <div style="background:#fef2f2;border:1px solid #fecaca;padding:8px 10px;border-radius:6px">
-        <label class="row" style="gap:6px;cursor:pointer;font-size:12px;color:#991b1b">
-         <input type="checkbox" data-ts-ed-field="redline" data-ts-step="${esc(s.id)}" ${s.redline?'checked':''} ${ro?'disabled':''}>
-         <b>勾选启用强制红线控制</b>
-        </label>
-        ${s.redline?`<input type="text" data-ts-ed-field="redlineText" data-ts-step="${esc(s.id)}" value="${esc(s.redlineText||'')}" placeholder="填写强制红线说明…" ${ro?'disabled':''} style="width:100%;margin-top:6px;padding:4px 8px;border:1px solid #fca5a5;border-radius:4px">`:''}
-       </div>
-       <div style="border-top:1px dashed #cbd5e1;padding-top:8px">
-        <small class="muted" style="display:block;margin-bottom:4px">🖼️ / 📹 步骤挂载媒体 (${(s.media||[]).length} 项)</small>
-        <div class="row wrap" style="gap:6px">
-         ${(s.media||[]).map((m,mIdx)=>`<span class="ts-chip" style="font-size:11.5px">${m.preset?'预设:'+esc(m.preset):m.kind==='image'?'图片':'视频'} ${esc(m.title||'')}${ro?'':`<button type="button" class="ts-chip-del-dark" data-a="tsEdDelMedia" data-ts-step="${esc(s.id)}" data-ts-midx="${mIdx}" title="移除媒体" aria-label="移除媒体">×</button>`}</span>`).join('')}
-         ${ro?'':`<button type="button" class="btn outline slim" data-a="tsEdPickPresetPhoto" data-ts-step="${esc(s.id)}">+ 内置图卡</button>
-         <button type="button" class="btn outline slim" data-a="tsEdUploadPhoto" data-ts-step="${esc(s.id)}">+ 上传图片</button>
+        ${ro?'':`<div class="row wrap" style="gap:8px">
+         <button type="button" class="btn outline slim" data-a="tsEdOpenAddPhotoModal" data-ts-step="${esc(s.id)}">🖼️ 添加图片</button>
+         <button type="button" class="btn outline slim" data-a="tsEdOpenAddVideoModal" data-ts-step="${esc(s.id)}">🎬 添加视频</button>
          <input type="file" accept="image/*" data-ts-upload-photo="1" data-ts-step="${esc(s.id)}" style="display:none">
-         <button type="button" class="btn outline slim" data-a="tsEdUploadVideo" data-ts-step="${esc(s.id)}">+ 上传本地视频(≤8MB)</button>
          <input type="file" accept="video/mp4,video/webm" data-ts-upload-video="1" data-ts-step="${esc(s.id)}" style="display:none">
-         <button type="button" class="btn outline slim" data-a="tsEdPickPresetVideo" data-ts-step="${esc(s.id)}">+ 内置/网络视频</button>`}
+        </div>`}
+       </div>
+
+       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px">
+        <b style="font-size:12.5px;color:#0f172a;display:block;margin-bottom:8px">3️⃣ 规则与分支</b>
+        <div class="row wrap" style="gap:10px;align-items:center">
+         <div class="row" style="gap:4px;align-items:center">
+          <small class="muted">适用范围</small>
+          <select data-ts-ed-field="scope" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px">
+           <option value="all" ${sc==='all'?'selected':''}>全场景通用</option>
+           <option value="all_q1" ${sc==='all_q1'?'selected':''}>${esc(q2CurLabel?`同步全部${q1ShortLabel} · ${q2CurLabel}`:`同步全部${q1ShortLabel}`)}</option>
+           <option value="this" ${sc==='this'?'selected':''}>仅当前组合独有</option>
+          </select>
+         </div>
+
+         <div class="row" style="gap:4px;align-items:center">
+          <small class="muted">异常/否时</small>
+          <select data-ts-ed-field="altAction" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px">
+           <option value="none" ${s.altAction!=='jump'?'selected':''}>默认标记异常</option>
+           <option value="jump" ${s.altAction==='jump'?'selected':''}>跳至某步</option>
+          </select>
+         </div>
+
+         ${s.altAction==='jump'?`
+          <input type="text" data-ts-ed-field="altLabel" data-ts-step="${esc(s.id)}" value="${esc(s.altLabel||'')}" placeholder="跳步文案（如：没带卡片）" ${ro?'disabled':''} style="width:130px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px">
+          <select data-ts-ed-field="altTarget" data-ts-step="${esc(s.id)}" ${ro?'disabled':''} style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px">
+           ${allSteps.filter(other=>other.id!==s.id).map(other=>`<option value="${esc(other.id)}" ${s.altTarget===other.id?'selected':''}>${esc(other.title||'未命名步骤')}</option>`).join('')}
+          </select>
+         `:''}
+
+         <label class="row" style="gap:4px;cursor:pointer;font-size:12px;color:#991b1b;margin-left:auto">
+          <input type="checkbox" data-ts-ed-field="redline" data-ts-step="${esc(s.id)}" ${s.redline?'checked':''} ${ro?'disabled':''}>
+          <b>高危红线</b>
+         </label>
         </div>
+
+        ${s.redline?`<div style="margin-top:8px;background:#fef2f2;border:1px solid #fca5a5;padding:8px 10px;border-radius:6px">
+         <small class="muted" style="color:#991b1b">强制红线确认文案 *</small>
+         <input type="text" data-ts-ed-field="redlineText" data-ts-step="${esc(s.id)}" value="${esc(s.redlineText||'')}" placeholder="例如：删除旧配对属高敏重置，必须先向客户确认无实体卡" ${ro?'disabled':''} style="width:100%;margin-top:2px;padding:4px 8px;border:1px solid #fca5a5;border-radius:4px;font-size:12px">
+        </div>`:''}
        </div>
       </div>
      </div>`
     }).join('')}
-   </div>
+   </div>`)}
   </div>
  </div>`
 }
+
 function preflight(){
  const dirCheckFolder=$('#editor [name=folder]')?.value||view.data?.folder||''
  if(dirCheckFolder&&!canEditDir(dirCheckFolder,whoAmI())){toast('仅目录编写与维护岗位范围内的角色可提交该目录审核');return false}

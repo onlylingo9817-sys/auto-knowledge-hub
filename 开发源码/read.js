@@ -528,9 +528,13 @@ function articleBodyHtml(a,inlineWiki=false){
  const effSpan=(a.start?('生效 '+a.start+' ~ '):'')+(a.end?('有效至 '+a.end):'长期有效')
  const hasTopAnswer=!!(a.answer&&String(a.answer).trim())
  const topSummary=hasTopAnswer?`<div class="doc-summary-card"><div class="doc-summary-hd"><span>💡</span><b>核心结论 / 摘要</b></div><p class="pre">${esc(a.answer.trim())}</p></div>`:''
- const tsHtml=isTroubleshootDoc(a)?renderTroubleshootPanelHtml(a,'detail:'+a.id):''
+ const isTsDoc=isTroubleshootDoc(a)
+ const tsHtml=isTsDoc?renderTroubleshootPanelHtml(a,'detail:'+a.id):''
  const card=release(a)
- const bodyHtml=richRead(a,'article')
+ const customBlocks=isTsDoc?(a.blocks||[]).filter(b=>!['适用现象与应急提示','分步排查说明','对客话术与红线边界','事件背景与环境'].includes(b.label)&&contentText(b.html||'').trim()):[]
+ const bodyHtml=isTsDoc
+  ?(customBlocks.length?`<details class="ts-extra-body-wrap" style="margin-top:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px"><summary style="cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600">▸ 查看补充说明</summary><div style="margin-top:8px">${customBlocks.map(b=>b.html).join('')}</div></details>`:'')
+  :richRead(a,'article')
  const hasSayInBody=/data-doc-sec="say"/.test(bodyHtml)
  const quickRelBtn=actionFor(a)
  return `<article class="panel article"><div class="between wrap article-hd-bar">${row(tag(tpl.badge,tpl.color),tag(authorityMeta(a).label,authorityMeta(a).color),tag(folderName(a.folder),'blue'),scopeTag(a),importBadge)}<div class="row art-head-acts" style="flex-wrap:nowrap;flex-shrink:0">${favBtn(a)}${inlineWiki?btn('doc','全屏打开','maximize-2','outline slim',a.id):''}${canEdit(a)?(a.archived?btn('restoreArchived','恢复为草稿','rotate-ccw','outline slim',a.id):row(btn('edit','去知识管理编辑 ↗','arrow-up-right','outline slim',a.id),btn('recall','熔断下架','triangle-alert','danger slim',a.id))):''}</div></div>
@@ -604,9 +608,21 @@ function getTsData(a){
  const steps=Array.isArray(raw.steps)?raw.steps:(Array.isArray(a.steps)?a.steps.map((st,idx)=>({id:'st_'+idx,title:String(st).split('｜')[0]||'步骤 '+(idx+1),script:String(st).split('｜')[1]||'',why:'标准动作',scope:'all'})):[])
  return {...raw,steps}
 }
+function tsScopeBadgeText(ts,step){
+ const sc=step?.scope||'all'
+ if(sc==='all')return '全场景通用'
+ if(sc==='all_q1'){
+  const q1Name=String(ts?.q1?.label||'问1').replace(/(系统|类型)$/,'')||String(ts?.q1?.label||'问1')
+  const q2l=ts?.q2?.options?.find(o=>o.id===step.q2)?.label
+  return q2l?`同步全部${q1Name} · ${q2l}`:`同步全部${q1Name}`
+ }
+ const q1l=ts?.q1?.options?.find(o=>o.id===step.q1)?.label
+ const q2l=ts?.q2?.options?.find(o=>o.id===step.q2)?.label
+ return [q1l,q2l].filter(Boolean).join(' × ')||'仅当前组合独有'
+}
 function getTsMatchedSteps(ts,q1Val,q2Val){
  const allSteps=Array.isArray(ts?.steps)?ts.steps:[]
- return allSteps.filter(s=>{
+ const matched=allSteps.filter(s=>{
   const sc=s.scope||'all'
   if(sc==='all')return true
   if(sc==='all_q1'){
@@ -617,6 +633,13 @@ function getTsMatchedSteps(ts,q1Val,q2Val){
   const matchQ2=!ts?.q2||!s.q2||s.q2===q2Val
   return matchQ1&&matchQ2
  })
+ const rankOf=s=>{
+  const sc=s.scope||'all'
+  if(sc==='this')return 0
+  if(sc==='all_q1')return 1
+  return 2
+ }
+ return matched.map((s,i)=>({s,i,r:rankOf(s)})).sort((a,b)=>a.r-b.r||a.i-b.i).map(x=>x.s)
 }
 function inferDefaultTsFacets(ts,queryText=''){
  const q=String(queryText||'').toLowerCase()
@@ -736,17 +759,7 @@ function renderTroubleshootPanelHtml(a,sessionKey='detail:'+a.id,opts={}){
  if(isRo){
   const q1Summary=ts.q1?`${ts.q1.label||'提问一'}：${(ts.q1.options||[]).map(o=>o.label).join(' / ')}`:''
   const q2Summary=ts.q2?`${ts.q2.label||'提问二'}：${(ts.q2.options||[]).map(o=>o.label).join(' / ')}`:''
-  const scopeLabelOf=s=>{
-   const sc=s.scope||'all'
-   if(sc==='all')return '全场景通用'
-   if(sc==='all_q1'){
-    const q2l=ts.q2?.options?.find(o=>o.id===s.q2)?.label
-    return q2l?`同步全部问1 × ${q2l}`:'同步全部问1'
-   }
-   const q1l=ts.q1?.options?.find(o=>o.id===s.q1)?.label
-   const q2l=ts.q2?.options?.find(o=>o.id===s.q2)?.label
-   return [q1l,q2l].filter(Boolean).join(' × ')||'当前组合独有'
-  }
+  const scopeLabelOf=s=>tsScopeBadgeText(ts,s)
   return `<div class="ts-panel ts-panel-ro panel" style="border:1px solid #93c5fd;background:#f0f7ff;padding:14px;border-radius:10px;margin:12px 0">
    <div class="between wrap" style="gap:6px;margin-bottom:10px">
     <b style="color:#1e40af;font-size:14px">🛠️ 排障引导卡预览（审核只读视图 · 共 ${allSteps.length} 步）</b>
@@ -798,6 +811,14 @@ function renderTroubleshootPanelHtml(a,sessionKey='detail:'+a.id,opts={}){
  const q1Label=ts.q1?(ts.q1.options?.find(o=>o.id===session.q1)?.label||'全部'):''
  const q2Label=ts.q2?(ts.q2.options?.find(o=>o.id===session.q2)?.label||'全部'):''
  const facetSummary=[q1Label,q2Label].filter(Boolean).join(' × ')||'全场景'
+ const cntThis=matchedSteps.filter(s=>(s.scope||'all')==='this').length
+ const cntQ2=matchedSteps.filter(s=>(s.scope||'all')==='all_q1').length
+ const cntAll=matchedSteps.filter(s=>(s.scope||'all')==='all').length
+ const fgParts=[]
+ if(cntThis)fgParts.push(`${cntThis} 步专属`)
+ if(cntQ2)fgParts.push(`${cntQ2} 步同现象`)
+ if(cntAll)fgParts.push(`${cntAll} 步通用`)
+ const fgBreakdown=fgParts.length?`（含 ${fgParts.join(' · ')}）`:''
  const traceText=buildTsTraceText(a,ts,session,matchedSteps)
  return `<div class="ts-panel panel" style="border:1px solid #93c5fd;background:#f0f7ff;padding:16px;border-radius:10px;margin-bottom:16px">
   <div class="ts-emergency-card" style="background:#ffffff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 14px;margin-bottom:12px">
@@ -811,7 +832,7 @@ function renderTroubleshootPanelHtml(a,sessionKey='detail:'+a.id,opts={}){
   ${(ts.q1||ts.q2)?`<div class="ts-facets-box" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:12px">
    ${ts.q1?`<div class="ts-facet-row" style="margin-bottom:6px"><b style="font-size:12.5px;color:#334155">${esc(ts.q1.label||'提问一')}：</b><div class="row wrap" style="gap:6px;display:inline-flex;margin-left:6px">${(ts.q1.options||[]).map(o=>`<button type="button" class="ts-chip ${session.q1===o.id?'is-active':''}" data-a="tsSelFacet" data-ts-key="${esc(sessionKey)}" data-ts-facet="q1" data-ts-val="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div></div>`:''}
    ${ts.q2?`<div class="ts-facet-row"><b style="font-size:12.5px;color:#334155">${esc(ts.q2.label||'提问二')}：</b><div class="row wrap" style="gap:6px;display:inline-flex;margin-left:6px">${(ts.q2.options||[]).map(o=>`<button type="button" class="ts-chip ${session.q2===o.id?'is-active':''}" data-a="tsSelFacet" data-ts-key="${esc(sessionKey)}" data-ts-facet="q2" data-ts-val="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div></div>`:''}
-   <small class="muted" style="display:block;margin-top:6px;font-size:11px">已选条件：${esc(facetSummary)}（命中 ${matchedSteps.length} 个排查节点）</small>
+   <small class="muted" style="display:block;margin-top:6px;font-size:11px">已选「${esc(facetSummary)}」：命中 ${matchedSteps.length} 步${esc(fgBreakdown)}</small>
   </div>`:''}
   <div class="ts-steps-box" style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">
    ${matchedSteps.map((step,sIdx)=>{
@@ -833,7 +854,7 @@ function renderTroubleshootPanelHtml(a,sessionKey='detail:'+a.id,opts={}){
     return `<div class="ts-step-card is-active" style="background:#ffffff;border:2px solid #3b82f6;border-radius:8px;padding:14px;box-shadow:0 2px 6px rgba(59,130,246,0.15)">
      <div class="between wrap" style="gap:6px;margin-bottom:8px">
       <b style="font-size:14px;color:#1e3a8a">📌 焦点步骤 ${sIdx+1}：${esc(step.title)}</b>
-      ${tag(step.scope==='all'?'全场景通用':step.scope==='all_q1'?'同步全部问1':'当前特定组合','blue')}
+      ${tag(tsScopeBadgeText(ts,step),'blue')}
      </div>
      ${mediaHtml}
      <div class="ts-script-box" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;margin-bottom:8px">
