@@ -76,6 +76,10 @@ function taskJumpBtn(t,asPrimary=false){
     const pc=typeof practicalClassForRem==='function'?practicalClassForRem(r):null
     return pc?btn('course','进入实操课','clipboard-check',cls,pc.id):btn('go','查看我的学习','book-open',cls,'learn')
    }
+   if(r.src==='情景陪练'){
+    const dr=(db.drills||[]).find(d=>(typeof availableCase==='function'?availableCase(d):d.published!==false)&&(d.kps||[]).includes(r.kp))
+    return dr?btn('startCoach','去情景陪练','messages-square',cls,dr.id):btn('goCoachKp','去情景陪练','messages-square',cls,r.kp||'')
+   }
    return btn('openDiag','去定向复测','gauge',cls,r.kp||'')
   }
   return btn('goProjSub',t.supervise?'去补训督办':'去补训核销','award',cls,'remedial')
@@ -90,6 +94,23 @@ function taskJumpBtn(t,asPrimary=false){
  return ''
 }
 
+function taskDisplayTitle(t){
+ if(!t)return ''
+ const fl=typeof isFrontlineRole==='function'&&isFrontlineRole()
+ if(!fl)return t.title||''
+ if(t.type==='train_remedial'&&t.targetId){
+  const kpName=typeof kpDisplayName==='function'?kpDisplayName(t.targetId):t.targetId
+  const isDrill=String(t.trainTag||'').includes('陪练')||String(t.title||'').includes('情景陪练')
+  return `${isDrill?'情景陪练补训':'错题补训复测'} · ${kpName}`
+ }
+ return typeof cleanFrontlineText==='function'?cleanFrontlineText(t.title||''):(t.title||'')
+}
+function taskDisplayDetail(t){
+ if(!t||!t.detail)return ''
+ const fl=typeof isFrontlineRole==='function'&&isFrontlineRole()
+ return fl&&typeof cleanFrontlineText==='function'?cleanFrontlineText(t.detail):t.detail
+}
+
 function taskCardHtml(t){
  const tm=TASK_TYPE_META[t.type]||TASK_TYPE_META.general
  const pm=TASK_PRIO_META[t.priority]||TASK_PRIO_META.medium
@@ -97,6 +118,9 @@ function taskCardHtml(t){
  const open=isTaskOpen(t)
  const manual=isManualGeneralTask(t)
  const jumpBtn=taskJumpBtn(t,open&&!manual)
+ const fl=typeof isFrontlineRole==='function'&&isFrontlineRole()
+ const dispTitle=taskDisplayTitle(t)
+ const dispDetail=taskDisplayDetail(t)
  return `<article class="panel task-card ${t.status==='overdue'?'is-overdue':''}" data-task-id="${esc(t.id)}" data-task-kind="${manual?'manual':'derived'}">
   <div class="between wrap task-card-head" style="gap:8px">
    <div class="row wrap" style="gap:6px">
@@ -104,11 +128,11 @@ function taskCardHtml(t){
     ${tag(pm.label,pm.color)}
     ${tag(sm.label,sm.color)}
     ${!manual&&open?tag('源业务自动核销','gray'):''}
-    <b class="task-card-title">${esc(t.title)}</b>
+    <b class="task-card-title">${esc(dispTitle)}</b>
    </div>
-   <span class="muted task-card-meta">${esc(t.id)} · 截止 ${esc(t.dueAt||'-')}${t.nudges?` · 已催办 ${t.nudges} 次`:''}</span>
+   <span class="muted task-card-meta">${fl?'':esc(t.id)+' · '}截止 ${esc(t.dueAt||'-')}${t.nudges?` · 已催办 ${t.nudges} 次`:''}</span>
   </div>
-  ${t.detail?`<p class="muted" style="margin:8px 0 10px;line-height:1.55">${esc(t.detail)}</p>`:''}
+  ${dispDetail?`<p class="muted" style="margin:8px 0 10px;line-height:1.55">${esc(dispDetail)}</p>`:''}
   ${t.status==='done'&&t.evidence?`<div class="summary" style="margin:8px 0;padding:8px 12px"><b>完成依据（${esc(t.closedAt)}）：</b>${esc(t.evidence)}</div>`:''}
   ${t.status==='dismissed'&&t.dismissReason?`<div class="summary" style="margin:8px 0;padding:8px 12px"><b>忽略原因（${esc(t.closedAt)}）：</b>${esc(t.dismissReason)}</div>`:''}
   <div class="between wrap task-card-foot" style="gap:8px;margin-top:8px">
@@ -242,7 +266,7 @@ function homeTasksCardHtml(){
     return `<div class="home-task-row">
      <div class="row wrap home-task-info" style="gap:6px;min-width:0;flex:1">
       ${tag(tm.label,tm.color)}
-      <b class="home-task-title">${esc(t.title)}</b>
+      <b class="home-task-title">${esc(taskDisplayTitle(t))}</b>
       <span class="muted" style="font-size:12px">截止 ${esc(t.dueAt)}</span>
      </div>
      <div class="row home-task-acts" style="gap:6px">

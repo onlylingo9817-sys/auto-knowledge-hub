@@ -77,7 +77,7 @@ function handle(act,v){
  case 'close':return closeModal()
  case 'search':return search(v)
  case 'doc':return readDoc(id)
- case 'readDocSrc':{const [rid,rsrc]=String(v||'').split('|');return readDoc(+rid,rsrc||'知识中心')}
+ case 'readDocSrc':{if(modal)closeModal();const [rid,rsrc]=String(v||'').split('|');return readDoc(+rid,rsrc||'知识中心')}
  case 'openPersonDoc':closeModal();return readDoc(+v,'知识中心')
  case 'ask':return ask(v)
  case 'rephrase':{const input=$('#chatinput')||$('#search');if(input){input.value=v;input.focus();input.select()}return}
@@ -287,10 +287,8 @@ function handle(act,v){
   }
   return newDrillModal(kpId,'',dft)
  }
- case 'filterGran':view.gran=v;view.mgPg=1;break
- case 'filterScene':view.sceneFilter=v;view.libPg=1;break
- case 'togglePublic':view.onlyPublic=!view.onlyPublic;break
- case 'toggleRedline':view.onlyRedline=!view.onlyRedline;break
+ case 'togglePublic':view.onlyPublic=!view.onlyPublic;view.libPg=1;break
+ case 'toggleRedline':view.onlyRedline=!view.onlyRedline;view.libPg=1;break
  case 'toggleAi':db.cfg.useAi=!db.cfg.useAi;save();break
  case 'toggleOrig':view.expanded||={};view.expanded[id]=!view.expanded[id];break
  case 'jumpOrig':{
@@ -1330,7 +1328,7 @@ function handle(act,v){
   const [signId,kpId]=String(v||'').split('|')
   const s=db.signoffs.find(x=>x.id===signId)
   closeModal()
-  return openDiagModal(kpId||'',{miniCount:3,kbId:s?.kbId||0,stayOnPage:true,source:'signoff_quiz',signId,title:'必签随堂小测（3 题）'})
+  return openDiagModal(kpId||'',{miniCount:3,kbId:s?.kbId||0,stayOnPage:true,source:'signoff_quiz',signId})
  }
  case 'openDocQuiz':{
   const a=doc(v)
@@ -1357,7 +1355,9 @@ function handle(act,v){
  case 'dirImpactModal':return openDirImpactModal(v)
 
  /* KP 知识点 + 学习项目审批分班 + 补训核销 + 演练/题库/上架/配置 */
- case 'openKp':closeModal();if(!maySeePage('kp'))return openLearningPoint(v);if(view.p==='kp'){view.kpView='kb';view.kpId=v;view.kpPg=1;view.kpQ='';break}return nav('kp',{kpView:'kb',kpId:v})
+ case 'openKp':closeModal();if(!maySeePage('kp')||view.p==='learn')return openLearningPoint(v);if(view.p==='kp'){view.kpView='kb';view.kpId=v;view.kpPg=1;view.kpQ='';break}return nav('kp',{kpView:'kb',kpId:v})
+ case 'goCoachKp':closeModal();return nav('coach',{drKp:v||'全部'})
+ case 'openVerifyRemModal':return openVerifyRemModal(v)
  case 'kpView':if(v==='publish'&&!maySeePage('publish'))return toast('当前角色无权查看上架发布队列');view.kpView=v;view.pubPg=1;break
  case 'bindKpDocsModal':return bindKpDocsModal(v)
  case 'bindKpCoursesModal':return bindKpCoursesModal(v)
@@ -1540,6 +1540,8 @@ function handle(act,v){
  case 'toggleCorpusEv':view.corpusEvKey=view.corpusEvKey===String(v)?'':String(v||'');break
  case 'toggleCorpusDispute':view.corpusDisputeKey=view.corpusDisputeKey===String(v)?'':String(v||'');break
  case 'toggleCorpusIngest':view.corpusIngestOpen=!view.corpusIngestOpen;break
+ case 'openCorpusIngestModal':return openCorpusIngestModal(v)
+ case 'confirmIssueVerified':return confirmIssueVerified(v)
  case 'fillSampleCorpusJson':return fillSampleCorpusJson()
  case 'statPplRank':view.statPplRank=v||'mastery';view.statSort=null;view.stPplPg=1;break
  case 'personRadarBase':{
@@ -1559,7 +1561,7 @@ function handle(act,v){
   }
   if(view.p==='stats'&&view.statSub&&view.statSub!=='person')view.statReturnSub=view.statSub
   else if(!view.statReturnSub)view.statReturnSub='people'
-  if(+view.statPersonIdx!==targetIdx)view.personPkIdx=''
+  if(+view.statPersonIdx!==targetIdx){view.personPkIdx='';view.evalIssueUi=null}
   view.statPersonIdx=targetIdx
   if(view.p!=='stats')return nav('stats',{statSub:'person',statPersonIdx:targetIdx})
   view.statSub='person'
@@ -1786,6 +1788,10 @@ function handle(act,v){
   st.submitted[key]={attempted:true,ok,picked:pick}
   if(ok){
    m.fixed=true;m.fixedAt=today();m.evidence='mistake-retry'
+   st.passedSession=Array.isArray(st.passedSession)?st.passedSession:[]
+   if(!st.passedSession.some(x=>x.key===key)){
+    st.passedSession.push({key,qid:m.qid,kp:m.kp,q:q.q,revealedBefore:!!st.revealed[key]})
+   }
    save();render(true)
    toast('回答正确，该错题已核销 ✓')
   }else{
@@ -1804,14 +1810,49 @@ function handle(act,v){
  case 'learnTab':view.learnTab=v||'all';break
  case 'learnProjFilter':view.learnProjFilter=v||'all';break
  case 'learnCourseFilter':view.learnCourseFilter=v||'all';break
- case 'clearLearnSearch':view[v]='';break
- case 'toggleLearnReadsAll':view.learnReadsAll=!view.learnReadsAll;break
+ case 'clearLearnSearch':view[v]='';if(v==='misQ')view.misPg=1;if(v==='kpMapQ')view.kpDomainToggled={};break
+ case 'setEvalIssueFilter':{
+  const [pi='',f='open']=String(v??'').split('|')
+  const pIdx=pi!==''&&Number.isFinite(+pi)?+pi:(view.p==='stats'&&view.statPersonIdx!=null?+view.statPersonIdx:+db.person)
+  const flt=['open','todo','improving','ready_verify','verified'].includes(f)?f:'open'
+  view.evalIssueUi={idx:pIdx,filter:flt,expanded:false}
+  break
+ }
+ case 'toggleEvalIssuesExpand':{
+  const pIdx=Number.isFinite(+v)&&String(v)!==''?+v:(view.p==='stats'&&view.statPersonIdx!=null?+view.statPersonIdx:+db.person)
+  const cur=view.evalIssueUi&&+view.evalIssueUi.idx===pIdx?view.evalIssueUi:null
+  view.evalIssueUi={idx:pIdx,filter:cur?.filter||'open',expanded:!cur?.expanded}
+  break
+ }
+ case 'setKpMapStatus':view.kpMapStatus=['all','weak','gap_practice','untested','passed'].includes(v)?v:'all';view.kpDomainToggled={};break
+ case 'setKpMapLevel':view.kpMapLevel=['all','redline','core','elective'].includes(v)?v:'all';view.kpDomainToggled={};break
+ case 'clearKpMapFilters':view.kpMapStatus='all';view.kpMapLevel='all';view.kpMapQ='';view.kpDomainToggled={};break
+ case 'toggleKpDomain':{
+  const dom=String(v||'')
+  view.kpDomainToggled=view.kpDomainToggled||{}
+  const cur=typeof kpDomainEffectiveOpenOf==='function'?kpDomainEffectiveOpenOf(dom):true
+  view.kpDomainToggled[dom]=!cur
+  break
+ }
+ case 'toggleKpDomainMore':{
+  const dom=String(v||'')
+  view.kpDomainMore=view.kpDomainMore||{}
+  view.kpDomainMore[dom]=!view.kpDomainMore[dom]
+  break
+ }
+ case 'setMisTab':view.misTab=v==='fixed'?'fixed':'open';view.misPg=1;view.misKp='all';view.misQ='';break
+ case 'setMisPg':view.misPg=Math.max(1,parseInt(v,10)||1);break
+ case 'openReadHistoryModal':return typeof openReadHistoryModal==='function'?openReadHistoryModal(v!==''?+v:db.person):null
+ case 'readHistPg':{if(view.readHistModal){view.readHistModal.pg=Math.max(1,parseInt(v,10)||1);if(typeof renderReadHistoryModal==='function')renderReadHistoryModal(true)}return}
+ case 'clearReadHistQ':{if(view.readHistModal){view.readHistModal.q='';view.readHistModal.pg=1;const inp=$('#readHistQ');if(inp){inp.value='';inp.focus()}if(typeof renderReadHistoryModal==='function')renderReadHistoryModal(true)}return}
+ case 'learnReadsPg':{view.learnReadsPg=Math.max(1,parseInt(v,10)||1);if(typeof refreshLearnReadsTab==='function')refreshLearnReadsTab(db.person);return}
+ case 'clearLearnReadsQ':{view.learnReadsQ='';view.learnReadsPg=1;const inp=$('#learnReadsQ');if(inp){inp.value='';inp.focus()}if(typeof refreshLearnReadsTab==='function')refreshLearnReadsTab(db.person);return}
  case 'switchLearnDemo':{
   const raw=String(v??'').trim()
   const target=/^\d+$/.test(raw)?+raw:-1
   const allowed=!!(people[target]&&(isHQ()||(isManager()&&managerStores().includes(people[target][2]))||(isRegional()&&typeof learnerInRegion==='function'&&learnerInRegion(target))))
   if(!allowed)return toast('仅可切换权限范围内的学员视角')
-  db.person=target;view.learnerFilter='';save()
+  db.person=target;view.learnerFilter='';view.evalIssueUi=null;view.kpDomainToggled={};view.misPg=1;view.learnReadsQ='';view.learnReadsSrc='all';view.learnReadsPg=1;save()
   toast(`已切换至 ${people[target][0]}（${people[target][1]}）视角`)
   break
  }
@@ -2267,6 +2308,7 @@ document.addEventListener('submit',e=>{
  if(f=='pubSearch'){view.pubQ=x.q;view.pubPg=1;render(true);return}
  if(f=='saveDrill')return saveDrill(x)
  if(f=='addRem')return addRem(x)
+ if(f=='confirmVerifyRem')return confirmVerifyRem(x)
  if(f=='addIndicator')return addIndicator(x)
  if(f=='addTrainType')return addTrainType(x)
  if(f=='saveEvalDims'){
@@ -2369,7 +2411,22 @@ if(f=='saveVehAnchor')return saveVehAnchor(x)
  if(f=='feedback'){
   const t=submitTicket(x.kind,x.msg,x.id)
   if(!t)return
-  closeModal();nav('ticket',{sub:'blind'});toast('工单 #'+t.id+' 已提交至待维护工作台')
+  closeModal()
+  if(maySeePage('ticket')){
+   nav('ticket',{sub:'blind'});toast('工单 #'+t.id+' 已提交至待维护工作台')
+  }else{
+   render(true)
+   const slaDays=t.kind==='合规风险举报'?1:t.kind==='内容纠错'?3:(t.kind==='搜问盲区'||t.kind==='内容缺失')?7:5
+   openModal('工单提交回执 · #'+t.id,`
+    <div class="summary" style="margin-top:0">
+     <div class="row wrap" style="gap:6px;margin-bottom:6px">${tag('已受理排队','teal')}${tag(t.kind,'blue')}<b>工单编号：#${t.id}</b></div>
+     <p style="margin:4px 0 0;font-size:13px"><b>问题描述：</b>${esc(t.msg)}</p>
+     <p class="muted" style="margin:6px 0 0;font-size:12.5px">已推送至 <b>${esc(t.assignee||'总部运营')}</b> 处理，预计响应时限 <b>${slaDays} 天</b>内（截止 ${esc(t.dueAt||'-')}）。处理进展将通过右上角消息铃铛同步提醒你。</p>
+    </div>
+    <div class="row spacing" style="justify-content:flex-end;margin-bottom:0">${btn('close','留在当前页','check','primary')}</div>
+   `)
+   toast('工单 #'+t.id+' 已提交，总部将在 '+slaDays+' 天内响应')
+  }
  }
 })
 document.addEventListener('input',e=>{
@@ -2412,11 +2469,25 @@ document.addEventListener('input',e=>{
   if(it&&field==='q'){it.q=e.target.value}
   return
  }
- if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ'].includes(e.target.dataset.k)){
+ if(e.target.dataset.k==='readHistQ'){
+  if(e.isComposing||window.__imeComposing?.readHistQ)return
+  if(view.readHistModal){view.readHistModal.q=e.target.value;view.readHistModal.pg=1;if(typeof renderReadHistoryModal==='function')renderReadHistoryModal(true)}
+  return
+ }
+ if(e.target.dataset.k==='learnReadsQ'){
+  if(e.isComposing||window.__imeComposing?.learnReadsQ)return
+  view.learnReadsQ=e.target.value;view.learnReadsPg=1
+  if(typeof refreshLearnReadsTab==='function')refreshLearnReadsTab(db.person)
+  return
+ }
+ if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','kpMapQ','misQ'].includes(e.target.dataset.k)){
   const k=e.target.dataset.k
   if(e.isComposing||window.__imeComposing?.[k])return
   const pos=e.target.selectionStart
-  view[k]=e.target.value;render(true)
+  view[k]=e.target.value
+  if(k==='misQ')view.misPg=1
+  if(k==='kpMapQ')view.kpDomainToggled={}
+  render(true)
   const inp=document.querySelector(`[data-k="${k}"]`);if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
@@ -3092,9 +3163,10 @@ document.addEventListener('change',e=>{
  if(k=='focusCar'){setFocus(el.selectedIndex-1);toast('已更新接待车型')}
  else if(k=='person'&&(isHQ()||isManager()||isRegional())){
   const idx=+el.value,p=people[idx]
-  if(p&&(isHQ()||(isManager()&&p[2]===managerStore())||(isRegional()&&(typeof learnerInRegion==='function'?learnerInRegion(idx):personInScope(idx))))){db.person=idx;save()}
+  if(p&&(isHQ()||(isManager()&&p[2]===managerStore())||(isRegional()&&(typeof learnerInRegion==='function'?learnerInRegion(idx):personInScope(idx))))){db.person=idx;view.evalIssueUi=null;view.kpDomainToggled={};view.misPg=1;view.misKp='all';view.learnReadsQ='';view.learnReadsSrc='all';view.learnReadsPg=1;save()}
   else el.value=String(db.person)
  }
+ else if(k==='misKp'){view.misKp=v||'all';view.misPg=1;return render(true)}
  else if(k=='courseDoc'){const a=doc(v);$('#courseRoster').innerHTML=rosterFields(a);el.form.elements.role.value=a.scope=='tech'?'技术专员':a.scope=='support'?'客服专员':a.positions?.[0]||'全员';$('#sampleSource').innerHTML=esc(a.answer)+'<p>'+esc((a.steps||[]).join('　'))+'</p>';el.form.elements.title.value=a.title;el.form.elements.verified.checked=false;return}
  else if(k=='step')toggle(task().done,+v)
  else if(k=='car'){task().model=v;save()}
@@ -3123,7 +3195,10 @@ else if(k=='hideEmpty')view.hideEmpty=el.checked
   if(k==='prjStatus'||k==='prjType'||k==='prjMode')view.prjPg=1
   return render(true)
  }
- else if(['tplFilter','gran','m','pos'].includes(k)){view[k]=v;view.mgPg=1}
+ else if(k==='readHistQ'||k==='learnReadsQ')return
+ else if(k==='readHistSrc'){if(view.readHistModal){view.readHistModal.src=v||'all';view.readHistModal.pg=1;if(typeof renderReadHistoryModal==='function')renderReadHistoryModal(true)}return}
+ else if(k==='learnReadsSrc'){view.learnReadsSrc=v||'all';view.learnReadsPg=1;if(typeof refreshLearnReadsTab==='function')refreshLearnReadsTab(db.person);return}
+ else if(['tplFilter','gran','sceneFilter','m','pos','type','tagPath'].includes(k)){view[k]=v;view.mgPg=1;view.libPg=1}
  else view[k]=v
  render(true)
 })
@@ -3177,7 +3252,7 @@ window.__imeComposing=window.__imeComposing||{}
 document.addEventListener('compositionstart',e=>{
  const k=e.target?.dataset?.k||''
  if(['treeQ','kpTreeQ','cfgTreeQ','cfgTagQ'].includes(k))window.__treeImeComposing=true
- if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','clsOvQ','clsMgrQ','lecQ','resQ','taskQ','fieldDictQ','vehBaseBody'].includes(k))window.__imeComposing[k]=true
+ if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','clsOvQ','clsMgrQ','lecQ','resQ','taskQ','fieldDictQ','vehBaseBody','kpMapQ','misQ','readHistQ','learnReadsQ'].includes(k))window.__imeComposing[k]=true
  if(e.target?.id==='lkSearch')window.__imeComposing.lkSearch=true
 })
 document.addEventListener('compositionend',e=>{
@@ -3210,11 +3285,24 @@ document.addEventListener('compositionend',e=>{
   const inp=$('#lkSearch');if(inp){inp.focus();try{inp.setSelectionRange(pos,pos)}catch{}}
   return
  }
- if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','clsOvQ','clsMgrQ','lecQ','resQ','taskQ'].includes(k)){
+ if(k==='readHistQ'){
+  window.__imeComposing[k]=false
+  if(view.readHistModal){view.readHistModal.q=e.target.value;view.readHistModal.pg=1;if(typeof renderReadHistoryModal==='function')renderReadHistoryModal(true)}
+  return
+ }
+ if(k==='learnReadsQ'){
+  window.__imeComposing[k]=false
+  view.learnReadsQ=e.target.value;view.learnReadsPg=1
+  if(typeof refreshLearnReadsTab==='function')refreshLearnReadsTab(db.person)
+  return
+ }
+ if(['learnerFilter','learnOpenQ','learnMisQ','learnCourseQ','clsOvQ','clsMgrQ','lecQ','resQ','taskQ','kpMapQ','misQ'].includes(k)){
   window.__imeComposing[k]=false
   const pos=e.target.selectionStart,val=e.target.value
   view[k]=val
   if(k==='taskQ')view.taskPg=1
+  if(k==='misQ')view.misPg=1
+  if(k==='kpMapQ')view.kpDomainToggled={}
   if(k==='clsMgrQ'){
    const pid=e.target.dataset.clsPid||''
    manageClassesModal(pid)

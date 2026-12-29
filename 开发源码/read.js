@@ -288,21 +288,38 @@ function ask(q,follow=false){
  if(view.p!='ai')nav('ai');else {render();$('#chatinput')?.focus()}
 }
 
+function replacementDocOf(a){
+ if(!a)return null
+ if(a.replacedBy){
+  const rep=doc(a.replacedBy)
+  if(rep&&valid(rep)&&rep.id!==a.id)return rep
+ }
+ if(a.folder){
+  const same=live().filter(x=>x.folder===a.folder&&x.id!==a.id).sort((x,y)=>String(y.date||'').localeCompare(String(x.date||'')))
+  if(same.length)return same[0]
+ }
+ return null
+}
+
 function blockedBannerHtml(q){
  const list=findBlockedDocs(q)
  if(!list.length)return ''
- return list.map(b=>`<div class="dangerbox"><div class="between wrap"><b>${b.recalled?'🚨 已熔断下架禁言拦截':'⚠️ 已过期政策拦截'} · 《${esc(b.title)}》</b>${tag(b.recalled?'已熔断':'已于 '+b.end+' 失效','red')}</div><p>${esc(b.recalled?'下架原因：'+b.recallReason:'该政策已过有效期，严禁继续向客户承诺或引用旧口径。')}</p>${b.redline?`<p><b>合规红线：</b>${esc(b.redline)}</p>`:''}<div class="row">${btn('gap','催总部更新替代方案','message-square-plus','danger',b.title+' 替代方案咨询')}${canEdit(b)?btn('edit','修订并重新发布','pencil-line','outline',b.id):''}</div></div>`).join('')
+ return list.map(b=>{
+  const rep=replacementDocOf(b)
+  return `<div class="dangerbox"><div class="between wrap"><b>${b.recalled?'🚨 已熔断下架禁言拦截':'⚠️ 已过期政策拦截'} · 《${esc(b.title)}》</b>${tag(b.recalled?'已熔断':'已于 '+b.end+' 失效','red')}</div><p>${esc(b.recalled?'下架原因：'+b.recallReason:'该政策已过有效期，严禁继续向客户承诺或引用旧口径。')}</p>${b.redline?`<p><b>合规红线：</b>${esc(b.redline)}</p>`:''}<div class="row wrap" style="gap:8px">${rep?btn('doc',`查看当期有效口径：《${esc(rep.title)}》→`,'arrow-right','primary',rep.id):''}${btn('gap','催总部更新替代方案','message-square-plus','danger',b.title+' 替代方案咨询')}${canEdit(b)?btn('edit','修订并重新发布','pencil-line','outline',b.id):''}</div></div>`
+ }).join('')
 }
 
 function answerBox(ans,compact=false,index=0){
  if(ans.blocked){
   const b=doc(ans.blocked)
-  return `<div class="dangerbox"><div class="between wrap"><h3>${ic('triangle-alert',19)} ${b?.recalled?'合规熔断拦截':'过期政策拦截'}</h3>${tag('严禁对客承诺','red')}</div><p>${esc(ans.reason)}</p>${b?.redline?`<p><b>红线警示：</b>${esc(b.redline)}</p>`:''}<div class="row">${btn('gap','催总部补充替代方案','message-square-plus','danger',ans.q)}${btn('rephrase','修改问题','pencil-line','outline',ans.q)}</div></div>`
+  const rep=b?replacementDocOf(b):null
+  return `<div class="dangerbox"><div class="between wrap"><h3>${ic('triangle-alert',19)} ${b?.recalled?'合规熔断拦截':'过期政策拦截'}</h3>${tag('严禁对客承诺','red')}</div><p>${esc(ans.reason)}</p>${b?.redline?`<p><b>红线警示：</b>${esc(b.redline)}</p>`:''}<div class="row wrap" style="gap:8px">${rep?btn('doc',`查看当期有效口径：《${esc(rep.title)}》→`,'arrow-right','primary',rep.id):''}${btn('gap','催总部补充替代方案','message-square-plus','danger',ans.q)}${btn('rephrase','修改问题','pencil-line','outline',ans.q)}</div></div>`
  }
  const a=doc(ans.id),fresh=valid(a)&&a.v==ans.v
  const head=`<div class="between wrap"><h3 class="blueText">${aiIcon()} AI 知识助手</h3><div class="row">${tag('AI 总结仅供参考 · 请对照原文核验','blue')}${compact?btn('toggleAi','关闭 AI，仅看原文','eye','link subtle'):''}</div></div>`
  const compactFollowForm=compact?`<form class="quick-follow-form" data-f="searchFollow">${aiIcon(18)}<input type="text" name="q" placeholder="基于上方结论一键追问，如：对客怎么说？展开步骤？" autocomplete="off"><button type="submit" class="primary slim">一键追问</button></form>`:''
- if(!fresh)return `<div class="aibox">${head}<p>${esc(ans.reason||'原引用已发生变更，旧答复停止展示。请重新提问。')}</p><div class="row wrap">${ans.clarify||ans.choose?(ans.clarify?[models[0],models[3]]:models).map(m=>btn('chooseSeries',m,'car-front','light',m+'|'+ans.q)).join(''):ans.comparison?btn('choosePair','打开车型对比','git-compare-arrows','primary',ans.comparison.join(',')):ans.manual?row(btn('serviceTicket','转专员跟进','messages-square','outline',ans.q),btn('gap','提报搜问盲区','message-square-plus','primary',ans.q)):btn('gap','上报搜问盲区','message-square-plus','primary',ans.q)}${btn('rephrase','修改问题','pencil-line','link blueText',ans.q)}</div>${compactFollowForm}</div>`
+ if(!fresh)return `<div class="aibox">${head}<p>${esc(ans.reason||'原引用已发生变更，旧答复停止展示。请重新提问。')}</p><div class="row wrap">${ans.clarify||ans.choose?(ans.clarify?[models[0],models[3]]:models).map(m=>btn('chooseSeries',m,'car-front','light',m+'|'+ans.q)).join(''):ans.comparison?btn('choosePair','打开车型对比','git-compare-arrows','primary',ans.comparison.join(',')):ans.manual?row(btn('serviceTicket','转运营建单跟进','messages-square','outline',ans.q),btn('gap','提报搜问盲区','message-square-plus','primary',ans.q)):btn('gap','上报搜问盲区','message-square-plus','primary',ans.q)}${btn('rephrase','修改问题','pencil-line','link blueText',ans.q)}</div>${compactFollowForm}</div>`
  const primary=ans.specific||a.answer
  const text=ans.mode=='steps'?(a.steps||[]).map((s,i)=>(i+1)+'. '+s.replace('｜',' · ')).join('\n'):ans.mode=='say'?release(a)?.body||'该知识暂无已审核的对客卡片，或已锁定为内部规范，请核对后再沟通。':primary
  const areaTip=(ans.region&&ans.region!='全国'&&a.regionNotes?.[ans.region])?`<div class="tipinline">📍 ${esc(ans.region)}本地贴士：${esc(a.regionNotes[ans.region])}</div>`:''
@@ -424,7 +441,10 @@ function library(){
   contentBody=(skipDupBanner?'':blockedBannerHtml(q))+searchTools+(useAi?(!view.ans?.id||cited>=0?answerBox(view.ans,true):'<p>原引用已更新或不在当前筛选范围，请重新检索。</p>'):'')+relatedVehicleQuickCardHtml(q,view.ans,hitList)+`<section class="panel lib"><div class="between listbar" style="margin-top:0;border-top:0"><b>命中原文依据列表 <small>共 ${hitList.length} 条 · 点击「展开正文」就地核验</small></b>${pick('sort',['相关度','最新发布','最多浏览'],sort,'排序')}</div>${searchOrigCards(srPg.slice,q)}${srPg.barHtml}</section>`
  }else{
   const libSortOpts=[...(q?['相关度']:[]),fav?'收藏顺序':recent?'浏览顺序':'最新发布','最多浏览']
-  contentBody=`<div class="liblayout ${view.mobTreeOpen?'mob-tree-open':''}"><button type="button" class="outline slim mob-tree-toggle" data-a="toggleMobTree">${ic('list-tree',14)} ${view.mobTreeOpen?'收起目录筛选':'目录筛选'}${folder?'（已选：'+esc(folderName(folder))+'）':''}</button>${catalogTreePanel({selected:folder,docsPool:basePool})}<section class="panel lib"><div class="filters lib-filters-box">${btn('toggleMobLibFilter',view.mobFilterOpen?'收起筛选 ▴':'筛选 ▾','sliders-horizontal','outline slim mob-filter-toggle')}<div class="lib-sub-filters ${view.mobFilterOpen?'is-open':''}"><div class="row wrap">${['全部粒度','qa','standard','material'].map(k=>btn('filterGran',k=='全部粒度'?'全部粒度':GRANULARITIES[k].short,'','chip '+(gran==k?'selected':''),k)).join('')}${[{id:'',label:'全部场景'},...KNOWLEDGE_SCENES].map(s=>btn('filterScene',s.label,'','chip '+(sceneFilter==s.id?'selected':''),s.id)).join('')}${btn('togglePublic','💬 可对客','','chip '+(onlyPublic?'selected':''))}${btn('toggleRedline','⚠️ 含红线','','chip '+(onlyRedline?'selected':''))}${btn('toggleIncludeArchived','📦 含历史归档','','chip '+(includeArchived?'selected':''))}</div><div class="row wrap">${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${pick('type',['全部类型',...Object.keys(types)],type,'按类型筛选')}<select style="width:150px;max-width:100%" aria-label="按专题标签筛选" data-k="tagPath">${['全部专题标签',...tagTreeFlatOptions().map(o=>o.path)].map(k=>`<option value="${esc(k)}" ${(view.tagPath||'全部专题标签')===k?'selected':''}>${esc(k)}</option>`).join('')}</select>${(gran!=='全部粒度'||sceneFilter||onlyPublic||onlyRedline||includeArchived||folder||(m&&m!=='全部车型')||(pos&&pos!=='全部岗位')||(type&&type!=='全部类型')||(view.tagPath&&view.tagPath!=='全部专题标签')||!!q)?btn('resetLibFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div></div></div><div class="between listbar"><div class="row wrap" style="gap:6px;align-items:center"><span>${folderTrail()}</span><small class="muted">共 ${items.length} 条${includeArchived?'（含历史归档）':'（仅生效中）'}</small></div>${pick('sort',libSortOpts,sort,'排序')}</div>${listDocs(pg.slice,q)}${pg.barHtml}</section></div>`
+  const hasLibFilter=gran!=='全部粒度'||sceneFilter||onlyPublic||onlyRedline||includeArchived||folder||(m&&m!=='全部车型')||(pos&&pos!=='全部岗位')||(type&&type!=='全部类型')||(view.tagPath&&view.tagPath!=='全部专题标签')||!!q
+  const granSelect=`<select class="lib-filter-sel" aria-label="按粒度筛选" data-k="gran"><option value="全部粒度" ${gran=='全部粒度'?'selected':''}>全部粒度</option>${Object.entries(GRANULARITIES).map(([k,v])=>`<option value="${k}" ${gran==k?'selected':''}>${esc(v.short)}</option>`).join('')}</select>`
+  const sceneSelect=`<select class="lib-filter-sel" aria-label="按场景筛选" data-k="sceneFilter"><option value="" ${!sceneFilter?'selected':''}>全部场景</option>${KNOWLEDGE_SCENES.map(s=>`<option value="${esc(s.id)}" ${sceneFilter===s.id?'selected':''}>${esc(s.label)}</option>`).join('')}</select>`
+  contentBody=`<div class="liblayout ${view.mobTreeOpen?'mob-tree-open':''}"><button type="button" class="outline slim mob-tree-toggle" data-a="toggleMobTree">${ic('list-tree',14)} ${view.mobTreeOpen?'收起目录筛选':'目录筛选'}${folder?'（已选：'+esc(folderName(folder))+'）':''}</button>${catalogTreePanel({selected:folder,docsPool:basePool})}<section class="panel lib"><div class="filters lib-filters-box">${btn('toggleMobLibFilter',view.mobFilterOpen?'收起筛选 ▴':'筛选 ▾','sliders-horizontal','outline slim mob-filter-toggle')}<div class="lib-sub-filters ${view.mobFilterOpen?'is-open':''}"><div class="row wrap lib-chip-row">${btn('togglePublic','💬 可对客','','chip '+(onlyPublic?'selected':''))}${btn('toggleRedline','⚠️ 含红线','','chip '+(onlyRedline?'selected':''))}${btn('toggleIncludeArchived','📦 含历史归档','','chip '+(includeArchived?'selected':''))}${hasLibFilter?btn('resetLibFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}</div><div class="row wrap lib-select-row">${granSelect}${sceneSelect}${pickTree('m',CAR_TREE,m,'全部车型','按车型筛选')}${pickTree('pos',POS_TREE,pos,'全部岗位','按岗位筛选')}${pick('type',['全部类型',...Object.keys(types)],type,'按类型筛选')}<select class="lib-filter-sel lib-tag-sel" aria-label="按专题标签筛选" data-k="tagPath">${['全部专题标签',...tagTreeFlatOptions().map(o=>o.path)].map(k=>`<option value="${esc(k)}" ${(view.tagPath||'全部专题标签')===k?'selected':''}>${esc(k)}</option>`).join('')}</select></div></div></div><div class="between listbar"><div class="row wrap" style="gap:6px;align-items:center"><span>${folderTrail()}</span><small class="muted">共 ${items.length} 条${includeArchived?'（含历史归档）':'（仅生效中）'}</small></div>${pick('sort',libSortOpts,sort,'排序')}</div>${listDocs(pg.slice,q)}${pg.barHtml}</section></div>`
  }
  return heads+modeBar+searchForm(q)+contentBody
 }
@@ -527,7 +547,16 @@ function articleBodyHtml(a,inlineWiki=false){
 function article(){
  const a=doc(view.id)
  const isHist=a&&canRead(a)&&!valid(a)&&view.allowArchived
- if(!valid(a)&&!isHist)return empty('内容暂不可用','该知识尚未生效、已过期、已熔断下架或不在当前角色可见范围内。',go('lib','查看其他知识','','primary'))
+ if(!valid(a)&&!isHist){
+  const canSuggestRep=a&&canRead(a)&&(isExpired(a)||a.recalled||a.archived)
+  const rep=canSuggestRep?replacementDocOf(a):null
+  const acts=row(
+   rep?btn('doc',`查看当期有效口径：《${esc(rep.title)}》→`,'arrow-right','primary',rep.id):'',
+   canSuggestRep?btn('gap','催总部补充替代方案','message-square-plus','outline',a.title+' 替代方案咨询'):'',
+   go('lib','查看其他知识','',rep?'outline':'primary')
+  )
+  return empty('内容暂不可用','该知识尚未生效、已过期、已熔断下架或不在当前角色可见范围内。',acts)
+ }
  const tpl=tplOf(a)
  const projRefs=projectRefsForDoc(a.id)
  const sub=flatFolders().find(f=>f.id==a.folder)
@@ -538,7 +567,8 @@ function article(){
  const backText=(lastP&&lastP!=='detail'&&lastP!=='edit')?(srcLabels[lastP]||(names[lastP]&&maySeePage(lastP)?'← 返回'+names[lastP]:'')):''
  const backBtn=backText?btn('articleBack',backText,'','link blueText',lastP):btn('articleBack','← 返回知识库','','link blueText','lib')
  const crumb=`<div class="between wrap panel article-crumb" style="padding:10px 16px;margin-bottom:14px"><div class="row wrap" style="gap:6px;font-size:13px">${backBtn}${parent?'<span class="muted">/</span>'+btn('openFolderInLib',esc(parent.name),'','link subtle',parent.id):''}${sub?'<span class="muted">/</span>'+btn('openFolderInLib',esc(sub.name),'','link subtle',sub.id):''}</div><small class="muted">KB-${a.id} · v${esc(a.v)}</small></div>`
- const histBanner=isHist?`<div class="dangerbox" style="margin-bottom:14px"><b>${a.recalled?'🚨 历史熔断下架文档':'⚠️ 历史过期 / 已归档文档'}</b><p style="margin-top:4px">${a.recalled?'该文档已熔断下架（'+esc(a.recallReason)+'），仅供内部追溯查阅，严禁对客引用！':'该文档已过期或归档，仅供内部查阅老款/历史口径，请勿作为当前政策向客户承诺。'}</p></div>`:''
+ const histRep=isHist?replacementDocOf(a):null
+ const histBanner=isHist?`<div class="dangerbox" style="margin-bottom:14px"><b>${a.recalled?'🚨 历史熔断下架文档':'⚠️ 历史过期 / 已归档文档'}</b><p style="margin-top:4px">${a.recalled?'该文档已熔断下架（'+esc(a.recallReason)+'），仅供内部追溯查阅，严禁对客引用！':'该文档已过期或归档，仅供内部查阅老款/历史口径，请勿作为当前政策向客户承诺。'}</p><div class="row wrap" style="gap:8px;margin-top:8px">${histRep?btn('doc',`查看当期有效口径：《${esc(histRep.title)}》→`,'arrow-right','primary slim',histRep.id):''}${btn('gap','催总部补充替代方案','message-square-plus','outline slim',a.title+' 替代方案咨询')}</div></div>`:''
  return crumb+histBanner+`<div class="split">${articleBodyHtml(a,false)}
  <div class="column">
  ${section('适用条件与来源',`<dl>${[['知识编号','KB-'+a.id],['知识类型',tpl.name],['应用场景',scenesLabelText(a)],['权威度',authorityMeta(a).label],...(projRefs.length?[['消费去向','学堂项目：'+projRefs.map(p=>p.id+' '+p.name).join('、')]]:[]),['归属目录',folderName(a.folder)],...(docTagPaths(a).length?[['专题标签',docTagPaths(a).join('；')]]:[]),['适用车型',(a.cars||[a.m]).join(' / ')],['可见与适用岗位',posSummary(a)],['生效时间',a.start||'立即生效'],['失效时间',a.end||'长期有效'],['权威依据',a.importInfo?(a.importInfo.kind==='feishu'?'飞书文档 · '+a.importInfo.name:a.importInfo.name):(a.ref||'—')]].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${(()=>{const kpIds=[...(a.kps||[])].filter(Boolean);return `<div class="doc-kp-rel-box" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)"><div class="between" style="margin-bottom:6px"><b style="font-size:12.5px">关联知识点 (KP)</b><small class="muted">${kpIds.length} 个</small></div>${kpIds.length?`<div class="row wrap" style="gap:6px">${kpIds.map(kid=>{const k=(db.kps||[]).find(x=>x.id===kid);const lbl=k?k.id+' · '+String(k.name||'').slice(0,8):kid;return maySeePage('kp')?btn('openKp',lbl,'network','outline slim kp-rel-chip',kid,'前往知识点备料与出题'):tag(lbl,'purple')}).join('')}</div>`:'<small class="muted">暂未绑定知识点</small>'}</div>`})()}${citeLinks(a.id)}${canEdit(a)?row(btn('versions','版本记录','history','outline',a.id),isExpiring(a)?btn('renew30','续期 30 天','calendar-clock','light',a.id):'',isHQ()&&!isRestricted(a)&&!a.internalOnly&&authorityOf(a)!=='experience'&&!release(a)?btn('publicEdit','制作对外卡片','plus','outline',a.id):''):''}`)}

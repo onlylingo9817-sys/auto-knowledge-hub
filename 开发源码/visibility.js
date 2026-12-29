@@ -37,6 +37,26 @@ const isHQ=()=>whoAmI()=='hq'
 const isRegional=()=>whoAmI()=='regional'
 const myRegion=()=>roles[whoAmI()]?.[5]||''
 const isManager=()=>whoAmI()=='manager'
+const isFrontlineRole=()=>['sales','testdrive','dcc','delivery','service','parts'].includes(whoAmI())
+const kpDisplayName=(kpId,fallback='')=>{
+ const k=(typeof db!=='undefined'&&Array.isArray(db.kps)?db.kps:[]).find(x=>x.id===kpId)
+ return k?.name||fallback||kpId||''
+}
+const cleanFrontlineText=s=>String(s||'')
+ .replace(/[（(]\s*DQ-[A-Za-z0-9_-]+\s*[）)]/g,'')
+ .replace(/\bDQ-[A-Za-z0-9_-]+\b/g,'')
+ .replace(/\bTSK-REM-[A-Za-z0-9_-]+\b/g,'')
+ .replace(/\bRM-\d+\b/g,'')
+ .replace(/\bKP-[A-Za-z0-9_-]+\b/g,m=>kpDisplayName(m,m))
+ .replace(/\bKB-(\d+)\b/g,(_,id)=>{const a=typeof doc==='function'?doc(+id):null;return a?.title?`《${a.title}》`:'关联知识'})
+ .replace(/\s{2,}/g,' ')
+ .trim()
+function managerScopeBadgeHtml(){
+ if(!isManager())return ''
+ const sts=typeof managerStores==='function'?managerStores():[]
+ if(sts.length>1)return tag(`当前范围：${sts.length} 家管理门店`,'purple')
+ return tag(`当前范围：${sts[0]||'本店'}`,'purple')
+}
 const isExpert=()=>['tech','support'].includes(whoAmI())
 const isOwner=()=>['hq','tech','support'].includes(whoAmI())
 const canCoachManage=()=>isHQ()||isManager()||isRegional()
@@ -719,7 +739,16 @@ function guardAction(act,id,t,v){
  // Item 25：ROI 对照 + 讲师库 / 排期资源 / 年度预算 双重硬校验
  if(['roiNewSlot','roiEditSlot','roiDelSlot','roiDelSlotConfirm','saveRoiSlot','planEditBudget','saveBudgetPlan'].includes(act)&&!isHQ())return false
  // Item 32：三层信号归因（导入语料结果 / 误判复核 / 精准派单）双重硬校验
- if(['toggleCorpusIngest','saveCorpusSignalIngest','fillSampleCorpusJson','runCorpusJsonImport'].includes(act)&&!isHQ())return false
+ if(['toggleCorpusIngest','saveCorpusSignalIngest','fillSampleCorpusJson','runCorpusJsonImport','openCorpusIngestModal','confirmIssueVerified'].includes(act)&&!isHQ())return false
+ if(act==='openVerifyRemModal'||act==='confirmVerifyRem'){
+  if(!(isHQ()||isManager()||isRegional())||!canCoachManage())return false
+  const remId=String(v??id??'').trim()
+  if(remId){
+   const rem=(db.remedials||[]).find(x=>x.id===remId)
+   if(!rem||!personInScope(rem.person)||(typeof canManageCorpusPerson==='function'&&!canManageCorpusPerson(rem.person)))return false
+  }
+  return true
+ }
  if(['corpusDispatchDrill','corpusDispatchRemedial','corpusEscalateHq','corpusPromoteShowcase'].includes(act)){
   const pIdx=+String(v??id??'').split('|')[0]
   if(!(typeof canManageCorpusPerson==='function'&&canManageCorpusPerson(pIdx)))return false

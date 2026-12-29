@@ -58,7 +58,7 @@ function pickTree(name,tree,value,allLabel,label=name){
 const empty=(title,sub='',action='')=>`<div class="empty">${ic('inbox',35)}<b>${title}</b><span>${sub}</span>${action}</div>`
 const row=(...things)=>`<div class="row">${things.join('')}</div>`
 const section=(title,content,more='',cls='')=>`<section class="panel ${cls}"><div class="sectionhead"><h3>${title}</h3>${more}</div>${content}</section>`
-const pageHead=(t,sub,cta='')=>`<div class="pagehead"><div><h1>${t}</h1><div class="muted">${sub}</div></div>${cta}</div>`
+const pageHead=(t,sub,cta='',cls='')=>`<div class="pagehead${cls?' '+cls:''}"><div><h1>${t}</h1><div class="muted">${sub}</div></div>${cta}</div>`
 
 // 通用多级级联多选器（Miller 左右分栏：悬浮上级预览下级、勾选上级联动末级、支持全选末级/清空/搜索）
 function cascadePickerHtml(id,tree,selected,namePrefix,placeholder='请选择…',dataK='',opt={}){
@@ -120,8 +120,8 @@ const brand=`<div class="brand"><svg viewBox="0 0 36 36" width="33" height="33" 
 
 function badgeFor(p){
  if(p=='tasks')return typeof openTasksForMe==='function'?openTasksForMe().length:0
- // 一线/店长侧才在「我的学习」上展示待学红点；与页内「今日必做」及首页卡片统一读取 myLearningTodoSummary()
- if(p=='learn')return (isHQ()||isRegional())?0:(typeof myLearningTodoSummary==='function'?myLearningTodoSummary(db.person).strongTotal:(pendingCourses().length+((db.remedials||[]).filter(r=>!r.done&&r.person===db.person).length)))
+ // 一线/店长侧「我的学习」红点仅计补训与进行中项目（learnOnlyTotal），必签单独计入「我的必签」，绝不双计
+ if(p=='learn')return (isHQ()||isRegional())?0:(typeof myLearningTodoSummary==='function'?myLearningTodoSummary(db.person).learnOnlyTotal:(pendingCourses().length+((db.remedials||[]).filter(r=>!r.done&&r.person===db.person).length)))
  if(p=='review')return db.review.filter(a=>canDraft(a)&&a.status=='待审核').length+(typeof pendingVehReviews==='function'?pendingVehReviews().length:0)
  if(p=='ticket')return db.tickets.filter(t=>visibleTicket(t)&&t.state!='已解决').length+(typeof pendingReviewDocs==='function'?pendingReviewDocs():db.docs.filter(a=>canEdit(a)&&a.trainReviewPending)).length
  if(p=='topics')return 0
@@ -160,7 +160,7 @@ function side(){
  let active=({zone:'lib',search:'lib',detail:'lib',fav:'lib',recent:'lib',check:'models',trouble:'lib',course:'learn',edit:'manage',projectForm:'projects',topics:'trainHome',publish:'kp',kpAiGen:'kp',training:'storeCoach',cmpEdit:'vehAdmin',cmpAiImport:'vehAdmin',vehTplMgr:'vehAdmin',kbOps:'manage'})[view.p]||view.p
  const visItems=curMod.items.filter(([p])=>maySeePage(p)&&!(isExpert()&&curModId==='train'&&(p==='storeCoach'||p==='projects')))
  const mobileSwitch=visMods.length>1?`<div class="side-mod-switch">${visMods.map(m=>btn('switchModule',m.label,m.icon,m.id==curModId&&!isGlobalCfg?'active':'',m.id)).join('')}</div>`:''
- const renderNavBtn=([p,icon])=>{const n=badgeFor(p);let t=names[p];if(p==='learn'&&typeof myLearningTodoSummary==='function'){const s=myLearningTodoSummary(db.person);t=`我的学习 · 强待办 ${s.strongTotal} 项（含必签 ${(s.signoffs||[]).length} 项）`}return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,t)}
+ const renderNavBtn=([p,icon])=>{const n=badgeFor(p);let t=names[p];if(p==='learn'&&typeof myLearningTodoSummary==='function'){const s=myLearningTodoSummary(db.person);t=`我的学习 · 补训与项目待办 ${s.learnOnlyTotal} 项（必签另计于「我的必签」）`}return btn('go',`<span>${names[p]}</span>${n?'<em>'+n+'</em>':''}`,icon,active==p?'active':'',p,t)}
  const fromMod=(['workhub','gov','train'].includes(view.configFromMod)?view.configFromMod:(moduleOfPage(stack.at(-1)?.p||'manage')))
  const cfgBackMap={workhub:['home','返回工作台'],train:['trainHome','返回培训管理'],gov:['manage','返回知识管理']}
  const [cfgBackP,cfgBackLbl]=cfgBackMap[fromMod]||cfgBackMap.gov
@@ -293,7 +293,7 @@ function openModal(title,content,wide=false){
  if(typeof hydrateFeishuBlocks==='function')hydrateFeishuBlocks($('#overlay'))
  document.body.style.overflow='hidden';if(!wide)$('.modal input:not([type=hidden]),.modal textarea')?.focus({preventScroll:true})
 }
-function closeModal(){if($('#ingest')){incoming=[];sessionNo++}if(typeof linkerState!=='undefined')linkerState=null;if(typeof posPickerState!=='undefined')posPickerState=null;if(typeof batchAssignState!=='undefined')batchAssignState=null;modal=null;$('#overlay').innerHTML='';if(!$('#preview').innerHTML)document.body.style.overflow=''}
+function closeModal(){if($('#ingest')){incoming=[];sessionNo++}if(typeof linkerState!=='undefined')linkerState=null;if(typeof posPickerState!=='undefined')posPickerState=null;if(typeof batchAssignState!=='undefined')batchAssignState=null;if(typeof view!=='undefined'&&view)view.readHistModal=null;modal=null;$('#overlay').innerHTML='';if(!$('#preview').innerHTML)document.body.style.overflow=''}
 
 function art(i){
  const [a,b,c]=[['#aacfff','#528aff','#2054ed'],['#8aeee2','#37d5be','#07ad9e'],['#ffda9e','#ffaf5c','#ff761e'],['#d7c5ff','#aa84ff','#7446ed']][i]

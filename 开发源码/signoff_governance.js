@@ -44,25 +44,24 @@ function signoffQuizKp(s){
  }
  if(typeof diagnosticItems==='function'){
   for(const kp of cand){
-   if(diagnosticItems(kp,{miniCount:3,kbId:s?.kbId||0}).length)return kp
+   if(diagnosticItems(kp,{miniCount:3,kbId:s?.kbId||0,source:'signoff_quiz'}).length)return kp
   }
-  const pos=current()[1]
-  const posKp=(db.kps||[]).find(k=>(pos==='总部运营'||k.positions.includes(pos))&&diagnosticItems(k.id,{miniCount:3,kbId:s?.kbId||0}).length)
-  if(posKp)return posKp.id
-  if(diagnosticItems('',{miniCount:3,kbId:s?.kbId||0}).length)return ''
+  if(s?.kbId&&diagnosticItems('',{miniCount:3,kbId:s.kbId,source:'signoff_quiz'}).length)return ''
  }
  return ''
 }
 
 function openSignQuizPrompt(s,quizKp){
  const kpObj=quizKp?(db.kps||[]).find(k=>k.id===quizKp):null
- const kpLabel=kpObj?`${kpObj.id} · ${kpObj.name}`:'当前岗位高频知识点'
+ const kpLabel=kpObj?`${kpObj.id} · ${kpObj.name}`:'当前必签关联知识点'
+ const qCnt=typeof diagnosticItems==='function'?diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0,source:'signoff_quiz'}).length:0
+ const cntTxt=qCnt?`${qCnt} 题`:''
  openModal('签收完成 · 随堂小测巩固',`
-  <div class="summary" style="margin-top:0"><b>✓ 已完成签收并同步回执</b><p style="margin:6px 0 0">《${esc(s.title)}》签收记录已落盘。建议立即完成 3 题随堂小测，巩固核心口径与红线。</p></div>
+  <div class="summary" style="margin-top:0"><b>✓ 已完成签收并同步回执</b><p style="margin:6px 0 0">《${esc(s.title)}》签收记录已落盘。建议立即完成 ${cntTxt}随堂小测，巩固核心口径与红线。</p></div>
   <div class="sign-quiz-cta">
    <div class="row wrap" style="gap:6px">${tag('一线极简闭环','orange')}${tag(kpLabel,'purple')}</div>
    <p class="muted" style="margin:0">答错题目将自动记入「错题本」并生成补训待办，复测达标后自动核销。</p>
-   <div class="row wrap" style="gap:8px">${btn('openSignQuiz','立即完成 3 题随堂小测','gauge','primary',s.id+'|'+(quizKp||''))}${btn('close','稍后再测','','outline')}</div>
+   <div class="row wrap" style="gap:8px">${btn('openSignQuiz',`立即完成 ${cntTxt}随堂小测`,'gauge','primary',s.id+'|'+(quizKp||''))}${btn('close','稍后再测','','outline')}</div>
   </div>
  `)
 }
@@ -71,17 +70,22 @@ function openSignRead(id){
  const s=db.signoffs.find(x=>x.id==id),a=doc(s?.kbId)
  if(!signCurrent(s)||(!signTarget(s)&&!maySeePage('signoff')))return toast('来源已变更或任务不可用')
  const isTask=s.kind==='task'
- const signed=db.signLogs.some(l=>l.signId==s.id&&l.person==db.person)
+ const signLog=db.signLogs.find(l=>l.signId==s.id&&l.person==db.person)
+ const signed=!!signLog
  const sub=(s.submissions||{})[db.person]
  const cityTip=ctx.area!='全国'&&a.regionNotes?.[ctx.area]?`<div class="tipinline">📍 ${esc(ctx.area)}贴士：${esc(a.regionNotes[ctx.area])}</div>`:''
  const roleTip=a.roleNotes?.[myPosName()]?`<div class="tipinline">👤 ${esc(myPosName())}提示：${esc(a.roleNotes[myPosName()])}</div>`:''
  const targetRole=Object.keys(roles).find(k=>s.positions.includes(roles[k][4]))
  const quizKp=signed?signoffQuizKp(s):''
+ const quizCnt=(signed&&typeof diagnosticItems==='function')?diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0,source:'signoff_quiz'}).length:0
+ const signedActHtml=signLog?.quizPassed
+  ?row(tag('✓ 你已完成签收','teal'),tag('随堂小测已通过 ✓','teal'),quizCnt?btn('openSignQuiz','重测复习','refresh-cw','link blueText',s.id+'|'+quizKp):'')
+  :row(tag('✓ 你已完成签收','teal'),quizCnt?btn('openSignQuiz',`立即完成 ${quizCnt} 题随堂小测`,'gauge','light slim',s.id+'|'+quizKp):'')
  const actHtml=!signTarget(s)||isHQ()||isManager()&&db.person!==roles.manager[2]
   ?row(tag('当前仅预览，请切换为本人身份操作'),targetRole?btn('switchActor','切换为「'+roles[targetRole][0]+'」处理','user-round','light slim',targetRole):'')
   :isTask
    ?(sub?.status==='verified'?tag('✓ 任务交付物已核验通过','teal'):`<form data-f="submitTaskSignoff"><input type="hidden" name="signId" value="${esc(s.id)}">${field('任务交付物与执行说明 *',area('deliverable',sub?.text||'','例如：已完成全店晨会宣贯，附会议记录/现场核验结果说明…',3))}${field('附件凭证名称（选填）',input('fileName',sub?.file||'','例如：晨会签到表.pdf 或 展厅陈列实拍.jpg'))}${sub?.status==='rejected'?`<div class="warn" style="margin:6px 0">退回原因：${esc(sub.reason||'请补充具体交付结果')}</div>`:''}<div class="row spacing"><button class="primary">${ic('send',14)}提交任务交付物</button>${btn('close','稍后处理','','outline')}</div></form>`)
-   :(signed?row(tag('✓ 你已完成签收','teal'),btn('openSignQuiz','立即完成 3 题随堂小测','gauge','light slim',s.id+'|'+quizKp)):row(btn('confirmSign','确认已阅读并掌握口径','check-check','primary',s.id),btn('close','稍后再签','','outline')))
+   :(signed?signedActHtml:row(btn('confirmSign','确认已阅读并掌握口径','check-check','primary',s.id),btn('close','稍后再签','','outline')))
  openModal((isTask?'任务下发 · ':'必签新政 · ')+s.id,`<h3>${esc(s.title)}</h3><div class="muted spacing">${isTask?'类型：执行任务（需交结果并核验）':'类型：通知确认（已知悉）'} · 关联知识 KB-${a.id} v${esc(a.v)} · 截止 ${esc(s.due)} · 当前身份：${people[db.person].slice(0,3).join(' · ')}</div><div class="summary"><b>${isTask?'任务要求与交付标准':'核心要求'}</b><p>${esc(s.summary||a.answer)}</p></div>${a.redline?`<div class="redline-box"><b>⚠️ 合规红线（必读）</b><p>${esc(a.redline)}</p></div>`:''}${cityTip}${roleTip}${btn('readDocSrc','查看知识原文','book-open','link blueText',a.id+'|定向必签')}<div class="divider"></div>${actHtml}`,true)
 }
 
@@ -95,7 +99,7 @@ function confirmSign(id){
   closeModal();render(true);toast('签收成功，已同步签收看板')
   if(typeof diagnosticItems==='function'){
    const quizKp=signoffQuizKp(s)
-   if(diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0}).length)openSignQuizPrompt(s,quizKp)
+   if(diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0,source:'signoff_quiz'}).length)openSignQuizPrompt(s,quizKp)
   }
  })
 }
@@ -302,6 +306,7 @@ function mySignoffPage(){
  const pend=myPendingSignoffs()
  const myLogs=(db.signLogs||[]).filter(l=>l.person===db.person)
  const isPreviewRole=isHQ()||(isManager()&&db.person!==roles.manager[2])
+ const fl=typeof isFrontlineRole==='function'&&isFrontlineRole()
  return pageHead('我的必签','查看需本人确认的新政口径、完成签收与 3 题随堂小测，以及历史已签记录。',
   maySeePage('signoff')?btn('go','去必签管理后台 ↗','arrow-up-right','outline slim','signoff'):''
  )+
@@ -310,20 +315,29 @@ function mySignoffPage(){
   pend.length?pend.map(s=>{
    const a=doc(s.kbId)
    const actTxt=isPreviewRole?'预览内容':(s.kind==='task'?'提交交付物':'立即阅读并签收')
-   return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag(s.kind==='task'?'执行任务':'已知悉必签',s.kind==='task'?'purple':'blue')}<b>${esc(s.title)}</b></div><p class="muted">关联知识 KB-${s.kbId} v${esc(s.v)} · 截止 ${esc(s.due)}</p><p style="margin:4px 0 0;font-size:13px">${esc((s.summary||a?.answer||'').slice(0,110))}</p></div><div class="row wrap" style="gap:6px">${a?btn('doc','查看原文','book-open','outline slim',a.id):''}${btn('openSignRead',actTxt,isPreviewRole?'eye':'check','primary slim',s.id)}</div></div>`
+   const metaLine=fl
+    ?`${a?.title?`依据：《${esc(a.title)}》 v${esc(s.v)} · `:''}截止 ${esc(s.due)}`
+    :`关联知识 KB-${s.kbId} v${esc(s.v)} · 截止 ${esc(s.due)}`
+   return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag(s.kind==='task'?'执行任务':'已知悉必签',s.kind==='task'?'purple':'blue')}<b>${esc(s.title)}</b></div><p class="muted">${metaLine}</p><p style="margin:4px 0 0;font-size:13px">${esc((s.summary||a?.answer||'').slice(0,110))}</p></div><div class="row wrap" style="gap:6px">${a?btn('doc','查看原文','book-open','outline slim',a.id):''}${btn('openSignRead',actTxt,isPreviewRole?'eye':'check','primary slim',s.id)}</div></div>`
   }).join(''):empty('当前没有待签收的新政或任务','所有必签新政已确认完成，可随时在下方回看历史已签记录或进行随堂小测。')
  )+
  section(`历史已签记录（${myLogs.length}）`,
   (()=>{
    const msQ=norm(view.mySignQ||'')
-   const shownLogs=msQ?myLogs.filter(l=>{const s=db.signoffs.find(x=>x.id===l.signId);return norm((s?.title||'')+' '+(l.signId||'')+' KB-'+(s?.kbId||'')).includes(msQ)}):myLogs
-   const searchBar=myLogs.length>5?`<div class="between wrap" style="gap:8px;margin-bottom:10px"><small class="muted">共 ${shownLogs.length} 条记录</small><form class="inlineform${view.mySignQ?' has-clear':''}" data-f="mySignSearch">${input('q',view.mySignQ||'','搜已签标题 / KB 编号')}${view.mySignQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="mySignQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div>`:''
+   const shownLogs=msQ?myLogs.filter(l=>{const s=db.signoffs.find(x=>x.id===l.signId);const a=s?.kbId?doc(s.kbId):null;return norm((s?.title||'')+' '+(a?.title||'')+' '+(l.signId||'')+' KB-'+(s?.kbId||'')).includes(msQ)}):myLogs
+   const searchBar=myLogs.length>5?`<div class="between wrap" style="gap:8px;margin-bottom:10px"><small class="muted">共 ${shownLogs.length} 条记录</small><form class="inlineform${view.mySignQ?' has-clear':''}" data-f="mySignSearch">${input('q',view.mySignQ||'',fl?'搜已签标题或依据':'搜已签标题 / KB 编号')}${view.mySignQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="mySignQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form></div>`:''
    return searchBar+(shownLogs.length?shownLogs.map(l=>{
     const s=db.signoffs.find(x=>x.id===l.signId)
+    const a=s?.kbId?doc(s.kbId):null
     const cur=signCurrent(s)
     const quizKp=cur?signoffQuizKp(s):''
-    const canQuiz=cur&&typeof diagnosticItems==='function'&&diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0}).length>0
-    return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag('已签收','teal')}<b>${esc(s?.title||('必签 '+l.signId))}</b></div><p class="muted">签收时间：${esc(l.at)} · 版本 v${esc(l.v)}${s?.kbId?' · 关联 KB-'+s.kbId:''}</p></div><div class="row wrap" style="gap:6px">${canQuiz?btn('openSignQuiz','3 题随堂小测','gauge','light slim',s.id+'|'+quizKp):''}${cur?btn('openSignRead','回看口径','eye','outline slim',s.id):tag('旧版归档','gray')}${s?.kbId&&valid(doc(s.kbId))?btn('doc','查看原文','book-open','link blueText',s.kbId):''}</div></div>`
+    const quizCnt=cur&&typeof diagnosticItems==='function'?diagnosticItems(quizKp,{miniCount:3,kbId:s?.kbId||0,source:'signoff_quiz'}).length:0
+    const canQuiz=quizCnt>0
+    const quizActHtml=l.quizPassed
+     ?`${canQuiz?btn('openSignQuiz','重测复习','refresh-cw','link blueText',s.id+'|'+quizKp):''}`
+     :`${canQuiz?btn('openSignQuiz',`${quizCnt} 题随堂小测`,'gauge','light slim',s.id+'|'+quizKp):''}`
+    const refPart=fl?(a?.title?` · 依据：《${esc(a.title)}》`:''):(s?.kbId?` · 关联 KB-${s.kbId}`:'')
+    return `<div class="record"><div><div class="row wrap" style="gap:6px">${tag('已签收','teal')}${l.quizPassed?tag('随堂小测已通过 ✓','teal'):''}<b>${esc(s?.title||('必签 '+l.signId))}</b></div><p class="muted">签收时间：${esc(l.at)} · 版本 v${esc(l.v)}${refPart}${l.quizPassed&&l.quizScore!=null?` · 小测 ${l.quizScore} 分（${esc(l.quizAt||l.at)}）`:''}</p></div><div class="row wrap" style="gap:6px">${quizActHtml}${cur?btn('openSignRead','回看口径','eye','outline slim',s.id):tag('旧版归档','gray')}${s?.kbId&&valid(doc(s.kbId))?btn('doc','查看原文','book-open','link blueText',s.kbId):''}</div></div>`
    }).join(''):(myLogs.length?'<p class="muted">未找到匹配的已签记录。</p>':'<p class="muted">暂无历史已签记录，完成上方待签收后将自动沉淀于此。</p>'))
   })()
  )

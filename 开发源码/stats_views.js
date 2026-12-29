@@ -895,12 +895,14 @@ function kbCodeOf(id){
 }
 function personReadHistoryHtml(idx){
  if(['tech','support'].includes(whoAmI()))return ''
+ const fl=typeof isFrontlineRole==='function'&&isFrontlineRole()
  const rows=personReadHistoryRows(idx)
  const totalViews=rows.reduce((s,r)=>s+r.views,0)
- const body=rows.length?`<div class="table-wrap"><table class="cms-table person-read-table resp-card-table"><thead><tr><th>文章标题</th><th>编号 / 版本</th><th>入口来源</th><th>最近阅读</th><th>累计浏览</th></tr></thead><tbody>${rows.map(r=>{
+ const body=rows.length?`<div class="table-wrap"><table class="cms-table person-read-table resp-card-table"><thead><tr><th>文章标题</th><th>${fl?'版本':'编号 / 版本'}</th><th>入口来源</th><th>最近阅读</th><th>累计浏览</th></tr></thead><tbody>${rows.map(r=>{
   const a=doc(r.docId)
-  const title=a&&canRead(a)?`<button type="button" class="link-title person-read-title-btn" data-a="openPersonDoc" data-v="${r.docId}">${esc(a.title)}</button>`:`<span class="muted">${esc(a?.title||(kbCodeOf(r.docId)+'（已不可用）'))}</span>`
-  return `<tr><td data-lbl="文章标题">${title}</td><td data-lbl="编号 / 版本"><small class="muted">${kbCodeOf(r.docId)} · v${esc(r.docVersion||a?.v||'-')}</small></td><td data-lbl="入口来源">${tag(r.source||'知识中心',docSourceColor(r.source||'知识中心'))}</td><td data-lbl="最近阅读"><small>${esc(r.lastAt||'—')}</small></td><td data-lbl="累计浏览"><b>${r.views}</b> 次</td></tr>`
+  const title=a&&canRead(a)?`<button type="button" class="link-title person-read-title-btn" data-a="openPersonDoc" data-v="${r.docId}">${esc(a.title)}</button>`:`<span class="muted">${esc(a?.title||(fl?'该知识已不可用':(kbCodeOf(r.docId)+'（已不可用）')))}</span>`
+  const verTxt=fl?`v${esc(r.docVersion||a?.v||'-')}`:`${kbCodeOf(r.docId)} · v${esc(r.docVersion||a?.v||'-')}`
+  return `<tr><td data-lbl="文章标题">${title}</td><td data-lbl="${fl?'版本':'编号 / 版本'}"><small class="muted">${verTxt}</small></td><td data-lbl="入口来源">${tag(r.source||'知识中心',docSourceColor(r.source||'知识中心'))}</td><td data-lbl="最近阅读"><small>${esc(r.lastAt||'—')}</small></td><td data-lbl="累计浏览"><b>${r.views}</b> 次</td></tr>`
  }).join('')}</tbody></table></div>`:'<p class="muted" style="margin-top:6px">暂无文章浏览记录，打开任意知识详情后将自动留痕。</p>'
  return `<div class="subcard spacing person-read-history"><h4>📖 文章浏览记录（${rows.length} 篇 · ${totalViews} 次）</h4>${body}</div>`
 }
@@ -908,21 +910,115 @@ function myRecentViewLogs(limit=5){
  const rows=personReadHistoryRows(db.person)
  return rows.slice(0,limit)
 }
-function learnRecentReadsHtml(idx=db.person){
- const target=+idx
- if(!Number.isFinite(target))return ''
- // R2 / D5：始终严格校验目标人员并去掉管理角色自豁免（hq 全部 / manager 仅本店 / regional 仅本大区；其他角色仅本人），
- // 即使强行改写 db.person 后直接调用 learnRecentReadsHtml(target) 也不得渲染范围外人员阅读明细
+function canViewLearnReads(target){
  const who=whoAmI()
  const p=people[target]
- const allowed=isHQ()
-  ||(isManager()&&p&&p[2]===managerStore())
-  ||(isRegional()&&p&&p[3]!=='全国'&&(typeof learnerInRegion==='function'?learnerInRegion(target):personInScope(target)))
+ if(!Number.isFinite(target)||!p)return false
+ return isHQ()
+  ||(isManager()&&p[2]===managerStore())
+  ||(isRegional()&&p[3]!=='全国'&&(typeof learnerInRegion==='function'?learnerInRegion(target):personInScope(target)))
   ||(!['hq','manager','regional'].includes(who)&&target===+db.person)
- if(!allowed)return ''
+}
+function readHistFilteredRows(target,st={}){
+ const all=personReadHistoryRows(target)
+ const src=st.src&&st.src!=='all'?st.src:''
+ const q=norm(String(st.q||'').trim())
+ return {
+  all,
+  filtered:all.filter(r=>{
+   if(src&&(r.source||'知识中心')!==src)return false
+   if(!q)return true
+   const a=doc(r.docId)
+   return norm(`${a?.title||''} ${kbCodeOf(r.docId)}`).includes(q)
+  })
+ }
+}
+function readHistListHtml(target,st,pgAction='readHistPg'){
+ const {filtered}=readHistFilteredRows(target,st)
+ const pageSize=10
+ const totalPages=Math.max(1,Math.ceil(filtered.length/pageSize))
+ const pg=Math.min(Math.max(1,parseInt(st.pg,10)||1),totalPages)
+ st.pg=pg
+ const slice=filtered.slice((pg-1)*pageSize,pg*pageSize)
+ const self=target===+db.person
+ const rowsHtml=slice.length?slice.map(r=>{
+  const a=doc(r.docId)
+  const usable=a&&canRead(a)&&valid(a)
+  const src=r.source||'知识中心'
+  const actAttr=self?`data-a="readDocSrc" data-v="${r.docId}|学习项目"`:`data-a="openPersonDoc" data-v="${r.docId}"`
+  return usable
+   ?`<button type="button" class="read-hist-item" ${actAttr}><span class="read-hist-title">${esc(a.title)}</span><span class="read-hist-meta">${tag(src,docSourceColor(src))}<small class="muted">${esc(r.lastAt||'')} · 累计 ${r.views} 次</small></span></button>`
+   :`<div class="read-hist-item is-disabled"><span class="read-hist-title">${esc(a?.title||kbCodeOf(r.docId))}</span><span class="read-hist-meta">${tag(src,docSourceColor(src))}<small class="muted">该知识当前不可阅读</small></span></div>`
+ }).join(''):'<p class="muted" style="padding:18px 0;text-align:center">没有符合筛选条件的阅读记录。</p>'
+ const pagerHtml=filtered.length>pageSize
+  ?`<div class="read-hist-pager between wrap" style="gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #eef2f7"><small class="muted">共 ${filtered.length} 篇 · 每页 ${pageSize} 条</small><div class="row wrap" style="gap:8px;align-items:center"><button type="button" class="outline slim" data-a="${pgAction}" data-v="${pg-1}" ${pg<=1?'disabled':''}>上一页</button><span class="muted">·</span><span class="read-hist-pg-info" style="font-size:12.5px">第 ${pg} / ${totalPages} 页</span><span class="muted">·</span><button type="button" class="outline slim" data-a="${pgAction}" data-v="${pg+1}" ${pg>=totalPages?'disabled':''}>下一页</button></div></div>`
+  :(filtered.length?`<div class="read-hist-pager" style="margin-top:10px;padding-top:8px;border-top:1px solid #eef2f7"><small class="muted">共 ${filtered.length} 篇（第 1 / 1 页）</small></div>`:'')
+ return {filteredCount:filtered.length,html:`<div class="read-hist-list">${rowsHtml}</div>${pagerHtml}`}
+}
+function renderReadHistoryModal(onlyBody=false){
+ const st=view.readHistModal
+ if(!st||!canViewLearnReads(st.target))return
+ const {all}=readHistFilteredRows(st.target,st)
+ const res=readHistListHtml(st.target,st,'readHistPg')
+ if(onlyBody&&$('#readHistListWrap')){
+  $('#readHistListWrap').innerHTML=res.html
+  if($('#readHistCount'))$('#readHistCount').textContent=`匹配 ${res.filteredCount} / 共 ${all.length} 篇`
+  if($('#readHistClearSlot'))$('#readHistClearSlot').innerHTML=st.q?`<button type="button" class="inline-clear" data-a="clearReadHistQ" aria-label="清空">×</button>`:''
+  return
+ }
+ const self=st.target===+db.person
+ const whoLbl=self?'我的':`${people[st.target]?.[0]||''}的`
+ const srcOpts=[['all','全部来源'],['AI搜问','AI搜问'],['学习项目','学习项目'],['定向必签','定向必签'],['知识中心','知识中心'],['首页推荐','首页推荐']]
+ const body=`<div class="read-hist-modal">
+  <div class="read-hist-toolbar row wrap" style="gap:8px;align-items:center;margin-bottom:10px">
+   <div class="read-hist-search-wrap"><input type="search" id="readHistQ" data-k="readHistQ" value="${esc(st.q||'')}" placeholder="按文章标题搜索…" autocomplete="off" aria-label="按标题搜索阅读记录"><span id="readHistClearSlot">${st.q?`<button type="button" class="inline-clear" data-a="clearReadHistQ" aria-label="清空">×</button>`:''}</span></div>
+   <select class="read-hist-src-sel" data-k="readHistSrc" aria-label="按来源筛选阅读记录">${srcOpts.map(([k,lbl])=>`<option value="${esc(k)}" ${(st.src||'all')===k?'selected':''}>${esc(lbl)}</option>`).join('')}</select>
+   <small id="readHistCount" class="muted" style="margin-left:auto">匹配 ${res.filteredCount} / 共 ${all.length} 篇</small>
+  </div>
+  <div id="readHistListWrap">${res.html}</div>
+ </div>`
+ openModal(`${whoLbl}全部阅读记录（共 ${all.length} 篇）`,body,true)
+}
+function openReadHistoryModal(targetIdx=db.person){
+ const target=+targetIdx
+ if(!canViewLearnReads(target))return toast('无权查看该人员阅读记录')
+ view.readHistModal={target,q:'',src:'all',pg:1}
+ renderReadHistoryModal(false)
+}
+function refreshLearnReadsTab(targetIdx=db.person){
+ const target=+targetIdx
+ if(!canViewLearnReads(target)||!$('#learnReadsListWrap'))return
+ const st={q:view.learnReadsQ||'',src:view.learnReadsSrc||'all',pg:view.learnReadsPg||1}
+ const {all}=readHistFilteredRows(target,st)
+ const res=readHistListHtml(target,st,'learnReadsPg')
+ view.learnReadsPg=st.pg
+ $('#learnReadsListWrap').innerHTML=res.html
+ if($('#learnReadsCount'))$('#learnReadsCount').textContent=`匹配 ${res.filteredCount} / 共 ${all.length} 篇`
+ if($('#learnReadsClearSlot'))$('#learnReadsClearSlot').innerHTML=st.q?`<button type="button" class="inline-clear" data-a="clearLearnReadsQ" aria-label="清空">×</button>`:''
+}
+function learnReadHistoryTabHtml(idx=db.person){
+ const target=+idx
+ if(!canViewLearnReads(target))return ''
+ const st={q:view.learnReadsQ||'',src:view.learnReadsSrc||'all',pg:view.learnReadsPg||1}
+ const {all}=readHistFilteredRows(target,st)
+ const res=readHistListHtml(target,st,'learnReadsPg')
+ view.learnReadsPg=st.pg
+ const self=target===+db.person
+ const whoLbl=self?'我的':`${esc(people[target]?.[0]||'')}的`
+ const srcOpts=[['all','全部来源'],['AI搜问','AI搜问'],['学习项目','学习项目'],['定向必签','定向必签'],['知识中心','知识中心'],['首页推荐','首页推荐']]
+ const body=all.length?`<div class="read-hist-toolbar row wrap" style="gap:8px;align-items:center;margin-bottom:10px">
+  <div class="read-hist-search-wrap"><input type="search" id="learnReadsQ" data-k="learnReadsQ" value="${esc(st.q)}" placeholder="按文章标题搜索…" autocomplete="off" aria-label="按标题搜索阅读记录"><span id="learnReadsClearSlot">${st.q?`<button type="button" class="inline-clear" data-a="clearLearnReadsQ" aria-label="清空">×</button>`:''}</span></div>
+  <select class="read-hist-src-sel" data-k="learnReadsSrc" aria-label="按来源筛选阅读记录">${srcOpts.map(([k,lbl])=>`<option value="${esc(k)}" ${st.src===k?'selected':''}>${esc(lbl)}</option>`).join('')}</select>
+  <small id="learnReadsCount" class="muted" style="margin-left:auto">匹配 ${res.filteredCount} / 共 ${all.length} 篇</small>
+ </div><div id="learnReadsListWrap">${res.html}</div>`:'<p class="muted">暂无阅读记录，进入「知识中心」打开任意文章后会在这里留下你的阅读留痕。</p>'
+ return section(`${whoLbl}全部阅读记录（共 ${all.length} 篇）`,body,`<small class="muted">${self?'仅展示本人阅读留痕':'仅展示该学员阅读留痕'}</small>`,'learn-reads-tab-card')
+}
+function learnRecentReadsHtml(idx=db.person){
+ const target=+idx
+ if(!canViewLearnReads(target))return ''
  const totalRows=personReadHistoryRows(target)
- const showAll=!!view.learnReadsAll
- const rows=showAll?totalRows:totalRows.slice(0,5)
+ const defaultN=3
+ const rows=totalRows.slice(0,defaultN)
  const items=rows.map(r=>{
   const a=doc(r.docId)
   const usable=a&&canRead(a)&&valid(a)
@@ -930,8 +1026,8 @@ function learnRecentReadsHtml(idx=db.person){
   const title=usable?`<button type="button" class="learn-recent-item" data-a="readDocSrc" data-v="${r.docId}|学习项目"><span class="learn-recent-title">${esc(a.title)}</span><span class="learn-recent-meta">${tag(r.source||'知识中心',docSourceColor(r.source||'知识中心'))}<small class="muted">${esc(r.lastAt||'')} · 累计 ${r.views} 次</small></span></button>`:`<div class="learn-recent-item is-disabled"><span class="learn-recent-title">${esc(a?.title||kbCodeOf(r.docId))}</span><small class="muted">该知识当前不可阅读</small></div>`
   return title
  }).join('')
- const toggleBtn=totalRows.length>5?`<div class="row" style="margin-top:8px;justify-content:center">${btn('toggleLearnReadsAll',showAll?'收起':`展开全部（共 ${totalRows.length} 条）`,showAll?'chevron-up':'chevron-down','outline slim')}</div>`:''
- const body=rows.length?`<div class="learn-recent-list">${items}</div>${toggleBtn}`:'<p class="muted">暂无阅读记录，进入「知识中心」打开任意文章后会在这里留下你的最近阅读。</p>'
+ const moreBtn=totalRows.length>defaultN?`<div class="row" style="margin-top:8px;justify-content:center">${btn('openReadHistoryModal',`查看全部浏览记录（共 ${totalRows.length} 篇）→`,'history','outline slim',String(target))}</div>`:''
+ const body=rows.length?`<div class="learn-recent-list">${items}</div>${moreBtn}`:'<p class="muted">暂无阅读记录，进入「知识中心」打开任意文章后会在这里留下你的最近阅读。</p>'
  const self=target===+db.person
- return section('我最近阅读的知识',body,`<small class="muted">${self?'仅展示本人阅读留痕':'仅展示该学员阅读留痕'} · 共 ${totalRows.length} 篇</small>`,'learn-recent-card')
+ return section(self?'我最近阅读的知识':'最近阅读的知识',body,`<small class="muted">${self?'仅展示本人阅读留痕':'仅展示该学员阅读留痕'} · 共 ${totalRows.length} 篇</small>`,'learn-recent-card person-read-history')
 }

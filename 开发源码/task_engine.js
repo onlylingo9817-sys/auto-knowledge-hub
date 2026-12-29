@@ -277,7 +277,13 @@ function applyTaskRules(event,impact){
   if(!res.reused)created.push(res.task)
  }
  if(created.length){
-  recordNotice(`已自动生成 ${created.length} 条任务：${created[0].title}${created.length>1?' 等':''}`,0,'tasks')
+  const first=created[0]
+  const nOpt={
+   recipient:first.assigneePersonIdx!=null?+first.assigneePersonIdx:null,
+   targetRole:first.assigneeRole||'hq',
+   targetStore:first.store||null
+  }
+  recordNotice(`已自动生成 ${created.length} 条任务：${first.title}${created.length>1?' 等':''}`,null,'tasks',nOpt)
  }
  return created
 }
@@ -588,14 +594,14 @@ function syncTrainingTasks(){
   id:'TSK-TR-cls-'+c.id,type:'asset_publish',trainGroup:'定稿待上架',trainTag:'场景课',trainColor:'blue',
   title:c.title,detail:`KB-${c.k} v${c.v} · ${c.role}`,
   objectType:'course',objectId:String(c.id),priority:'high',dueAt:c.due||addDays(now,3),
-  trainAct:'togglePubClass',trainActVal:c.id,trainActLabel:'立即上架'
+  trainAct:'goPublishQueue',trainActVal:'',trainActLabel:'前往上架队列审批'
  }))
 
  ;(db.drills||[]).filter(d=>!d.published&&typeof assetCurrent==='function'&&assetCurrent(d)).forEach(d=>upsert({
   id:'TSK-TR-drill-'+d.id,type:'asset_publish',trainGroup:'定稿待上架',trainTag:'情景演练',trainColor:'purple',
   title:d.title,detail:`${d.id} · ${(d.kps||[]).join('/')} · ${d.label}`,
   objectType:'drill',objectId:d.id,priority:'medium',
-  trainAct:'togglePubDrill',trainActVal:d.id,trainActLabel:'立即上架'
+  trainAct:'goPublishQueue',trainActVal:'',trainActLabel:'前往上架队列审批'
  }))
 
  ;(db.enrollments||[]).filter(e=>e.status==='待审批'||e.status==='取消待审').forEach(e=>{
@@ -700,12 +706,15 @@ function syncRemedialTask(r){
  const personRole=typeof roleAt==='function'?roleAt(r.person):'sales'
  const existing=tasks.find(t=>t.id===tid)
  const isPrac=r.src==='实操回炉'
+ const isDrill=r.src==='情景陪练'
  const pc=isPrac&&typeof practicalClassForRem==='function'?practicalClassForRem(r):null
- const remAct=isPrac?(pc?'course':'go'):'openDiag'
- const remActVal=isPrac?(pc?pc.id:'learn'):r.kp
- const remActLabel=isPrac?(pc?'进入实操课':'查看实操安排'):'定向复测'
+ const dr=isDrill?(db.drills||[]).find(d=>(typeof availableCase==='function'?availableCase(d):d.published!==false)&&(d.kps||[]).includes(r.kp)):null
+ const remAct=isPrac?(pc?'course':'go'):isDrill?(dr?'startCoach':'goCoachKp'):'openDiag'
+ const remActVal=isPrac?(pc?pc.id:'learn'):isDrill?(dr?dr.id:r.kp):r.kp
+ const remActLabel=isPrac?(pc?'进入实操课':'查看实操安排'):isDrill?'去情景陪练':'定向复测'
+ const remTitle=isDrill?`${personName} · ${r.kp} 情景陪练补训`:`${personName} · ${r.kp} 错题补训复测`
  if(existing){
-  existing.title=`${personName} · ${r.kp} 错题补训复测`
+  existing.title=remTitle
   existing.detail=`${r.reason||r.src}（截止 ${r.due||addDays(now,3)}）`
   existing.dueAt=r.due||existing.dueAt||addDays(now,3)
   existing.assignee=personName
@@ -726,12 +735,12 @@ function syncRemedialTask(r){
   eventId:'',
   domain:'train',
   trainGroup:'审批与补训',
-  trainTag:'错题补训',
+  trainTag:isDrill?'情景陪练':'错题补训',
   trainColor:'red',
   trainAct:remAct,
   trainActVal:remActVal,
   trainActLabel:remActLabel,
-  title:`${personName} · ${r.kp} 错题补训复测`,
+  title:remTitle,
   detail:`${r.reason||r.src}（截止 ${r.due||addDays(now,3)}）`,
   objectType:'remedial',
   objectId:r.id,

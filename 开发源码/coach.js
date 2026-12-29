@@ -98,14 +98,6 @@ function submitCoach(f){
  const penalty=(r.redlineHits?.length||0)*15
  const score=Math.max(0,baseScore-penalty)
  db.coaching||=[];const nextCoachId=Math.max(0,...db.coaching.map(x=>+x.id||0))+1;const entry={...r,score,id:nextCoachId,date:today()};db.coaching.unshift(entry)
- db.fieldScores||={};db.fieldScores[r.person]||={}
- const dims=typeof evalDimsOf==='function'?evalDimsOf():(db.evalDims||[])
- const targetDims=dims.filter(d=>(s.kps||[]).some(k=>(d.kps||[]).includes(k)))
- const updateDims=targetDims.length?targetDims:dims.slice(0,1)
- updateDims.forEach(d=>{
-  const old=db.fieldScores[r.person][d.dk]
-  db.fieldScores[r.person][d.dk]=old!=null?Math.round(old*0.5+score*0.5):score
- })
  db.attemptLog||=[]
  const drillKps=[...new Set((s.kps||[]).filter(Boolean))]
  const globalPass=db.cfg?.passScore??80
@@ -114,9 +106,20 @@ function submitCoach(f){
  const kpResults=kpTargets.map(kid=>{
   const th=kid?(db.kps.find(k=>k.id===kid)?.passScore??globalPass):globalPass
   const kpPassed=score>=th&&noRedline
-  db.attemptLog.push({id:kid&&kpTargets.length>1?'coach-'+entry.id+'-'+kid:'coach-'+entry.id,person:r.person,kp:kid,position:people[r.person]?.[1]||'',startedAt:today(),at:today(),items:[],tasks:[],score,threshold:th,passed:kpPassed,practice:true,coachId:entry.id})
-  return {kid,th,passed:kpPassed}
+  const attemptId=kid&&kpTargets.length>1?'coach-'+entry.id+'-'+kid:'coach-'+entry.id
+  db.attemptLog.push({id:attemptId,person:r.person,kp:kid,position:people[r.person]?.[1]||'',startedAt:today(),at:today(),items:[],tasks:[],score,threshold:th,passed:kpPassed,practice:true,coachId:entry.id})
+  return {kid,th,passed:kpPassed,attemptId}
  })
+ let closedDrillRems=0
+ for(const kr of kpResults){
+  if(!kr.passed||!kr.kid)continue
+  for(const rem of (db.remedials||[])){
+   if(rem.done||+rem.person!==+r.person||rem.kp!==kr.kid||rem.src!=='情景陪练')continue
+   Object.assign(rem,{done:true,doneAt:today(),evidence:kr.attemptId})
+   if(typeof syncRemedialTaskDone==='function')syncRemedialTaskDone(rem.id,kr.attemptId)
+   closedDrillRems++
+  }
+ }
  const passed=kpResults.every(x=>x.passed)
  if(typeof markProjectDrillDone==='function'){
   const linked=new Set()
@@ -128,6 +131,7 @@ function submitCoach(f){
   linked.forEach(pid=>markProjectDrillDone(pid,s.id,score,passed))
  }
  delete db.sessions[view.session];save();nav('coach',{},true);recordCoach(entry.id,false)
+ if(closedDrillRems>0)toast(`演练达标，已自动核销 ${closedDrillRems} 项情景陪练补训 ✓`)
 }
 function recordCoach(id,teacher){
  const r=coaching().find(x=>x.id==id),s=drillById(r?.drillId)||allDrills()[r?.i]

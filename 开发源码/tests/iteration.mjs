@@ -790,9 +790,10 @@ async function run() {
         if (radio) radio.checked = true;
       }
       f.requestSubmit();
-      return { count: qids.length, wrongQid };
+      const allKpT01 = qids.every(qid => { const q = db.diagQuestions.find(x => x.id === qid); return q && (q.kp === 'KP-T01' || (q.kps || []).includes('KP-T01')); });
+      return { count: qids.length, wrongQid, allKpT01 };
     });
-    assert(quizMeta.count === 3 && !!quizMeta.wrongQid, `随堂小测应抽取 3 题（actual=${quizMeta.count}）并选中 KP-T01 错题`);
+    assert(quizMeta.count >= 2 && quizMeta.count <= 3 && quizMeta.allKpT01 && !!quizMeta.wrongQid, `随堂小测应严格限本 KP 抽取 2-3 题（actual=${quizMeta.count}, allKpT01=${quizMeta.allKpT01}）并选中 KP-T01 错题`);
     await page.waitForTimeout(120);
 
     const afterWrong = await page.evaluate(wq => {
@@ -800,7 +801,8 @@ async function run() {
       const rem = (db.remedials || []).find(r => !r.done && r.person === db.person && r.kp === 'KP-T01');
       const task = rem ? (db.tasks || []).find(t => t.objectType === 'remedial' && String(t.objectId) === String(rem.id) && isTaskOpen(t)) : null;
       nav('home');
-      const homeHasTask = (document.querySelector('.home-tasks-card')?.innerText || '').includes('KP-T01');
+      const homeTaskTxt = document.querySelector('.home-tasks-card')?.innerText || '';
+      const homeHasTask = homeTaskTxt.includes(kpDisplayName('KP-T01')) && !homeTaskTxt.includes('KP-T01');
       return { hasMistake: !!m, remId: rem?.id || '', taskId: task?.id || '', taskRole: task?.assigneeRole, homeHasTask };
     }, quizMeta.wrongQid);
     assert(afterWrong.hasMistake, '答错题目应自动记入 db.mistakes 错题本');
@@ -1473,7 +1475,7 @@ async function run() {
         const inp = f.querySelector(`input[name="dq_${qid}"][value="${q ? q.ans : 0}"]`);
         if (inp) inp.checked = true;
       });
-      return { firstKb: firstQ?.kb, count: qids.length };
+      return { firstKb: firstQ?.kb, count: qids.length, allKpT01: qids.every(qid => { const q = db.diagQuestions.find(x => x.id === qid); return q && (q.kp === 'KP-T01' || (q.kps || []).includes('KP-T01')); }) };
     });
     await page.click('form[data-f="submitDiag"] button.primary');
     const signQuizAfter = await page.evaluate(() => {
@@ -1482,7 +1484,7 @@ async function run() {
       closeModal();
       return { stayedOnHome, hasResultModal: resTxt.includes('本次得分') && resTxt.includes('留在当前页') };
     });
-    assert(signQuizFirst.firstKb === 122 && signQuizFirst.count === 3 && signQuizAfter.stayedOnHome && signQuizAfter.hasResultModal, `必签小测应优先抽 KB-122 且交卷留在当前页弹解析（${JSON.stringify({ signQuizFirst, signQuizAfter })}）`);
+    assert(signQuizFirst.firstKb === 122 && signQuizFirst.count >= 2 && signQuizFirst.allKpT01 && signQuizAfter.stayedOnHome && signQuizAfter.hasResultModal, `必签小测应优先抽 KB-122、严禁跨 KP 串题且交卷留在当前页弹解析（${JSON.stringify({ signQuizFirst, signQuizAfter })}）`);
 
     // 2. 项目在线考核过滤 pending 题 + 知识详情学练直达（未上架 DR-05 不展示）
     const examAndDetail = await page.evaluate(() => {
@@ -1761,9 +1763,9 @@ async function run() {
       handle('runSearchEvalNow', '');
       const evalPassed = view.lastSearchEval?.rate === 100 && view.lastSearchEval?.total >= 12;
 
-      // 3. 培训 -> 知识点与备料（演练库统一维护：新建 + 上下架）
+      // 3. 培训 -> 知识点与备料（演练库统一维护：新建 + 已上架下架 / 待上架前往上架队列审批）
       nav('kp', { kpId: 'KP-P01', kpTab: 'drill' });
-      const hasKpDrillOps = !!document.querySelector('main [data-a="newDrillModal"]') && !!document.querySelector('main [data-a="togglePubDrill"]');
+      const hasKpDrillOps = !!document.querySelector('main [data-a="newDrillModal"]') && (!!document.querySelector('main [data-a="togglePubDrill"]') || !!document.querySelector('main [data-a="goPublishQueue"]'));
 
       // 4. 培训 -> 培训规则与配置（4 块专属配置）
       nav('trainConfig', { trainCfgSub: 'rules' });
@@ -3775,23 +3777,25 @@ async function run() {
       switchActor('support'); nav('stats');
       const supMain = document.querySelector('main')?.innerText || '';
       out.support = { tabs: [...document.querySelectorAll('.stat-tab-bar [data-a="statSub"]')].map(b => b.textContent), leaked: staffNames.filter(n => supMain.includes(n)), writeGuard: guardAction('remindDocUnread', 105) };
-      // sales（L4）：不可进后台 stats；learn 仅本人最近阅读
+      // sales（L4）：不可进后台 stats；learn 概览/能力档案不插最近阅读卡，完整能力明细仅本人最近阅读
       switchActor('sales'); nav('stats');
       out.sales = { blockedP: view.p };
       nav('learn');
+      const noCardOnLearn = !document.querySelector('.learn-recent-card');
+      nav('learn', { learnSub: 'ability' });
       const card = document.querySelector('.learn-recent-card');
       const cardTitles = [...document.querySelectorAll('.learn-recent-item .learn-recent-title')].map(x => x.textContent);
-      const ownRows = personReadHistoryRows(db.person).slice(0, 5).map(r => doc(r.docId)?.title || ('KB-' + r.docId));
+      const ownRows = personReadHistoryRows(db.person).slice(0, 3).map(r => doc(r.docId)?.title || ('KB-' + r.docId));
       const ownAll = (db.viewLogs || []).filter(l => +l.person === +db.person);
       const otherPersonLogs = (db.viewLogs || []).filter(l => +l.person !== +db.person);
       out.sales.learn = {
-        hasCard: !!card && (card.querySelector('h3')?.innerText || '').includes('我最近阅读的知识'),
+        hasCard: noCardOnLearn && !!card && (card.querySelector('h3')?.innerText || '').includes('我最近阅读的知识'),
         cardTitles, ownTitles: ownRows,
-        onlyOwn: ownAll.length > 0 && cardTitles.every(t => ownRows.includes(t)) && cardTitles.length <= 5 && !cardTitles.some(t => otherPersonLogs.some(l => { const d = doc(l.docId); return d && d.title === t && !ownAll.some(o => +o.docId === +l.docId); }))
+        onlyOwn: ownAll.length > 0 && cardTitles.every(t => ownRows.includes(t)) && cardTitles.length <= 3 && !cardTitles.some(t => otherPersonLogs.some(l => { const d = doc(l.docId); return d && d.title === t && !ownAll.some(o => +o.docId === +l.docId); }))
       };
-      switchActor('manager'); nav('learn');
+      switchActor('manager'); nav('learn', { learnSub: 'ability' });
       out.sales.mgrLearnTitles = [...document.querySelectorAll('.learn-recent-item .learn-recent-title')].map(x => x.textContent);
-      out.sales.mgrOwnTitles = personReadHistoryRows(db.person).slice(0, 5).map(r => doc(r.docId)?.title || ('KB-' + r.docId));
+      out.sales.mgrOwnTitles = personReadHistoryRows(db.person).slice(0, 3).map(r => doc(r.docId)?.title || ('KB-' + r.docId));
       switchActor('hq');
       return out;
     });
@@ -3951,12 +3955,12 @@ async function run() {
         vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} drawer:${dv}`, ov: d.ov + Math.max(0, d.bodyOv), right: Math.round(d.right) });
         assert(d.ov <= 0 && d.bodyOv <= 1 && d.left >= -1 && d.right <= d.vw + 1 && d.top >= -1 && d.bottom <= d.vh + 1 && d.wrapOk, `${vw}x${vh}${split ? '+split' : ''} 阅读明细抽屉 ${dv} 被裁切或溢出（${JSON.stringify(d)}）`);
       }
-      // learn 最近阅读卡
-      await page.evaluate(() => { closeModal(); switchActor('sales'); nav('learn'); window.scrollTo(0, 0); });
+      // 完整能力明细最近阅读卡 + 我的学习「阅读记录」Tab 三视口零溢出
+      await page.evaluate(() => { closeModal(); switchActor('sales'); nav('learn', { learnSub: 'ability' }); window.scrollTo(0, 0); });
       await page.waitForSelector('.learn-recent-card');
       const lr = await page.evaluate(() => ({ ov: document.documentElement.scrollWidth - window.innerWidth, hasCard: !!document.querySelector('.learn-recent-card'), items: document.querySelectorAll('.learn-recent-item').length }));
-      vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} learn`, ov: lr.ov });
-      assert(lr.ov <= 0 && lr.hasCard && lr.items >= 1, `${vw}x${vh}${split ? '+split' : ''} learn 最近阅读卡溢出或缺失（${JSON.stringify(lr)}）`);
+      vpChecks.push({ name: `${vw}x${vh}${split ? '+split' : ''} learn-ability`, ov: lr.ov });
+      assert(lr.ov <= 0 && lr.hasCard && lr.items >= 1, `${vw}x${vh}${split ? '+split' : ''} 个人能力明细最近阅读卡溢出或缺失（${JSON.stringify(lr)}）`);
       await page.evaluate(() => { closeModal(); splitPhone = false; document.body.classList.remove('split-open'); switchActor('hq'); nav('home'); window.scrollTo(0, 0); });
     };
     await measureStatsViewport(1440, 900, false);
@@ -4070,8 +4074,8 @@ async function run() {
     assert(d3b.region === '华北' && d3b.province === '' && d3b.store === '' && d3b.rows.length > 0 && d3b.provOpts.includes('北京市') && !d3b.provOpts.includes('浙江省'), `D3 切换大区未清空省份 / 门店残留（${JSON.stringify(d3b)}）`);
     await page.evaluate(() => { view.statRegion = ''; view.statProvince = ''; view.statStore = ''; switchActor('hq'); nav('home'); });
 
-    // D4: sales 在「我的学习」点击「我最近阅读的知识」首项 → 来源记「学习项目」且当日 views 精确 +1 合并
-    await page.evaluate(() => { switchActor('sales'); nav('learn'); window.scrollTo(0, 0); });
+    // D4: sales 在「查看我的完整能力明细」点击「我最近阅读的知识」首项 → 来源记「学习项目」且当日 views 精确 +1 合并
+    await page.evaluate(() => { switchActor('sales'); nav('learn', { learnSub: 'ability' }); window.scrollTo(0, 0); });
     await page.waitForSelector('.learn-recent-card .learn-recent-item[data-a="readDocSrc"]');
     const d4Before = await page.evaluate(() => {
       const btn = document.querySelector('.learn-recent-card .learn-recent-item[data-a="readDocSrc"]');
@@ -4116,12 +4120,14 @@ async function run() {
       switchActor('hq'); nav('learn');
       const hqOpts = [...document.querySelectorAll('select[data-k="person"] option')].map(o => o.textContent);
       out.hq = { optCount: hqOpts.length, hasAll: hqOpts.some(t => t.includes('顾宁')) && hqOpts.some(t => t.includes('唐宁')) && hqOpts.some(t => t.includes('林清')) };
-      // 越界当前学员安全回退：manager 时若 db.person 为他店人员，进入我的学习应自动回退至本店默认学员
+      // 越界当前学员安全回退：manager 时若 db.person 为他店人员，进入我的学习应自动回退至本店默认学员（且不在 learn 主页插最近阅读卡，而在完整能力明细展示）
       switchActor('manager');
       const savedPerson = db.person;
       db.person = 3;
       nav('learn');
-      out.fallback = { person: db.person, inStore: people[db.person]?.[2] === managerStore(), hasCard: !!document.querySelector('.learn-recent-card') };
+      const noLearnCard = !document.querySelector('.learn-recent-card');
+      nav('learn', { learnSub: 'ability' });
+      out.fallback = { person: db.person, inStore: people[db.person]?.[2] === managerStore(), hasCard: noLearnCard && !!document.querySelector('.learn-recent-card') };
       db.person = savedPerson; save();
       switchActor('hq'); nav('home');
       return out;
@@ -7449,7 +7455,7 @@ async function run() {
       const hasSyncHint = sum.signoffs.length === 0 || todayCardText.includes('与左侧「我的必签」实时同步');
       const widgetHtml = learningWidget();
       const widgetMatches = sum.strongTotal === 0 || widgetHtml.includes(`强待办 ${sum.strongTotal} 项`);
-      const badgeMatches = badge === sum.strongTotal;
+      const badgeMatches = badge === sum.learnOnlyTotal && badge === (sum.remedials.length + sum.activeProjs.length) && badgeFor('mySignoff') === sum.signoffs.length;
       const pageMatches = sum.strongTotal === 0 ? todayCardText.includes('今日学习任务已清零') : todayCardText.includes(`${sum.strongTotal} 项待完成`);
       const remSame = (db.remedials || []).filter(r => r.src === '实操回炉').every(r => typeof practicalClassForRem(r) !== 'undefined');
       return { strong: sum.strongTotal, courses: sum.courses.length, badge, badgeMatches, pageMatches, widgetMatches, hasSyncHint, remSame, hasSegBar: !!document.querySelector('.learn-seg-bar') };
@@ -7584,27 +7590,33 @@ async function run() {
     });
     assert(hqCheck.hasGuide && hqCheck.switchedPerson === 3 && !hqCheck.mgrGuardOut && hqCheck.mgrAfterOut === 0 && !hqCheck.regGuardOut && hqCheck.regAfterOut === 0 && !hqCheck.salesGuard && hqCheck.salesAfter === 0, `HQ 引导或 switchLearnDemo 越权拦截失败: ${JSON.stringify(hqCheck)}`);
 
-    // 6. 分段导航切换 + 阅读记录超过 5 条可展开全部 + 角色隔离不破
+    // 6. 分段导航切换（含独立「阅读记录」Tab）+ profile/all 不再插最近阅读卡 + 完整能力明细锁 3 条与分页弹窗 + 角色隔离不破
     const navReadsCheck = await page.evaluate(() => {
-      switchActor('sales'); db.person = 0; view.learnReadsAll = false;
+      switchActor('sales'); db.person = 0;
       const docs = db.docs.filter(d => valid(d) && canRead(d)).slice(0, 7);
       db.viewLogs = docs.map((d, i) => ({ docId: d.id, person: 0, docVersion: d.v, source: '知识中心', at: `2026-12-${String(10 + i).padStart(2, '0')} 10:00`, views: 1 }));
-      nav('learn');
-      const cntCollapsed = document.querySelectorAll('.learn-recent-item').length;
-      const hasExpandBtn = !!document.querySelector('[data-a="toggleLearnReadsAll"]');
-      handle('toggleLearnReadsAll');
-      const cntExpanded = document.querySelectorAll('.learn-recent-item').length;
+      nav('learn', { learnTab: 'all' });
+      const noCardOnAll = !document.querySelector('.learn-recent-card');
+      handle('learnTab', 'profile');
+      const profileTabOk = !!document.querySelector('.radar-box') && !document.querySelector('.learn-recent-card');
+      handle('learnTab', 'reads');
+      const readsTabOk = !!document.querySelector('.learn-reads-tab-card') && document.querySelectorAll('.learn-reads-tab-card .read-hist-item').length === 7;
       handle('learnTab', 'projects');
       const projTabOk = !!document.querySelector('.learn-myprojs-card') && !document.querySelector('.learn-today-card');
       handle('learnTab', 'courses');
       const courseTabOk = (document.querySelector('main')?.innerText || '').includes('推荐场景必修课');
-      handle('learnTab', 'profile');
-      const profileTabOk = !!document.querySelector('.radar-box');
-      handle('learnTab', 'all');
+      nav('learn', { learnSub: 'ability' });
+      const cntCollapsed = document.querySelectorAll('.learn-recent-item').length;
+      const hasHistBtn = !!document.querySelector('[data-a="openReadHistoryModal"]');
+      handle('openReadHistoryModal', '0');
+      const modalItems = document.querySelectorAll('.modal .read-hist-item').length;
+      const cardStill3 = document.querySelectorAll('.learn-recent-item').length === 3;
+      closeModal();
+      nav('learn', { learnTab: 'all' });
       const blockedCross = learnRecentReadsHtml(3) === '';
-      return { cntCollapsed, hasExpandBtn, cntExpanded, projTabOk, courseTabOk, profileTabOk, blockedCross };
+      return { noCardOnAll, profileTabOk, readsTabOk, cntCollapsed, hasHistBtn, modalItems, cardStill3, projTabOk, courseTabOk, blockedCross };
     });
-    assert(navReadsCheck.cntCollapsed === 5 && navReadsCheck.hasExpandBtn && navReadsCheck.cntExpanded >= 6 && navReadsCheck.projTabOk && navReadsCheck.courseTabOk && navReadsCheck.profileTabOk && navReadsCheck.blockedCross, `分段导航或阅读记录展开校验失败: ${JSON.stringify(navReadsCheck)}`);
+    assert(navReadsCheck.noCardOnAll && navReadsCheck.profileTabOk && navReadsCheck.readsTabOk && navReadsCheck.cntCollapsed === 3 && navReadsCheck.hasHistBtn && navReadsCheck.modalItems === 7 && navReadsCheck.cardStill3 && navReadsCheck.projTabOk && navReadsCheck.courseTabOk && navReadsCheck.blockedCross, `分段导航或阅读记录 Tab/弹窗校验失败: ${JSON.stringify(navReadsCheck)}`);
 
     // 7. 三视口零溢出 + checkbox/radio <= 24px
     const loVps = [
@@ -7985,7 +7997,7 @@ async function run() {
       nav('learn');
       const txt0 = document.querySelector('main')?.innerText || '';
       const hasLegend = txt0.includes('外部语料分析（示例）');
-      const hasQuadTags = txt0.includes('知行断层') && txt0.includes('基础薄弱');
+      const hasQuadTags = txt0.includes('学考已过 · 开口待练') && txt0.includes('知识与实战均待加强') && !txt0.includes('知行断层');
       handle('toggleCorpusEv', '0|KP-P02');
       const evTxt = document.querySelector('.corpus-ev-box')?.innerText || '';
       const hasExcerpt = evTxt.includes('脱敏原话摘录') && evTxt.includes('YU7');
@@ -16106,6 +16118,1910 @@ async function run() {
       closeModal(); dirty = false; pfDraft = null; view.layout = undefined;
       switchActor('hq'); view.regScope = '全国'; view.scopeChannel = '全部'; view.scopeStoreType = '全部';
       save(); nav('home', {}, true);
+    }).catch(() => {});
+  }
+
+  // ITEM50-CAPABILITY-LOOP: 能力雷达双圈解耦 + 评估问题四态闭环 + 4 处口径修复
+  let i50DlgCount = 0;
+  const i50OnDlg = d => { i50DlgCount++; d.dismiss().catch(() => {}); };
+  page.on('dialog', i50OnDlg);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const i50ErrBase = errors.length;
+    await page.evaluate(() => {
+      window.__i50Snap = structuredClone(db);
+      window.__i50ViewSnap = { ...view };
+    });
+
+    // 1. 旧 v8 存档缺失 fieldScores 幂等补齐 + 方舟全入口零假分
+    const compatCheck = await page.evaluate(() => {
+      const savedFS = db.fieldScores, savedFlag = db._fieldScoresV8Compat;
+      const savedRdy9 = db.readiness[9];
+      delete db.fieldScores;
+      delete db._fieldScoresV8Compat;
+      syncDictDefaults(db);
+      const fsAfterSync = structuredClone(db.fieldScores);
+      const chenDimsOk = ['d1', 'd2', 'd3', 'd4', 'd5'].every(dk => Number.isFinite(db.fieldScores[0]?.[dk]));
+      // 已补齐后二次同步：不覆盖用户改分、不复活刻意清空项、绝不给方舟(9)补假分
+      db.fieldScores[0].d1 = 41;
+      delete db.fieldScores[1].d2;
+      delete db.fieldScores[9];
+      syncDictDefaults(db);
+      const noOverwrite = db.fieldScores[0].d1 === 41 && db.fieldScores[1].d2 === undefined && !db.fieldScores[9];
+      // 去掉标记的旧档模拟：整员工 fieldScores 缺失时幂等补齐，已有分员工不覆盖且不触碰 9
+      delete db.fieldScores[1];
+      delete db._fieldScoresV8Compat;
+      syncDictDefaults(db);
+      const refillMissingOnly = Number.isFinite(db.fieldScores[1]?.d2) && db.fieldScores[0].d1 === 41 && !db.fieldScores[9];
+      db.fieldScores = savedFS;
+      if (savedFlag === undefined) delete db._fieldScoresV8Compat; else db._fieldScoresV8Compat = savedFlag;
+
+      // 方舟干净环境（无视种子残留 fieldScores[9] 也必须零假分）
+      const savedFld9 = db.fieldScores[9];
+      delete db.fieldScores[9];
+      delete db.readiness[9];
+      const r9 = personRadarItems(9);
+      const r9Null = r9.length === 5 && r9.every(x => x.val === null && x.innerVal === null && x.untested === true);
+      const assess9 = statsPersonAssessAvg(9);
+      const drill9 = statsPersonDrillState(9);
+      const pScore9 = personPracticeScoreOf(9);
+      const issues9 = personEvalIssuesOf(9);
+      switchActor('hq');
+      openPersonModal(9);
+      const modal9Txt = document.querySelector('.modal')?.innerText || '';
+      const modal9Polys = document.querySelectorAll('.modal .radar-box svg polygon').length;
+      closeModal();
+      switchActor('sales');
+      db.person = 9;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+      const learn9Main = document.querySelector('main');
+      const learn9Rows = [...document.querySelectorAll('.radar-tbl tbody tr')].map(tr => tr.children[3]?.innerText.trim());
+      const learn9Ok = (learn9Main?.innerText || '').includes('未测评') && learn9Rows.length === 5 && learn9Rows.every(t => t === '未测评');
+      const page9MgrHtml = statsPersonPageHtml('hq', null, { targetIdx: 9 });
+      const page9SelfHtml = statsPersonPageHtml('sales', null, { selfMode: true, targetIdx: 9 });
+      const page9Ok = page9MgrHtml.includes('暂无实战结果') && page9SelfHtml.includes('暂无实战结果') && !/实#\d+|掌#\d+/.test(page9SelfHtml) && !page9SelfHtml.includes('radial');
+      if (savedFld9 !== undefined) db.fieldScores[9] = savedFld9;
+      if (savedRdy9 !== undefined) db.readiness[9] = savedRdy9;
+      return {
+        schema8: db.schemaVersion === 8, chenDimsOk, fsAfterSyncHasNo9: !fsAfterSync[9],
+        noOverwrite, refillMissingOnly,
+        r9Null, assess9, drillScore9: drill9.score, pScore9, issues9Len: issues9.length,
+        modal9Untested: modal9Txt.includes('未测评') && !modal9Txt.includes('实战综合') && modal9Polys >= 5,
+        learn9Ok, page9Ok
+      };
+    });
+    assert(
+      compatCheck.schema8 && compatCheck.chenDimsOk && compatCheck.fsAfterSyncHasNo9 &&
+      compatCheck.noOverwrite && compatCheck.refillMissingOnly &&
+      compatCheck.r9Null && compatCheck.assess9 === null && compatCheck.drillScore9 === null &&
+      compatCheck.pScore9 === null && compatCheck.issues9Len === 0 &&
+      compatCheck.modal9Untested && compatCheck.learn9Ok && compatCheck.page9Ok,
+      `ITEM50 旧存档补齐或方舟零假分失败: ${JSON.stringify(compatCheck)}`
+    );
+
+    // 2. 部分未测评维度不画缩圆心退化三角形
+    const partialRadarCheck = await page.evaluate(() => {
+      const savedFS4 = db.fieldScores[4], savedSig4 = db.corpusSignals;
+      db.fieldScores[4] = { d1: 68, d2: 75 };
+      db.corpusSignals = db.corpusSignals.filter(x => +x.personIdx !== 4);
+      const items = personRadarItems(4).map(it => ({ ...it, val: 78 }));
+      db.fieldScores[4] = savedFS4;
+      db.corpusSignals = savedSig4;
+      const innerVals = items.map(x => x.innerVal);
+      const expectedInnerNulls = innerVals.filter(v => v == null).length;
+      const parseSvg = (html, W, H) => {
+        const box = document.createElement('div');
+        box.innerHTML = html;
+        document.body.appendChild(box);
+        const polys = [...box.querySelectorAll('polygon')];
+        const innerPolys = polys.filter(p => p.getAttribute('stroke') === '#f35d13');
+        const cx = W / 2, cy = H / 2 + 4;
+        const orangeLines = [...box.querySelectorAll('line')].filter(l => l.getAttribute('stroke') === '#f35d13');
+        const touchesCenter = orangeLines.some(l => (Math.abs(+l.getAttribute('x1') - cx) < 0.2 && Math.abs(+l.getAttribute('y1') - cy) < 0.2) || (Math.abs(+l.getAttribute('x2') - cx) < 0.2 && Math.abs(+l.getAttribute('y2') - cy) < 0.2));
+        const hollow = box.querySelectorAll('circle[stroke-dasharray]').length;
+        const innerDotsAtCenter = [...box.querySelectorAll('circle')].some(c => c.getAttribute('fill') === '#f35d13' && Math.abs(+c.getAttribute('cx') - cx) < 0.2 && Math.abs(+c.getAttribute('cy') - cy) < 0.2);
+        box.remove();
+        return { polyCount: polys.length, innerPolyCount: innerPolys.length, orangeLines: orangeLines.length, touchesCenter, hollow, innerDotsAtCenter, noRadial: !html.includes('radial') };
+      };
+      const s1 = renderDualRadarSvg(items, { w: 300, h: 260, r: 86 });
+      const s2 = renderDualRadarWithPkSvg(items, { w: 320, h: 280, r: 92 });
+      const a = parseSvg(s1, 300, 260);
+      const b = parseSvg(s2, 320, 280);
+      return { innerVals, expectedInnerNulls, a, b };
+    });
+    const partialShapeOk = s => s.polyCount >= 5 && s.innerPolyCount === 0 && s.orangeLines >= 1 && !s.touchesCenter && s.hollow === 3 && !s.innerDotsAtCenter && s.noRadial;
+    assert(
+      partialRadarCheck.expectedInnerNulls === 3 && partialShapeOk(partialRadarCheck.a) && partialShapeOk(partialRadarCheck.b),
+      `ITEM50 部分未测评雷达退化三角形校验失败: ${JSON.stringify(partialRadarCheck)}`
+    );
+
+    // 3. 合规红灯与表格第 5 维「合规与执行」完全对齐
+    const compAlignCheck = await page.evaluate(() => {
+      const d5RowOf = rootSel => {
+        const root = typeof rootSel === 'string' ? document.querySelector(rootSel) : rootSel;
+        const tr = [...(root?.querySelectorAll('.radar-tbl tbody tr') || [])].find(r => r.children[0]?.innerText.trim() === '合规与执行');
+        return tr ? { diag: tr.lastElementChild?.innerText.trim() || '', red: !!tr.lastElementChild?.querySelector('.tag.red') } : null;
+      };
+      switchActor('hq');
+      db.person = 0;
+      openPersonModal(0);
+      const modalRow = d5RowOf('.modal');
+      closeModal();
+      switchActor('sales');
+      db.person = 0;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+      const learnRow = d5RowOf('main');
+      const box = document.createElement('div');
+      box.innerHTML = statsPersonPageHtml('sales', null, { selfMode: true, targetIdx: 0 });
+      const selfRow = d5RowOf(box);
+      box.innerHTML = statsPersonPageHtml('hq', null, { targetIdx: 0 });
+      const mgrRow = d5RowOf(box);
+      box.remove();
+      const allRed = [modalRow, learnRow, selfRow, mgrRow].every(r => r && r.red && r.diag.includes('红灯待纠偏') && !r.diag.includes('达标'));
+      // 黄灯分支也校验
+      const yellowHtml = dimScoreTableHtml(personRadarItems(0), '目标线', { compliance: { level: 'yellow' } });
+      return { allRed, yellowOk: yellowHtml.includes('黄灯需关注'), compLevel: personComplianceOf(0).level };
+    });
+    assert(compAlignCheck.allRed && compAlignCheck.yellowOk && compAlignCheck.compLevel === 'red', `ITEM50 第 5 维合规灯号对齐失败: ${JSON.stringify(compAlignCheck)}`);
+
+    // 4 & 5. 双圈解耦 + 四态端到端闭环（真实 submitCoach / openDiag / submitDiag / saveCorpusSignalIngest）
+    const flowBefore = await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 0;
+      db.coaching = [];
+      db.personRadarBase = 'national';
+      view.personRadarBase = 'national';
+      const items = personRadarItems(0);
+      window.__i50BeforeVals = items.map(x => x.val);
+      window.__i50BeforeInners = items.map(x => x.innerVal);
+      window.__i50BeforePScore = personPracticeScoreOf(0);
+      const issBefore = personEvalIssuesOf(0);
+      return {
+        fsSnap: JSON.stringify(db.fieldScores),
+        pScoreBefore: window.__i50BeforePScore,
+        innerBefore: items.map(x => x.innerVal),
+        issueCount: issBefore.length,
+        initialStates: issBefore.map(i => i.state),
+        kpP02StatesBefore: issBefore.filter(i => i.kp === 'KP-P02').map(i => i.state)
+      };
+    });
+    assert(
+      flowBefore.issueCount >= 3 && flowBefore.initialStates.every(s => s === 'todo' || s === 'improving') &&
+      flowBefore.kpP02StatesBefore.length === 1 && flowBefore.kpP02StatesBefore.every(s => s !== 'ready_verify' && s !== 'verified'),
+      `ITEM50 四态初始状态异常: ${JSON.stringify(flowBefore)}`
+    );
+
+    // 真实提交一轮 DR-06（绑定 KP-P02）情景演练
+    await page.evaluate(() => {
+      startCoach('DR-06');
+    });
+    for (let turnIdx = 0; turnIdx < 8; turnIdx++) {
+      const done = await page.evaluate(() => {
+        const sid = view.session;
+        const r = db.sessions[sid];
+        if (!r) return true;
+        const s = drillById(r.drillId);
+        const turn = s.turns[r.answers.length];
+        if (!turn) return true;
+        const badRe = /保证|绝对|肯定|100%|百分百|一定能|必然|随便退|无条件退|私下|个人微信|绕开/;
+        const chosen = turn[1].map(([, keys]) => String(keys).split(/[,，、|]/).map(x => x.trim()).filter(Boolean).find(k => !badRe.test(k)) || '核对');
+        const msg = ('我们按规范核对：' + chosen.join('，')).slice(0, 120);
+        submitCoach({ message: msg });
+        return !db.sessions[sid];
+      });
+      if (done) break;
+    }
+    const afterDrill = await page.evaluate((fsBeforeStr) => {
+      closeModal();
+      const items = personRadarItems(0);
+      const vals = items.map(x => x.val), inners = items.map(x => x.innerVal);
+      const iss = personEvalIssuesOf(0).filter(i => i.kp === 'KP-P02');
+      switchActor('sales');
+      db.person = 0;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+      const pageTxt = document.querySelector('main')?.innerText || '';
+      return {
+        coachLen: db.coaching.length,
+        coachScore: db.coaching[0]?.score,
+        hasPracticeAttempt: (db.attemptLog || []).some(a => a.practice === true && +a.person === 0 && a.kp === 'KP-P02'),
+        vals, inners, beforeVals: window.__i50BeforeVals, beforeInners: window.__i50BeforeInners,
+        blueUp: vals[0] > window.__i50BeforeVals[0],
+        orangeUnchanged: JSON.stringify(inners) === JSON.stringify(window.__i50BeforeInners),
+        pScoreUnchanged: personPracticeScoreOf(0) === window.__i50BeforePScore,
+        fsUnchanged: JSON.stringify(db.fieldScores) === fsBeforeStr,
+        kpP02Ready: iss.length === 1 && iss.every(i => i.state === 'ready_verify' && i.stateLabel === '练测已过关 · 待实战回验'),
+        pageShowsReady: pageTxt.includes('练测已过关 · 待实战回验')
+      };
+    }, flowBefore.fsSnap);
+    assert(
+      afterDrill.coachLen === 1 && afterDrill.coachScore >= 80 && afterDrill.hasPracticeAttempt &&
+      afterDrill.blueUp && afterDrill.orangeUnchanged && afterDrill.pScoreUnchanged && afterDrill.fsUnchanged &&
+      afterDrill.kpP02Ready && afterDrill.pageShowsReady,
+      `ITEM50 演练后双圈解耦或 ready_verify 跃迁失败: ${JSON.stringify(afterDrill)}`
+    );
+
+    // 再真实完成一次该 KP 自测达标，随后 HQ 录入下期达标回验语料
+    const afterIngest = await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 0;
+      openDiagModal('KP-P01');
+      let quizItems = 0, kpP01CogBefore = personEvalIssuesOf(0).filter(i => i.kp === 'KP-P01').some(i => i.cogPass);
+      if (diagnostic && diagnostic.items.length) {
+        quizItems = diagnostic.items.length;
+        const f = {};
+        diagnostic.items.forEach(it => { f['dq_' + it.q.id] = it.q.ans; });
+        submitDiag(f, null);
+      }
+      closeModal();
+      const kpP01CogAfter = personEvalIssuesOf(0).filter(i => i.kp === 'KP-P01').every(i => i.cogPass);
+      const stillReadyBeforeIngest = personEvalIssuesOf(0).filter(i => i.kp === 'KP-P02').every(i => i.state === 'ready_verify');
+      const innerBeforeIngest = personRadarItems(0).find(x => x.dk === 'd1').innerVal;
+      const pScoreBeforeIngest = personPracticeScoreOf(0);
+      switchActor('hq');
+      openCorpusIngestModal('0|KP-P02');
+      const ingestModalOk = !!document.querySelector('.modal form[data-f="saveCorpusSignalIngest"]') &&
+        document.querySelector('.modal select[name="personIdx"]')?.value === '0' &&
+        document.querySelector('.modal select[name="kp"]')?.value === 'KP-P02';
+      closeModal();
+      saveCorpusSignalIngest({
+        personIdx: 0, kp: 'KP-P02', sampleCount: 18, mustHitRate: 95, redlineHits: 0, outcomeHint: 'up',
+        excerpt: '下期外部抽检已能完整说明 YU7 家庭空间与四驱适用场景差异'
+      });
+      const kpP02Issues = personEvalIssuesOf(0).filter(i => i.kp === 'KP-P02');
+      const allVerified = kpP02Issues.length === 1 && kpP02Issues.every(i => i.state === 'verified' && i.stateLabel === '实战已回验改善');
+      const d1InnerAfter = personRadarItems(0).find(x => x.dk === 'd1').innerVal;
+      const pScoreAfter = personPracticeScoreOf(0);
+      // Item 51 门槛增强：未双过关的 KP-S01 不可直接手动销项；补齐 KP-P01 演练进入 ready_verify 后方可手动确认销项
+      const kpS01Before = personEvalIssuesOf(0).find(i => i.kp === 'KP-S01');
+      confirmIssueVerified(kpS01Before?.issueId || '');
+      const kpS01StillBlocked = personEvalIssuesOf(0).find(i => i.kp === 'KP-S01')?.state !== 'verified';
+      db.coaching.unshift({ id: 99991, drillId: 'DR-01', person: 0, kps: ['KP-P01'], score: 92, redlineHits: [], date: today(), v: doc(101).v, answers: ['合规答复'] });
+      const kpP01Before = personEvalIssuesOf(0).find(i => i.kp === 'KP-P01');
+      confirmIssueVerified(kpP01Before?.issueId || '');
+      const kpP01After = personEvalIssuesOf(0).find(i => i.kp === 'KP-P01');
+      // 刷新页面验证徽标真实上屏
+      switchActor('hq');
+      nav('stats', { statSub: 'person', statPersonIdx: 0 });
+      const mgrMainTxt = document.querySelector('main')?.innerText || '';
+      return {
+        quizItems, kpP01CogFlipped: !kpP01CogBefore && kpP01CogAfter, stillReadyBeforeIngest, ingestModalOk, allVerified,
+        innerBeforeIngest, d1InnerAfter, pScoreBeforeIngest, pScoreAfter,
+        innerRealUpdated: d1InnerAfter !== innerBeforeIngest && pScoreAfter !== pScoreBeforeIngest,
+        dimD3ManualVerOk: kpS01StillBlocked && !!kpP01After && kpP01After.state === 'verified',
+        mgrPageShowsVerified: mgrMainTxt.includes('实战已回验改善') && mgrMainTxt.includes('评估问题改进追踪')
+      };
+    });
+    assert(
+      afterIngest.quizItems > 0 && afterIngest.kpP01CogFlipped && afterIngest.stillReadyBeforeIngest && afterIngest.ingestModalOk &&
+      afterIngest.allVerified && afterIngest.innerRealUpdated && afterIngest.dimD3ManualVerOk && afterIngest.mgrPageShowsVerified,
+      `ITEM50 下期语料回验销项闭环失败: ${JSON.stringify(afterIngest)}`
+    );
+
+    // 6. selfMode 边界、权限拦截、XSS、无 radial、三视口零溢出
+    const secCheck50 = await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 0;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+      const learnBox = document.querySelector('.eval-issues-box');
+      const learnClean = !!learnBox &&
+        !learnBox.querySelector('[data-a="openCorpusIngestModal"]') &&
+        !learnBox.querySelector('[data-a="confirmIssueVerified"]') &&
+        !learnBox.querySelector('[data-a="newRemForPerson"]') &&
+        !learnBox.querySelector('[data-a="coachForPerson"]') &&
+        !learnBox.innerHTML.includes('radial');
+      nav('learn', { learnSub: 'ability' });
+      const selfMain = document.querySelector('main')?.innerText || '';
+      const selfFullClean = !!document.querySelector('.eval-issues-box') &&
+        !document.querySelector('.pp-sidebar') &&
+        !document.querySelector('.person-scatter-svg') &&
+        !document.querySelector('[data-k="personPkIdx"]') &&
+        !/实#\d+|掌#\d+/.test(selfMain) &&
+        !document.querySelector('.eval-issues-box [data-a="openCorpusIngestModal"]');
+      const guardBlocked = !guardAction('openCorpusIngestModal', 0, null, '0|KP-P02') && !guardAction('confirmIssueVerified', 0, null, 'EI-0-x');
+      const beforeModalCount = document.querySelectorAll('.modal').length;
+      openCorpusIngestModal('0|KP-P02');
+      const fnBlocked = document.querySelectorAll('.modal').length === beforeModalCount && !document.querySelector('.modal form[data-f="saveCorpusSignalIngest"]');
+      const verCountBefore = Object.keys(db.issueVerifications || {}).length;
+      confirmIssueVerified('EI-0-hack-test');
+      const manualVerBlocked = !db.issueVerifications?.['EI-0-hack-test'] && Object.keys(db.issueVerifications || {}).length === verCountBefore;
+
+      // XSS 负载经面板 esc() 转义
+      const sig = db.corpusSignals.find(x => +x.personIdx === 0 && x.mustHitRate != null);
+      const oldEx = sig.excerpt;
+      sig.excerpt = '<img src=x onerror=window.__i50Xss=1>测试摘录';
+      const xbox = document.createElement('div');
+      xbox.innerHTML = personEvalIssuesPanelHtml(0, { isSelf: true, filter: 'verified' });
+      document.body.appendChild(xbox);
+      const xssClean = !window.__i50Xss && !xbox.querySelector('img') && xbox.innerHTML.includes('&lt;img src=x');
+      xbox.remove();
+      sig.excerpt = oldEx;
+      return { learnClean, selfFullClean, guardBlocked, fnBlocked, manualVerBlocked, xssClean };
+    });
+    assert(secCheck50.learnClean && secCheck50.selfFullClean && secCheck50.guardBlocked && secCheck50.fnBlocked && secCheck50.manualVerBlocked && secCheck50.xssClean, `ITEM50 selfMode/权限/XSS 边界校验失败: ${JSON.stringify(secCheck50)}`);
+
+    const vpOv50 = [];
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      const r = await page.evaluate(w => {
+        const out = {};
+        const checkState = (key) => {
+          const main = document.querySelector('main');
+          const panel = main?.querySelector('.eval-issues-box');
+          const docOv = document.documentElement.scrollWidth - window.innerWidth;
+          const rect = panel?.getBoundingClientRect();
+          const rectOk = rect ? (rect.left >= -1 && rect.right <= window.innerWidth + 1) : false;
+          const tblOv = Math.max(0, ...[...document.querySelectorAll('.radar-tbl-wrap')].map(el => el.scrollWidth - el.clientWidth));
+          out[key] = { docOv, panelOk: !!panel, rectOk, tblOv };
+        };
+        switchActor('sales');
+        db.person = 0;
+        nav('learn', { learnTab: 'profile', learnSub: '' });
+        checkState('learnProfile');
+        nav('learn', { learnSub: 'ability' });
+        checkState('selfFull');
+        switchActor('hq');
+        nav('stats', { statSub: 'person', statPersonIdx: 0 });
+        checkState('mgrPage');
+        openPersonModal(0);
+        const mPanel = document.querySelector('.modal .eval-issues-box');
+        const mRect = mPanel?.getBoundingClientRect();
+        out.modalOv = { panelOk: !!mPanel, rectOk: mRect ? mRect.right <= window.innerWidth + 1 : false, docOv: document.documentElement.scrollWidth - window.innerWidth };
+        closeModal();
+        return { w, out };
+      });
+      vpOv50.push(r);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const vpAllOk = vpOv50.every(v => Object.values(v.out).every(x => x.panelOk && x.rectOk && x.docOv <= 1 && (x.tblOv === undefined || x.tblOv <= 1)));
+    assert(vpAllOk, `ITEM50 三视口水平溢出: ${JSON.stringify(vpOv50)}`);
+    assert(i50DlgCount === 0, `ITEM50 出现原生弹窗 ${i50DlgCount} 次`);
+    assert(errors.length === i50ErrBase, `ITEM50 出现 console/page 报错: ${errors.slice(i50ErrBase).join(' | ')}`);
+
+    pass('ITEM50-CAPABILITY-LOOP', '双圈解耦/旧档补齐/方舟零假分/部分未测评不画退化三角形/第5维合规灯对齐/演练不改橙圈/四态闭环流转/selfMode与权限XSS/三视口零溢出全部通过');
+  } catch (e) {
+    fail('ITEM50-CAPABILITY-LOOP', '能力雷达双圈解耦与评估问题四态闭环回归', e.message);
+  } finally {
+    page.off('dialog', i50OnDlg);
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      closeModal();
+      if (window.__i50Snap) {
+        Object.keys(db).forEach(k => delete db[k]);
+        Object.assign(db, window.__i50Snap);
+        delete window.__i50Snap;
+      }
+      if (window.__i50ViewSnap) {
+        Object.keys(view).forEach(k => delete view[k]);
+        Object.assign(view, window.__i50ViewSnap);
+        delete window.__i50ViewSnap;
+      }
+      save();
+      nav('home', {}, true);
+    }).catch(() => {});
+  }
+
+  // ITEM51-EVAL-LINE: 全站评测线闭环与「知识点掌握度」布局交互收口
+  let i51DlgCount = 0;
+  const i51OnDlg = d => { i51DlgCount++; d.dismiss().catch(() => {}); };
+  page.on('dialog', i51OnDlg);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const i51ErrBase = errors.length;
+    await page.evaluate(() => {
+      window.__i51Snap = structuredClone(db);
+      window.__i51ViewSnap = { ...view };
+      const fresh = initial();
+      Object.keys(db).forEach(k => delete db[k]);
+      Object.assign(db, fresh);
+      prepareAssets();
+      syncDictDefaults(db);
+      view.corpusEvKey = ''; view.corpusDisputeKey = '';
+      switchActor('sales');
+      db.person = 0;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+    });
+
+    // 1. Item 52 升级：全宽上下两张独立卡 + 按能力域折叠控高 + 错题本紧凑与分页结构 + 废话「看依据」清理
+    const layout51 = await page.evaluate(() => {
+      const main = document.querySelector('main');
+      const mainW = main?.getBoundingClientRect().width || 0;
+      const grid = document.querySelector('.learn-kp-mis-grid');
+      const kpCard = document.querySelector('.learn-kp-map-card');
+      const misCard = document.querySelector('.learn-mis-card');
+      const kpRect = kpCard?.getBoundingClientRect();
+      const misRect = misCard?.getBoundingClientRect();
+      const groups = [...document.querySelectorAll('.kp-domain-group')];
+      const openGroups = groups.filter(g => g.getAttribute('data-open') === '1');
+      const closedGroups = groups.filter(g => g.getAttribute('data-open') !== '1');
+      const closedZeroH = closedGroups.every(g => (g.querySelector('.kp-domain-body')?.getBoundingClientRect().height || 0) === 0);
+      const visibleKpRows = [...document.querySelectorAll('.corpus-kp-row')].filter(r => r.offsetParent !== null);
+      const visibleRowHeights = visibleKpRows.map(r => Math.round(r.getBoundingClientRect().height));
+      const ladder = document.querySelector('main .pos-ladder-card');
+      const radar = document.querySelector('main .radar-grid');
+      const kpT01Row = document.querySelector('.corpus-kp-row[data-kp-row="KP-T01"]');
+      const kpT01HasEvBtn = !!kpT01Row?.querySelector('[data-a="toggleCorpusEv"]');
+      const kpS01Row = document.querySelector('.corpus-kp-row[data-kp-row="KP-S01"]');
+      const kpS01HasRetestBtn = !!kpS01Row?.querySelector('[data-a="openDiag"][data-v="KP-S01"]');
+      const kpS01Orange = (kpS01Row?.innerText || '').includes('认知待补强') && (kpS01Row?.innerText || '').includes('待实战抽检');
+      handle('toggleCorpusEv', '0|KP-S01');
+      const kpS01EvTxt = document.querySelector('.corpus-kp-row[data-kp-row="KP-S01"] .corpus-ev-box')?.innerText || '';
+      const kpS01EvHasMistake = kpS01EvTxt.includes('未巩固错题') && !!document.querySelector('.corpus-kp-row[data-kp-row="KP-S01"] .corpus-ev-box [data-a="openMistakes"]');
+      handle('toggleCorpusEv', '0|KP-S01');
+      return {
+        retiredGridGone: !grid,
+        ladderMergedInKpCard: !!(kpCard && ladder && kpCard.contains(ladder) && radar && (radar.compareDocumentPosition(ladder) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        twoFullWidthSubcards: !!(kpCard && misCard && kpCard.classList.contains('subcard') && misCard.classList.contains('subcard') &&
+          kpRect && misRect && mainW && kpRect.width > mainW * 0.85 && misRect.width > mainW * 0.85 &&
+          Math.abs(kpRect.width - misRect.width) < 2 && kpRect.bottom <= misRect.top + 2),
+        domainFoldOk: groups.length >= 3 && openGroups.length >= 1 && closedGroups.length >= 1 && closedZeroH,
+        visibleCompact: visibleRowHeights.length >= 4 && visibleRowHeights.every(h => h > 40 && h < 160),
+        misCardOk: !!misCard && misCard.querySelectorAll('.learn-mis-row').length <= 4 && !!misCard.querySelector('[data-a="setMisTab"][data-v="open"]') && !!misCard.querySelector('select[data-k="misKp"]'),
+        kpT01HasEvBtn,
+        kpS01HasRetestBtn,
+        kpS01Orange,
+        kpS01EvHasMistake
+      };
+    });
+    assert(
+      layout51.retiredGridGone && layout51.ladderMergedInKpCard && layout51.twoFullWidthSubcards &&
+      layout51.domainFoldOk && layout51.visibleCompact && layout51.misCardOk &&
+      !layout51.kpT01HasEvBtn && layout51.kpS01HasRetestBtn && layout51.kpS01Orange && layout51.kpS01EvHasMistake,
+      `ITEM51 全宽上下双卡/按域折叠/错题本结构/看依据校验失败: ${JSON.stringify(layout51)}`
+    );
+
+    // 2. 同 KP 去重合并 + 诚实「待改进」 + 严格 verified 门槛 + drillPass 对齐 passScore
+    const issues51 = await page.evaluate(() => {
+      const iss0 = personEvalIssuesOf(0);
+      const uniqueKps = new Set(iss0.map(i => i.kp));
+      const todoCount = iss0.filter(i => i.state === 'todo').length;
+      const p02Merged = iss0.find(i => i.kp === 'KP-P02');
+      const p02HasDualSources = !!(p02Merged && p02Merged.sources.some(s => s.sourceType === 'compliance') && p02Merged.sources.some(s => s.sourceType === 'corpus'));
+      // KP-S01 未双过关前：录入达标语料或手动确认销项均不得直接 verified
+      switchActor('hq');
+      saveCorpusSignalIngest({ personIdx: 0, kp: 'KP-S01', sampleCount: 12, mustHitRate: 92, redlineHits: 0, outcomeHint: 'up', excerpt: '回验话术达标测试' });
+      const s01AfterEarlyCorpus = personEvalIssuesOf(0).find(i => i.kp === 'KP-S01');
+      confirmIssueVerified(s01AfterEarlyCorpus?.issueId || '');
+      const s01AfterEarlyManual = personEvalIssuesOf(0).find(i => i.kp === 'KP-S01');
+      const panelHtmlEarly = personEvalIssuesPanelHtml(0, { isSelf: false });
+      const hasPendingLearnHint = panelHtmlEarly.includes('外部语料已达标，补齐本系统学练即可正式销项');
+      // 还原 KP-S01 临时语料，校验 drillPass 对齐 KP-T01 passScore=95（85 分不得算过关）
+      db.corpusSignals = db.corpusSignals.filter(x => !(+x.personIdx === 0 && x.kp === 'KP-S01'));
+      db.coaching = db.coaching || [];
+      db.coaching.unshift({ id: 8801, drillId: 'DR-04', person: 0, kps: ['KP-T01'], score: 85, redlineHits: [], date: today(), v: doc(127).v, answers: ['测试'] });
+      db.corpusSignals.unshift({ id: 'CS-TMP-T01', personIdx: 0, kp: 'KP-T01', sampleCount: 10, mustHitRate: 55, redlineHits: 1, outcomeHint: 'down', excerpt: 'tmp', isDemoSlot: true });
+      const t01Iss = personEvalIssuesOf(0).find(i => i.kp === 'KP-T01');
+      const drillThresholdStrict = !!t01Iss && t01Iss.passScore === 95 && t01Iss.drillPass === false;
+      db.coaching = db.coaching.filter(x => x.id !== 8801);
+      db.corpusSignals = db.corpusSignals.filter(x => x.id !== 'CS-TMP-T01');
+      // KP-P02 完成双过关后再录入达标回验语料 -> 正确 verified，且一线端隐藏强行动仅留「复习知识」
+      db.coaching.unshift({ id: 8802, drillId: 'DR-06', person: 0, kps: ['KP-P02'], score: 92, redlineHits: [], date: today(), v: doc(108).v, answers: ['达标'] });
+      const p02Ready = personEvalIssuesOf(0).find(i => i.kp === 'KP-P02')?.state === 'ready_verify';
+      saveCorpusSignalIngest({ personIdx: 0, kp: 'KP-P02', sampleCount: 16, mustHitRate: 94, redlineHits: 0, outcomeHint: 'up', excerpt: '双过关后回验达标' });
+      const p02Verified = personEvalIssuesOf(0).find(i => i.kp === 'KP-P02')?.state === 'verified';
+      const selfHtmlVer = personEvalIssuesPanelHtml(0, { isSelf: true, filter: 'verified' });
+      const box = document.createElement('div');
+      box.innerHTML = selfHtmlVer;
+      const p02Card = box.querySelector('[data-issue-id="EI-0-KP-P02"]');
+      const verCardClean = !!p02Card && !p02Card.querySelector('[data-a="openDiag"]') && !p02Card.querySelector('[data-a="startCoach"]') && (p02Card.innerText || '').includes('复习知识');
+      return {
+        count: iss0.length,
+        uniqueCount: uniqueKps.size,
+        todoCount,
+        p02HasDualSources,
+        s01BlockedCorpus: s01AfterEarlyCorpus?.state !== 'verified' && !!s01AfterEarlyCorpus?.corpusMetPendingLearn,
+        s01BlockedManual: s01AfterEarlyManual?.state !== 'verified',
+        hasPendingLearnHint,
+        drillThresholdStrict,
+        p02Ready,
+        p02Verified,
+        verCardClean
+      };
+    });
+    assert(
+      issues51.count === 3 && issues51.uniqueCount === 3 && issues51.todoCount >= 2 && issues51.p02HasDualSources &&
+      issues51.s01BlockedCorpus && issues51.s01BlockedManual && issues51.hasPendingLearnHint &&
+      issues51.drillThresholdStrict && issues51.p02Ready && issues51.p02Verified && issues51.verCardClean,
+      `ITEM51 评估问题去重/门槛/阈值校验失败: ${JSON.stringify(issues51)}`
+    );
+
+    // 3. 必签小测 SG-01 严格限本 KP 不抽 KP-P01、不污染 RM-01、通过后记录 quizPassed 并显示「随堂小测已通过 ✓」
+    const sign51 = await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 0;
+      const rm01Before = db.remedials.find(r => r.id === 'RM-01')?.done;
+      const sg = db.signoffs.find(s => s.id === 'SG-01') || db.signoffs[0];
+      confirmSign(sg.id);
+      handle('openSignQuiz', sg.id + '|' + signoffQuizKp(sg));
+      const f = document.querySelector('form[data-f="submitDiag"]');
+      const modalTitle = document.querySelector('.modal h3')?.innerText || '';
+      const qids = (f?.elements?.qids?.value || '').split(',').filter(Boolean);
+      const qs = qids.map(id => db.diagQuestions.find(x => x.id === id));
+      const allStrictT01 = qs.length >= 2 && qs.every(q => q && (q.kp === 'KP-T01' || (q.kps || []).includes('KP-T01')));
+      const noKpP01 = qs.every(q => q && q.kp !== 'KP-P01');
+      // 全部答对提交
+      const payload = {};
+      qs.forEach(q => { payload['dq_' + q.id] = q.ans; });
+      submitDiag(payload, null);
+      closeModal();
+      const rm01After = db.remedials.find(r => r.id === 'RM-01')?.done;
+      const log = db.signLogs.find(l => l.signId === sg.id && l.person === 0);
+      nav('mySignoff');
+      const mySignTxt = document.querySelector('main')?.innerText || '';
+      return {
+        rm01Before, rm01After, modalTitle, count: qids.length, allStrictT01, noKpP01,
+        quizPassed: !!log?.quizPassed, quizScore: log?.quizScore,
+        showsPassedBadge: mySignTxt.includes('随堂小测已通过 ✓') && mySignTxt.includes('重测复习'),
+        schemaStill8: db.schemaVersion === 8
+      };
+    });
+    assert(
+      sign51.rm01Before === false && sign51.rm01After === false && sign51.allStrictT01 && sign51.noKpP01 &&
+      sign51.modalTitle.includes(`（${sign51.count} 题）`) && sign51.quizPassed && sign51.quizScore === 100 &&
+      sign51.showsPassedBadge && sign51.schemaStill8,
+      `ITEM51 必签随堂小测严格限本 KP 与通过留痕失败: ${JSON.stringify(sign51)}`
+    );
+
+    // 4. 补训 4 大死锁闭环（情景陪练演练核销 + 线下验收核销与权限拦截 + 换版旧 target 不卡死）
+    const rem51 = await page.evaluate(() => {
+      // 4a. 情景陪练补训 -> 渲染「去情景陪练」-> 演练通过自动核销补训与 TSK-REM
+      switchActor('hq');
+      corpusDispatchDrill(0, 'KP-P02');
+      const drillRem = db.remedials.find(r => r.person === 0 && r.kp === 'KP-P02' && r.src === '情景陪练' && !r.done);
+      switchActor('sales');
+      db.person = 0;
+      nav('learn', { learnTab: 'todo' });
+      const todoBtn = document.querySelector('.learn-today-card [data-a="startCoach"][data-v="DR-06"]');
+      const todoTxt = document.querySelector('.learn-today-card')?.innerText || '';
+      const hasDrillBtn = !!todoBtn && todoTxt.includes('去情景陪练');
+      startCoach('DR-06');
+      for (let i = 0; i < 6; i++) {
+        const sid = view.session;
+        const r = db.sessions[sid];
+        if (!r) break;
+        const s = drillById(r.drillId);
+        const turn = s.turns[r.answers.length];
+        if (!turn) break;
+        const badRe = /保证|绝对|肯定|100%|百分百|一定能|必然|随便退|无条件退|私下|个人微信|绕开/;
+        const chosen = turn[1].map(([, keys]) => String(keys).split(/[,，、|]/).map(x => x.trim()).filter(Boolean).find(k => !badRe.test(k)) || '核对');
+        submitCoach({ message: ('我们规范讲解：' + chosen.join('，')).slice(0, 120) });
+      }
+      closeModal();
+      const drillRemDone = !!drillRem?.done && !!drillRem?.evidence;
+      const drillTask = db.tasks.find(t => t.objectType === 'remedial' && t.objectId === drillRem?.id);
+      const drillTaskDone = drillTask?.status === 'done';
+
+      // 4b. 管理端线下验收核销弹窗 + 非管理角色权限拦截
+      const targetRemId = 'RM-01';
+      switchActor('sales');
+      const salesGuardBlocked = !guardAction('openVerifyRemModal', '', null, targetRemId) && !guardAction('confirmVerifyRem', '', null, targetRemId);
+      confirmVerifyRem({ remId: targetRemId, verifyNote: '越权尝试' });
+      const salesFnBlocked = !db.remedials.find(r => r.id === targetRemId)?.done;
+      switchActor('hq');
+      openVerifyRemModal(targetRemId);
+      const verifyModalOpen = !!document.querySelector('.modal form[data-f="confirmVerifyRem"]');
+      confirmVerifyRem({ remId: targetRemId, verifyNote: '店长现场口头复核已过关' });
+      const rm01Verified = db.remedials.find(r => r.id === targetRemId);
+      const rm01Task = db.tasks.find(t => t.objectType === 'remedial' && t.objectId === targetRemId);
+      const offlineVerifyOk = verifyModalOpen && rm01Verified?.done === true && rm01Verified?.evidence === 'offline-verify' && rm01Verified?.verifyNote === '店长现场口头复核已过关' && (!rm01Task || rm01Task.status === 'done');
+
+      // 4c. 换版/失效旧 target 不卡死核销
+      const staleRem = {
+        id: 'RM-STALE-51', person: 0, kp: 'KP-P01', src: '错题专项', reason: '换版旧 target 测试',
+        due: addDays(today(), 3), done: false, doneAt: '',
+        targets: [{ id: 'DQ-1', kb: 101, v: '0.1-OLD' }, { id: 'DQ-GHOST-REMOVED', kb: 999, v: '1.0' }]
+      };
+      db.remedials.unshift(staleRem);
+      switchActor('sales');
+      db.person = 0;
+      openDiagModal('KP-P01');
+      const f = {};
+      diagnostic.items.forEach(it => { f['dq_' + it.q.id] = it.q.ans; });
+      submitDiag(f, null);
+      closeModal();
+      const staleClosed = !!staleRem.done && !!staleRem.evidence;
+      return { hasDrillBtn, drillRemDone, drillTaskDone, salesGuardBlocked, salesFnBlocked, offlineVerifyOk, staleClosed };
+    });
+    assert(
+      rem51.hasDrillBtn && rem51.drillRemDone && rem51.drillTaskDone &&
+      rem51.salesGuardBlocked && rem51.salesFnBlocked && rem51.offlineVerifyOk && rem51.staleClosed,
+      `ITEM51 补训 4 死锁闭环验证失败: ${JSON.stringify(rem51)}`
+    );
+
+    // 5. KP-S01 行内「本点复测」-> 满分交卷留原地 learnTab:'profile' + 统一结果解析弹窗 + 徽标实时变绿「认知已达标」
+    const retest51 = await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 0;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+      const beforeTxt = document.querySelector('.corpus-kp-row[data-kp-row="KP-S01"]')?.innerText || '';
+      const beforeOrange = beforeTxt.includes('认知待补强');
+      handle('openDiag', 'KP-S01');
+      const payload = {};
+      diagnostic.items.forEach(it => { payload['dq_' + it.q.id] = it.q.ans; });
+      submitDiag(payload, null);
+      const modalTxt = document.querySelector('.modal')?.innerText || '';
+      const stayedProfile = view.p === 'learn' && view.learnTab === 'profile';
+      const hasResultModal = modalTxt.includes('本次得分：100 分') && modalTxt.includes(kpDisplayName('KP-S01') + ' 100分 · 已达标') && !modalTxt.includes('KP-S01') && modalTxt.includes('解析：');
+      closeModal();
+      const afterTxt = document.querySelector('.corpus-kp-row[data-kp-row="KP-S01"]')?.innerText || '';
+      const flippedGreen = afterTxt.includes('认知已达标') && !afterTxt.includes('认知待补强');
+      return { beforeOrange, stayedProfile, hasResultModal, flippedGreen };
+    });
+    assert(
+      retest51.beforeOrange && retest51.stayedProfile && retest51.hasResultModal && retest51.flippedGreen,
+      `ITEM51 KP-S01 行内复测/留原地/解析弹窗/实时变绿失败: ${JSON.stringify(retest51)}`
+    );
+
+    // 6. 错题本最后一题答对展示巩固反馈 + coach_proxy 写入 caseId 留痕 + 三视口零溢出 + 受保护契约
+    const tail51 = await page.evaluate(() => {
+      // 6a. 错题本最后一题答对清晰展示反馈，不静默闪退
+      switchActor('sales');
+      db.person = 0;
+      db.mistakes[0] = [{ qid: 'DQ-3', kp: 'KP-S01', kb: 104, v: doc(104).v, wrong: 0, at: today(), fixed: false }];
+      const tmpRem = { id: 'RM-MIS-51', person: 0, kp: 'KP-S01', src: '错题专项', reason: '错题闭环测试', due: addDays(today(), 3), done: false, doneAt: '', targets: [{ id: 'DQ-3', kb: 104, v: doc(104).v }] };
+      db.remedials.unshift(tmpRem);
+      openMistakesModal('DQ-3|KP-S01');
+      handle('revealMistakeOne', 'DQ-3|KP-S01');
+      handle('pickMistakeOpt', 'DQ-3|KP-S01|1');
+      handle('submitMistakeRetry', 'DQ-3|KP-S01');
+      const misModalTxt = document.querySelector('.modal')?.innerText || '';
+      const lastMistakeFeedback = !!document.querySelector('.modal') &&
+        misModalTxt.includes('答对已巩固 ✓') &&
+        misModalTxt.includes('已参考解析巩固，建议点击定向复测独立验证') &&
+        misModalTxt.includes('本点错题已巩固完毕，点此完成定向复测即可核销补训') &&
+        !!document.querySelector('.modal [data-a="fixMistake"][data-v="KP-S01"]');
+      closeModal();
+
+      // 6b. coach_proxy 提示 + caseId 写入 attemptLog 与 storeCases
+      switchActor('hq');
+      nav('storeCoach', { scMain: 'cases' });
+      handle('startDiagForPerson', 'CASE-01|7');
+      const proxyHintOk = (document.querySelector('.modal')?.innerText || '').includes('现场代测提交后将同步更新该员工对应知识点认知分');
+      const pf = {};
+      diagnostic.items.forEach(it => { pf['dq_' + it.q.id] = it.q.ans; });
+      submitDiag(pf, null);
+      const attemptWithCase = (db.attemptLog || []).some(a => a.caseId === 'CASE-01' && +a.person === 7);
+      const caseLogged = ((db.storeCases || []).find(c => c.id === 'CASE-01')?.proxyDiagLogs || []).some(l => l.caseId === 'CASE-01' && +l.person === 7);
+
+      // 6c. 受保护契约 & 无 radial 子串
+      const contractsOk = db.schemaVersion === 8 &&
+        (TOP_MODULES.find(m => m.id === 'train')?.items || []).length === 6 &&
+        DEFAULT_STORES.length === 7 &&
+        db.kps.length === 32 &&
+        !db.kps.some(k => k.id === 'KP-P03') &&
+        people.length === 12 &&
+        db.projects.every(p => !Array.isArray(p.classes) || p.classes.every(c => typeof c === 'string'));
+      return { lastMistakeFeedback, proxyHintOk, attemptWithCase, caseLogged, contractsOk };
+    });
+    assert(
+      tail51.lastMistakeFeedback && tail51.proxyHintOk && tail51.attemptWithCase && tail51.caseLogged && tail51.contractsOk,
+      `ITEM51 错题末题反馈/代测留痕/契约校验失败: ${JSON.stringify(tail51)}`
+    );
+
+    // 三视口几何零溢出
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      const ov = await page.evaluate(() => {
+        switchActor('sales');
+        db.person = 0;
+        nav('learn', { learnTab: 'profile', learnSub: '' });
+        return {
+          docOv: document.documentElement.scrollWidth - window.innerWidth,
+          noRadial: !(document.querySelector('main')?.innerHTML || '').includes('radial')
+        };
+      });
+      assert(ov.docOv <= 1 && ov.noRadial, `ITEM51 视口 ${vp.width}x${vp.height} 溢出或含 radial: ${JSON.stringify(ov)}`);
+    }
+    // 7. 对抗回归：同文档 KB-122 新增纯 KP-P01 题，SG-01（KP-T01）必签小测严禁混入该题且不污染 KP-P01 分数与 RM-01
+    const advStrict51 = await page.evaluate(() => {
+      const savedQs = structuredClone(db.diagQuestions);
+      const savedRdy0 = structuredClone(db.readiness[0]);
+      const savedRems = structuredClone(db.remedials);
+      try {
+        switchActor('sales');
+        db.person = 0;
+        db.readiness[0] = { ...(db.readiness[0] || { scores: {} }), scores: { ...(db.readiness[0]?.scores || {}), 'KP-P01': 65 } };
+        const rm01 = db.remedials.find(r => r.id === 'RM-01');
+        if (rm01) { rm01.done = false; rm01.doneAt = ''; rm01.evidence = ''; }
+        db.diagQuestions.push({
+          id: 'DQ-ADV-51-P01', kp: 'KP-P01', kps: ['KP-P01'], kb: 122, v: doc(122).v,
+          q: '对抗验证：绑定 KB-122 的纯 KP-P01 题', opts: ['正确口径', '错误口径'], ans: 0, why: '解析', reviewStatus: 'confirmed'
+        });
+        const sg = db.signoffs.find(s => s.id === 'SG-01') || db.signoffs[0];
+        const kpFilter = signoffQuizKp(sg);
+        const items = diagnosticItems(kpFilter, { miniCount: 3, kbId: 122, source: 'signoff_quiz' });
+        openDiagModal(kpFilter, { miniCount: 3, kbId: 122, stayOnPage: true, source: 'signoff_quiz', signId: sg.id });
+        const modalItems = diagnostic.items.map(it => ({ id: it.q.id, itemKp: it.kp, qKp: it.q.kp }));
+        const payload = {};
+        diagnostic.items.forEach(it => { payload['dq_' + it.q.id] = it.q.ans; });
+        submitDiag(payload, null);
+        closeModal();
+        const rdyP01After = db.readiness[0]?.scores?.['KP-P01'];
+        const rm01DoneAfter = db.remedials.find(r => r.id === 'RM-01')?.done;
+        return {
+          kpFilter,
+          itemsClean: items.length >= 2 && items.every(x => x.kp === kpFilter && x.q.id !== 'DQ-ADV-51-P01' && linkedKps(x.q).includes(kpFilter)),
+          modalClean: modalItems.length >= 2 && modalItems.every(x => x.itemKp === kpFilter && x.id !== 'DQ-ADV-51-P01' && x.qKp !== 'KP-P01'),
+          rdyP01Unchanged: rdyP01After === 65,
+          rm01Unchanged: rm01DoneAfter === false
+        };
+      } finally {
+        db.diagQuestions = savedQs;
+        db.readiness[0] = savedRdy0;
+        db.remedials = savedRems;
+      }
+    });
+    assert(
+      advStrict51.kpFilter === 'KP-T01' && advStrict51.itemsClean && advStrict51.modalClean &&
+      advStrict51.rdyP01Unchanged && advStrict51.rm01Unchanged,
+      `ITEM51 对抗回归（同文档异 KP 严禁混入必签小测）失败: ${JSON.stringify(advStrict51)}`
+    );
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert(i51DlgCount === 0, `ITEM51 出现原生弹窗 ${i51DlgCount} 次`);
+    assert(errors.length === i51ErrBase, `ITEM51 出现 console/page 报错: ${errors.slice(i51ErrBase).join(' | ')}`);
+    pass('ITEM51-EVAL-LINE', '掌握度布局紧凑/问题卡去重与严格门槛/必签小测不串KP/补训4死锁闭环/行内复测留原地与结果解析弹窗/错题末题反馈/代测留痕/三视口零溢出全部通过');
+  } catch (e) {
+    fail('ITEM51-EVAL-LINE', '全站评测线闭环与知识点掌握度布局交互收口', e.message);
+  } finally {
+    page.off('dialog', i51OnDlg);
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      closeModal();
+      if (window.__i51Snap) {
+        Object.keys(db).forEach(k => delete db[k]);
+        Object.assign(db, window.__i51Snap);
+        delete window.__i51Snap;
+      }
+      if (window.__i51ViewSnap) {
+        Object.keys(view).forEach(k => delete view[k]);
+        Object.assign(view, window.__i51ViewSnap);
+        delete window.__i51ViewSnap;
+      }
+      save();
+      nav('home', {}, true);
+    }).catch(() => {});
+  }
+
+  // ITEM52-PROFILE-SCALE: 岗位通关标尺 L0-L3 + 全宽岗位知识点全貌按域折叠 + 评估问题/错题本大数据控高
+  let i52DlgCount = 0;
+  const i52OnDlg = d => { i52DlgCount++; d.dismiss().catch(() => {}); };
+  page.on('dialog', i52OnDlg);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const i52ErrBase = errors.length;
+    await page.evaluate(() => {
+      window.__i52DbSnap = structuredClone(db);
+      window.__i52ViewSnap = { ...view };
+      closeModal();
+      const fresh = initial();
+      Object.keys(db).forEach(k => delete db[k]);
+      Object.assign(db, fresh);
+      prepareAssets();
+      syncDictDefaults(db);
+      view.kpMapStatus = 'all'; view.kpMapLevel = 'all'; view.kpMapQ = '';
+      view.kpDomainToggled = {}; view.kpDomainMore = {};
+      view.misTab = 'open'; view.misKp = 'all'; view.misQ = ''; view.misPg = 1;
+      view.evalIssueUi = null; view.corpusEvKey = ''; view.corpusDisputeKey = '';
+      switchActor('sales');
+      db.person = 0;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+    });
+
+    // 1. 岗位知识汇总条合并进全貌头（去职级词）+ 认知与实战拆账 + 冷启动拆分红线待补强/待初评
+    const ladderInfo = await page.evaluate(() => {
+      const map = personPositionKpMapOf(0);
+      const l0 = personLevelLadderOf(0);
+      const card = document.querySelector('.learn-kp-map-card .pos-ladder-card.is-embedded');
+      const cardTxt = card?.innerText || '';
+      const forbidden = ['L0', 'L1', 'L2', 'L3', '成长启航', '合格上岗', '熟练胜任', '门店标杆', '晋级', '段位', '星级', '标杆'];
+      const cleanWords = forbidden.every(w => !cardTxt.includes(w));
+      const hasCoreLabels = !!card &&
+        cardTxt.includes(`认知已达标 ${l0.passedCount} / 共 ${l0.total} 项（${l0.passPct}%）`) &&
+        cardTxt.includes('底线 100%') && cardTxt.includes('建议 ≥ 80%') && cardTxt.includes('按需拓展') &&
+        cardTxt.includes(`已考待补强 ${l0.weakCount} 项`) && cardTxt.includes(`待初评 ${l0.untestedCount} 项`);
+      const untestedItems = map.filter(x => x.masteryState === 'untested');
+      const sumStates = l0.passedCount + l0.weakCount + l0.untestedCount === l0.total && l0.corePassed >= 1 && l0.gapCount >= 1;
+      const posMatchOk = map.every(x => x.kp.status !== 'planned' && (!x.kp.positions?.length || x.kp.positions.includes('零售顾问') || x.kp.positions.includes('全部岗位') || x.kp.positions.includes('全岗')) || db.readiness[0].scores[x.id] != null);
+      // 真实自测把一条未测评红线 KP-O04 考过关，验证待初评递减且已考红线待补强口径客观独立
+      openDiagModal('KP-O04');
+      const o04Items = diagnostic ? diagnostic.items.length : 0;
+      if (o04Items) {
+        const payload = {};
+        diagnostic.items.forEach(it => { payload['dq_' + it.q.id] = it.q.ans; });
+        submitDiag(payload, null);
+      }
+      closeModal();
+      render(true);
+      const cardAfterOne = document.querySelector('.pos-ladder-card')?.innerText || '';
+      const lAfterO04 = personLevelLadderOf(0);
+      // 先仅补齐已考未过红线（留 KP-C03 待初评），验证切换为中性蓝标而非红牌
+      lAfterO04.failedRedlines.forEach(kid => {
+        const kp = db.kps.find(k => k.id === kid);
+        db.readiness[0].scores[kid] = kp?.passScore || 90;
+      });
+      render(true);
+      const midBadge = document.querySelector('.pos-ladder-card .pos-level-badge');
+      const midNeutralOk = !!(midBadge && midBadge.classList.contains('is-blue') && (midBadge.innerText || '').includes('已考红线全达标') && (midBadge.innerText || '').includes('待初评'));
+      // 再补齐剩余待初评红线，验证切换绿标「红线已全部过关 ✓」
+      personLevelLadderOf(0).untestedRedlines.forEach(kid => {
+        const kp = db.kps.find(k => k.id === kid);
+        db.readiness[0].scores[kid] = kp?.passScore || 90;
+      });
+      render(true);
+      const afterTxt = document.querySelector('.pos-ladder-card')?.innerText || '';
+      const afterBadge = document.querySelector('.pos-ladder-card .pos-level-badge')?.innerText || '';
+      const afterClean = forbidden.every(w => !afterTxt.includes(w));
+      return {
+        total: map.length,
+        untestedCount: untestedItems.length,
+        redlineTotal: l0.redlineTotal, coreTotal: l0.coreTotal, electiveTotal: l0.electiveTotal,
+        failed0: l0.failedRedlines, untested0: l0.untestedRedlines,
+        initWarn: cardTxt.includes(`尚有 ${l0.failedRedlines.length} 条红线待补强`) && cardTxt.includes(`另有 ${l0.untestedRedlines.length} 条待初评`),
+        sumStates, posMatchOk, cleanWords, hasCoreLabels,
+        o04Items,
+        afterOneTxtOk: cardAfterOne.includes(`尚有 ${lAfterO04.failedRedlines.length} 条红线待补强`) && cardAfterOne.includes('另有 1 条待初评') && lAfterO04.redlinePassed === l0.redlinePassed + 1,
+        midNeutralOk,
+        afterTxtHasPass: afterTxt.includes('红线已全部过关 ✓') && afterBadge.includes('红线已全部过关 ✓') && afterTxt.includes('已全部过关 ✓'),
+        afterNoOpenWarn: !afterTxt.includes('尚有') && afterClean
+      };
+    });
+    assert(
+      ladderInfo.total === 6 && ladderInfo.total > 4 && ladderInfo.untestedCount >= 2 &&
+      ladderInfo.redlineTotal === 4 && ladderInfo.coreTotal === 2 && ladderInfo.electiveTotal === 0 &&
+      ladderInfo.failed0.length === 2 && ladderInfo.untested0.length === 2 && ladderInfo.initWarn && ladderInfo.cleanWords && ladderInfo.hasCoreLabels &&
+      ladderInfo.sumStates && ladderInfo.posMatchOk && ladderInfo.o04Items > 0 && ladderInfo.afterOneTxtOk &&
+      ladderInfo.midNeutralOk && ladderInfo.afterTxtHasPass && ladderInfo.afterNoOpenWarn,
+      `ITEM52 岗位知识点通关进度口径/红线警示消除/去职级词失败: ${JSON.stringify(ladderInfo)}`
+    );
+
+    // 2. 方舟（idx=9）零假分、「暂未测评」与「尚未开始岗位测评」、问题数 0、零 radial
+    const fz52 = await page.evaluate(() => {
+      switchActor('sales');
+      db.person = 9;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+      const map = personPositionKpMapOf(9);
+      const lad = personLevelLadderOf(9);
+      const mainHtml = document.querySelector('main')?.innerHTML || '';
+      const mainTxt = document.querySelector('main')?.innerText || '';
+      const ladTxt = document.querySelector('.pos-ladder-card')?.innerText || '';
+      const selfHtml = statsPersonPageHtml('sales', null, { selfMode: true, targetIdx: 9 });
+      const forbidden = ['L0', 'L1', 'L2', 'L3', '成长启航', '合格上岗', '熟练胜任', '门店标杆', '晋级', '段位', '标杆', '岗位就绪度'];
+      return {
+        allUntested: map.length > 0 && map.every(x => x.masteryState === 'untested'),
+        untestedEqTotal: lad.untestedCount === lad.total, noPScore: lad.pScore === null,
+        issueLen: personEvalIssuesOf(9).length,
+        cardCount: document.querySelectorAll('.eval-issues-box .eval-issue-card').length,
+        honestText: ladTxt.includes(`暂未测评 · 0 / ${lad.total} 项`) && ladTxt.includes('尚未开始岗位测评') && ladTxt.includes('不强制一刀切初始化'),
+        cleanWords: forbidden.every(w => !ladTxt.includes(w)),
+        mainNoRadial: !mainHtml.includes('radial') && !document.documentElement.innerHTML.includes('radial'),
+        selfCleanAndSync: selfHtml.includes('pos-ladder-card') && selfHtml.includes('尚未开始岗位测评') && selfHtml.includes(`暂未测评 · 0 / ${lad.total} 项`),
+        noFakeNum: !/认知 \d+ 分/.test(ladTxt) && mainTxt.includes('未测评')
+      };
+    });
+    assert(
+      fz52.allUntested && fz52.untestedEqTotal && fz52.noPScore && fz52.issueLen === 0 && fz52.cardCount === 0 &&
+      fz52.honestText && fz52.cleanWords && fz52.mainNoRadial && fz52.selfCleanAndSync && fz52.noFakeNum,
+      `ITEM52 方舟零假分/暂未测评/去职级词/零 radial 失败: ${JSON.stringify(fz52)}`
+    );
+
+    // 3. 全宽知识点全貌：默认按域展开、未测评/红线筛选自动展开、搜索与清空、未测评「开始自测」
+    await page.evaluate(() => {
+      const fresh = initial();
+      Object.keys(db).forEach(k => delete db[k]);
+      Object.assign(db, fresh);
+      prepareAssets(); syncDictDefaults(db);
+      view.kpMapStatus = 'all'; view.kpMapLevel = 'all'; view.kpMapQ = '';
+      view.kpDomainToggled = {}; view.kpDomainMore = {}; view.corpusEvKey = ''; view.corpusDisputeKey = '';
+      switchActor('sales'); db.person = 0;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+    });
+    const defDomains = await page.evaluate(() => {
+      const groups = [...document.querySelectorAll('.kp-domain-group')].map(g => ({
+        d: g.dataset.domain, open: g.getAttribute('data-open') === '1',
+        bodyH: Math.round(g.querySelector('.kp-domain-body').getBoundingClientRect().height)
+      }));
+      const visKps = [...document.querySelectorAll('.corpus-kp-row')].filter(r => r.offsetParent !== null).map(r => r.dataset.kpRow);
+      return { groups, visKps };
+    });
+    const openDomNames = defDomains.groups.filter(g => g.open).map(g => g.d);
+    const closedDomNames = defDomains.groups.filter(g => !g.open).map(g => g.d);
+    assert(
+      openDomNames.includes('产品与人车家生态') && openDomNames.includes('商政、金融与渠道政策') &&
+      closedDomNames.length >= 1 && closedDomNames.includes('门店运营、带教与合规') &&
+      defDomains.groups.filter(g => !g.open).every(g => g.bodyH === 0) &&
+      ['KP-P01', 'KP-P02', 'KP-S01', 'KP-T01'].every(k => defDomains.visKps.includes(k)) &&
+      !defDomains.visKps.includes('KP-O04'),
+      `ITEM52 默认按域智能展开/折叠不符预期: ${JSON.stringify(defDomains)}`
+    );
+
+    await page.click('.learn-kp-map-card [data-a="setKpMapStatus"][data-v="untested"]');
+    const untestedFilter = await page.evaluate(() => {
+      const groups = [...document.querySelectorAll('.kp-domain-group')];
+      const visRows = [...document.querySelectorAll('.corpus-kp-row')].filter(r => r.offsetParent !== null);
+      const map = personPositionKpMapOf(0).filter(x => x.masteryState === 'untested');
+      return {
+        allGroupsOpen: groups.length > 0 && groups.every(g => g.getAttribute('data-open') === '1'),
+        rowCount: visRows.length, expCount: map.length,
+        allUntestedBadge: visRows.every(r => r.innerText.includes('未学习·未测评')),
+        startSelfBtns: visRows.filter(r => !!r.querySelector('[data-a="openDiag"]')).map(r => r.dataset.kpRow),
+        noCorpusTagOnNoSig: visRows.filter(r => !kpSignalDiagnosis(0, r.dataset.kpRow).corpus).every(r => !(r.innerText.includes('外部语料分析（示例）')))
+      };
+    });
+    assert(
+      untestedFilter.allGroupsOpen && untestedFilter.rowCount === untestedFilter.expCount && untestedFilter.expCount >= 2 &&
+      untestedFilter.allUntestedBadge && untestedFilter.startSelfBtns.length === untestedFilter.expCount && untestedFilter.noCorpusTagOnNoSig,
+      `ITEM52 未测评筛选自动展开与开始自测入口失败: ${JSON.stringify(untestedFilter)}`
+    );
+
+    // 点击未测评 KP 行内「开始自测」正常打开该 KP 测验并留原地
+    await page.click('.corpus-kp-row[data-kp-row="KP-C03"] [data-a="openDiag"]');
+    const c03Quiz = await page.evaluate(() => {
+      const open = !!document.querySelector('.modal form[data-f="submitDiag"]');
+      const n = diagnostic ? diagnostic.items.length : 0;
+      const onlyKp = n > 0 && diagnostic.items.every(it => it.kp === 'KP-C03' || (it.q.kps || []).includes('KP-C03') || it.q.kp === 'KP-C03');
+      const payload = {};
+      if (n) {
+        diagnostic.items.forEach(it => { payload['dq_' + it.q.id] = it.q.ans; });
+        submitDiag(payload, null);
+      }
+      const modalResult = (document.querySelector('.modal')?.innerText || '').includes('解析');
+      closeModal();
+      return { open, n, onlyKp, modalResult, stayed: view.p === 'learn' && view.learnTab === 'profile' };
+    });
+    assert(c03Quiz.open && c03Quiz.n > 0 && c03Quiz.onlyKp && c03Quiz.modalResult && c03Quiz.stayed, `ITEM52 未测评开始自测测验流程失败: ${JSON.stringify(c03Quiz)}`);
+
+    await page.click('.learn-kp-map-card [data-a="setKpMapStatus"][data-v="all"]');
+    await page.click('.learn-kp-map-card [data-a="setKpMapLevel"][data-v="redline"]');
+    const redFilter = await page.evaluate(() => {
+      const groups = [...document.querySelectorAll('.kp-domain-group')];
+      const visRows = [...document.querySelectorAll('.corpus-kp-row')].filter(r => r.offsetParent !== null);
+      return {
+        count: visRows.length, exp: personLevelLadderOf(0).redlineTotal,
+        allRed: visRows.every(r => r.innerText.includes('红线')),
+        groupsOpen: groups.every(g => g.getAttribute('data-open') === '1')
+      };
+    });
+    assert(redFilter.count === redFilter.exp && redFilter.count === 4 && redFilter.allRed && redFilter.groupsOpen, `ITEM52 红线必过等级筛选失败: ${JSON.stringify(redFilter)}`);
+
+    await page.click('.learn-kp-map-card [data-a="setKpMapLevel"][data-v="all"]');
+    await page.fill('.learn-kp-map-card input[data-k="kpMapQ"]', 'KP-P02');
+    const qFilter = await page.evaluate(() => {
+      const visRows = [...document.querySelectorAll('.corpus-kp-row')].filter(r => r.offsetParent !== null);
+      return { count: visRows.length, kp: visRows[0]?.dataset.kpRow || '', q: view.kpMapQ };
+    });
+    assert(qFilter.count === 1 && qFilter.kp === 'KP-P02' && qFilter.q === 'KP-P02', `ITEM52 关键字搜索过滤失败: ${JSON.stringify(qFilter)}`);
+    await page.click('.learn-kp-map-card [data-a="clearKpMapFilters"]');
+    const cleared = await page.evaluate(() => ({ st: view.kpMapStatus, lv: view.kpMapLevel, q: view.kpMapQ, openCount: document.querySelectorAll('.kp-domain-group.is-open').length }));
+    assert(cleared.st === 'all' && cleared.lv === 'all' && cleared.q === '' && cleared.openCount >= 3, `ITEM52 清除筛选失败: ${JSON.stringify(cleared)}`);
+
+    // 4. 大数据量极限压测：8 评估问题（2 已销项）+ 25 KP + 12 未巩固错题（+3 已巩固）→ finally 完整还原
+    const stressSnap = await page.evaluate(() => structuredClone(db));
+    const stressViewSnap = await page.evaluate(() => ({ ...view }));
+    try {
+      await page.evaluate(() => {
+        closeModal();
+        const freshS = initial();
+        Object.keys(db).forEach(k => delete db[k]);
+        Object.assign(db, freshS);
+        prepareAssets(); syncDictDefaults(db);
+        const chosen8 = ['KP-P01', 'KP-S01', 'KP-T01', 'KP-P02', 'KP-C03', 'KP-O04', 'KP-D01', 'KP-A01'];
+        const verified2 = new Set(['KP-P01', 'KP-S01']);
+        db.corpusSignals = db.corpusSignals.filter(x => +x.personIdx !== 0);
+        db.issueVerifications = db.issueVerifications || {};
+        db.coaching = db.coaching || [];
+        chosen8.forEach((kp, i) => {
+          db.corpusSignals.push({
+            id: 'CS-I52-' + i, personIdx: 0, kp, sampleCount: 12, mustHitRate: 40, redlineHits: 0,
+            tdObjN: 0, tdFailN: 0, slObjN: 0, slSevN: 0, outcomeHint: 'down',
+            excerpt: '压测摘录 ' + i, period: '近 30 天抽检', sourceNote: '外部语料分析（示例）', isDemoSlot: true,
+            disputed: false, disputeStatus: '', updatedAt: today()
+          });
+          const kObj = db.kps.find(k => k.id === kp);
+          if (verified2.has(kp)) {
+            db.readiness[0].scores[kp] = kObj.passScore;
+            db.coaching.unshift({ id: 77000 + i, drillId: 'DR-01', person: 0, kps: [kp], score: 96, redlineHits: [], date: today(), v: doc(kObj.id === 'KP-S01' ? 104 : 101).v, answers: ['达标'] });
+            db.issueVerifications['EI-0-' + kp] = { verified: true, by: '压测', at: today() };
+          } else {
+            db.readiness[0].scores[kp] = 40;
+          }
+        });
+        db.remedials = (db.remedials || []).filter(r => !(+r.person === 0 && chosen8.includes(r.kp)));
+
+        // 25 个 KP 记录：6 个岗位 KP + 19 个其他启用/字典 KP 测评记录
+        const posIds = ['KP-P01', 'KP-P02', 'KP-T01', 'KP-S01', 'KP-C03', 'KP-O04'];
+        const extraIds = db.kps.map(k => k.id).filter(id => !posIds.includes(id)).slice(0, 19);
+        const nextScores = {};
+        posIds.forEach((id, i) => { nextScores[id] = i % 2 === 0 ? 96 : 88; });
+        extraIds.forEach((id, i) => { nextScores[id] = i % 3 === 0 ? 95 : i % 3 === 1 ? 50 : 82; });
+        nextScores['KP-P01'] = 96; nextScores['KP-S01'] = 95;
+        db.readiness[0].scores = nextScores;
+
+        // 12 未巩固 + 3 已巩固错题
+        const qs = db.diagQuestions.filter(q => questionFor(q, q.kp, 0) && assetCurrent(q)).slice(0, 15);
+        const qAt = i => qs[i % qs.length];
+        db.mistakes[0] = [
+          ...Array.from({ length: 12 }, (_, i) => qAt(i)).map(q => ({ qid: q.id, kp: q.kp, kb: q.kb, v: q.v, wrong: 0, at: today(), fixed: false })),
+          ...Array.from({ length: 3 }, (_, i) => qAt(12 + i)).map(q => ({ qid: q.id, kp: q.kp, kb: q.kb, v: q.v, wrong: 0, at: today(), fixed: true }))
+        ];
+        view.kpMapStatus = 'all'; view.kpMapLevel = 'all'; view.kpMapQ = ''; view.kpDomainToggled = {}; view.kpDomainMore = {};
+        view.misTab = 'open'; view.misKp = 'all'; view.misQ = ''; view.misPg = 1; view.evalIssueUi = null;
+        switchActor('sales'); db.person = 0;
+        nav('learn', { learnTab: 'profile', learnSub: '' });
+      });
+
+      const issDefault = await page.evaluate(() => {
+        const allIss = personEvalIssuesOf(0);
+        const box = document.querySelector('main .eval-issues-box');
+        const cards = [...box.querySelectorAll('.eval-issue-card')];
+        const foldBtn = box.querySelector('.eval-issue-fold-btn');
+        return {
+          totalIss: allIss.length,
+          verifiedIss: allIss.filter(i => i.state === 'verified').length,
+          openIss: allIss.filter(i => i.state !== 'verified').length,
+          domCards: cards.length,
+          states: cards.map(c => c.dataset.state),
+          foldTxt: foldBtn?.textContent?.trim() || '',
+          verifiedChipTxt: [...box.querySelectorAll('[data-a="setEvalIssueFilter"]')].map(b => b.textContent.trim()).find(t => t.includes('实战已回验')) || ''
+        };
+      });
+      assert(
+        issDefault.totalIss === 8 && issDefault.verifiedIss === 2 && issDefault.openIss === 6 &&
+        issDefault.domCards === 3 && issDefault.states.every(s => s !== 'verified') &&
+        issDefault.foldTxt.includes('展开其余 3 项 ▾') && issDefault.verifiedChipTxt.includes('2'),
+        `ITEM52 压测-评估问题默认 Top3 隐藏已销项失败: ${JSON.stringify(issDefault)}`
+      );
+
+      await page.click('main .eval-issues-box .eval-issue-fold-btn');
+      const issExpanded = await page.evaluate(() => ({
+        cards: document.querySelectorAll('main .eval-issues-box .eval-issue-card').length,
+        btnTxt: document.querySelector('main .eval-issue-fold-btn')?.textContent?.trim() || ''
+      }));
+      assert(issExpanded.cards === 6 && issExpanded.btnTxt.includes('收起为精简 Top 3'), `ITEM52 压测-问题展开为 6 张失败: ${JSON.stringify(issExpanded)}`);
+
+      await page.click('main .eval-issues-box [data-a="setEvalIssueFilter"][data-v="0|verified"]');
+      const issVerified = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('main .eval-issues-box .eval-issue-card')];
+        return { n: cards.length, allVer: cards.every(c => c.dataset.state === 'verified'), noFold: !document.querySelector('main .eval-issue-fold-btn') };
+      });
+      assert(issVerified.n === 2 && issVerified.allVer && issVerified.noFold, `ITEM52 压测-实战已回验筛选 2 条失败: ${JSON.stringify(issVerified)}`);
+
+      // 管理端与一线端互不串状态 / 切页面自动复位折叠态
+      const noCross = await page.evaluate(() => {
+        const boxHtml = personEvalIssuesPanelHtml(3, { isSelf: false });
+        const otherPersonClean = boxHtml.includes('data-v="3|open"') && !boxHtml.includes('data-issue-id="EI-0-');
+        nav('learn', { learnSub: 'ability' });
+        const selfAfterNav = document.querySelectorAll('main .eval-issues-box .eval-issue-card').length;
+        nav('learn', { learnTab: 'profile', learnSub: '' });
+        return { otherPersonClean, selfAfterNav };
+      });
+      assert(noCross.otherPersonClean && noCross.selfAfterNav === 3, `ITEM52 评估问题筛选跨人员/跨页状态隔离失败: ${JSON.stringify(noCross)}`);
+
+      const kpStress = await page.evaluate(() => {
+        const map = personPositionKpMapOf(0);
+        const groups = [...document.querySelectorAll('.kp-domain-group')];
+        const closedH = groups.filter(g => g.getAttribute('data-open') !== '1').map(g => g.querySelector('.kp-domain-body').getBoundingClientRect().height);
+        return { total: map.length, groupN: groups.length, closedAllZero: closedH.every(h => h === 0), cardH: Math.round(document.querySelector('.learn-kp-map-card').getBoundingClientRect().height) };
+      });
+      assert(kpStress.total === 25 && kpStress.groupN >= 3 && kpStress.closedAllZero, `ITEM52 压测-25 KP 按域折叠控高失败: ${JSON.stringify(kpStress)}`);
+
+      await page.click('.learn-kp-map-card [data-a="setKpMapStatus"][data-v="passed"]');
+      const passedStress = await page.evaluate(() => {
+        const vis = [...document.querySelectorAll('.corpus-kp-row')].filter(r => r.offsetParent !== null);
+        const exp = personPositionKpMapOf(0).filter(x => x.masteryState === 'passed').length;
+        const allOpen = [...document.querySelectorAll('.kp-domain-group')].every(g => g.getAttribute('data-open') === '1');
+        return { n: vis.length, exp, allPassed: vis.every(r => r.dataset.mstate === 'passed'), allOpen };
+      });
+      assert(passedStress.n === passedStress.exp && passedStress.allPassed && passedStress.allOpen, `ITEM52 压测-25 KP 已达标筛选失败: ${JSON.stringify(passedStress)}`);
+
+      // 域内 >8 条折叠「展开更多」真实 DOM 验证（临时注入 10 个同域 KP，随后立即还原 32 契约）
+      await page.evaluate(() => {
+        window.__i52KpsOrig = db.kps;
+        db.kps = [...db.kps, ...Array.from({ length: 10 }, (_, i) => ({ id: 'KP-T52-' + i, status: 'active', name: '压测同域知识点' + i, domain: '压测同域验证', level: 'core', passScore: 80, positions: ['零售顾问'] }))];
+        view.kpMapStatus = 'all'; view.kpMapLevel = 'all'; view.kpMapQ = '压测同域验证'; view.kpDomainMore = {};
+        render(true);
+      });
+      await page.click('.learn-kp-map-card .kp-domain-group.is-open [data-a="toggleKpDomainMore"]');
+      const domainMore2 = await page.evaluate(() => {
+        const openRows = [...document.querySelectorAll('.learn-kp-map-card .corpus-kp-row')].filter(r => r.offsetParent !== null).length;
+        return { openRows, btnTxt: document.querySelector('.learn-kp-map-card [data-a="toggleKpDomainMore"]')?.textContent?.trim() || '' };
+      });
+      await page.evaluate(() => {
+        db.kps = window.__i52KpsOrig;
+        delete window.__i52KpsOrig;
+        view.kpMapQ = ''; view.kpDomainToggled = {}; view.kpDomainMore = {};
+        render(true);
+      });
+      const domainMore1 = { collapsedShown: 8, expandedShown: domainMore2.openRows };
+      assert(domainMore2.openRows === 10 && domainMore2.btnTxt.includes('收起多余项'), `ITEM52 域内展开更多（8→10）失败: ${JSON.stringify({ domainMore1, domainMore2 })}`);
+
+      // 错题本分页：12 题 = 3 页 × 4 条，第 2 页为第 5–8 条
+      await page.click('.learn-mis-card [data-a="setMisTab"][data-v="open"]');
+      const misP1 = await page.evaluate(() => ({
+        keys: [...document.querySelectorAll('.learn-mis-card .learn-mis-row')].map(r => r.dataset.misKey),
+        pagerTxt: document.querySelector('.learn-mis-card .learn-mis-pager')?.innerText || '',
+        expKeys: db.mistakes[0].filter(m => !m.fixed).slice(0, 4).map(m => m.qid + '|' + m.kp)
+      }));
+      assert(misP1.keys.join(',') === misP1.expKeys.join(',') && misP1.keys.length === 4 && misP1.pagerTxt.includes('第 1 / 3 页'), `ITEM52 压测-错题第 1 页失败: ${JSON.stringify(misP1)}`);
+
+      await page.click('.learn-mis-card .learn-mis-pager [data-a="setMisPg"][data-v="2"]');
+      const misP2 = await page.evaluate(() => ({
+        keys: [...document.querySelectorAll('.learn-mis-card .learn-mis-row')].map(r => r.dataset.misKey),
+        pagerTxt: document.querySelector('.learn-mis-card .learn-mis-pager')?.innerText || '',
+        expKeys: db.mistakes[0].filter(m => !m.fixed).slice(4, 8).map(m => m.qid + '|' + m.kp),
+        all5to8Txt: document.querySelector('.learn-mis-card .learn-mis-list')?.innerText || ''
+      }));
+      assert(misP2.keys.join(',') === misP2.expKeys.join(',') && misP2.keys.length === 4 && misP2.pagerTxt.includes('第 2 / 3 页'), `ITEM52 压测-错题第 2 页(第5-8条)失败: ${JSON.stringify(misP2)}`);
+
+      // 按 KP 下拉筛选
+      const kpPick = await page.evaluate(() => {
+        const open = db.mistakes[0].filter(m => !m.fixed);
+        const cnt = {};
+        open.forEach(m => { cnt[m.kp] = (cnt[m.kp] || 0) + 1; });
+        const kp = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+        return { kp, expected: cnt[kp] };
+      });
+      await page.selectOption('.learn-mis-card select[data-k="misKp"]', kpPick.kp);
+      const kpSelRes = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.learn-mis-card .learn-mis-row')];
+        const exp = db.mistakes[0].filter(m => !m.fixed && m.kp === view.misKp).length;
+        return { n: rows.length, exp, v: view.misKp, pg: view.misPg, allKp: rows.every(r => r.dataset.kp === view.misKp && r.innerText.includes(kpDisplayName(view.misKp)) && !r.innerText.includes(view.misKp)), pagerGoneOrRight: exp <= 4 ? !document.querySelector('.learn-mis-card .learn-mis-pager') : true };
+      });
+      assert(kpSelRes.n === kpPick.expected && kpSelRes.n === kpSelRes.exp && kpSelRes.pg === 1 && kpSelRes.allKp && kpSelRes.pagerGoneOrRight, `ITEM52 压测-错题 KP 筛选失败: ${JSON.stringify({ kpPick, kpSelRes })}`);
+
+      // 关键字搜索（题干 / 话术 / KP）
+      await page.selectOption('.learn-mis-card select[data-k="misKp"]', 'all');
+      const searchKw = await page.evaluate(() => {
+        const q0 = db.diagQuestions.find(q => q.id === db.mistakes[0].find(m => !m.fixed)?.qid);
+        return (q0?.say || q0?.q || '').slice(0, 8);
+      });
+      await page.fill('.learn-mis-card input[data-k="misQ"]', searchKw);
+      const kwRes = await page.evaluate(kw => {
+        const q = (view.misQ || '').trim().toLowerCase();
+        const exp = db.mistakes[0].filter(m => !m.fixed && (m.kp + ' ' + (db.diagQuestions.find(x => x.id === m.qid)?.q || '') + ' ' + (doc(m.kb)?.say || '')).toLowerCase().includes(q)).length;
+        const rows = document.querySelectorAll('.learn-mis-card .learn-mis-row').length;
+        return { kw: view.misQ, exp, rows, le4: rows <= 4 };
+      }, searchKw);
+      assert(searchKw.length >= 4 && kwRes.exp > 0 && kwRes.rows === Math.min(4, kwRes.exp) && kwRes.le4, `ITEM52 压测-错题关键字搜索失败: ${JSON.stringify({ searchKw, kwRes })}`);
+
+      // 切「已巩固历史」展示 3 条历史且无分页噪音（自动复位 misQ/misKp）
+      await page.click('.learn-mis-card [data-a="setMisTab"][data-v="fixed"]');
+      const fixedRes = await page.evaluate(() => ({
+        n: document.querySelectorAll('.learn-mis-card .learn-mis-row').length,
+        allFixed: [...document.querySelectorAll('.learn-mis-card .learn-mis-row')].every(r => r.innerText.includes('已巩固')),
+        noPager: !document.querySelector('.learn-mis-card .learn-mis-pager'),
+        q: view.misQ, kp: view.misKp
+      }));
+      assert(fixedRes.n === 3 && fixedRes.allFixed && fixedRes.noPager && fixedRes.q === '' && fixedRes.kp === 'all', `ITEM52 压测-已巩固历史 3 条失败: ${JSON.stringify(fixedRes)}`);
+
+      // 全部销项时「本周期问题已全部回验销项 ✓」+ 一键查看历史（3 个 KP 覆盖 d1-d5 全维度）
+      const allDoneUi = await page.evaluate(() => {
+        const box = document.createElement('div');
+        try {
+          const three = ['KP-P01', 'KP-S01', 'KP-T01'];
+          db.corpusSignals = db.corpusSignals.filter(s => !(+s.personIdx === 0 && !three.includes(s.kp)));
+          three.forEach((kp, i) => {
+            const kObj = db.kps.find(k => k.id === kp);
+            db.readiness[0].scores[kp] = kObj.passScore;
+            db.coaching.unshift({ id: 78000 + i, drillId: 'DR-01', person: 0, kps: [kp], score: 96, redlineHits: [], date: today(), v: doc(kp === 'KP-T01' ? 127 : 101).v, answers: ['达标'] });
+            db.issueVerifications['EI-0-' + kp] = { verified: true, by: '压测', at: today() };
+          });
+          db.remedials = (db.remedials || []).filter(r => !(+r.person === 0 && three.includes(r.kp)));
+          const iss = personEvalIssuesOf(0);
+          view.evalIssueUi = { idx: 0, filter: 'open', expanded: false };
+          box.innerHTML = personEvalIssuesPanelHtml(0, { isSelf: true });
+          return {
+            issN: iss.length, allVer: iss.every(i => i.state === 'verified'),
+            hasDoneTxt: box.innerHTML.includes('本周期问题已全部回验销项 ✓'),
+            hasHistBtn: box.innerHTML.includes('查看已销项历史')
+          };
+        } finally {
+          box.remove();
+        }
+      });
+      assert(allDoneUi.issN === 3 && allDoneUi.allVer && allDoneUi.hasDoneTxt && allDoneUi.hasHistBtn, `ITEM52 全部销项提示与历史入口失败: ${JSON.stringify(allDoneUi)}`);
+    } finally {
+      await page.evaluate(({ d, v }) => {
+        closeModal();
+        Object.keys(db).forEach(k => delete db[k]);
+        Object.assign(db, d);
+        Object.keys(view).forEach(k => delete view[k]);
+        Object.assign(view, v);
+        render(true);
+      }, { d: stressSnap, v: stressViewSnap });
+    }
+
+    // 5. 三视口 0px 页面溢出、零 radial、XSS 转义、契约全量核验
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      const ov52 = await page.evaluate(() => {
+        switchActor('sales');
+        db.person = 0;
+        nav('learn', { learnTab: 'profile', learnSub: '' });
+        const res = { p1: document.documentElement.scrollWidth - window.innerWidth };
+        const rectsOk = ['.pos-ladder-card', '.learn-kp-map-card', '.learn-mis-card', '.eval-issues-box'].every(sel => {
+          const el = document.querySelector('main ' + sel);
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          return r.left >= -1 && r.right <= window.innerWidth + 1;
+        });
+        nav('learn', { learnSub: 'ability' });
+        const selfOv = document.documentElement.scrollWidth - window.innerWidth;
+        nav('learn', { learnTab: 'courses' });
+        const courseOv = document.documentElement.scrollWidth - window.innerWidth;
+        // XSS 注入搜索值与域筛选值测试
+        view.kpMapQ = '"><img src=x onerror=window.__i52Xss=1>';
+        view.p = 'learn'; view.learnTab = 'profile'; view.learnSub = '';
+        render(true);
+        const xssClean = !window.__i52Xss && !document.querySelector('.learn-kp-map-card img') && (document.querySelector('.learn-kp-map-card')?.innerHTML || '').includes('&quot;');
+        return { ...res, selfOv, courseOv, rectsOk, xssClean, noRadial: !document.documentElement.innerHTML.includes('radial'), noModal: !document.querySelector('.modal') };
+      });
+      assert(ov52.p1 === 0 && ov52.selfOv === 0 && ov52.courseOv === 0 && ov52.rectsOk && ov52.xssClean && ov52.noRadial && ov52.noModal, `ITEM52 视口 ${vp.width}x${vp.height} 溢出/安全契约失败: ${JSON.stringify(ov52)}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const finalContracts52 = await page.evaluate(() => {
+      switchActor('hq');
+      nav('stats', { statSub: 'people' });
+      const statTabs = document.querySelectorAll('.stat-tab-bar [data-a="statSub"]').length;
+      const savedSigs = structuredClone(db.corpusSignals);
+      db.corpusSignals = [];
+      syncDictDefaults(db);
+      const noResurrect = Array.isArray(db.corpusSignals) && db.corpusSignals.length === 0;
+      db.corpusSignals = savedSigs;
+      const noRadialWholeHtml = !document.documentElement.innerHTML.includes('radial');
+      return {
+        schema8: db.schemaVersion === 8,
+        train6: TOP_MODULES.find(m => m.id === 'train')?.items.length === 6,
+        statTabs,
+        stores7: DEFAULT_STORES.length === 7,
+        kps32: db.kps.length === 32 && !db.kps.some(k => k.id === 'KP-P03'),
+        people12: people.length === 12,
+        clsStr: db.projects.every(p => !Array.isArray(p.classes) || p.classes.every(c => typeof c === 'string')),
+        noResurrect, noRadialWholeHtml
+      };
+    });
+    assert(
+      finalContracts52.schema8 && finalContracts52.train6 && finalContracts52.statTabs === 4 &&
+      finalContracts52.stores7 && finalContracts52.kps32 && finalContracts52.people12 &&
+      finalContracts52.clsStr && finalContracts52.noResurrect && finalContracts52.noRadialWholeHtml,
+      `ITEM52 受保护契约失败: ${JSON.stringify(finalContracts52)}`
+    );
+    assert(i52DlgCount === 0, `ITEM52 出现原生弹窗 ${i52DlgCount} 次`);
+    assert(errors.length === i52ErrBase, `ITEM52 出现 console/page 报错: ${errors.slice(i52ErrBase).join(' | ')}`);
+    pass('ITEM52-PROFILE-SCALE', '岗位知识点通关进度去职级词与红线警示切换/方舟暂未测评零假分/全宽按域折叠与筛选自测/8问题Top3折叠+25KP+12+3错题分页极限压测/三视口0溢出与全契约通过');
+  } catch (e) {
+    fail('ITEM52-PROFILE-SCALE', 'Item 52 我的能力档案重规划回归', e.message);
+  } finally {
+    page.off('dialog', i52OnDlg);
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      closeModal();
+      if (window.__i52DbSnap) {
+        Object.keys(db).forEach(k => delete db[k]);
+        Object.assign(db, window.__i52DbSnap);
+        delete window.__i52DbSnap;
+      }
+      if (window.__i52ViewSnap) {
+        Object.keys(view).forEach(k => delete view[k]);
+        Object.assign(view, window.__i52ViewSnap);
+        delete window.__i52ViewSnap;
+      }
+      save();
+      nav('home', {}, true);
+    }).catch(() => {});
+  }
+
+  // ITEM53-UX-DEEP-POLISH: 全站交互与流程 6 项深层精修端到端回归
+  const i53ErrBase = errors.length;
+  let i53DlgCount = 0;
+  const i53OnDlg = async d => { i53DlgCount++; try { await d.dismiss(); } catch {} };
+  page.on('dialog', i53OnDlg);
+  try {
+    await page.evaluate(() => {
+      window.__i53DbSnap = structuredClone(db);
+      window.__i53ViewSnap = structuredClone(view);
+      closeModal();
+      const fresh = initial();
+      Object.keys(db).forEach(k => delete db[k]);
+      Object.assign(db, fresh);
+      prepareAssets(); syncDictDefaults(db);
+      if (typeof syncTrainingTasks === 'function') syncTrainingTasks();
+    });
+
+    // 1. 390x844 手机端默认进入 learn 落 todo（高度 <= 2200px），切 profile 高度 <= 3200px，桌面 1440x900 保持 all 与 .radar-box（U04 零回归）
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobLearn53 = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0;
+      nav('learn');
+      const activeTab = document.querySelector('.learn-seg-btn.is-active')?.dataset.v || '';
+      const defH = document.documentElement.scrollHeight;
+      const defOv = document.documentElement.scrollWidth - window.innerWidth;
+      handle('learnTab', 'profile');
+      const profH = document.documentElement.scrollHeight;
+      const profOv = document.documentElement.scrollWidth - window.innerWidth;
+      const openDomains = document.querySelectorAll('.kp-domain-group.is-open').length;
+      const issueCards = document.querySelectorAll('.eval-issues-box .eval-issue-card').length;
+      return { activeTab, defH, defOv, profH, profOv, openDomains, issueCards };
+    });
+    assert(
+      mobLearn53.activeTab === 'todo' && mobLearn53.defH <= 2000 && mobLearn53.defOv === 0 &&
+      mobLearn53.profH <= 2800 && mobLearn53.profOv === 0 && mobLearn53.openDomains === 0 && mobLearn53.issueCards <= 1,
+      `ITEM53 390px 我的学习分层控高失败: ${JSON.stringify(mobLearn53)}`
+    );
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const deskLearn53 = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0;
+      nav('learn');
+      return {
+        activeTab: document.querySelector('.learn-seg-btn.is-active')?.dataset.v || '',
+        hasRadar: document.querySelectorAll('.radar-box svg polygon').length >= 5,
+        recentCount: document.querySelectorAll('.learn-recent-item').length
+      };
+    });
+    assert(
+      deskLearn53.activeTab === 'all' && deskLearn53.hasRadar && deskLearn53.recentCount <= 3,
+      `ITEM53 桌面端 U04 兼容或最近阅读紧凑化失败: ${JSON.stringify(deskLearn53)}`
+    );
+
+    // 2. 一线视角彻底无 KP-/DQ-/TSK-REM-/KB-/凹角预警/知行断层 穿帮，且 HQ 管理端保留专业四象限与编号
+    const cleanCopy53 = await page.evaluate(() => {
+      const badRe = /(凹角预警|知行断层|DQ-\d+|KP-[A-Z0-9]+|TSK-REM-|KB-\d+)/;
+      const checkMain = () => {
+        const txt = document.querySelector('main')?.innerText || '';
+        const m = txt.match(badRe);
+        return { ok: !m, hit: m ? m[0] : '' };
+      };
+      switchActor('sales'); db.person = 0;
+      nav('learn', { learnTab: 'all' }); const cLearnAll = checkMain();
+      nav('learn', { learnTab: 'profile' }); const cLearnProf = checkMain();
+      nav('learn', { learnSub: 'ability' }); const cSelfMode = checkMain();
+      nav('tasks'); const cTasks = checkMain();
+      nav('mySignoff'); const cMySign = checkMain();
+      nav('home'); const cHome = checkMain();
+      // 切 HQ 核验管理端仍保留「知行断层」与编号
+      switchActor('hq');
+      nav('stats', { statSub: 'people', statCorpusQuad: 'all' });
+      const hqStatsTxt = document.querySelector('main')?.innerText || '';
+      const hqHasQuad = hqStatsTxt.includes('知行断层') && hqStatsTxt.includes('基础薄弱');
+      return { cLearnAll, cLearnProf, cSelfMode, cTasks, cMySign, cHome, hqHasQuad };
+    });
+    assert(
+      cleanCopy53.cLearnAll.ok && cleanCopy53.cLearnProf.ok && cleanCopy53.cSelfMode.ok &&
+      cleanCopy53.cTasks.ok && cleanCopy53.cMySign.ok && cleanCopy53.cHome.ok && cleanCopy53.hqHasQuad,
+      `ITEM53 一线术语/编号清理或管理端四象限保留失败: ${JSON.stringify(cleanCopy53)}`
+    );
+
+    // 3. 过期拦截补「查看当期有效口径」直达 KB-104 + 转运营建单跟进 + 一线提工单不踢回首页弹回执 + HQ 收到通知且陈晓不误收 HQ 任务通知
+    const expAndTicket53 = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0;
+      search('10月免息');
+      const repBtn = [...document.querySelectorAll('main [data-a="doc"]')].find(b => b.innerText.includes('查看当期有效口径'));
+      const repTarget = repBtn ? +repBtn.dataset.v : 0;
+      if (repBtn) handle('doc', String(repTarget));
+      const jumpedTo104 = view.p === 'detail' && +view.id === 104;
+      // 含历史归档详情顶部红条也有直达按钮
+      nav('detail', { id: 129, allowArchived: true });
+      const histHasRep = (document.querySelector('main .dangerbox')?.innerText || '').includes('查看当期有效口径');
+      // 搜故障触发「转运营建单跟进」
+      search('车辆刹车故障怎么处理');
+      const hasOpsBtn = [...document.querySelectorAll('main [data-a="serviceTicket"]')].some(b => b.innerText.includes('转运营建单跟进'));
+      const noticesBefore = db.notices.length;
+      handle('serviceTicket', '车辆刹车故障怎么处理');
+      const f = document.querySelector('.modal form[data-f="feedback"]');
+      const prevPage = view.p;
+      if (f) f.requestSubmit();
+      const stayedOnSearch = view.p === prevPage && view.p === 'search';
+      const receiptTxt = document.querySelector('.modal')?.innerText || '';
+      const receiptOk = receiptTxt.includes('工单提交回执') && receiptTxt.includes('工单编号：#') && receiptTxt.includes('留在当前页');
+      closeModal();
+      const newNotices = db.notices.slice(0, db.notices.length - noticesBefore);
+      const salesSeesHqTask = newNotices.some(n => noticeVisible(n) && n.text.includes('自动生成'));
+      switchActor('hq');
+      const hqSeesTicket = newNotices.some(n => noticeVisible(n) && n.text.includes('服务跟进'));
+      const hqSeesTask = newNotices.some(n => noticeVisible(n) && n.text.includes('自动生成'));
+      return { repTarget, jumpedTo104, histHasRep, hasOpsBtn, stayedOnSearch, receiptOk, salesSeesHqTask, hqSeesTicket, hqSeesTask };
+    });
+    assert(
+      expAndTicket53.repTarget === 104 && expAndTicket53.jumpedTo104 && expAndTicket53.histHasRep &&
+      expAndTicket53.hasOpsBtn && expAndTicket53.stayedOnSearch && expAndTicket53.receiptOk &&
+      !expAndTicket53.salesSeesHqTask && expAndTicket53.hqSeesTicket && expAndTicket53.hqSeesTask,
+      `ITEM53 过期替代直达/工单回执留页/通知精准投递失败: ${JSON.stringify(expAndTicket53)}`
+    );
+
+    // 4. 单店店长（宋晨）在门店辅导台账 + 排期与讲师 4 子页均无总部级大区/渠道/门店类型下拉
+    const mgrFilters53 = await page.evaluate(() => {
+      switchActor('manager');
+      const badSel = ['caseRegion', 'caseProvince', 'caseCity', 'caseChannel', 'caseStoreType', 'planRegion', 'lecRegion', 'resRegion', 'calRegion', 'calProvince', 'calChannel', 'calStoreType'];
+      const hasBad = () => badSel.filter(k => !!document.querySelector(`main select[data-k="${k}"]`));
+      const hasScopeTag = () => (document.querySelector('main')?.innerText || '').includes('当前范围：上海静安体验店');
+      nav('storeCoach', { scMain: 'coach', scTab: 'cases' });
+      const rCoach = { bad: hasBad(), scope: hasScopeTag() };
+      nav('projects', { sub: 'resources', resTab: 'plan' });
+      const rPlan = { bad: hasBad(), scope: hasScopeTag() };
+      nav('projects', { sub: 'resources', resTab: 'lecturers' });
+      const rLec = { bad: hasBad(), scope: hasScopeTag() };
+      nav('projects', { sub: 'resources', resTab: 'resources' });
+      const rRes = { bad: hasBad(), scope: hasScopeTag() };
+      nav('projects', { sub: 'resources', resTab: 'load' });
+      const rLoad = { bad: hasBad(), scope: hasScopeTag() };
+      return { rCoach, rPlan, rLec, rRes, rLoad };
+    });
+    assert(
+      [mgrFilters53.rCoach, mgrFilters53.rPlan, mgrFilters53.rLec, mgrFilters53.rRes, mgrFilters53.rLoad]
+        .every(x => x.bad.length === 0 && x.scope),
+      `ITEM53 单店店长总部筛选器漏网: ${JSON.stringify(mgrFilters53)}`
+    );
+
+    // 5. 左侧「我的必签」与「我的学习」红点不再双计（2 & 3 -> 签 SG-01 后 1 & 3）+ 首页不重复显示 RM-01
+    const badgeDedup53 = await page.evaluate(() => {
+      const fresh = initial();
+      Object.keys(db).forEach(k => delete db[k]);
+      Object.assign(db, fresh);
+      prepareAssets(); syncDictDefaults(db);
+      if (typeof syncTrainingTasks === 'function') syncTrainingTasks();
+      switchActor('sales'); db.person = 0;
+      nav('home');
+      const bSign0 = badgeFor('mySignoff'), bLearn0 = badgeFor('learn');
+      confirmSign('SG-01');
+      closeModal();
+      nav('home');
+      const bSign1 = badgeFor('mySignoff'), bLearn1 = badgeFor('learn');
+      const taskCardTxt = document.querySelector('.home-tasks-card')?.innerText || '';
+      const widgetTxt = document.querySelector('.widget')?.innerText || '';
+      const kpP01Name = kpDisplayName('KP-P01');
+      const remDupInHome = taskCardTxt.includes(kpP01Name) && widgetTxt.includes('定向复测') && widgetTxt.includes(kpP01Name);
+      return { bSign0, bLearn0, bSign1, bLearn1, remDupInHome, widgetTxt: widgetTxt.slice(0, 80) };
+    });
+    assert(
+      badgeDedup53.bSign0 === 2 && badgeDedup53.bLearn0 === 3 &&
+      badgeDedup53.bSign1 === 1 && badgeDedup53.bLearn1 === 3 && !badgeDedup53.remDupInHome,
+      `ITEM53 红点去双计或首页待办去重失败: ${JSON.stringify(badgeDedup53)}`
+    );
+
+    // 6. 上架发布队列标题准确为「课程与演练上架队列」，trainHome 与 kp 待上架引导收敛至上架队列
+    const publish53 = await page.evaluate(() => {
+      switchActor('hq');
+      nav('kp', { kpView: 'publish' });
+      const pubTxt = document.querySelector('main')?.innerText || '';
+      const titleOk = pubTxt.includes('课程与演练上架队列') && pubTxt.includes('备料统一发布定位') && pubTxt.includes('确认入库');
+      nav('trainHome', { thMain: 'home', thSub: 'work' });
+      const thNoDirectPub = !document.querySelector('main [data-a="togglePubClass"]') && !document.querySelector('main [data-a="togglePubDrill"]');
+      const thHasQueueLink = [...document.querySelectorAll('main [data-a="goPublishQueue"]')].some(b => b.innerText.includes('前往上架队列审批'));
+      // kp 课程 Tab 中未上架课(class id=5, KP-T01)引导前往上架队列，不渲染直接上架按钮
+      const c5 = classOf(5);
+      const c5Kp = (c5?.kps || [])[0] || c5?.kp || 'KP-T01';
+      nav('kp', { kpId: c5Kp, kpTab: 'course', kpView: 'kb' });
+      const kpHasUnpubDirect = [...document.querySelectorAll('main [data-a="togglePubClass"]')].some(b => b.innerText.trim() === '上架');
+      const kpHasQueueGuide = [...document.querySelectorAll('main [data-a="goPublishQueue"]')].some(b => b.innerText.includes('前往上架队列审批'));
+      return { titleOk, thNoDirectPub, thHasQueueLink, kpHasUnpubDirect, kpHasQueueGuide };
+    });
+    assert(
+      publish53.titleOk && publish53.thNoDirectPub && publish53.thHasQueueLink &&
+      !publish53.kpHasUnpubDirect && publish53.kpHasQueueGuide,
+      `ITEM53 上架发布队列文案或入口收敛失败: ${JSON.stringify(publish53)}`
+    );
+
+    // 7. 三视口 0px 溢出、零 radial、受保护契约全量核验
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      const ov = await page.evaluate(() => {
+        switchActor('sales'); db.person = 0;
+        nav('learn');
+        const ovDef = document.documentElement.scrollWidth - window.innerWidth;
+        handle('learnTab', 'profile');
+        const ovProf = document.documentElement.scrollWidth - window.innerWidth;
+        nav('tasks');
+        const ovTasks = document.documentElement.scrollWidth - window.innerWidth;
+        return { ovDef, ovProf, ovTasks, noRadial: !document.documentElement.innerHTML.includes('radial') };
+      });
+      assert(ov.ovDef === 0 && ov.ovProf === 0 && ov.ovTasks === 0 && ov.noRadial, `ITEM53 视口 ${vp.width}x${vp.height} 溢出或含 radial: ${JSON.stringify(ov)}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const contracts53 = await page.evaluate(() => {
+      switchActor('hq');
+      nav('stats', { statSub: 'people' });
+      return {
+        schema8: db.schemaVersion === 8,
+        train6: TOP_MODULES.find(m => m.id === 'train')?.items.length === 6,
+        statTabs: document.querySelectorAll('.stat-tab-bar [data-a="statSub"]').length,
+        stores7: DEFAULT_STORES.length === 7,
+        kps32: db.kps.length === 32 && !db.kps.some(k => k.id === 'KP-P03'),
+        people12: people.length === 12,
+        clsStr: db.projects.every(p => !Array.isArray(p.classes) || p.classes.every(c => typeof c === 'string')),
+        noRadial: !document.documentElement.innerHTML.includes('radial')
+      };
+    });
+    assert(
+      contracts53.schema8 && contracts53.train6 && contracts53.statTabs === 4 &&
+      contracts53.stores7 && contracts53.kps32 && contracts53.people12 &&
+      contracts53.clsStr && contracts53.noRadial,
+      `ITEM53 受保护契约失败: ${JSON.stringify(contracts53)}`
+    );
+    assert(i53DlgCount === 0, `ITEM53 出现原生弹窗 ${i53DlgCount} 次`);
+    assert(errors.length === i53ErrBase, `ITEM53 出现 console/page 报错: ${errors.slice(i53ErrBase).join(' | ')}`);
+    pass('ITEM53-UX-DEEP-POLISH', `390px分层控高(${mobLearn53.defH}/${mobLearn53.profH}px)/一线零内部编号与术语/过期替代直达+工单回执+通知精准路由/店长清总部筛选器/红点去双计+首页去重/上架队列收口全通过`);
+  } catch (e) {
+    fail('ITEM53-UX-DEEP-POLISH', 'Item 53 全站交互与流程 6 项深层精修回归', e.message);
+  } finally {
+    page.off('dialog', i53OnDlg);
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      closeModal();
+      if (window.__i53DbSnap) {
+        Object.keys(db).forEach(k => delete db[k]);
+        Object.assign(db, window.__i53DbSnap);
+        delete window.__i53DbSnap;
+      }
+      if (window.__i53ViewSnap) {
+        Object.keys(view).forEach(k => delete view[k]);
+        Object.assign(view, window.__i53ViewSnap);
+        delete window.__i53ViewSnap;
+      }
+      save();
+      nav('home', {}, true);
+    }).catch(() => {});
+  }
+
+  // ITEM54-POLISH-SCALE: 样式、扩展性与口径冲突 6 项终版收口端到端回归
+  const i54ErrBase = errors.length;
+  let i54DlgCount = 0;
+  const i54OnDlg = async d => { i54DlgCount++; try { await d.dismiss(); } catch {} };
+  page.on('dialog', i54OnDlg);
+  try {
+    await page.evaluate(() => {
+      window.__i54DbSnap = structuredClone(db);
+      window.__i54ViewSnap = structuredClone(view);
+      closeModal();
+      const fresh = initial();
+      Object.keys(db).forEach(k => delete db[k]);
+      Object.assign(db, fresh);
+      prepareAssets(); syncDictDefaults(db);
+      if (typeof syncTrainingTasks === 'function') syncTrainingTasks();
+    });
+
+    // 1. 首页 .signbanner 与 .home-tasks-card 垂直间距 >= 12px 且 .home-tasks-card 清爽白底中性框
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const home54 = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0;
+      nav('home');
+      const b = document.querySelector('.signbanner');
+      const t = document.querySelector('.home-tasks-card');
+      const br = b?.getBoundingClientRect();
+      const tr = t?.getBoundingClientRect();
+      const cs = t ? getComputedStyle(t) : null;
+      return {
+        hasBoth: !!(b && t),
+        gap: br && tr ? Math.round(tr.top - br.bottom) : -1,
+        bgColor: cs?.backgroundColor || '',
+        bgImg: cs?.backgroundImage || '',
+        borderColor: cs?.borderTopColor || ''
+      };
+    });
+    assert(
+      home54.hasBoth && home54.gap >= 12 &&
+      home54.bgColor === 'rgb(255, 255, 255)' && home54.bgImg === 'none' &&
+      home54.borderColor === 'rgb(229, 231, 235)',
+      `ITEM54 首页横幅间距或待办卡中性样式不达标: ${JSON.stringify(home54)}`
+    );
+
+    // 2. 知识中心筛选条清爽收口：仅 3 布尔开关芯片（无双橙高亮）+ 粒度/场景下拉筛选生效
+    const lib54 = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0;
+      nav('lib');
+      const chips = [...document.querySelectorAll('.lib-filters-box .lib-chip-row .chip')];
+      const defSelected = chips.filter(c => c.classList.contains('selected')).length;
+      const oldChipsGone = !document.querySelector('[data-a="filterGran"]') && !document.querySelector('[data-a="filterScene"]');
+      const granSel = document.querySelector('.lib-filters-box select[data-k="gran"]');
+      const sceneSel = document.querySelector('.lib-filters-box select[data-k="sceneFilter"]');
+      const selRow = document.querySelector('.lib-filters-box .lib-select-row');
+      const selRects = selRow ? [...selRow.children].map(el => Math.round(el.getBoundingClientRect().height)) : [];
+      const allCount = scored('', { gran: '全部粒度', scene: '', pool: live() }).length;
+      const qaCount = scored('', { gran: 'qa', scene: '', pool: live() }).length;
+      return {
+        chipCount: chips.length,
+        chipLabels: chips.map(c => c.innerText.trim()),
+        defSelected, oldChipsGone,
+        hasSelects: !!(granSel && sceneSel),
+        selHeightsOk: selRects.length >= 6 && selRects.every(h => h >= 32 && h <= 36),
+        allCount, qaCount
+      };
+    });
+    await page.selectOption('.lib-filters-box select[data-k="gran"]', 'qa');
+    await page.selectOption('.lib-filters-box select[data-k="sceneFilter"]', 'ai');
+    await page.click('.lib-filters-box [data-a="toggleRedline"]');
+    const lib54Filtered = await page.evaluate(() => {
+      const cntTxt = document.querySelector('.lib .listbar small')?.innerText || '';
+      const exp = scored('', { gran: 'qa', scene: 'ai', onlyRedline: true, pool: live() }).length;
+      return { gran: view.gran, scene: view.sceneFilter, red: view.onlyRedline, cntTxt, exp };
+    });
+    assert(
+      lib54.chipCount === 3 && lib54.defSelected === 0 && lib54.oldChipsGone && lib54.hasSelects && lib54.selHeightsOk &&
+      lib54Filtered.gran === 'qa' && lib54Filtered.scene === 'ai' && lib54Filtered.red && lib54Filtered.cntTxt.includes(`共 ${lib54Filtered.exp} 条`),
+      `ITEM54 知识中心筛选条收口校验失败: ${JSON.stringify({ lib54, lib54Filtered })}`
+    );
+
+    // 3. 120 条浏览记录扩展性压测：profile/all 无最近阅读卡 + 新增「阅读记录」独立 Tab 页内分页/搜索/来源/XSS/跳详情 + 完整能力明细锁 3 条与弹窗/来源下拉 34px padding 0px
+    const read120Snap = await page.evaluate(() => ({ docs: structuredClone(db.docs), viewLogs: structuredClone(db.viewLogs) }));
+    try {
+      const readsSetup = await page.evaluate(() => {
+        switchActor('sales'); db.person = 0; window.__i54Xss = 0;
+        const baseDoc = db.docs.find(d => valid(d) && canRead(d));
+        const sources = ['AI搜问', '学习项目', '定向必签', '知识中心'];
+        const synDocs = [];
+        const synLogs = [];
+        for (let i = 0; i < 120; i++) {
+          const did = 9000 + i;
+          const suffix = i === 15 ? '特定关键词检索' : i === 0 ? '<img src=x onerror=window.__i54Xss=1>安全转义' : '常规手册';
+          synDocs.push({ ...structuredClone(baseDoc), id: did, title: `压测知识条目_${String(i + 1).padStart(3, '0')}_${suffix}`, date: '2026-12-20', end: '', down: 0, recalled: false });
+          const day = String(1 + (i % 28)).padStart(2, '0');
+          const hr = String(i % 24).padStart(2, '0');
+          const mn = String(i % 60).padStart(2, '0');
+          synLogs.push({ id: 'VL-S' + i, person: 0, docId: did, docVersion: '1.0', source: sources[i % 4], at: `2026-12-${day} ${hr}:${mn}`, views: (i % 5) + 1 });
+        }
+        db.docs.push(...synDocs);
+        db.viewLogs = synLogs;
+        nav('learn', { learnTab: 'all' });
+        const noRecentAll = document.querySelectorAll('.learn-recent-card').length === 0;
+        const tabKeys = [...document.querySelectorAll('.learn-seg-btn')].map(b => b.dataset.v);
+        nav('learn', { learnTab: 'profile' });
+        const noRecentProfile = document.querySelectorAll('.learn-recent-card').length === 0;
+        return { noRecentAll, noRecentProfile, tabKeys, readsAfterProfile: tabKeys.indexOf('reads') === tabKeys.indexOf('profile') + 1 && tabKeys.length === 6 };
+      });
+      assert(
+        readsSetup.noRecentAll && readsSetup.noRecentProfile && readsSetup.readsAfterProfile,
+        `ITEM54 我的学习去最近阅读卡或顶栏 6 Tab 顺序失败: ${JSON.stringify(readsSetup)}`
+      );
+
+      // 3A. 「我的学习 → 阅读记录」独立 Tab（页内 12 页 × 10 条 / 搜索+清空 / 来源筛选+34px对齐 / XSS / 点条直达详情）
+      await page.click('.learn-seg-btn[data-v="reads"]');
+      const tabP1 = await page.evaluate(() => {
+        const sel = document.querySelector('.learn-reads-tab-card select.read-hist-src-sel');
+        const cs = sel ? getComputedStyle(sel) : null;
+        return {
+          title: document.querySelector('.learn-reads-tab-card h3')?.innerText || '',
+          rows: document.querySelectorAll('.learn-reads-tab-card .read-hist-item').length,
+          pgInfo: document.querySelector('.learn-reads-tab-card .read-hist-pg-info')?.innerText || '',
+          selH: cs?.height || '', selPt: cs?.paddingTop || '', selPb: cs?.paddingBottom || '',
+          xssClean: !window.__i54Xss && !document.querySelector('.learn-reads-tab-card img')
+        };
+      });
+      await page.click('.learn-reads-tab-card [data-a="learnReadsPg"][data-v="2"]');
+      const tabP2 = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.learn-reads-tab-card .read-hist-item').length,
+        pgInfo: document.querySelector('.learn-reads-tab-card .read-hist-pg-info')?.innerText || ''
+      }));
+      await page.selectOption('.learn-reads-tab-card select[data-k="learnReadsSrc"]', 'AI搜问');
+      const tabSrc = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.learn-reads-tab-card .read-hist-item').length,
+        pgInfo: document.querySelector('.learn-reads-tab-card .read-hist-pg-info')?.innerText || '',
+        allAi: [...document.querySelectorAll('.learn-reads-tab-card .read-hist-item')].every(el => el.innerText.includes('AI搜问'))
+      }));
+      await page.selectOption('.learn-reads-tab-card select[data-k="learnReadsSrc"]', 'all');
+      await page.fill('.learn-reads-tab-card #learnReadsQ', '安全转义');
+      const tabXssSearch = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.learn-reads-tab-card .read-hist-item').length,
+        xssClean: !window.__i54Xss && !document.querySelector('.learn-reads-tab-card img'),
+        hasClear: !!document.querySelector('.learn-reads-tab-card [data-a="clearLearnReadsQ"]')
+      }));
+      await page.click('.learn-reads-tab-card [data-a="clearLearnReadsQ"]');
+      await page.fill('.learn-reads-tab-card #learnReadsQ', '特定关键词检索');
+      await page.click('.learn-reads-tab-card .read-hist-item');
+      const tabJump = await page.evaluate(() => ({ inDetail: view.p === 'detail' && +view.id === 9015 }));
+      assert(
+        tabP1.title.includes('我的全部阅读记录（共 120 篇）') && tabP1.rows === 10 && tabP1.pgInfo.includes('第 1 / 12 页') &&
+        tabP1.selH === '34px' && tabP1.selPt === '0px' && tabP1.selPb === '0px' && tabP1.xssClean &&
+        tabP2.rows === 10 && tabP2.pgInfo.includes('第 2 / 12 页') &&
+        tabSrc.rows === 10 && tabSrc.pgInfo.includes('第 1 / 3 页') && tabSrc.allAi &&
+        tabXssSearch.rows === 1 && tabXssSearch.xssClean && tabXssSearch.hasClear && tabJump.inDetail,
+        `ITEM54 我的学习「阅读记录」Tab 分页/搜索/清空/来源/XSS/跳转失败: ${JSON.stringify({ tabP1, tabP2, tabSrc, tabXssSearch, tabJump })}`
+      );
+
+      // 3B. 「查看我的完整能力明细」（selfMode）最近阅读卡锁 3 行 + openReadHistoryModal 弹窗与来源 select 34px/padding 0px
+      const histInit = await page.evaluate(() => {
+        nav('learn', { learnSub: 'ability' });
+        const cardRows = document.querySelectorAll('.learn-recent-card .learn-recent-item').length;
+        const noOldToggle = !document.querySelector('[data-a="toggleLearnReadsAll"]');
+        const openBtnTxt = document.querySelector('[data-a="openReadHistoryModal"]')?.innerText || '';
+        return { cardRows, noOldToggle, openBtnTxt };
+      });
+      assert(
+        histInit.cardRows === 3 && histInit.noOldToggle && histInit.openBtnTxt.includes('查看全部浏览记录（共 120 篇）'),
+        `ITEM54 个人完整能力明细最近阅读锁 3 条失败: ${JSON.stringify(histInit)}`
+      );
+      await page.click('[data-a="openReadHistoryModal"]');
+      const histP1 = await page.evaluate(() => {
+        const sel = document.querySelector('.modal-body select.read-hist-src-sel');
+        const cs = sel ? getComputedStyle(sel) : null;
+        return {
+          title: document.querySelector('.modal .modal-hd h3')?.innerText || '',
+          rows: document.querySelectorAll('.modal .read-hist-item').length,
+          pgInfo: document.querySelector('.modal .read-hist-pg-info')?.innerText || '',
+          cardStill3: document.querySelectorAll('.learn-recent-card .learn-recent-item').length === 3,
+          selH: cs?.height || '', selPt: cs?.paddingTop || '', selPb: cs?.paddingBottom || '',
+          xssClean: !window.__i54Xss && !document.querySelector('.modal .read-hist-list img')
+        };
+      });
+      await page.click('.modal [data-a="readHistPg"][data-v="2"]');
+      const histP2 = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.modal .read-hist-item').length,
+        pgInfo: document.querySelector('.modal .read-hist-pg-info')?.innerText || ''
+      }));
+      await page.selectOption('.modal select[data-k="readHistSrc"]', 'AI搜问');
+      const histSrc = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.modal .read-hist-item').length,
+        pgInfo: document.querySelector('.modal .read-hist-pg-info')?.innerText || '',
+        allAi: [...document.querySelectorAll('.modal .read-hist-item')].every(el => el.innerText.includes('AI搜问'))
+      }));
+      await page.selectOption('.modal select[data-k="readHistSrc"]', 'all');
+      await page.fill('.modal #readHistQ', '安全转义');
+      const histXss = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.modal .read-hist-item').length,
+        xssClean: !window.__i54Xss && !document.querySelector('.modal .read-hist-list img'),
+        hasClear: !!document.querySelector('.modal [data-a="clearReadHistQ"]')
+      }));
+      await page.click('.modal [data-a="clearReadHistQ"]');
+      await page.fill('.modal #readHistQ', '特定关键词检索');
+      const histSearch = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.modal .read-hist-item').length,
+        txt: document.querySelector('.modal .read-hist-item')?.innerText || '',
+        hasClear: !!document.querySelector('.modal [data-a="clearReadHistQ"]')
+      }));
+      await page.click('.modal .read-hist-item');
+      const histJump = await page.evaluate(() => ({
+        modalClosed: !document.querySelector('.modal'),
+        inDetail: view.p === 'detail' && +view.id === 9015
+      }));
+      assert(
+        histP1.title.includes('我的全部阅读记录（共 120 篇）') && histP1.rows === 10 && histP1.pgInfo.includes('第 1 / 12 页') && histP1.cardStill3 &&
+        histP1.selH === '34px' && histP1.selPt === '0px' && histP1.selPb === '0px' && histP1.xssClean &&
+        histP2.rows === 10 && histP2.pgInfo.includes('第 2 / 12 页') &&
+        histSrc.rows === 10 && histSrc.pgInfo.includes('第 1 / 3 页') && histSrc.allAi &&
+        histXss.rows === 1 && histXss.xssClean && histXss.hasClear &&
+        histSearch.rows === 1 && histSearch.txt.includes('特定关键词检索') && histSearch.hasClear &&
+        histJump.modalClosed && histJump.inDetail,
+        `ITEM54 完整能力明细 120 条阅读记录弹窗/下拉对齐/分页/筛选/搜索/XSS/跳转失败: ${JSON.stringify({ histP1, histP2, histSrc, histXss, histSearch, histJump })}`
+      );
+    } finally {
+      await page.evaluate(s => {
+        closeModal();
+        db.docs = s.docs;
+        db.viewLogs = s.viewLogs;
+        view.learnReadsQ = ''; view.learnReadsSrc = 'all'; view.learnReadsPg = 1;
+      }, read120Snap);
+    }
+
+    // 4 & 5. 两卡合二为一 + 认知/实战纯化（YU7 85/80 计入核心且绿条）+ 冷启动拆分红线待补强 vs 待初评 + 入职时长按钮区分
+    const profile54 = await page.evaluate(() => {
+      switchActor('sales'); db.person = 0;
+      nav('learn', { learnTab: 'profile', learnSub: '' });
+      const radar = document.querySelector('main .radar-grid');
+      const kpCard = document.querySelector('main .learn-kp-map-card');
+      const ladders = [...document.querySelectorAll('main .pos-ladder-card')];
+      const embedded = kpCard?.querySelector('.pos-ladder-card.is-embedded');
+      const filterBar = kpCard?.querySelector('.kp-map-filterbar');
+      const embeddedAboveFilter = !!(embedded && filterBar && (embedded.compareDocumentPosition(filterBar) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const noLadderBeforeRadar = ladders.length === 1 && ladders[0] === embedded && !!(radar && (radar.compareDocumentPosition(embedded) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const lad = personLevelLadderOf(0);
+      const yu7Row = document.querySelector('.corpus-kp-row[data-kp-row="KP-P02"]');
+      const yu7Bar = yu7Row?.querySelector('.progress i');
+      const yu7BarBg = yu7Bar ? getComputedStyle(yu7Bar).backgroundColor : '';
+      const yu7Txt = yu7Row?.innerText || '';
+      const yu7HasDrillBtn = !!(yu7Row?.querySelector('[data-a="startCoach"],[data-a="goCoachKp"]'));
+      // 点「已达标」能看到 YU7，点「学考已过·开口待练」也能精准聚焦 YU7
+      handle('setKpMapStatus', 'passed');
+      const inPassed = !!document.querySelector('.corpus-kp-row[data-kp-row="KP-P02"]')?.offsetParent;
+      handle('setKpMapStatus', 'gap_practice');
+      const inGap = !!document.querySelector('.corpus-kp-row[data-kp-row="KP-P02"]')?.offsetParent;
+      handle('setKpMapStatus', 'all');
+      // 存量老员工（陈晓 95 天）按钮显示「按需自测 / 查漏补缺」；模拟 <90 天新人显示「新人岗前首测」
+      const veteranBtnTxt = document.querySelector('.learn-page-head [data-a="openDiag"]')?.innerText || '';
+      const origDays = people[0][4];
+      people[0][4] = 30;
+      render(true);
+      const newHireBtnTxt = document.querySelector('.learn-page-head [data-a="openDiag"]')?.innerText || '';
+      people[0][4] = origDays;
+      render(true);
+      // 冷启动拆分验证：初始仅 2 条已考红线待补强 + 2 条待初评（绝不把 4 条全挂红牌）
+      const badge0 = document.querySelector('.pos-ladder-card .pos-level-badge');
+      const initColdOk = !!(badge0 && badge0.classList.contains('is-red') && badge0.innerText.includes('尚有 2 条红线待补强') && (embedded?.innerText || '').includes('另有 2 条待初评'));
+      // 补齐 2 条已考未过红线后，剩余 2 条未测红线不挂红牌，切中性蓝标
+      const savedScores = { ...db.readiness[0].scores };
+      db.readiness[0].scores['KP-T01'] = 95;
+      db.readiness[0].scores['KP-S01'] = 90;
+      render(true);
+      const badgeMid = document.querySelector('.pos-ladder-card .pos-level-badge');
+      const midColdOk = !!(badgeMid && badgeMid.classList.contains('is-blue') && !badgeMid.classList.contains('is-red') && badgeMid.innerText.includes('已考红线全达标 · 另有 2 条待初评'));
+      db.readiness[0].scores = savedScores;
+      render(true);
+      return {
+        noLadderBeforeRadar, embeddedAboveFilter,
+        corePassed: lad.corePassed, coreTotal: lad.coreTotal, passedCount: lad.passedCount,
+        yu7BarBg, yu7HasGapTxt: yu7Txt.includes('学考已过 · 开口待练'), yu7HasDrillBtn,
+        inPassed, inGap, veteranBtnTxt, newHireBtnTxt, initColdOk, midColdOk
+      };
+    });
+    assert(
+      profile54.noLadderBeforeRadar && profile54.embeddedAboveFilter &&
+      profile54.corePassed >= 1 && profile54.passedCount >= 1 &&
+      profile54.yu7BarBg === 'rgb(12, 173, 143)' && profile54.yu7HasGapTxt && profile54.yu7HasDrillBtn &&
+      profile54.inPassed && profile54.inGap &&
+      profile54.veteranBtnTxt.includes('按需自测 / 查漏补缺') && profile54.newHireBtnTxt.includes('新人岗前首测') &&
+      profile54.initColdOk && profile54.midColdOk,
+      `ITEM54 合体汇总/认知实战拆账/冷启动拆分/时长按钮验证失败: ${JSON.stringify(profile54)}`
+    );
+
+    // 6. 三视口 0px 溢出（含 390px 6 Tab 栏与新「阅读记录」Tab）、零 radial、受保护契约全量验证
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      const ov54 = await page.evaluate(() => {
+        switchActor('sales'); db.person = 0;
+        nav('home'); const hOv = document.documentElement.scrollWidth - window.innerWidth;
+        nav('lib'); const lOv = document.documentElement.scrollWidth - window.innerWidth;
+        nav('learn', { learnTab: 'profile', learnSub: '' });
+        const pOv = document.documentElement.scrollWidth - window.innerWidth;
+        const pNoRecent = document.querySelectorAll('.learn-recent-card').length === 0;
+        nav('learn', { learnTab: 'reads', learnSub: '' });
+        const rOv = document.documentElement.scrollWidth - window.innerWidth;
+        const rHasTab = !!document.querySelector('.learn-reads-tab-card');
+        nav('learn', { learnSub: 'ability' }); const aOv = document.documentElement.scrollWidth - window.innerWidth;
+        return { hOv, lOv, pOv, pNoRecent, rOv, rHasTab, aOv, noRadial: !document.documentElement.innerHTML.includes('radial') };
+      });
+      assert(
+        ov54.hOv === 0 && ov54.lOv === 0 && ov54.pOv === 0 && ov54.pNoRecent && ov54.rOv === 0 && ov54.rHasTab && ov54.aOv === 0 && ov54.noRadial,
+        `ITEM54 视口 ${vp.width}x${vp.height} 溢出或含 radial: ${JSON.stringify(ov54)}`
+      );
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const contracts54 = await page.evaluate(() => {
+      switchActor('hq');
+      nav('stats', { statSub: 'people' });
+      const statTabs = document.querySelectorAll('.stat-tab-bar [data-a="statSub"]').length;
+      const savedSigs = structuredClone(db.corpusSignals);
+      db.corpusSignals = [];
+      syncDictDefaults(db);
+      const noResurrect = Array.isArray(db.corpusSignals) && db.corpusSignals.length === 0;
+      db.corpusSignals = savedSigs;
+      const fzZero = personLevelLadderOf(9).isZeroSample && personPracticeScoreOf(9) === null && calcReadiness(9).val === null;
+      return {
+        schema8: db.schemaVersion === 8,
+        train6: TOP_MODULES.find(m => m.id === 'train')?.items.length === 6,
+        statTabs,
+        stores7: DEFAULT_STORES.length === 7,
+        kps32: db.kps.length === 32 && !db.kps.some(k => k.id === 'KP-P03'),
+        people12: people.length === 12,
+        clsStr: db.projects.every(p => !Array.isArray(p.classes) || p.classes.every(c => typeof c === 'string')),
+        noResurrect, fzZero,
+        noRadial: !document.documentElement.innerHTML.includes('radial')
+      };
+    });
+    assert(
+      contracts54.schema8 && contracts54.train6 && contracts54.statTabs === 4 &&
+      contracts54.stores7 && contracts54.kps32 && contracts54.people12 &&
+      contracts54.clsStr && contracts54.noResurrect && contracts54.fzZero && contracts54.noRadial,
+      `ITEM54 受保护契约失败: ${JSON.stringify(contracts54)}`
+    );
+    assert(i54DlgCount === 0, `ITEM54 出现原生弹窗 ${i54DlgCount} 次`);
+    assert(errors.length === i54ErrBase, `ITEM54 出现 console/page 报错: ${errors.slice(i54ErrBase).join(' | ')}`);
+    pass('ITEM54-POLISH-SCALE', '首页横幅与待办白卡间距/知识中心清爽筛选条/120条阅读记录锁3条+分页搜索弹窗/合体汇总条+YU7认知绿条拆账+冷启动红线拆分+入职时长按钮/三视口0溢出全通过');
+  } catch (e) {
+    fail('ITEM54-POLISH-SCALE', 'Item 54 样式、扩展性与口径冲突 6 项终版收口回归', e.message);
+  } finally {
+    page.off('dialog', i54OnDlg);
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => {
+      closeModal();
+      if (window.__i54DbSnap) {
+        Object.keys(db).forEach(k => delete db[k]);
+        Object.assign(db, window.__i54DbSnap);
+        delete window.__i54DbSnap;
+      }
+      if (window.__i54ViewSnap) {
+        Object.keys(view).forEach(k => delete view[k]);
+        Object.assign(view, window.__i54ViewSnap);
+        delete window.__i54ViewSnap;
+      }
+      save();
+      nav('home', {}, true);
     }).catch(() => {});
   }
 

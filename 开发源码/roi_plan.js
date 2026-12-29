@@ -313,7 +313,7 @@ function statsRoiViewHtml(actor,vm){
  </div>`
 
  const kpiHtml=`<div class="kpis roi-kpis">
-  <section class="panel"><div class="between"><span class="muted">覆盖门店 / 考核均分</span>${badgeReal}</div><h1>${filteredStores.length} <small class="muted" style="font-size:14px;font-weight:500">店${avgRdy!=null?' · '+avgRdy+'分':''}</small></h1><small>联动当前大区/渠道/门店筛选</small></section>
+  <section class="panel"><div class="between"><span class="muted">覆盖门店 / 考核均分</span>${badgeReal}</div><h1>${filteredStores.length} <small class="muted" style="font-size:14px;font-weight:500">店${avgRdy!=null?' · '+avgRdy+'分':''}</small></h1><small>${actor==='manager'?'当前仅统计本店数据':'联动当前大区/渠道/门店筛选'}</small></section>
   <section class="panel"><div class="between"><span class="muted">专题平均结业/通关率</span>${badgeReal}</div><h1 style="color:#0a9382">${avgGrad!=null?avgGrad+'%':'—'}</h1><small>覆盖 ${groups.length} 个关联专题</small></section>
   <section class="panel"><div class="between"><span class="muted">客诉单量平均变化</span>${badgeDemo}</div><h1 style="color:${avgCompPct!=null&&avgCompPct<0?'#0a9382':'#d97706'}">${avgCompPct!=null?(avgCompPct>0?'+':'')+avgCompPct+'%':'—'}</h1><small>基于 ${complaintSlots.length} 条客诉示例指标</small></section>
   <section class="panel"><div class="between"><span class="muted">试驾转化率平均变化</span>${badgeDemo}</div><h1 style="color:${avgConvPp!=null&&avgConvPp>0?'#0a9382':'#d97706'}">${avgConvPp!=null?(avgConvPp>0?'+':'')+avgConvPp+'pp':'—'}</h1><small>基于 ${convSlots.length} 条转化示例指标</small></section>
@@ -568,7 +568,8 @@ function projectsResourcesTabHtml(forceTab=null){
 
 function planSubHtml(actor,scopedSch,allLec,allRes,conf){
  const qFilter=['ALL','Q1','Q2','Q3','Q4'].includes(view.planQuarter)?view.planQuarter:'ALL'
- const regFilter=actor==='regional'?(typeof myRegion==='function'?myRegion():''):(view.planRegion||'全部')
+ const isMgr=actor==='manager'||(typeof isManager==='function'&&isManager())
+ const regFilter=actor==='regional'?(typeof myRegion==='function'?myRegion():''):(isMgr?'全部':(view.planRegion||'全部'))
  const planStatus=view.planStatus||'全部'
  const planQ=norm(view.planQ||'')
  const conflictOnly=!!view.planConflictOnly
@@ -682,11 +683,11 @@ function planSubHtml(actor,scopedSch,allLec,allRes,conf){
  const scheduleFormHtml=canWrite&&editSchId?scheduleInlineFormHtml(actor,editSch,allLec,allRes):''
 
  const regChoices=['全部',...(typeof REGION_LIST!=='undefined'?REGION_LIST:['华东','华北','华南','华中','西南','西北','东北'])]
- const planDirty=qFilter!=='ALL'||(actor!=='regional'&&regFilter!=='全部')||planStatus!=='全部'||!!planQ||conflictOnly
+ const planDirty=qFilter!=='ALL'||(!isMgr&&actor!=='regional'&&regFilter!=='全部')||planStatus!=='全部'||!!planQ||conflictOnly
  const toolbar=`<div class="between wrap" style="gap:8px;margin-bottom:10px">
   <div class="row wrap" style="gap:6px">
    ${[['ALL','全部全年'],['Q1','Q1'],['Q2','Q2'],['Q3','Q3'],['Q4','Q4']].map(([k,l])=>btn('planQuarter',l,'','chip '+(qFilter===k?'selected':''),k)).join('')}
-   ${actor==='regional'?tag('大区：'+regFilter,'purple'):`<select data-k="planRegion" aria-label="按大区筛选">${regChoices.map(r=>`<option value="${esc(r)}" ${regFilter===r?'selected':''}>${r==='全部'?'全部大区':esc(r)+'大区'}</option>`).join('')}</select>`}
+   ${actor==='regional'?tag('大区：'+regFilter,'purple'):isMgr?managerScopeBadgeHtml():`<select data-k="planRegion" aria-label="按大区筛选">${regChoices.map(r=>`<option value="${esc(r)}" ${regFilter===r?'selected':''}>${r==='全部'?'全部大区':esc(r)+'大区'}</option>`).join('')}</select>`}
    <select data-k="planStatus" aria-label="排期状态筛选">${['全部','计划中','进行中','已完成','已取消'].map(st=>`<option value="${st}" ${planStatus===st?'selected':''}>${st==='全部'?'全部状态':st}</option>`).join('')}</select>
    <label class="chkchip"><input type="checkbox" data-k="planConflictOnly" ${conflictOnly?'checked':''}>仅看冲突 (${confSchCount})</label>
    ${planDirty?btn('resetPlanFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}
@@ -806,7 +807,8 @@ function updateLiveSchedulePreview(){
 }
 
 function lecturersSubHtml(actor,scopedLec,allSch,conf){
- const regF=actor==='regional'?(typeof myRegion==='function'?myRegion():''):(view.lecRegion||'全部')
+ const isMgr=actor==='manager'||(typeof isManager==='function'&&isManager())
+ const regF=actor==='regional'?(typeof myRegion==='function'?myRegion():''):(isMgr?'全部':(view.lecRegion||'全部'))
  const lvF=view.lecLevel||'全部'
  const stF=view.lecStatus||'全部'
  const q=norm(view.lecQ||'')
@@ -822,10 +824,10 @@ function lecturersSubHtml(actor,scopedLec,allSch,conf){
  const editItem=editId&&editId!=='__NEW__'?(db.lecturers||[]).find(x=>x.id===editId):null
  const formHtml=canWrite&&editId?lecturerInlineFormHtml(actor,editItem):''
 
- const lecDirty=(actor!=='regional'&&regF!=='全部')||lvF!=='全部'||stF!=='全部'||!!q
+ const lecDirty=(!isMgr&&actor!=='regional'&&regF!=='全部')||lvF!=='全部'||stF!=='全部'||!!q
  const toolbar=`<div class="between wrap" style="gap:8px;margin-bottom:10px">
   <div class="row wrap" style="gap:6px">
-   ${actor==='regional'?tag('大区：'+regF,'purple'):`<select data-k="lecRegion" aria-label="大区筛选"><option value="全部">全部大区</option>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${regF===r?'selected':''}>${esc(r)}</option>`).join('')}</select>`}
+   ${actor==='regional'?tag('大区：'+regF,'purple'):isMgr?managerScopeBadgeHtml():`<select data-k="lecRegion" aria-label="大区筛选"><option value="全部">全部大区</option>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${regF===r?'selected':''}>${esc(r)}</option>`).join('')}</select>`}
    <select data-k="lecLevel" aria-label="等级筛选"><option value="全部">全部等级</option>${['总部金牌认证','大区认证内训师','门店带教导师'].map(lv=>`<option value="${esc(lv)}" ${lvF===lv?'selected':''}>${esc(lv)}</option>`).join('')}</select>
    <select data-k="lecStatus" aria-label="状态筛选"><option value="全部">全部状态</option>${['可排期','暂停排期'].map(st=>`<option value="${esc(st)}" ${stF===st?'selected':''}>${esc(st)}</option>`).join('')}</select>
    <form class="inlineform roi-filter-input${view.lecQ?' has-clear':''}" data-f="lecSearch"><input type="search" name="q" data-k="lecQ" value="${esc(view.lecQ||'')}" placeholder="搜索姓名 / 课程 / 知识点">${view.lecQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="lecQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>
@@ -894,7 +896,8 @@ function lecturerInlineFormHtml(actor,item){
 
 function resourcesSubHtml(actor,scopedRes,allSch,conf){
  const kindF=view.resKind||'ALL'
- const regF=actor==='regional'?(typeof myRegion==='function'?myRegion():''):(view.resRegion||'全部')
+ const isMgr=actor==='manager'||(typeof isManager==='function'&&isManager())
+ const regF=actor==='regional'?(typeof myRegion==='function'?myRegion():''):(isMgr?'全部':(view.resRegion||'全部'))
  const stF=view.resStatus||'全部'
  const q=norm(view.resQ||'')
  const list=scopedRes.filter(r=>{
@@ -909,11 +912,11 @@ function resourcesSubHtml(actor,scopedRes,allSch,conf){
  const editItem=editId&&editId!=='__NEW__'?(db.resources||[]).find(x=>x.id===editId):null
  const formHtml=canWrite&&editId?resourceInlineFormHtml(actor,editItem):''
 
- const resDirty=kindF!=='ALL'||(actor!=='regional'&&regF!=='全部')||stF!=='全部'||!!q
+ const resDirty=kindF!=='ALL'||(!isMgr&&actor!=='regional'&&regF!=='全部')||stF!=='全部'||!!q
  const toolbar=`<div class="between wrap" style="gap:8px;margin-bottom:10px">
   <div class="row wrap" style="gap:6px">
    ${[['ALL','全部'],['classroom','教室与工位'],['vehicle','试驾培训车']].map(([k,l])=>btn('resKind',l,'','chip '+(kindF===k?'selected':''),k)).join('')}
-   ${actor==='regional'?tag('大区：'+regF,'purple'):`<select data-k="resRegion" aria-label="大区筛选"><option value="全部">全部大区</option>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${regF===r?'selected':''}>${esc(r)}</option>`).join('')}</select>`}
+   ${actor==='regional'?tag('大区：'+regF,'purple'):isMgr?managerScopeBadgeHtml():`<select data-k="resRegion" aria-label="大区筛选"><option value="全部">全部大区</option>${(typeof REGION_LIST!=='undefined'?REGION_LIST:[]).map(r=>`<option value="${esc(r)}" ${regF===r?'selected':''}>${esc(r)}</option>`).join('')}</select>`}
    <select data-k="resStatus" aria-label="状态筛选"><option value="全部">全部状态</option>${['可用','维修保养','停用'].map(st=>`<option value="${esc(st)}" ${stF===st?'selected':''}>${esc(st)}</option>`).join('')}</select>
    <form class="inlineform roi-filter-input${view.resQ?' has-clear':''}" data-f="resSearch"><input type="search" name="q" data-k="resQ" value="${esc(view.resQ||'')}" placeholder="搜索名称 / 车牌 / 编号">${view.resQ?`<button type="button" class="inline-clear" data-a="clearSearch" data-v="resQ" aria-label="清空">×</button>`:''}<button type="submit" aria-label="搜索">${ic('search')}</button></form>
    ${resDirty?btn('resetResFilters','重置筛选','rotate-ccw','link filter-reset-btn',''):''}

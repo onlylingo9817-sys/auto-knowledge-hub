@@ -2213,7 +2213,7 @@ function submitTicket(kind,msg,id){
  if(typeof emitChangeEvent==='function'){
   emitChangeEvent({action:'ticket.created',objectType:'ticket',objectId:t.id,level:'major',summary:`[${kind}] ${t.msg.slice(0,40)}`,payload:{title:`工单 #${t.id} · ${kind}`,folder:targetDoc?.folder||'',dueDays,kind,docId:+id||0,assignee,assigneeRole}})
  }
- notify('新增'+kind+' #'+t.id,null,'ticket')
+ notify('新增'+kind+' #'+t.id,null,'ticket',assigneeRole&&assigneeRole!=='hq'?{targetRoles:[assigneeRole,'hq']}:{targetRole:'hq'})
  return t
 }
 function renew30(id){

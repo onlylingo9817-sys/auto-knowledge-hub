@@ -192,6 +192,18 @@ const DEFAULT_EVAL_DIMS=[
  {dk:'d4',name:'邀约与推进',weight:24,target:78,kps:['KP-T01','KP-D01']},
  {dk:'d5',name:'合规与执行',weight:24,target:82,kps:['KP-T01','KP-D02','KP-O01']}
 ]
+// 默认外部/业务实战评估基线：仅覆盖已建档一线人员，方舟(9)未测评不预置假分
+const DEFAULT_FIELD_SCORES={
+ 0:{d1:58,d2:64,d3:56,d4:79,d5:88},
+ 1:{d1:82,d2:78,d3:80,d4:92,d5:90},
+ 2:{d1:74,d2:70,d3:62,d4:76,d5:84},
+ 3:{d1:62,d2:60,d3:58,d4:64,d5:75},
+ 4:{d1:78,d2:72,d3:85,d4:74,d5:88},
+ 5:{d1:76,d2:80,d3:84,d4:75,d5:86},
+ 6:{d1:88,d2:86,d3:85,d4:90,d5:94},
+ 7:{d1:76,d2:74,d3:72,d4:82,d5:68},
+ 8:{d1:72,d2:81,d3:76,d4:78,d5:80}
+}
 
 // 三层知识粒度：微知识 QA / 标准知识 / 资料课件
 const GRANULARITIES={
@@ -901,7 +913,7 @@ const EXTRA_DOCS=[
  {id:126,d:0,tpl:'qa',folder:'prod-su7',granularity:'qa',type:'高频 QA',title:'新一代 SU7 选装 20 英寸轮毂后，续航还能按 902 km 说吗？',m:'新一代 SU7',cars:['新一代 SU7'],positions:['零售顾问','DCC专员','试驾专员'],kps:['KP-P01'],v:'1.0',hits:640,tags:'20寸轮毂 选装轮毂 续航变化 902 选配',answer:'不能。902 km 对应 19 英寸钻石轮毂长续航胎口径；更换 20 英寸轮毂或高性能胎后标称续航会发生变化，须打开对应配置表核对后再回复。',steps:[],say:'902 km 是 19 英寸长续航胎条件下的 CLTC 标称值，选装 20 英寸轮毂后参数不同，我马上按您选的轮毂帮您核对对应口径。',redline:'严禁对选装大尺寸轮毂的客户沿用 902 km 标称值。',tplData:{condition:'适用于新一代 SU7 选装 20 英寸轮毂或高性能轮胎组合的咨询场景；标准 19 寸长续航胎见 KB-101。'},ref:'新一代 SU7 配置选装口径 · QA-01',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'一线盲区沉淀',customerType:'通用',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:127,d:0,tpl:'policy',folder:'sales-td',granularity:'standard',type:'合规红线',title:'门店试驾安全核验与路线应急红线',m:'通用',cars:['全车系'],positions:['试驾专员','零售顾问','门店店长'],kps:['KP-T01'],v:'1.2',hits:1120,tags:'试驾安全 试驾红线 驾照核验 试驾剐蹭 试驾路线 紧急制动',answer:'试驾发车前必须“三核一签”：核验驾照原件、核验驾龄达标、核验无饮酒/不适状态，并完成电子试驾协议签署。全程按报备路线行驶，禁止演示高风险极限加速与脱手测试。',steps:['发车核验｜核对驾驶证原件与有效期，不接受照片替代。','车内交代｜系好安全带、说明辅助驾驶边界与制动踏板脚感。','应急处置｜遇剐蹭或异常立即靠边双闪，保障人身安全并上报店长，严禁私了隐瞒。'],say:'为了保障您的试驾安全，出发前我们先核验驾照原件并签署试驾协议，接下来我会沿安全体验路线为您讲解车辆性能。',redline:'严禁无协议/无原件发车；严禁试驾途中诱导客户脱手体验辅助驾驶；严禁在公共道路测试极限百公里加速。',tplData:{eligibility:'所有到店试乘试驾客户（含试驾专员带教与销售陪同试驾）。',exceptions:'仅持手机驾照照片、实习期或疑似饮酒者严禁作为主驾试驾，可安排静态体验或专员代驾试乘。',enforcement:'门店店长每周抽查 3 份试驾协议与行车记录；违规发车一票否决绩效。'},ref:'门店试驾安全管理规范 v1.2',area:'全国',end:'',date:'2026-12-13',reviewCycle:90,nextReviewAt:'2027-03-13',owner:'产品营销部',srcType:'总部直发',customerType:'通用',regionNotes:{北京:'冬季桥面易结冰，试驾路线避开背阴坡道。',成都:'雨天湿滑路面切勿开启运动+模式演示。'},roleNotes:{'门店店长':'每周抽查 3 份试驾协议归档与行车记录抽检。'},past:[],down:0},
  {id:128,d:2,tpl:'trouble',folder:'after-parts',granularity:'standard',type:'服务指引',title:'备件加急调拨超期时，服务与备件如何协同安抚？',m:'通用',cars:['全车系'],positions:['备件专员','服务顾问','客服专员'],kps:['KP-B01'],v:'1.1',hits:530,tags:'备件调拨 缺件 加急备件 三包 索赔 代步车 到货时间',answer:'备件专员在 DMS 确认在途物流与区域中心库 ETA 后，提前 24 小时同步服务顾问；由服务顾问按最新节点向客户说明，并按三包与门店标准评估代步关怀方案。',steps:['查库定位｜备件专员核对中心库库存与干线预计到货时段。','同步预警｜预计延误超 24 小时，立即在工单标注风险并通知服务顾问。','客户沟通｜告知已确认物流节点与下次同步时间，不虚报到货日期。'],say:'您的配件已申请加急调拨，目前正在从区域中心库发出。我已为您盯紧物流节点，明天下午 15:00 前无论是否到店都会主动向您同步最新进度。',redline:'严禁在无物流单号支撑下承诺“明天一定到货”；涉及三包时长临近节点必须提前上报服务经理。',tplData:{symptom:'维修等待配件超过原预计到货日，客户催促提车或质疑维修时长。',env:'DMS 备件调拨系统 + 区域中心库干线物流',cause:'热销件区域中心库阶段性缺货或干线物流受天气影响延迟。',workaround:'提前 24 小时同步真实在途节点，并按门店关怀标准评估是否提供代步车/出行补贴。',escalation:'单件延误超 72 小时或临近三包法定天数节点，立即升级区域备件经理与服务总监协同跨区调拨。'},ref:'售后备件调拨与三包协同指引 B-04',area:'全国',end:'',date:'2026-12-12',reviewCycle:90,nextReviewAt:'2027-03-12',owner:'服务支持部',srcType:'总部直发',customerType:'通用',regionNotes:{},roleNotes:{'备件专员':'每日 11:00 与 17:00 更新紧缺件在途表。'},past:[],down:0},
- {id:129,d:0,tpl:'policy',folder:'sales-fin',granularity:'standard',type:'政策通知',title:'【已过期】10 月限时 3 年 0 息金融贴息方案',m:'新一代 SU7',cars:['新一代 SU7'],positions:['零售顾问','DCC专员','门店店长'],kps:['KP-S01'],v:'1.0',hits:1890,tags:'10月免息 3年0息 免息 金融贴息 金融方案 0息 低息',answer:'该 10 月限时 3 年 0 息活动已于 2026-10-31 结束，当前不得再向客户承诺或引用此金融方案，请以当月最新订单金融页为准。',steps:[],say:'',redline:'本方案已失效！严禁以“10月3年0息还能申请”为由诱导客户下订。',tplData:{eligibility:'原限 2026-10-01 至 2026-10-31 期间完成锁单的订单。',exceptions:'逾期锁单或改配导致重新锁单的订单均不适用。',enforcement:'搜索命中自动弹出红色禁言拦截条。'},ref:'营销金融政策 2026-10（已失效）',area:'全国',end:'2026-10-31',date:'2026-10-01',reviewCycle:30,nextReviewAt:'2026-10-31',owner:'产品营销部',srcType:'政策同步',customerType:'通用',internalOnly:true,scenes:['ai'],authority:'official',regionNotes:{},roleNotes:{},past:[],down:6},
+ {id:129,d:0,tpl:'policy',folder:'sales-fin',granularity:'standard',type:'政策通知',title:'【已过期】10 月限时 3 年 0 息金融贴息方案',m:'新一代 SU7',cars:['新一代 SU7'],positions:['零售顾问','DCC专员','门店店长'],kps:['KP-S01'],replacedBy:104,v:'1.0',hits:1890,tags:'10月免息 3年0息 免息 金融贴息 金融方案 0息 低息',answer:'该 10 月限时 3 年 0 息活动已于 2026-10-31 结束，当前不得再向客户承诺或引用此金融方案，请以当月最新订单金融页为准。',steps:[],say:'',redline:'本方案已失效！严禁以“10月3年0息还能申请”为由诱导客户下订。',tplData:{eligibility:'原限 2026-10-01 至 2026-10-31 期间完成锁单的订单。',exceptions:'逾期锁单或改配导致重新锁单的订单均不适用。',enforcement:'搜索命中自动弹出红色禁言拦截条。'},ref:'营销金融政策 2026-10（已失效）',area:'全国',end:'2026-10-31',date:'2026-10-01',reviewCycle:30,nextReviewAt:'2026-10-31',owner:'产品营销部',srcType:'政策同步',customerType:'通用',internalOnly:true,scenes:['ai'],authority:'official',regionNotes:{},roleNotes:{},past:[],down:6},
  {id:130,d:0,tpl:'script',folder:'sales-comp',granularity:'qa',type:'销售话术',title:'【3月销冠分享】面对客户“等改款再等等”3步破局打法',m:'通用',cars:['新一代 SU7','YU7'],positions:['零售顾问','DCC专员','试驾专员'],restrictPositions:true,kps:['KP-S01'],v:'1.0',hits:920,tags:'销冠分享 改款 等车 观望 留存话术 经验专栏',answer:'上海静安销冠实战三步法：先共情“担心买完就出新款”，再核算当前真实可享权益与交付排产节奏，最后邀请周末带家人复看实车做动态对比，把远期观望拉回当下决策窗口。',steps:['第一步 共情接住｜肯定客户对比谨慎很理性，不硬顶“不可能改款”。','第二步 算权益账｜用当期在手订单权益与交车周期做确定性对比。','第三步 锁下一次接触｜邀约周末二次到店试乘对比，保持热线索跟进。'],say:'理解您担心买了没多久就调整配置，咱们不妨先把今天确定能享到的现车周期与权益算清楚，再对比等不确定节点的时间成本。',redline:'',tplData:{objection:'“我听网上说马上要微调改款了，先不着急定，等一等再看。”'},ref:'3月华东销冠李华实战分享课 · 第 2 节',area:'全国',start:'2026-12-01',end:'2027-02-28',date:'2026-12-14',reviewCycle:60,nextReviewAt:'2027-02-12',owner:'销售培训组',srcType:'总部直发',customerType:'通用',internalOnly:true,scenes:['retail_topic','study'],authority:'experience',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:131,d:0,tpl:'script',folder:'sales-comp',granularity:'qa',type:'销售话术',title:'【销冠实战案例】周末试驾邀约高转化开场白与异议应对',m:'新一代 SU7',cars:['新一代 SU7'],positions:['零售顾问','DCC专员','试驾专员'],restrictPositions:true,kps:['KP-P01'],v:'1.0',hits:680,tags:'试驾邀约 周末试驾 开场白 销冠实战 经验打法',answer:'销冠实操建议：周四下午至周五上午发出「错峰路线+专属体验官」具体时段邀约，避免问“周末有空来吗”，而是给两个具体时段二选一，到店邀约转化提升明显。',steps:['时段二选一｜“周六上午 10:30 或周日下午 3:00，哪个时段方便为您留车？”','给足体验理由｜突出静安/朝阳错峰体验路线与制动脚感实测。'],say:'张先生您好，这周六上午 10:30 和周日下午 3:00 我手里刚好有两段错峰试驾车档期，您更方便哪个时段带家人过来实际感受下？',redline:'',tplData:{objection:'“先不试驾了，等我真正决定买再约吧。”'},ref:'销冠经验萃取 · 邀约转化专题',area:'全国',start:'2026-12-01',end:'2027-03-01',date:'2026-12-13',reviewCycle:60,nextReviewAt:'2027-02-11',owner:'销售培训组',srcType:'总部直发',customerType:'通用',internalOnly:true,scenes:['ai','retail_topic','study'],authority:'experience',regionNotes:{},roleNotes:{},past:[],down:0},
  {id:132,d:0,tpl:'policy',folder:'sales-td',granularity:'standard',type:'合规红线',title:'试驾突发事故、违章与紧急避险处置规范',m:'通用',cars:['全车系'],positions:['试驾专员','门店店长'],kps:['KP-T04'],v:'1.0',hits:410,tags:'试驾事故 突发避险 刮擦 违章 紧急上报 试驾安全',answer:'试驾中发生刮擦、事故或违章时，必须坚持“人车安全第一、现场取证留痕、第一时间上报店长/主管、严禁私了隐瞒”。先开启双闪并放置三角警示牌，确认人员无伤后再配合交警与保险流程。',steps:['安全避险｜靠边停车、开启双闪、放置三角牌，优先保障客户与同行人员安全。','取证上报｜拍摄事故全景与局部细节，留存行车记录仪视频，5 分钟内电话上报门店店长。','安抚交接｜全程保持冷静专业，不与第三方争执，由店长接手理赔与客户回程安排。'],say:'您先别着急，人员安全最重要。请您先在安全区域稍候，我马上开启双闪、做好现场保护并联系店长和保险协同处理。',redline:'严禁隐瞒轻微刮擦不走上报流程；严禁在现场与第三方发生争执；严禁私下垫付或口头承诺免责。',tplData:{eligibility:'所有带教试驾及动态体验过程中发生突发事故、刮擦、故障或违章的场景。',exceptions:'涉及人员受伤或重大道路交通事故，立即拨打 120 / 122 并在保护现场后同步上报总部安全组。',enforcement:'门店店长须在 2 小时内完成内部事故初报与行车记录封存。'},ref:'试驾安全与应急处置手册 T-04',area:'全国',end:'',date:'2026-12-14',reviewCycle:90,nextReviewAt:'2027-03-14',owner:'产品营销部',srcType:'总部直发',customerType:'通用',status:'已发布',regionNotes:{},roleNotes:{},past:[],down:0},
@@ -1391,7 +1403,7 @@ function initial(){
   0:{scores:{'KP-P01':65,'KP-S01':75,'KP-T01':90,'KP-P02':85},takenAt:'2026-12-12'},
   1:{scores:{'KP-D01':95,'KP-D02':85,'KP-T01':90},takenAt:'2026-12-11'},
   2:{scores:{'KP-A01':82,'KP-B01':70,'KP-T01':88},takenAt:'2026-12-12'},
-  3:{scores:{'KP-P01':80,'KP-P02':78,'KP-S01':86},takenAt:'2026-12-18'},
+  3:{scores:{'KP-P01':86,'KP-P02':84,'KP-S01':92},takenAt:'2026-12-18'},
   6:{scores:{'KP-O01':92,'KP-C03':95,'KP-T04':90},takenAt:'2026-12-19'},
   7:{scores:{'KP-T01':84,'KP-T04':88,'KP-P02':82},takenAt:'2026-12-18'},
   8:{scores:{'KP-P01':86,'KP-P02':90,'KP-S01':82},takenAt:'2026-12-19'}
@@ -1459,18 +1471,7 @@ function initial(){
  ]
 
  const evalDims=structuredClone(DEFAULT_EVAL_DIMS)
- const fieldScores={
-  0:{d1:58,d2:64,d3:56,d4:79,d5:88},
-  1:{d1:82,d2:78,d3:80,d4:92,d5:90},
-  2:{d1:74,d2:70,d3:62,d4:76,d5:84},
-  3:{d1:62,d2:60,d3:58,d4:64,d5:75},
-  4:{d1:78,d2:72,d3:85,d4:74,d5:88},
-  5:{d1:76,d2:80,d3:84,d4:75,d5:86},
-  6:{d1:88,d2:86,d3:85,d4:90,d5:94},
-  7:{d1:76,d2:74,d3:72,d4:82,d5:68},
-  8:{d1:72,d2:81,d3:76,d4:78,d5:80},
-  9:{d1:70,d2:68,d3:64,d4:72,d5:82}
- }
+ const fieldScores=structuredClone(DEFAULT_FIELD_SCORES)
 
  return {
   schemaVersion:8,
@@ -3536,6 +3537,14 @@ function syncDictDefaults(d){
  migrateModelPhase2(d)
  migrateItem42R3Data(d)
  ensureVehicleL1Fields(d)
+ if(!d._fieldScoresV8Compat){
+  if(!d.fieldScores||typeof d.fieldScores!=='object')d.fieldScores={}
+  Object.entries(DEFAULT_FIELD_SCORES).forEach(([k,obj])=>{
+   if(+k===9)return
+   if(!d.fieldScores[k]||!Object.keys(d.fieldScores[k]).length)d.fieldScores[k]=structuredClone(obj)
+  })
+  d._fieldScoresV8Compat=true
+ }
 }
 
 function migrateItem42R3Data(d){

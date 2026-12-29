@@ -30,6 +30,8 @@ function prepareAssets(){
   r.targets=remTargets(r,ids[r.id])
  }
  if(typeof ensureTrainDicts==='function')ensureTrainDicts()
+ const d129=doc(129)
+ if(d129&&d129.replacedBy==null)d129.replacedBy=104
  db.revision??=0
  db.attemptLog??=[]
 }
@@ -342,7 +344,7 @@ function openProjectExamModal(projId,enrollId){
   const tp=typeof qTypeOf==='function'?qTypeOf(q):(Array.isArray(q.ans)?'multi':'single')
   const isMulti=tp==='multi'
   const tpBadge=typeof qTypeLabel==='function'&&tp!=='single'?tag(qTypeLabel(q),qTypeTagColor(q))+' ':(isMulti?tag('多选','purple')+' ':'')
-  return `<div class="question" data-qtype="${esc(tp)}"><h4>${i+1}. ${tpBadge}${esc(q.q)}</h4>${q.opts.map((o,j)=>`<label class="choice"><input type="${isMulti?'checkbox':'radio'}" name="pe_${esc(q.id)}" value="${j}"><span>${esc(o)}</span></label>`).join('')}${isMulti?'<small class="muted" style="display:block;margin-top:4px">提示：本题为多选题，请选择全部正确选项</small>':''}<small class="muted">关联 ${esc(q.kp||(p.kps||[])[0]||'KP')} · KB-${q.kb}</small></div>`
+  return `<div class="question" data-qtype="${esc(tp)}"><h4>${i+1}. ${tpBadge}${esc(q.q)}</h4>${q.opts.map((o,j)=>`<label class="choice"><input type="${isMulti?'checkbox':'radio'}" name="pe_${esc(q.id)}" value="${j}"><span>${esc(o)}</span></label>`).join('')}${isMulti?'<small class="muted" style="display:block;margin-top:4px">提示：本题为多选题，请选择全部正确选项</small>':''}<small class="muted">关联 ${esc(linkedKps(q)[0]||q.kp||(p.kps||[])[0]||'KP')} · KB-${q.kb}</small></div>`
  }).join('')}<button class="primary full spacing">提交答卷并计分</button></form>`,true)
 }
 function projectRequiredDrillIds(p){
@@ -413,7 +415,7 @@ function submitProjectExam(f,fd){
  return commitWorkflow(()=>{
   const groups=new Map()
   for(const r of results){
-   const l=linkedKps(r.q),qkp=l[0]||r.q.kp||''
+   const l=linkedKps(r.q),qkp=l[0]||r.q.kp||(p.kps||[])[0]||''
    if(!qkp)continue
    if(!groups.has(qkp))groups.set(qkp,[])
    groups.get(qkp).push({id:r.q.id,questionVersion:r.q.version||1,kb:r.q.kb,v:r.q.v,answer:r.ans,ok:r.ok})
@@ -436,7 +438,7 @@ function submitProjectExam(f,fd){
   }
   finalPassed=overallPassed&&(groups.size>0?kpAllPassed:false)
   e.score=score
-  e.examPassed=!!finalPassed
+  e.examPassed=!!(e.examPassed||finalPassed)
   if(finalPassed)didAutoGrad=tryProjectAutoGrad(e,p)
   e.actions??=[]
   e.actions.push({action:'online_exam',value:String(score),passed:finalPassed,grad:e.grad,actor:whoAmI(),person:db.person,at:new Date().toISOString()})
@@ -635,15 +637,36 @@ function remTargets(r,id){
   .map(({id,kb,v})=>({id,kb,v}))
 }
 function closeRemedials(attempt,practice=false){
+ const closedIds=[]
  for(const r of db.remedials){
   if(r.done||r.person!==attempt.person||r.kp!==attempt.kp||!attempt.tasks.includes(r.id)||!attempt.passed)continue
-  if(practice!==(r.src==='实操回炉')||!r.targets.length)continue
-  const covered=r.targets.every(t=>attempt.items.some(i=>i.id===t.id&&i.v===t.v&&i.kb===t.kb&&i.k===t.k&&i.ok))
+  if(practice){
+   if(r.src!=='实操回炉'||!r.targets.length)continue
+   const covered=r.targets.every(t=>attempt.items.some(i=>i.id===t.id&&i.v===t.v&&i.kb===t.kb&&i.k===t.k&&i.ok))
+   if(covered){
+    Object.assign(r,{done:true,doneAt:today(),evidence:attempt.id})
+    if(typeof syncRemedialTaskDone==='function')syncRemedialTaskDone(r.id,attempt.id)
+    closedIds.push(r.id)
+   }
+   continue
+  }
+  if(r.src==='实操回炉'||r.src==='情景陪练'||!r.targets||!r.targets.length)continue
+  const resolvedTargets=[]
+  for(const t of r.targets){
+   const liveQ=db.diagQuestions.find(x=>x.id===t.id)
+   if(!liveQ||!questionFor(liveQ,r.kp,attempt.person))continue
+   resolvedTargets.push({id:liveQ.id,kb:liveQ.kb,v:liveQ.v})
+  }
+  const covered=resolvedTargets.length
+   ?resolvedTargets.every(vt=>attempt.items.some(i=>i.id===vt.id&&i.v===vt.v&&i.kb===vt.kb&&i.ok))
+   :attempt.items.some(i=>i.ok)
   if(covered){
    Object.assign(r,{done:true,doneAt:today(),evidence:attempt.id})
    if(typeof syncRemedialTaskDone==='function')syncRemedialTaskDone(r.id,attempt.id)
+   closedIds.push(r.id)
   }
  }
+ return closedIds
 }
 function practiceTasks(c){
  return db.remedials.filter(r=>!r.done&&r.person===db.person&&r.src==='实操回炉'&&
@@ -679,10 +702,13 @@ function diagnosticItems(filter,opt={}){
   return list.sort((a,b)=>a.priority-b.priority)
  }
  let primary=collect(filter)
+ const strictMode=!!(opt&&(opt.source==='signoff_quiz'||opt.strictKp===true))
  if(preferKb){
-  // 若按 KP 过滤未命中目标文档题，优先补入与该知识直接绑定的可用题
-  const docDirect=collect('').filter(x=>x.q.kb===preferKb)
-  if(docDirect.length){
+  // strictMode 且指定 filter 时，同文档题必须严格归属 filter KP，严禁混入其他 KP 题目；无 filter 时才回退同文档题
+  const docDirect=collect(strictMode&&filter?filter:'').filter(x=>x.q.kb===preferKb)
+  if(strictMode&&!filter){
+   primary=docDirect
+  }else if(docDirect.length){
    const seen0=new Set(docDirect.map(x=>x.q.id))
    primary=[...docDirect,...primary.filter(x=>!seen0.has(x.q.id))]
   }
@@ -690,7 +716,7 @@ function diagnosticItems(filter,opt={}){
  if(opt&&opt.miniCount){
   const cap=+opt.miniCount||3
   const picked=primary.slice(0,cap)
-  if(picked.length<cap&&filter){
+  if(!strictMode&&picked.length<cap&&filter){
    const seen=new Set(picked.map(x=>x.q.id))
    for(const item of collect('')){
     if(picked.length>=cap)break
@@ -713,7 +739,7 @@ function recordMistakesRemedialsAndClose(person,kp,items,attempt,src,reasonHead)
   wrongItems.push(item)
  }
  if(wrongItems.length){
-  const existingRem=db.remedials.find(r=>!r.done&&r.person===person&&r.kp===kp&&r.src!=='实操回炉')
+  const existingRem=db.remedials.find(r=>!r.done&&r.person===person&&r.kp===kp&&r.src!=='实操回炉'&&r.src!=='情景陪练')
   if(existingRem){
    existingRem.targets=existingRem.targets||[]
    const tIds=new Set(existingRem.targets.map(t=>t.id))
@@ -733,7 +759,7 @@ function recordMistakesRemedialsAndClose(person,kp,items,attempt,src,reasonHead)
    if(typeof syncRemedialTask==='function')syncRemedialTask(rem)
   }
  }
- closeRemedials(attempt)
+ return closeRemedials(attempt)
 }
 function submitDiag(f,fd){
  const d=diagnostic
@@ -743,7 +769,9 @@ function submitDiag(f,fd){
  const flatResults=[]
  for(const {q,kp} of d.items){
   const live=db.diagQuestions.find(x=>x.id===q.id)
-  if(!live||!questionFor(live,kp,person)||JSON.stringify(q)!==JSON.stringify(live))return toast('题目或依据已变更，请重新开始测验')
+  if(!live||!questionFor(live,kp,person)||JSON.stringify(q)!==JSON.stringify(live)){
+   diagnostic=null;closeModal();return toast('题目或依据已变更，请重新开始测验')
+  }
   const isMulti=typeof qTypeOf==='function'&&qTypeOf(q)==='multi'
   const rawAns=isMulti?(fd?fd.getAll('dq_'+q.id):(Array.isArray(f['dq_'+q.id])?f['dq_'+q.id]:(f['dq_'+q.id]!=null&&f['dq_'+q.id]!==''?[f['dq_'+q.id]]:[]))):f['dq_'+q.id]
   const answered=typeof qIsAnswered==='function'?qIsAnswered(q,rawAns):q.opts.some((_,i)=>String(i)===String(rawAns))
@@ -755,6 +783,9 @@ function submitDiag(f,fd){
   flatResults.push({q,kp,answer:storedAns,ok})
  }
  let right=0
+ let allGroupsPassed=true
+ const kpSummaries=[]
+ const closedRemIds=[]
  const remSrc=d.source==='signoff_quiz'?'随堂小测补训':d.source==='coach_proxy'?'入店辅导补训':'错题专项'
  const reasonHead=d.source==='signoff_quiz'?`必签随堂小测（${d.signId||''}）`:d.source==='coach_proxy'?'入店辅导现场摸底':'测验'
  return commitWorkflow(()=>{
@@ -764,11 +795,33 @@ function submitDiag(f,fd){
    const count=items.filter(i=>i.ok).length
    right+=count
    const score=100*count/items.length
-   const threshold=db.kps.find(k=>k.id===kp).passScore??db.cfg.passScore??80
-   const attempt={id:d.id+'/'+kp,person,kp,position:people[person][1],startedAt:d.startedAt,at:today(),items,tasks:d.tasks,score,threshold,passed:score>=threshold}
+   const kpObj=db.kps.find(k=>k.id===kp)
+   const threshold=kpObj?.passScore??db.cfg.passScore??80
+   const passed=score>=threshold
+   if(!passed)allGroupsPassed=false
+   const attempt={id:d.id+'/'+kp,person,kp,position:people[person][1],startedAt:d.startedAt,at:today(),items,tasks:d.tasks,score,threshold,passed,source:d.source||'diag',...(d.caseId?{caseId:d.caseId}:{})}
    db.attemptLog.push(attempt)
    ready.scores[kp]=Math.round(score)
-   recordMistakesRemedialsAndClose(person,kp,items,attempt,remSrc,reasonHead)
+   const closed=recordMistakesRemedialsAndClose(person,kp,items,attempt,remSrc,reasonHead)||[]
+   closedRemIds.push(...closed)
+   kpSummaries.push({kp,name:kpObj?.name||kp,score:Math.round(score),threshold,passed})
+  }
+  const totalQ=Math.max(1,d.items.length)
+  const totalPct=Math.round(100*right/totalQ)
+  if(d.source==='signoff_quiz'&&d.signId){
+   const log=(db.signLogs||[]).find(l=>l.signId===d.signId&&+l.person===+person)
+   if(log){
+    log.quizPassed=!!(log.quizPassed||allGroupsPassed)
+    log.quizScore=totalPct
+    log.quizAt=today()
+   }
+  }
+  if(d.source==='coach_proxy'&&d.caseId){
+   const sc=(db.storeCases||[]).find(x=>x.id===d.caseId)
+   if(sc){
+    sc.proxyDiagLogs=sc.proxyDiagLogs||[]
+    sc.proxyDiagLogs.unshift({at:today(),person,name:people[person][0],score:totalPct,right,total:d.items.length,by:whoAmI(),caseId:d.caseId})
+   }
   }
  },()=>{
   const src=d.source,total=d.items.length,stay=!!d.stayOnPage||src==='coach_proxy'||src==='signoff_quiz'||src==='doc_quiz'
@@ -778,32 +831,32 @@ function submitDiag(f,fd){
    closeModal();render(true)
    return toast(`现场代测完成：${people[person][0]} 答对 ${right}/${total} 题（${scorePct} 分），已即时刷新本店诊断行`)
   }
-  if(src==='signoff_quiz'||src==='doc_quiz'){
-   render(true)
-   const wrongCnt=total-right
-   const title=src==='signoff_quiz'?'必签随堂小测结果与解析':'随堂快测结果与解析'
-   openModal(title,`
-    <div class="${wrongCnt?'warn':'summary'}" style="margin-top:0">
-     <div class="between wrap" style="gap:8px"><b>本次得分：${scorePct} 分（答对 ${right} / ${total} 题）</b>${tag(wrongCnt?`${wrongCnt} 题已入错题本并生成补训`:'全部达标 ✓',wrongCnt?'orange':'teal')}</div>
-     <p style="margin:6px 0 0;font-size:12.5px">${wrongCnt?'答错题目已自动沉淀至「错题本」并生成定向补训待办，你可以留在当前页继续工作，或稍后前往巩固。':'你已准确掌握本次核心口径与合规红线！'}</p>
-    </div>
-    ${flatResults.map((r,i)=>{
-     const refDoc=doc(r.q.kb)
-     const fmtAns=(q,a)=>Array.isArray(a)?a.map(x=>q.opts[x]).filter(Boolean).join('；'):(q.opts[a]||'')
-     return `<div class="subcard" style="margin-top:8px;border-color:${r.ok?'#b9ebdf':'#f5c2c2'};background:${r.ok?'#f4fdfb':'#fff8f8'}"><div class="between wrap" style="gap:6px"><b>${i+1}. ${typeof qTypeLabel==='function'?tag(qTypeLabel(r.q),qTypeTagColor(r.q))+' ':''}${esc(r.q.q)}</b>${tag(r.ok?'答对 ✓':'答错 ✕',r.ok?'teal':'red')}</div><p style="margin:6px 0 2px;font-size:12.5px">你的选择：${esc(fmtAns(r.q,r.answer))} ${r.ok?'':`<br><b>正确做法：${esc(fmtAns(r.q,r.q.ans))}</b>`}</p><p class="muted" style="margin:2px 0 0;font-size:12px">解析：${esc(r.q.why)}</p>${refDoc?.redline?`<div class="redline-box" style="margin:6px 0 0;padding:6px 10px;font-size:12px"><b>红线：</b>${esc(refDoc.redline)}</div>`:''}</div>`
-    }).join('')}
-    <div class="row wrap spacing" style="justify-content:flex-end;margin-bottom:0">${wrongCnt?go('learn','去错题本巩固','book-open','outline'):''}${btn('close','留在当前页','check','primary')}</div>
-   `,true)
-   return toast(src==='signoff_quiz'?`随堂小测完成，答对 ${right}/${total} 题${wrongCnt?'，错题已入错题本并生成补训':'，全部达标'}`:`随堂快测完成，答对 ${right}/${total} 题`)
-  }
-  closeModal()
   if(stay)render(true)
   else nav('learn',{},true)
-  toast(`测验完成，答对 ${right}/${total} 题，已刷新就绪度`)
+  const wrongCnt=total-right
+  const fl=typeof isFrontlineRole==='function'&&isFrontlineRole()
+  const title=src==='signoff_quiz'?'必签随堂小测结果与解析':src==='doc_quiz'?'随堂快测结果与解析':'测评结果与复盘'
+  const kpChipsHtml=kpSummaries.map(ks=>tag(`${fl?ks.name:ks.kp} ${ks.score}分 · ${ks.passed?'已达标':'未达标('+ks.threshold+')'}`,ks.passed?'teal':'orange')).join('')
+  const closedRemHtml=closedRemIds.length?tag(`本次核销补训 ${closedRemIds.length} 项 ✓`,'teal'):''
+  openModal(title,`
+   <div class="${wrongCnt?'warn':'summary'}" style="margin-top:0">
+    <div class="between wrap" style="gap:8px"><b>本次得分：${scorePct} 分（答对 ${right} / ${total} 题）</b><div class="row wrap" style="gap:6px">${closedRemHtml}${tag(wrongCnt?`${wrongCnt} 题已入错题本并生成补训`:'全部达标 ✓',wrongCnt?'orange':'teal')}</div></div>
+    ${kpChipsHtml?`<div class="row wrap" style="gap:6px;margin-top:8px">${kpChipsHtml}</div>`:''}
+    <p style="margin:6px 0 0;font-size:12.5px">${wrongCnt?'答错题目已自动沉淀至「错题本」并生成定向补训待办，你可以直接进入错题本巩固，或留在当前页继续学习。':'你已准确掌握本次核心口径与合规红线，对应知识点掌握度已实时刷新！'}</p>
+   </div>
+   ${flatResults.map((r,i)=>{
+    const refDoc=doc(r.q.kb)
+    const fmtAns=(q,a)=>Array.isArray(a)?a.map(x=>q.opts[x]).filter(Boolean).join('；'):(q.opts[a]||'')
+    const kpLbl=fl&&(typeof kpDisplayName==='function')?kpDisplayName(r.kp):r.kp
+    return `<div class="subcard" style="margin-top:8px;border-color:${r.ok?'#b9ebdf':'#f5c2c2'};background:${r.ok?'#f4fdfb':'#fff8f8'}"><div class="between wrap" style="gap:6px"><b>${i+1}. ${tag(kpLbl,'purple')} ${typeof qTypeLabel==='function'?tag(qTypeLabel(r.q),qTypeTagColor(r.q))+' ':''}${esc(r.q.q)}</b>${tag(r.ok?'答对 ✓':'答错 ✕',r.ok?'teal':'red')}</div><p style="margin:6px 0 2px;font-size:12.5px">你的选择：${esc(fmtAns(r.q,r.answer))} ${r.ok?'':`<br><b>正确做法：${esc(fmtAns(r.q,r.q.ans))}</b>`}</p><p class="muted" style="margin:2px 0 0;font-size:12px">解析：${esc(r.q.why)}</p>${refDoc?.redline?`<div class="redline-box" style="margin:6px 0 0;padding:6px 10px;font-size:12px"><b>红线：</b>${esc(refDoc.redline)}</div>`:''}</div>`
+   }).join('')}
+   <div class="row wrap spacing" style="justify-content:flex-end;margin-bottom:0">${wrongCnt?btn('openMistakes','去错题本巩固','book-open','outline',''):''}${btn('close','留在当前页','check','primary')}</div>
+  `,true)
+  return toast(src==='signoff_quiz'?`随堂小测完成，答对 ${right}/${total} 题${wrongCnt?'，错题已入错题本并生成补训':'，全部达标'}`:src==='doc_quiz'?`随堂快测完成，答对 ${right}/${total} 题`:`测验完成，答对 ${right}/${total} 题${closedRemIds.length?`，核销补训 ${closedRemIds.length} 项`:''}，已刷新就绪度`)
  })
 }
 function openLearningPoint(id){
- const k=db.kps.find(k=>k.id===id&&k.positions.includes(current()[1]))
+ const k=db.kps.find(k=>k.id===id&&(current()[1]==='总部运营'||k.positions.includes(current()[1])))
  if(!k)return toast('该知识点不适用于当前学员')
  const a=kpAssets(id)
  const links=[
@@ -819,7 +872,8 @@ function pendingRemedials(){
  return section('我的补训任务',tasks.map(r=>{
   const c=mine().find(c=>c.practice&&practiceTasks(c).includes(r.id))
   const hasDiag=diagnosticItems(r.kp).length>0
-  const action=r.src==='实操回炉'?(c?btn('course','进入实操课','','primary',c.id):(hasDiag?btn('openDiag','定向复测','','primary',r.kp):'等待实操课')):btn('openDiag','定向复测','','primary',r.kp)
+  const dr=r.src==='情景陪练'?(db.drills||[]).find(d=>(typeof availableCase==='function'?availableCase(d):d.published!==false)&&(d.kps||[]).includes(r.kp)):null
+  const action=r.src==='实操回炉'?(c?btn('course','进入实操课','','primary',c.id):(hasDiag?btn('openDiag','定向复测','','primary',r.kp):'等待实操课')):r.src==='情景陪练'?(dr?btn('startCoach','去情景陪练','messages-square','primary',dr.id):btn('goCoachKp','去情景陪练','messages-square','primary',r.kp)):btn('openDiag','定向复测','','primary',r.kp)
   const warn=typeof dueWarnTag==='function'?dueWarnTag(r.due,r.done):''
   return `<div class="record"><div><div class="row"><b>${esc(r.kp+' · '+r.src)}</b>${warn}</div><p>${esc(r.reason)} · ${esc(r.due)} 截止</p></div>${action}</div>`
  }).join(''))
