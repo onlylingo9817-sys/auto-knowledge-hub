@@ -14,7 +14,7 @@ function commitWorkflow(change,success){
  }
  try{change()}catch(e){finish(false);throw e}
  const result=save()
- if(typeof result==='boolean')return finish(result)
+ if(typeof result==='boolean')return finish(memoryOnly?true:result)
  $('#app').inert=$('#overlay').inert=true
  return result.then(finish,()=>finish(false))
 }
@@ -73,15 +73,18 @@ window.acceptWorkspace=(next,source)=>{
 const oldKey='mi.auto.demo.202612.v2'
 let legacyPreview=null
 function workspacePanel(){
- if(embedded||!isHQ())return ''
- const copy=key===copyKey
- const action=copy||localStorage.getItem(copyKey)?btn('workspaceSwitch',copy?'返回原工作区':'打开旧版迁移副本','','outline'):btn('legacyPreview','检查旧版工作区','','outline')
- return section('工作区管理',row(tag(copy?'旧版迁移副本':'当前工作区','blue'),action)+'<p>切换只影响本浏览器，两个工作区独立保存。</p>')
+ if(embedded||!isHQ()||memoryOnly)return ''
+ try{
+  const copy=key===copyKey
+  const action=copy||localStorage.getItem(copyKey)?btn('workspaceSwitch',copy?'返回原工作区':'打开旧版迁移副本','','outline'):btn('legacyPreview','检查旧版工作区','','outline')
+  return section('工作区管理',row(tag(copy?'旧版迁移副本':'当前工作区','blue'),action)+'<p>切换只影响本浏览器，两个工作区独立保存。</p>')
+ }catch{return ''}
 }
 function checkLegacy(){
+ if(memoryOnly)return
  try{
   if(!hasPrimary&&key===primaryKey&&localStorage.getItem(oldKey)&&!localStorage.getItem(copyKey))previewLegacy()
- }catch{toast('旧工作区读取失败，未覆盖数据')}
+ }catch{}
 }
 function readSnapshot(store,name){
  return new Promise((resolve,reject)=>{
@@ -91,7 +94,9 @@ function readSnapshot(store,name){
  })
 }
 async function oldSnapshot(){
- let raw=localStorage.getItem(oldKey)
+ if(memoryOnly)throw Error('当前为临时预览模式，未读取本地旧版工作区')
+ let raw
+ try{raw=localStorage.getItem(oldKey)}catch{throw Error('无法读取旧版工作区存储')}
  if(!raw)throw Error('未发现旧版工作区')
  if(JSON.parse(raw)?.largeKB){
   const store=await new Promise((resolve,reject)=>{
@@ -155,7 +160,7 @@ function convertLegacy(raw){
   migration:{from:oldKey,at:today(),courseIds:Object.fromEntries(ids)}}
 }
 async function previewLegacy(){
- if(embedded||!isHQ()||key!==primaryKey)return
+ if(embedded||!isHQ()||key!==primaryKey||memoryOnly)return
  legacyPreview=null
  try{
   if(localStorage.getItem(copyKey))return toast('迁移副本已存在，请在全局设置切换')
@@ -169,7 +174,7 @@ async function previewLegacy(){
  }catch(e){toast('无法预览，原数据未变更。'+e.message)}
 }
 async function importLegacy(){
- if(embedded||!isHQ()||key!==primaryKey||!legacyPreview||savingWorkflow)return
+ if(embedded||!isHQ()||key!==primaryKey||!legacyPreview||savingWorkflow||memoryOnly)return
  if(pendingSave||!local)return toast('请等待当前工作区成功保存后再试')
  const {raw,revision}=legacyPreview
  savingWorkflow=true
@@ -192,7 +197,7 @@ async function importLegacy(){
  finally{savingWorkflow=false;$('#app').inert=$('#overlay').inert=false}
 }
 async function switchWorkspace(){
- if(embedded||!isHQ()||pendingSave||savingWorkflow||!allowLeave())return
+ if(embedded||!isHQ()||pendingSave||savingWorkflow||memoryOnly||!allowLeave())return
  const target=key===copyKey?primaryKey:copyKey
  try{
   let data=JSON.parse(localStorage.getItem(target))

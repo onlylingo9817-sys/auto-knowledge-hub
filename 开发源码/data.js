@@ -3716,19 +3716,44 @@ function restoreV7Backup(){
  }catch{toast('备份数据解析失败，未覆盖当前工作区');return false}
 }
 
+function uuid(){
+ if(globalThis.crypto&&typeof crypto.randomUUID==='function')return crypto.randomUUID()
+ const bytes=new Uint8Array(16)
+ if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes)
+ else for(let i=0;i<16;i++)bytes[i]=Math.floor(Math.random()*256)
+ bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80
+ const h=[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('')
+ return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)
+}
+
 const primaryKey='mi.auto.fusion.202612.v7',copyKey=primaryKey+'.from-v2',workspaceChoice=primaryKey+'.selected'
 let key=primaryKey,hasPrimary=false
 const embedded=window!==window.top && (window.name==='zq-preview'||window.name==='zq-split')
-let db,local=true,storageError=false
+let storageAvailable=true
 try{
- if(embedded)db=parent.getState()
- else{
+ const probeKey=primaryKey+'.storage-probe'
+ localStorage.setItem(probeKey,'1')
+ localStorage.getItem(probeKey)
+ localStorage.removeItem(probeKey)
+}catch(err){
+ storageAvailable=false
+ if(err&&(err.name==='QuotaExceededError'||err.code===22)){
+  try{localStorage.getItem(primaryKey);storageAvailable=true}catch{storageAvailable=false}
+ }
+}
+let db,local=true,storageError=false,memoryOnly=!storageAvailable
+if(memoryOnly)local=false
+if(embedded){
+ try{db=parent.getState()}catch{db=null}
+ if(!db||!Array.isArray(db.docs))db=null
+}else if(!memoryOnly){
+ try{
   hasPrimary=localStorage.getItem(primaryKey)!==null
   if(localStorage.getItem(workspaceChoice)===copyKey)key=copyKey
   db=JSON.parse(localStorage.getItem(key))
   if((hasPrimary||key===copyKey)&&!db?.largeKB&&!Array.isArray(db?.docs))throw Error()
- }
-}catch{local=false;storageError=true}
+ }catch{local=false;storageError=true}
+}
 db=db||initial()
 window.getState=()=>JSON.parse(JSON.stringify(db))
 // 子窗口只接收快照，业务写入交由父窗口统一持久化。
@@ -3754,6 +3779,7 @@ async function writeLarge(snapshot){
  if(!alreadyLarge)localStorage.setItem(key,JSON.stringify({largeKB:true}))
 }
 function save(){
+ if(memoryOnly){db.revision=(db.revision||0)+1;local=false;return false}
  try{
   if(embedded)return parent.acceptWorkspace(window.getState(),window)
   db.revision=(db.revision||0)+1

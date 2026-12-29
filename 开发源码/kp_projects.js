@@ -1647,7 +1647,7 @@ function openDiagModal(kpFilter='',opt={}){
  const items=diagnosticItems(kpFilter,{...opt,targetPerson})
  if(!items.length)return toast('当前岗位暂无可用题目')
  diagnostic={
-  id:crypto.randomUUID(),
+  id:uuid(),
   startedAt:new Date().toISOString(),
   actor:whoAmI(),
   person:targetPerson,

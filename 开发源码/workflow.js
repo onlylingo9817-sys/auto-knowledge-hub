@@ -674,7 +674,7 @@ function practiceTasks(c){
 }
 function recordPractice(c){
  for(const kp of linkedKps(c)){
-  const a={id:crypto.randomUUID(),person:db.person,kp,at:today(),passed:true,practice:true,
+  const a={id:uuid(),person:db.person,kp,at:today(),passed:true,practice:true,
    items:[{id:c.id,k:c.k,v:c.v,ok:true}],tasks:student(c).exercise.tasks||[]}
   db.attemptLog.push(a)
   closeRemedials(a,true)

@@ -1903,7 +1903,7 @@ async function persistReview(rollback){
  savingReview=true
  const shell=$('#app'),overlay=$('#overlay')
  shell.inert=overlay.inert=true
- try{if(await save())return true}finally{savingReview=false;shell.inert=overlay.inert=false}
+ try{if(await save()||memoryOnly)return true}finally{savingReview=false;shell.inert=overlay.inert=false}
  db=rollback;toast('本地写入失败，本次修改未生效。');return false
 }
 function applyPreflightModalInputs(a){

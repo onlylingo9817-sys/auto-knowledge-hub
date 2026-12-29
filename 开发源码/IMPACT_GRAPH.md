@@ -4,7 +4,7 @@
 >
 > 定位：改动任何页面 / Tab / 动作 / 表单 / `db.*` 表或字段 / 权限守卫前，先用本图谱与 `impact.mjs` 查询上下游影响面，并用 `check-impact-graph.mjs` 做 5 类坏味道体检。
 >
-> 源码内容指纹：`ad20131b80b8e82c1429adfeb59b0c70`（确定性生成，不含时间戳；扫描文件 25 个业务 JS + 4 个测试文件，未执行 build、未修改任何业务代码）。
+> 源码内容指纹：`645de15d5f4c3fa095e515accaf2c361`（确定性生成，不含时间戳；扫描文件 25 个业务 JS + 5 个测试文件，未执行 build、未修改任何业务代码）。
 
 ## 0. 常用命令速查
 
@@ -20,30 +20,30 @@
 
 ## 1. 图谱规模与节点/边构成
 
-- 节点总数：**4430**；边总数：**23153**（每条边均携带精确 `file` / `line`，`lines` 记录合并后的多处行号）。
-- 函数总数：**1564**（其中弹窗/抽屉打开函数 **147** 个）；渲染路由 **45** 个；一级模块 **3** 个。
+- 节点总数：**4443**；边总数：**23220**（每条边均携带精确 `file` / `line`，`lines` 记录合并后的多处行号）。
+- 函数总数：**1566**（其中弹窗/抽屉打开函数 **147** 个）；渲染路由 **45** 个；一级模块 **3** 个。
 
 | 节点类型 | 数量 | 含义 |
 |---|---:|---|
 | `action` | 839 | UI 动作（data-a / btn / mini） |
 | `constant` | 17 | DEFAULT_* 等常量 |
 | `field` | 1374 | 子字段 / 嵌套字典路径 |
-| `file` | 29 | 源码/测试文件 |
+| `file` | 30 | 源码/测试文件 |
 | `form` | 140 | 表单提交（data-f） |
-| `function` | 1417 | 普通函数 |
+| `function` | 1419 | 普通函数 |
 | `modal` | 147 | 弹窗 / 抽屉函数（与函数同 ID 命名空间 fn:<name>） |
 | `module` | 3 | 一级模块（TOP_MODULES） |
 | `permission` | 2 | 权限守卫函数（maySeePage / guardAction） |
 | `route` | 45 | 路由页面（renderers） |
-| `storage` | 17 | localStorage 键 |
+| `storage` | 19 | localStorage 键 |
 | `store` | 84 | 顶层数据表（db.<store>） |
 | `subtab` | 103 | 页内子 Tab / 子视图 |
-| `test` | 213 | 测试用例块 |
+| `test` | 221 | 测试用例块 |
 
 | 边类型 | 数量 | 含义 |
 |---|---:|---|
-| `calls` | 7176 | 函数间调用 |
-| `contains` | 1903 | 包含关系（模块→侧栏路由、路由→子 Tab、文件→定义项） |
+| `calls` | 7180 | 函数间调用 |
+| `contains` | 1913 | 包含关系（模块→侧栏路由、路由→子 Tab、文件→定义项） |
 | `controlled-by` | 102 | 子 Tab 由对应动作控制 |
 | `dual-track` | 11 | 双轨表关联提醒 |
 | `guards` | 376 | 权限守卫约束（maySeePage / guardAction） |
@@ -51,19 +51,19 @@
 | `initializes` | 4 | 默认值常量初始化数据表 |
 | `navigates` | 101 | 路由跳转（nav / go / changePage） |
 | `opens` | 268 | 打开弹窗/抽屉（调用方 → 弹窗函数） |
-| `reads` | 5275 | 读取数据表/字段/localStorage |
+| `reads` | 5276 | 读取数据表/字段/localStorage |
 | `renders` | 353 | 渲染实现（路由/子 Tab → 渲染/面板函数） |
-| `tests` | 3699 | 测试锁定（测试块 → 路由/动作/表单/表/字段/函数） |
+| `tests` | 3749 | 测试锁定（测试块 → 路由/动作/表单/表/字段/函数） |
 | `ui-action` | 1170 | 界面产出动作（容器函数 → 动作） |
 | `ui-form` | 142 | 界面产出表单（容器函数 → 表单） |
-| `writes` | 1549 | 写入数据表/字段/localStorage（赋值/突变方法/Object.assign/delete） |
+| `writes` | 1551 | 写入数据表/字段/localStorage（赋值/突变方法/Object.assign/delete） |
 
 ## 2. 一级模块 → 侧栏分组 → 菜单/隐藏页 → 子 Tab 树
 
-### 工作台（`workhub` · 默认首页 `home` · data.js:3839）
+### 工作台（`workhub` · 默认首页 `home` · data.js:3865）
 
 - **侧栏分组：查与比**
-  - **工作台** (`home` → `home()`) — shell.js:422；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **工作台** (`home` → `home()`) — shell.js:433；可见性 `true` (`all`)；侧栏分组「查与比」
     - 子 Tab：示例指标维护 (`roiTab=slots` · roi_plan.js:324)
     - 子 Tab：按门店对照 (`roiTab=store` · roi_plan.js:324)
     - 子 Tab：按专题对照 (`roiTab=topic` · roi_plan.js:324)
@@ -112,15 +112,15 @@
   - **场景训练** (`course` → `coursePage()`) — training.js:646；可见性 `true` (`all`)；侧栏分组「学与练」
   - **知识详情** (`detail` → `article()`) — read.js:547；可见性 `true` (`all`)；侧栏分组「查与比」
   - **我的收藏** (`fav` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
-  - **演示指南** (`guide` → `guide()`) — shell.js:445；可见性 `true` (`all`)；侧栏分组「查与比」
-  - **消息中心** (`inbox` → `inbox()`) — shell.js:442；可见性 `true` (`all`)；侧栏分组「查与比」
-  - **方案说明** (`plan` → `planPage()`) — shell.js:443；可见性 `isHQ()` (`hq`)；侧栏分组「查与比」
+  - **演示指南** (`guide` → `guide()`) — shell.js:456；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **消息中心** (`inbox` → `inbox()`) — shell.js:453；可见性 `true` (`all`)；侧栏分组「查与比」
+  - **方案说明** (`plan` → `planPage()`) — shell.js:454；可见性 `isHQ()` (`hq`)；侧栏分组「查与比」
   - **最近浏览** (`recent` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
   - **搜索结果** (`search` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
   - **服务排查** (`trouble` → `trouble()`) — tools.js:2；可见性 `true` (`all`)；侧栏分组「查与比」
   - **业务专区** (`zone` → `library()`) — read.js:406；可见性 `true` (`all`)；侧栏分组「查与比」
 
-### 知识管理（`gov` · 默认首页 `manage` · data.js:3839）
+### 知识管理（`gov` · 默认首页 `manage` · data.js:3865）
 
 - - **可见范围** (`access` → `accessPage()`) — visibility.js:543；可见性 `isOwner()||isManager()||isRegional()` (`custom`)
 -   - 子 Tab：岗位 × 地区透视矩阵 (`sub=matrix` · visibility.js:545)
@@ -157,7 +157,7 @@
     - 子 Tab：能源与车身字典 (`vehTplMgrTab=dicts` · operations.js:7502)
     - 子 Tab：参数字段主表 (`vehTplMgrTab=fields` · operations.js:7502)
 
-### 培训管理（`train` · 默认首页 `trainHome` · data.js:3839）
+### 培训管理（`train` · 默认首页 `trainHome` · data.js:3865）
 
 - - **知识点与备料** (`kp` → `kpPage()`) — kp_projects.js:25；可见性 `isOwner()||isManager()||isRegional()` (`custom`)
 -   - 子 Tab：全部 (`kpTreeFilter=all` · kp_projects.js:56)
@@ -358,7 +358,7 @@
 | `submitDiag` | submitDiag | workflow.js:764 | - | (函数内打开) |
 | `openLearningPoint` | LearningPoint | workflow.js:858 | - | `openKp` |
 | `openAssignReviewModal` | 分派换版复核责任人 · KB- | workflow.js:916 | `assignReviewSave` | `assignReviewModal` |
-| `previewLegacy` | 旧版工作区预览 | workspace.js:157 | - | `legacyPreview` |
+| `previewLegacy` | 旧版工作区预览 | workspace.js:162 | - | `legacyPreview` |
 
 ## 4. 核心 `db.*` 表读写矩阵（按写入方/读取方函数去重）
 
@@ -370,7 +370,7 @@
 | `db._erevSeeded` | _erevSeeded | 基础框架与通用状态 | 1 | 1 | ensureVehicles(operations.js:288) | ensureVehicles(operations.js:287) |
 | `db._item23Seeded` | _item23Seeded | 基础框架与通用状态 | 0 | 1 | - | ensureVehicles(operations.js:339) |
 | `db._item42R3Migrated` | _item42R3Migrated | 基础框架与通用状态 | 0 | 1 | - | ensureVehicles(operations.js:366) |
-| `db._migratedFromV7` | _migratedFromV7 | 基础框架与通用状态 | 1 | 1 | startApp(data.js:3808) | startApp(data.js:3808) |
+| `db._migratedFromV7` | _migratedFromV7 | 基础框架与通用状态 | 1 | 1 | startApp(data.js:3834) | startApp(data.js:3834) |
 | `db._yu7gtL2Seeded` | _yu7gtL2Seeded | 基础框架与通用状态 | 1 | 1 | ensureVehicles(operations.js:350) | ensureVehicles(operations.js:349) |
 | `db._yu7gtTaglineSeeded` | _yu7gtTaglineSeeded | 基础框架与通用状态 | 1 | 1 | ensureVehicles(operations.js:341) | ensureVehicles(operations.js:340) |
 | `db.actor` | actor | 基础框架与通用状态 | 2 | 3 | accessInit(visibility.js:467)<br>switchActor(visibility.js:510) | acceptWorkspace(workspace.js:62)<br>receiveWorkspace(workspace.js:24)<br>whoAmI(visibility.js:35) |
@@ -396,7 +396,7 @@
 | `db.editLocks` | editLocks | 基础框架与通用状态 | 4 | 4 | cleanExpiredLocks(manage.js:536)<br>edit(manage.js:656)<br>releaseMyEditLock(manage.js:554)<br>startLockHeartbeat(manage.js:548) | cleanExpiredLocks(manage.js:538)<br>edit(manage.js:606)<br>releaseMyEditLock(manage.js:552)<br>startLockHeartbeat(manage.js:547) |
 | `db.enrollments` | enrollments | 基础框架与通用状态 | 14 | 46 | markProjDocRead(events.js:648)<br>enrollProject(workflow.js:201)<br>enrollmentChange(workflow.js:516)<br>markProjectDocRead(workflow.js:88)<br>markProjectDrillDone(workflow.js:111) | markProjDocRead(events.js:645)<br>startProjDrill(events.js:641)<br>badgeFor(shell.js:131)<br>batchAdminSign(workflow.js:578)<br>batchAssignModal(kp_projects.js:1236) |
 | `db.evalDims` | 能力评价维度 | 培训项目、学习与效果 | 1 | 15 | saveEvalDims(events.js:2319) | aggregatePersonDiagnosis(training.js:794)<br>confirmIssueVerified(corpus_diag.js:1862)<br>evalDimsOf(kp_projects.js:1772)<br>evalIssueDocAndDrill(corpus_diag.js:1547)<br>groupRadarItems(kp_projects.js:1816) |
-| `db.fav` | 收藏记录 | 基础框架与通用状态 | 0 | 5 | - | fav(events.js:109)<br>favBtn(shell.js:441)<br>home(shell.js:425)<br>library(read.js:414)<br>switchActor(visibility.js:509) |
+| `db.fav` | 收藏记录 | 基础框架与通用状态 | 0 | 5 | - | fav(events.js:109)<br>favBtn(shell.js:452)<br>home(shell.js:436)<br>library(read.js:414)<br>switchActor(visibility.js:509) |
 | `db.fieldScores` | fieldScores | 基础框架与通用状态 | 0 | 3 | - | aggregatePersonDiagnosis(training.js:790)<br>personRadarItems(kp_projects.js:1785)<br>statsKpRows(stats_views.js:230) |
 | `db.focus` | focus | 基础框架与通用状态 | 5 | 4 | vehClearFocus(events.js:538)<br>confirmVehOffline(operations.js:1227)<br>deleteVehicle(operations.js:1568)<br>setFocus(operations.js:482)<br>switchActor(visibility.js:512) | actionFor(read.js:506)<br>comparisonCols(operations.js:4304)<br>contextPicker(operations.js:480)<br>focusCar(operations.js:479) |
 | `db.folderOverrides` | folderOverrides | 基础框架与通用状态 | 3 | 4 | moveChildFolder(train_pages.js:128)<br>reorderChildFolder(train_pages.js:145)<br>saveDirRule(train_pages.js:21) | catalogTree(data.js:484)<br>moveChildFolder(train_pages.js:129)<br>reorderChildFolder(train_pages.js:146)<br>saveDirRule(train_pages.js:22) |
@@ -406,7 +406,7 @@
 | `db.issueVerifications` | issueVerifications | 基础框架与通用状态 | 1 | 2 | confirmIssueVerified(corpus_diag.js:1872) | confirmIssueVerified(corpus_diag.js:1872)<br>personEvalIssuesOf(corpus_diag.js:1693) |
 | `db.knowledgeTemplates` | 知识模板配置表 | 知识库、模板与目录治理 | 5 | 24 | copyKnowTpl(vehicle_tpl.js:459)<br>ensureKnowledgeTemplates(data.js:280)<br>publishKnowTpl(vehicle_tpl.js:469)<br>saveDirCustomTemplate(manage.js:263)<br>saveKnowTpl(vehicle_tpl.js:428) | applySkeletonTypeDirect(manage.js:1173)<br>applyTemplateFromGallery(manage.js:222)<br>applyTypeChangeToDraft(manage.js:1157)<br>catalogCfgPage(train_pages.js:769)<br>confirmSwitchType(manage.js:1121) |
 | `db.kps` | 知识点表 | 知识点、题库与演练备料 | 7 | 92 | adoptSubPoint(events.js:853)<br>addKp(kp_projects.js:583)<br>cascadeVehicleName(operations.js:1594)<br>deleteKp(kp_projects.js:2349)<br>deleteVehicle(operations.js:1566) | adoptSubPoint(events.js:853)<br>newDrillAiModal(events.js:259)<br>newQaForKp(events.js:1155)<br>newStdForKp(events.js:1156)<br>pfOpenAiWorkbench(events.js:154) |
-| `db.largeKB` | largeKB | 基础框架与通用状态 | 0 | 1 | - | startApp(data.js:3797) |
+| `db.largeKB` | largeKB | 基础框架与通用状态 | 0 | 1 | - | startApp(data.js:3823) |
 | `db.lecturers` | 讲师库 | 培训项目、学习与效果 | 3 | 19 | deleteLecturer(roi_plan.js:1256)<br>saveLecturer(roi_plan.js:1143)<br>toggleLecturerStatus(roi_plan.js:1178) | lecViewSchedule(events.js:1620)<br>affectedScheduleCount(roi_plan.js:1164)<br>confirmDeleteLecturer(roi_plan.js:1280)<br>deleteKp(kp_projects.js:2340)<br>deleteLecturer(roi_plan.js:1249) |
 | `db.likes` | 点赞记录 | 基础框架与通用状态 | 0 | 4 | - | helpful(events.js:94)<br>articleBodyHtml(read.js:541)<br>switchActor(visibility.js:509)<br>tickets(signoff_governance.js:519) |
 | `db.logs` | logs | 基础框架与通用状态 | 1 | 2 | logAnswer(read.js:269) | logAnswer(read.js:269)<br>statsPage(kp_projects.js:2080) |
@@ -420,11 +420,11 @@
 | `db.projects` | 学习项目表 | 培训项目、学习与效果 | 20 | 73 | markProjDocRead(events.js:648)<br>addProjectClass(kp_projects.js:1022)<br>batchAdminSign(workflow.js:595)<br>closeProject(kp_projects.js:1629)<br>deleteProjectClass(kp_projects.js:1110) | markProjDocRead(events.js:645)<br>startProjDrill(events.js:640)<br>addProjectClass(kp_projects.js:1012)<br>applyProjectTemplate(train_pages.js:1473)<br>article(read.js:574) |
 | `db.projectTemplates` | 项目模板表 | 培训项目、学习与效果 | 4 | 11 | delProjTpl(events.js:882)<br>projectTemplatesAll(data.js:1639)<br>saveProjectTemplate(train_pages.js:1527)<br>editProjTpl(events.js:2395) | delProjTpl(events.js:879)<br>editProjTpl(events.js:887)<br>applyProjectTemplate(train_pages.js:1467)<br>delTrainType(train_pages.js:2193)<br>initProjectForm(train_pages.js:1421) |
 | `db.readiness` | readiness | 基础框架与通用状态 | 4 | 17 | enrollmentChange(workflow.js:562)<br>quiz(training.js:697)<br>submitDiag(workflow.js:792)<br>submitProjectExam(workflow.js:424) | calcReadiness(training.js:72)<br>corpusEscalateHq(corpus_diag.js:433)<br>enrollmentChange(workflow.js:567)<br>kpDomainGroupsOf(training.js:227)<br>kpPositionFullMapHtml(training.js:261) |
-| `db.recent` | recent | 基础框架与通用状态 | 2 | 7 | wikiDoc(events.js:122)<br>readDoc(read.js:496) | wikiDoc(events.js:122)<br>globalSearch(events.js:9)<br>home(shell.js:425)<br>library(read.js:414)<br>readDoc(read.js:496) |
+| `db.recent` | recent | 基础框架与通用状态 | 2 | 7 | wikiDoc(events.js:122)<br>readDoc(read.js:496) | wikiDoc(events.js:122)<br>globalSearch(events.js:9)<br>home(shell.js:436)<br>library(read.js:414)<br>readDoc(read.js:496) |
 | `db.remedials` | remedials | 基础框架与通用状态 | 10 | 43 | remindRem(events.js:1688)<br>addRem(kp_projects.js:1569)<br>closeRemedials(workflow.js:647)<br>confirmDispatchPdca(training.js:1421)<br>confirmVerifyRem(kp_projects.js:1596) | remindCaseTasks(events.js:839)<br>remindRem(events.js:1680)<br>addRem(kp_projects.js:1563)<br>aggregatePersonDiagnosis(training.js:805)<br>badgeFor(shell.js:124) |
 | `db.resources` | 培训资源库 | 培训项目、学习与效果 | 3 | 16 | cycleResourceStatus(roi_plan.js:1224)<br>deleteResource(roi_plan.js:1294)<br>saveResource(roi_plan.js:1196) | resViewSchedule(events.js:1635)<br>affectedScheduleCount(roi_plan.js:1164)<br>confirmDeleteResource(roi_plan.js:1318)<br>cycleResourceStatus(roi_plan.js:1219)<br>deleteResource(roi_plan.js:1289) |
 | `db.review` | 审核发布队列 | 知识库、模板与目录治理 | 8 | 21 | abandonRevision(events.js:1031)<br>deleteMyDraft(events.js:1039)<br>mgDeleteDraftConfirm(events.js:1078)<br>restoreArchived(events.js:1026)<br>confirmDelFolder(train_pages.js:225) | abandonRevision(events.js:1031)<br>deleteMyDraft(events.js:1039)<br>mgDeleteDraftConfirm(events.js:1078)<br>restoreArchived(events.js:1026)<br>badgeFor(shell.js:125) |
-| `db.revision` | revision | 基础框架与通用状态 | 3 | 5 | ackRevision(workspace.js:59)<br>prepareAssets(workflow.js:35)<br>save(data.js:3759) | acceptWorkspace(workspace.js:61)<br>importLegacy(workspace.js:178)<br>previewLegacy(workspace.js:167)<br>receiveWorkspace(workspace.js:23)<br>save(data.js:3759) |
+| `db.revision` | revision | 基础框架与通用状态 | 3 | 5 | ackRevision(workspace.js:59)<br>prepareAssets(workflow.js:35)<br>save(data.js:3782) | acceptWorkspace(workspace.js:61)<br>importLegacy(workspace.js:183)<br>previewLegacy(workspace.js:172)<br>receiveWorkspace(workspace.js:23)<br>save(data.js:3782) |
 | `db.richV4` | richV4 | 基础框架与通用状态 | 1 | 1 | richInit(rich.js:6) | richInit(rich.js:5) |
 | `db.roiSlots` | roiSlots | 基础框架与通用状态 | 2 | 6 | deleteRoiSlot(roi_plan.js:1014)<br>saveRoiSlot(roi_plan.js:988) | deleteRoiSlot(roi_plan.js:1013)<br>exportRoiCsv(roi_plan.js:1043)<br>getScopedRoiSlots(roi_plan.js:215)<br>promptDeleteRoiSlot(roi_plan.js:1020)<br>saveRoiSlot(roi_plan.js:988) |
 | `db.schemaVersion` | schemaVersion | 基础框架与通用状态 | 0 | 1 | - | configPage(train_pages.js:2150) |
@@ -432,7 +432,7 @@
 | `db.securityLog` | securityLog | 基础框架与通用状态 | 2 | 2 | accessInit(visibility.js:467)<br>recordSecurityEvent(visibility.js:520) | accessPage(visibility.js:557)<br>recordSecurityEvent(visibility.js:520) |
 | `db.serviceLogs` | serviceLogs | 基础框架与通用状态 | 4 | 3 | clearServiceLogs(events.js:861)<br>delServiceLog(events.js:860)<br>doneIssue(events.js:859)<br>ensureTaskStore(task_engine.js:7) | delServiceLog(events.js:860)<br>ensureTaskStore(task_engine.js:7)<br>trouble(tools.js:11) |
 | `db.sessions` | sessions | 基础框架与通用状态 | 2 | 4 | startCoach(coach.js:78)<br>submitCoach(coach.js:88) | coachCard(coach.js:35)<br>coachingPage(coach.js:60)<br>startCoach(coach.js:78)<br>submitCoach(coach.js:82) |
-| `db.signLogs` | signLogs | 基础框架与通用状态 | 4 | 15 | confirmSign(signoff_governance.js:97)<br>prepareAssets(workflow.js:22)<br>submitDiag(workflow.js:814)<br>verifyTaskSignoff(signoff_governance.js:247) | confirmSign(signoff_governance.js:95)<br>managerCockpitHtml(shell.js:340)<br>myLearningTodoSummary(training.js:87)<br>myPendingSignoffs(signoff_governance.js:20)<br>mySignoffPage(signoff_governance.js:307) |
+| `db.signLogs` | signLogs | 基础框架与通用状态 | 4 | 15 | confirmSign(signoff_governance.js:97)<br>prepareAssets(workflow.js:22)<br>submitDiag(workflow.js:814)<br>verifyTaskSignoff(signoff_governance.js:247) | confirmSign(signoff_governance.js:95)<br>managerCockpitHtml(shell.js:351)<br>myLearningTodoSummary(training.js:87)<br>myPendingSignoffs(signoff_governance.js:20)<br>mySignoffPage(signoff_governance.js:307) |
 | `db.signoffs` | 必签记录 | 必签与合规签收 | 4 | 34 | closeSignoff(signoff_governance.js:265)<br>createSignoff(signoff_governance.js:224)<br>signoffDocUnread(stats_views.js:699)<br>submitTaskSignoff(signoff_governance.js:236) | openSignQuiz(events.js:1329)<br>signToProject(events.js:1345)<br>buildKbOpsRows(kp_projects.js:1983)<br>closeSignoff(signoff_governance.js:261)<br>computeDirImpact(train_pages.js:176) |
 | `db.stats` | stats | 基础框架与通用状态 | 3 | 1 | decide(manage.js:2160)<br>publishMinorFast(manage.js:2017)<br>readDoc(read.js:496) | statsPage(kp_projects.js:2089) |
 | `db.storeCases` | 入店辅导档案 | 门店辅导与日常带教 | 16 | 38 | advanceCaseStage(events.js:745)<br>confirmCloseCoachCase(events.js:799)<br>delPdca(events.js:788)<br>extendCoachCase(events.js:828)<br>promoteCoachShowcase(events.js:820) | advanceCaseStage(events.js:742)<br>checkToPdca(events.js:783)<br>confirmCloseCoachCase(events.js:796)<br>delPdca(events.js:787)<br>dispatchStoreDiag(events.js:713) |
@@ -578,13 +578,14 @@
 
 共 **82** 个函数自身含 `db.*` 写边但函数体无 `isHQ()/isOwner()` 等角色前置守卫（其中部分由 `guardAction` 或页面权限兜底，具体口径见 `check-impact-graph.mjs` 的 `perm-split` 告警）：
 
-` accessInit(visibility.js:465)、ackRevision(workspace.js:59)、addDiagQ(kp_projects.js:718)、addProbeToEval(vehicle_tpl.js:507)、applyTaskRules(task_engine.js:158)、batchAdminSign(workflow.js:577)、cascadeVehicleName(operations.js:1582)、cleanExpiredLocks(manage.js:535)、clearEdAutoDraft(manage.js:579)、clearLegacyCustomTrainTypes(data.js:1625)、closeRemedials(workflow.js:639)、commitPaperQuestionsToBank(train_pages.js:1260)、confirmAllVehFlags(operations.js:617)、confirmVehReviewFlag(operations.js:2808)、createTaskRecord(task_engine.js:115)、emitChangeEvent(task_engine.js:291)、enrollmentChange(workflow.js:495)、enrollProject(workflow.js:192)、ensureCoachData(training.js:864)、ensureCommodityCatalog(operations.js:225)、ensureCustomTemplates(data.js:794)、ensureDicts(vehicle_tpl.js:3)、ensureDirRules(data.js:790)、ensureGroupRegistry(data.js:533)、ensureKnowledgeTemplates(data.js:278)、ensureLearnerInScope(training.js:34)、ensureTagTrees(data.js:705)、ensureTaskStore(task_engine.js:3)、ensureTrainDicts(data.js:1601)、ensureVehicleFieldTemplates(data.js:2482)、ensureVehicleL1Fields(data.js:2734)、ensureVehicles(operations.js:257)、ensureVehicleTemplates(vehicle_tpl.js:16)、huddle(training.js:1598)、logAnswer(read.js:267)、makeTaskId(task_engine.js:108)、markProjectDocRead(workflow.js:82)、markProjectDrillDone(workflow.js:103)、markProjectExtDone(workflow.js:92)、migrateWorkspace(data.js:3614)、moveChildFolder(train_pages.js:121)、prepareAssets(workflow.js:11)、projectFormPage(train_pages.js:1663)、projectTemplatesAll(data.js:1637)、recordDocView(read.js:465)、recordMistakesRemedialsAndClose(workflow.js:730)、recordNotice(data.js:3813)、recordPractice(workflow.js:675)、recordSecurityEvent(visibility.js:520)、refreshOverdueTasks(task_engine.js:313)、releaseMyEditLock(manage.js:551)、reorderChildFolder(train_pages.js:140)、richInit(rich.js:4)、save(data.js:3756)、saveEdAutoDraft(manage.js:559)、saveNewFolder(manage.js:1797)、saveNewPrimaryFolder(train_pages.js:154)、saveNewVehicle(operations.js:1127)、searchEvalAll(data.js:1642)、setFocus(operations.js:481)、setLastUsedTpl(manage.js:178)、signoffDocUnread(stats_views.js:662)、startApp(data.js:3795)、startCoach(coach.js:74)、startLockHeartbeat(manage.js:543)、submitCoach(coach.js:81)、submitDiag(workflow.js:764)、submitProjectExam(workflow.js:384)、submitTicket(manage.js:2202)、switchActor(visibility.js:505)、syncDocReviewTaskDone(task_engine.js:465)、syncDocReviewTasksAssignee(task_engine.js:483)、syncProjectAssignments(workflow.js:204)、syncRemedialTask(task_engine.js:700)、syncRemedialTaskDone(task_engine.js:768)、syncTicketTaskAssignee(task_engine.js:450)、syncTicketTaskStatus(task_engine.js:432)、syncTrainingTasks(task_engine.js:521)、tickets(signoff_governance.js:498)、vehSaveDraftExit(operations.js:769) …… `
+` accessInit(visibility.js:465)、ackRevision(workspace.js:59)、addDiagQ(kp_projects.js:718)、addProbeToEval(vehicle_tpl.js:507)、applyTaskRules(task_engine.js:158)、batchAdminSign(workflow.js:577)、cascadeVehicleName(operations.js:1582)、cleanExpiredLocks(manage.js:535)、clearEdAutoDraft(manage.js:579)、clearLegacyCustomTrainTypes(data.js:1625)、closeRemedials(workflow.js:639)、commitPaperQuestionsToBank(train_pages.js:1260)、confirmAllVehFlags(operations.js:617)、confirmVehReviewFlag(operations.js:2808)、createTaskRecord(task_engine.js:115)、emitChangeEvent(task_engine.js:291)、enrollmentChange(workflow.js:495)、enrollProject(workflow.js:192)、ensureCoachData(training.js:864)、ensureCommodityCatalog(operations.js:225)、ensureCustomTemplates(data.js:794)、ensureDicts(vehicle_tpl.js:3)、ensureDirRules(data.js:790)、ensureGroupRegistry(data.js:533)、ensureKnowledgeTemplates(data.js:278)、ensureLearnerInScope(training.js:34)、ensureTagTrees(data.js:705)、ensureTaskStore(task_engine.js:3)、ensureTrainDicts(data.js:1601)、ensureVehicleFieldTemplates(data.js:2482)、ensureVehicleL1Fields(data.js:2734)、ensureVehicles(operations.js:257)、ensureVehicleTemplates(vehicle_tpl.js:16)、huddle(training.js:1598)、logAnswer(read.js:267)、makeTaskId(task_engine.js:108)、markProjectDocRead(workflow.js:82)、markProjectDrillDone(workflow.js:103)、markProjectExtDone(workflow.js:92)、migrateWorkspace(data.js:3614)、moveChildFolder(train_pages.js:121)、prepareAssets(workflow.js:11)、projectFormPage(train_pages.js:1663)、projectTemplatesAll(data.js:1637)、recordDocView(read.js:465)、recordMistakesRemedialsAndClose(workflow.js:730)、recordNotice(data.js:3839)、recordPractice(workflow.js:675)、recordSecurityEvent(visibility.js:520)、refreshOverdueTasks(task_engine.js:313)、releaseMyEditLock(manage.js:551)、reorderChildFolder(train_pages.js:140)、richInit(rich.js:4)、save(data.js:3781)、saveEdAutoDraft(manage.js:559)、saveNewFolder(manage.js:1797)、saveNewPrimaryFolder(train_pages.js:154)、saveNewVehicle(operations.js:1127)、searchEvalAll(data.js:1642)、setFocus(operations.js:481)、setLastUsedTpl(manage.js:178)、signoffDocUnread(stats_views.js:662)、startApp(data.js:3821)、startCoach(coach.js:74)、startLockHeartbeat(manage.js:543)、submitCoach(coach.js:81)、submitDiag(workflow.js:764)、submitProjectExam(workflow.js:384)、submitTicket(manage.js:2202)、switchActor(visibility.js:505)、syncDocReviewTaskDone(task_engine.js:465)、syncDocReviewTasksAssignee(task_engine.js:483)、syncProjectAssignments(workflow.js:204)、syncRemedialTask(task_engine.js:700)、syncRemedialTaskDone(task_engine.js:768)、syncTicketTaskAssignee(task_engine.js:450)、syncTicketTaskStatus(task_engine.js:432)、syncTrainingTasks(task_engine.js:521)、tickets(signoff_governance.js:498)、vehSaveDraftExit(operations.js:769) …… `
 
 ## 8. 测试锁定层摘要
 
 | 测试文件 | 用例块数 | 锁定关系数（tests 边） | 位置范围 |
 |---|---:|---:|---|
 | `iteration.mjs` | 129 | 3091 | iteration.mjs:31–14249 |
+| `memory-storage.test.mjs` | 8 | 50 | memory-storage.test.mjs:42–391 |
 | `review.mjs` | 9 | 45 | review.mjs:26–164 |
 | `search-eval.mjs` | 2 | 7 | search-eval.mjs:32–81 |
 | `workflows.mjs` | 73 | 556 | workflows.mjs:57–159 |

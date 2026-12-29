@@ -3214,13 +3214,13 @@ document.addEventListener('keydown',e=>{
   else if(view.mgRowMenu&&typeof closeMgMorePop==='function')closeMgMorePop()
   else if($('#preview iframe'))endPreview()
   else if(more)handle('menu','')
-  else if(embedded)parent.endPreview()
+  else if(embedded){try{parent.endPreview()}catch{}}
  }
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='k'){e.preventDefault();if(!modal)globalSearch()}
 })
 window.addEventListener('resize',()=>{if(view.mgRowMenu&&typeof positionMgMorePop==='function')positionMgMorePop()})
 document.addEventListener('scroll',()=>{if(view.mgRowMenu&&typeof positionMgMorePop==='function')positionMgMorePop()},true)
-startApp(()=>{ensureVehicles();accessInit();richInit();if(typeof refreshOverdueTasks==='function')refreshOverdueTasks();ctx.m=focusCar()?.[0]||'全部车型';if(embedded){const init=parent.startFrom(window.name);view=init.view;stack=init.stack;conversation=init.conversation;Object.assign(ctx,init.ctx);homeTab=init.homeTab}
+startApp(()=>{ensureVehicles();accessInit();richInit();if(typeof refreshOverdueTasks==='function')refreshOverdueTasks();ctx.m=focusCar()?.[0]||'全部车型';if(embedded){try{const init=parent.startFrom(window.name);if(init){view=init.view;stack=init.stack;conversation=init.conversation;Object.assign(ctx,init.ctx);homeTab=init.homeTab}}catch{}}
 render();if(!embedded)checkLegacy()})
 
 let chosenIndex=-1

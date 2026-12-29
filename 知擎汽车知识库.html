@@ -108,6 +108,11 @@ aside button em{margin-left:auto;min-width:20px;text-align:center;line-height:20
 .profile small,.profile b{display:block}
 .avatar{background:linear-gradient(135deg,#d1e3ff,#b0cdff);width:37px;height:37px;display:grid;place-items:center;border-radius:50%;font-weight:600;color:#2153bb}
 .stage{margin-left:var(--side)}
+.memory-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px var(--pad) 0;padding:10px 14px;background:#fff8ec;border:1px solid #ffd9a8;border-radius:10px;color:#7a4b0f;font-size:13px;line-height:1.5}
+.memory-banner-text{flex:1;min-width:0}
+.memory-banner-close{flex:none;width:28px;height:28px;border-radius:7px;color:#8a5a20}
+.memory-banner-close:hover{background:#f8e7c8;color:#5f3600}
+@media(max-width:760px){.memory-banner{margin:10px var(--pad) 0;padding:9px 12px;font-size:12px;align-items:flex-start}.memory-banner-close{margin-top:1px}}
 header{height:66px;background:white;border-bottom:1px solid var(--line);padding:0 var(--pad);position:sticky;top:0;z-index:12}
 header .mini{color:#45546a}
 header .mini svg{width:20px;height:20px}
@@ -8441,19 +8446,44 @@ function restoreV7Backup(){
  }catch{toast('备份数据解析失败，未覆盖当前工作区');return false}
 }
 
+function uuid(){
+ if(globalThis.crypto&&typeof crypto.randomUUID==='function')return crypto.randomUUID()
+ const bytes=new Uint8Array(16)
+ if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes)
+ else for(let i=0;i<16;i++)bytes[i]=Math.floor(Math.random()*256)
+ bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80
+ const h=[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('')
+ return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)
+}
+
 const primaryKey='mi.auto.fusion.202612.v7',copyKey=primaryKey+'.from-v2',workspaceChoice=primaryKey+'.selected'
 let key=primaryKey,hasPrimary=false
 const embedded=window!==window.top && (window.name==='zq-preview'||window.name==='zq-split')
-let db,local=true,storageError=false
+let storageAvailable=true
 try{
- if(embedded)db=parent.getState()
- else{
+ const probeKey=primaryKey+'.storage-probe'
+ localStorage.setItem(probeKey,'1')
+ localStorage.getItem(probeKey)
+ localStorage.removeItem(probeKey)
+}catch(err){
+ storageAvailable=false
+ if(err&&(err.name==='QuotaExceededError'||err.code===22)){
+  try{localStorage.getItem(primaryKey);storageAvailable=true}catch{storageAvailable=false}
+ }
+}
+let db,local=true,storageError=false,memoryOnly=!storageAvailable
+if(memoryOnly)local=false
+if(embedded){
+ try{db=parent.getState()}catch{db=null}
+ if(!db||!Array.isArray(db.docs))db=null
+}else if(!memoryOnly){
+ try{
   hasPrimary=localStorage.getItem(primaryKey)!==null
   if(localStorage.getItem(workspaceChoice)===copyKey)key=copyKey
   db=JSON.parse(localStorage.getItem(key))
   if((hasPrimary||key===copyKey)&&!db?.largeKB&&!Array.isArray(db?.docs))throw Error()
- }
-}catch{local=false;storageError=true}
+ }catch{local=false;storageError=true}
+}
 db=db||initial()
 window.getState=()=>JSON.parse(JSON.stringify(db))
 // 子窗口只接收快照，业务写入交由父窗口统一持久化。
@@ -8479,6 +8509,7 @@ async function writeLarge(snapshot){
  if(!alreadyLarge)localStorage.setItem(key,JSON.stringify({largeKB:true}))
 }
 function save(){
+ if(memoryOnly){db.revision=(db.revision||0)+1;local=false;return false}
  try{
   if(embedded)return parent.acceptWorkspace(window.getState(),window)
   db.revision=(db.revision||0)+1
@@ -9943,6 +9974,17 @@ function side(){
  return `<aside>${brand}${mobileSwitch}<div class="side-scroll"><div class="navgroup">${navBody}</div></div><div class="side-bottom side-pair">${isHQ()?btn('go','<span>方案</span>','book-open-text',view.p=='plan'?'active':'','plan','方案说明'):''}${btn('go','<span>指南</span>','circle-question-mark',view.p=='guide'?'active':'','guide','演示指南')}</div><div class="profile" data-a="roleDialog" title="切换岗位身份"><span class="avatar">${roles[whoAmI()][0][0]}</span><div><b>${roles[whoAmI()][0]}</b><small>${roles[whoAmI()][3]} · 切换身份</small></div>${ic('chevrons-up-down',15)}</div></aside>`
 }
 
+let memoryBannerClosed=false
+function memoryBannerHtml(){
+ if(!memoryOnly||memoryBannerClosed)return ''
+ return `<div id="memoryBanner" class="memory-banner" role="status"><span class="memory-banner-text">当前预览环境禁用了浏览器本地存储，修改仅本次有效、刷新后会重置；如需保存，请下载到本地打开。</span><button type="button" class="memory-banner-close" id="memoryBannerClose" aria-label="关闭提示" title="关闭提示">${ic('x',16)}</button></div>`
+}
+document.addEventListener('click',e=>{
+ if(!e.target.closest('#memoryBannerClose'))return
+ memoryBannerClosed=true
+ $('#memoryBanner')?.remove()
+})
+
 function header(){
  const p=view.p,bar=stack.length?mini('back','arrow-left','返回上一页'):''
  const curModId=moduleOfPage(p),visMods=visibleTopModules()
@@ -9973,7 +10015,7 @@ function render(keep=false){
  const y=scrollY
  const mgWrapScroll=view.p==='manage'?(document.querySelector('.table-wrap')?.scrollLeft||0):0
  document.body.className=(collapsed?'compact ':'')+(more?'showmenu ':'')+(embedded?'embedded ':'')+(splitPhone&&!embedded?'split-open':'')
- $('#app').innerHTML=side()+`<div class="shade navshade" data-a="menu"></div><div class="stage">${header()}<main>${renderers[view.p]()}</main></div>`+footnav()
+ $('#app').innerHTML=side()+`<div class="shade navshade" data-a="menu"></div><div class="stage">${memoryBannerHtml()}${header()}<main>${renderers[view.p]()}</main></div>`+footnav()
  const nextMgWrap=document.querySelector('.table-wrap')
  if(view.p==='manage'&&nextMgWrap&&mgWrapScroll)nextMgWrap.scrollLeft=mgWrapScroll
  document.title=(view.p=='home'?'工作台':names[view.p])+' · 知擎汽车知识库与培训全链路'
@@ -13136,7 +13178,7 @@ async function persistReview(rollback){
  savingReview=true
  const shell=$('#app'),overlay=$('#overlay')
  shell.inert=overlay.inert=true
- try{if(await save())return true}finally{savingReview=false;shell.inert=overlay.inert=false}
+ try{if(await save()||memoryOnly)return true}finally{savingReview=false;shell.inert=overlay.inert=false}
  db=rollback;toast('本地写入失败，本次修改未生效。');return false
 }
 function applyPreflightModalInputs(a){
@@ -26868,7 +26910,7 @@ function openDiagModal(kpFilter='',opt={}){
  const items=diagnosticItems(kpFilter,{...opt,targetPerson})
  if(!items.length)return toast('当前岗位暂无可用题目')
  diagnostic={
-  id:crypto.randomUUID(),
+  id:uuid(),
   startedAt:new Date().toISOString(),
   actor:whoAmI(),
   person:targetPerson,
@@ -35297,7 +35339,7 @@ function generateDrillDraftFromDocs(docs,kpId=''){
 
 let rt=null,pages=[],cursor=0,docUndoStack=[],textEditedSinceStruct=false
 const accessLabels={inherit:'继承整篇',tech:'仅技术',support:'仅客服',joint:'技术与客服',student:'仅指派学员',teacher:'仅讲师'}
-const freshPage=(html='',label='',source='',access='inherit')=>({uid:crypto.randomUUID(),html,label,source,access})
+const freshPage=(html='',label='',source='',access='inherit')=>({uid:uuid(),html,label,source,access})
 function richInit(){
  if(db.richV4)return
  db.richV4=true
@@ -37594,7 +37636,7 @@ function practiceTasks(c){
 }
 function recordPractice(c){
  for(const kp of linkedKps(c)){
-  const a={id:crypto.randomUUID(),person:db.person,kp,at:today(),passed:true,practice:true,
+  const a={id:uuid(),person:db.person,kp,at:today(),passed:true,practice:true,
    items:[{id:c.id,k:c.k,v:c.v,ok:true}],tasks:student(c).exercise.tasks||[]}
   db.attemptLog.push(a)
   closeRemedials(a,true)
@@ -37909,7 +37951,7 @@ function commitWorkflow(change,success){
  }
  try{change()}catch(e){finish(false);throw e}
  const result=save()
- if(typeof result==='boolean')return finish(result)
+ if(typeof result==='boolean')return finish(memoryOnly?true:result)
  $('#app').inert=$('#overlay').inert=true
  return result.then(finish,()=>finish(false))
 }
@@ -37968,15 +38010,18 @@ window.acceptWorkspace=(next,source)=>{
 const oldKey='mi.auto.demo.202612.v2'
 let legacyPreview=null
 function workspacePanel(){
- if(embedded||!isHQ())return ''
- const copy=key===copyKey
- const action=copy||localStorage.getItem(copyKey)?btn('workspaceSwitch',copy?'返回原工作区':'打开旧版迁移副本','','outline'):btn('legacyPreview','检查旧版工作区','','outline')
- return section('工作区管理',row(tag(copy?'旧版迁移副本':'当前工作区','blue'),action)+'<p>切换只影响本浏览器，两个工作区独立保存。</p>')
+ if(embedded||!isHQ()||memoryOnly)return ''
+ try{
+  const copy=key===copyKey
+  const action=copy||localStorage.getItem(copyKey)?btn('workspaceSwitch',copy?'返回原工作区':'打开旧版迁移副本','','outline'):btn('legacyPreview','检查旧版工作区','','outline')
+  return section('工作区管理',row(tag(copy?'旧版迁移副本':'当前工作区','blue'),action)+'<p>切换只影响本浏览器，两个工作区独立保存。</p>')
+ }catch{return ''}
 }
 function checkLegacy(){
+ if(memoryOnly)return
  try{
   if(!hasPrimary&&key===primaryKey&&localStorage.getItem(oldKey)&&!localStorage.getItem(copyKey))previewLegacy()
- }catch{toast('旧工作区读取失败，未覆盖数据')}
+ }catch{}
 }
 function readSnapshot(store,name){
  return new Promise((resolve,reject)=>{
@@ -37986,7 +38031,9 @@ function readSnapshot(store,name){
  })
 }
 async function oldSnapshot(){
- let raw=localStorage.getItem(oldKey)
+ if(memoryOnly)throw Error('当前为临时预览模式，未读取本地旧版工作区')
+ let raw
+ try{raw=localStorage.getItem(oldKey)}catch{throw Error('无法读取旧版工作区存储')}
  if(!raw)throw Error('未发现旧版工作区')
  if(JSON.parse(raw)?.largeKB){
   const store=await new Promise((resolve,reject)=>{
@@ -38050,7 +38097,7 @@ function convertLegacy(raw){
   migration:{from:oldKey,at:today(),courseIds:Object.fromEntries(ids)}}
 }
 async function previewLegacy(){
- if(embedded||!isHQ()||key!==primaryKey)return
+ if(embedded||!isHQ()||key!==primaryKey||memoryOnly)return
  legacyPreview=null
  try{
   if(localStorage.getItem(copyKey))return toast('迁移副本已存在，请在全局设置切换')
@@ -38064,7 +38111,7 @@ async function previewLegacy(){
  }catch(e){toast('无法预览，原数据未变更。'+e.message)}
 }
 async function importLegacy(){
- if(embedded||!isHQ()||key!==primaryKey||!legacyPreview||savingWorkflow)return
+ if(embedded||!isHQ()||key!==primaryKey||!legacyPreview||savingWorkflow||memoryOnly)return
  if(pendingSave||!local)return toast('请等待当前工作区成功保存后再试')
  const {raw,revision}=legacyPreview
  savingWorkflow=true
@@ -38087,7 +38134,7 @@ async function importLegacy(){
  finally{savingWorkflow=false;$('#app').inert=$('#overlay').inert=false}
 }
 async function switchWorkspace(){
- if(embedded||!isHQ()||pendingSave||savingWorkflow||!allowLeave())return
+ if(embedded||!isHQ()||pendingSave||savingWorkflow||memoryOnly||!allowLeave())return
  const target=key===copyKey?primaryKey:copyKey
  try{
   let data=JSON.parse(localStorage.getItem(target))
@@ -41314,13 +41361,13 @@ document.addEventListener('keydown',e=>{
   else if(view.mgRowMenu&&typeof closeMgMorePop==='function')closeMgMorePop()
   else if($('#preview iframe'))endPreview()
   else if(more)handle('menu','')
-  else if(embedded)parent.endPreview()
+  else if(embedded){try{parent.endPreview()}catch{}}
  }
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='k'){e.preventDefault();if(!modal)globalSearch()}
 })
 window.addEventListener('resize',()=>{if(view.mgRowMenu&&typeof positionMgMorePop==='function')positionMgMorePop()})
 document.addEventListener('scroll',()=>{if(view.mgRowMenu&&typeof positionMgMorePop==='function')positionMgMorePop()},true)
-startApp(()=>{ensureVehicles();accessInit();richInit();if(typeof refreshOverdueTasks==='function')refreshOverdueTasks();ctx.m=focusCar()?.[0]||'全部车型';if(embedded){const init=parent.startFrom(window.name);view=init.view;stack=init.stack;conversation=init.conversation;Object.assign(ctx,init.ctx);homeTab=init.homeTab}
+startApp(()=>{ensureVehicles();accessInit();richInit();if(typeof refreshOverdueTasks==='function')refreshOverdueTasks();ctx.m=focusCar()?.[0]||'全部车型';if(embedded){try{const init=parent.startFrom(window.name);if(init){view=init.view;stack=init.stack;conversation=init.conversation;Object.assign(ctx,init.ctx);homeTab=init.homeTab}}catch{}}
 render();if(!embedded)checkLegacy()})
 
 let chosenIndex=-1

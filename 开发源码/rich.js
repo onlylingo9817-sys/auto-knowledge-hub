@@ -1,6 +1,6 @@
 let rt=null,pages=[],cursor=0,docUndoStack=[],textEditedSinceStruct=false
 const accessLabels={inherit:'继承整篇',tech:'仅技术',support:'仅客服',joint:'技术与客服',student:'仅指派学员',teacher:'仅讲师'}
-const freshPage=(html='',label='',source='',access='inherit')=>({uid:crypto.randomUUID(),html,label,source,access})
+const freshPage=(html='',label='',source='',access='inherit')=>({uid:uuid(),html,label,source,access})
 function richInit(){
  if(db.richV4)return
  db.richV4=true

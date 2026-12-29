@@ -179,6 +179,17 @@ function side(){
  return `<aside>${brand}${mobileSwitch}<div class="side-scroll"><div class="navgroup">${navBody}</div></div><div class="side-bottom side-pair">${isHQ()?btn('go','<span>方案</span>','book-open-text',view.p=='plan'?'active':'','plan','方案说明'):''}${btn('go','<span>指南</span>','circle-question-mark',view.p=='guide'?'active':'','guide','演示指南')}</div><div class="profile" data-a="roleDialog" title="切换岗位身份"><span class="avatar">${roles[whoAmI()][0][0]}</span><div><b>${roles[whoAmI()][0]}</b><small>${roles[whoAmI()][3]} · 切换身份</small></div>${ic('chevrons-up-down',15)}</div></aside>`
 }
 
+let memoryBannerClosed=false
+function memoryBannerHtml(){
+ if(!memoryOnly||memoryBannerClosed)return ''
+ return `<div id="memoryBanner" class="memory-banner" role="status"><span class="memory-banner-text">当前预览环境禁用了浏览器本地存储，修改仅本次有效、刷新后会重置；如需保存，请下载到本地打开。</span><button type="button" class="memory-banner-close" id="memoryBannerClose" aria-label="关闭提示" title="关闭提示">${ic('x',16)}</button></div>`
+}
+document.addEventListener('click',e=>{
+ if(!e.target.closest('#memoryBannerClose'))return
+ memoryBannerClosed=true
+ $('#memoryBanner')?.remove()
+})
+
 function header(){
  const p=view.p,bar=stack.length?mini('back','arrow-left','返回上一页'):''
  const curModId=moduleOfPage(p),visMods=visibleTopModules()
@@ -209,7 +220,7 @@ function render(keep=false){
  const y=scrollY
  const mgWrapScroll=view.p==='manage'?(document.querySelector('.table-wrap')?.scrollLeft||0):0
  document.body.className=(collapsed?'compact ':'')+(more?'showmenu ':'')+(embedded?'embedded ':'')+(splitPhone&&!embedded?'split-open':'')
- $('#app').innerHTML=side()+`<div class="shade navshade" data-a="menu"></div><div class="stage">${header()}<main>${renderers[view.p]()}</main></div>`+footnav()
+ $('#app').innerHTML=side()+`<div class="shade navshade" data-a="menu"></div><div class="stage">${memoryBannerHtml()}${header()}<main>${renderers[view.p]()}</main></div>`+footnav()
  const nextMgWrap=document.querySelector('.table-wrap')
  if(view.p==='manage'&&nextMgWrap&&mgWrapScroll)nextMgWrap.scrollLeft=mgWrapScroll
  document.title=(view.p=='home'?'工作台':names[view.p])+' · 知擎汽车知识库与培训全链路'
