@@ -20575,7 +20575,7 @@ function openFieldTplMgrModal(v=''){
 }
 function fieldDictActiveFilters(){
  return {
-  vt:view.fieldDictVt||'all',
+  vt:view.fieldDictVt==='universal'?'all':(view.fieldDictVt||'all'),
   src:view.fieldDictSrc||'all',
   scope:view.fieldDictScope||'all',
   q:String(view.fieldDictQ||'').trim()
@@ -20585,8 +20585,7 @@ function filterUnifiedFieldDict(list,f){
  const nq=f.q.toLowerCase()
  return list.filter(fd=>{
   if(f.vt&&f.vt!=='all'){
-   if(f.vt==='universal'){if(!fd.vehicleTypes.includes('all'))return false}
-   else if(!fd.vehicleTypes.includes(f.vt))return false
+   if(!fd.vehicleTypes.includes('all')&&!fd.vehicleTypes.includes(f.vt))return false
   }
   if(f.src&&f.src!=='all'&&fd.layer!==f.src)return false
   if(f.scope&&f.scope!=='all'&&fd.scope!==f.scope)return false
@@ -20661,6 +20660,7 @@ function vehFieldTplFieldsPanel(){
  if(!isOwner())return empty('仅总部或内容负责人可管理参数字段','',go('home','返回工作台','','primary'))
  ensureVehicleFieldTemplates(db);ensureVehicleL1Fields(db)
  const allFields=listUnifiedVehicleFields()
+ if(view.fieldDictVt==='universal')view.fieldDictVt='all'
  const filters=fieldDictActiveFilters()
  const rows=filterUnifiedFieldDict(allFields,filters)
  const editKey=view.tplEditKey||''
@@ -20674,7 +20674,7 @@ function vehFieldTplFieldsPanel(){
  if(typeof syncFieldVehicleTypeDefs==='function')syncFieldVehicleTypeDefs()
  const dynVtChips=(typeof FIELD_VEHICLE_TYPE_DEFS!=='undefined'?FIELD_VEHICLE_TYPE_DEFS:[]).filter(d=>d.id!=='all').map(d=>[d.id,d.label])
  const vtChips=[
-  ['all',`全部 (${allFields.length})`],...dynVtChips,['universal','全部通用']
+  ['all',`全部 (${allFields.length})`],...dynVtChips
  ].map(([vid,lbl])=>`<button type="button" class="chip field-dict-vt-chip ${filters.vt===vid?'selected':''}" data-a="fieldDictVtFilter" data-v="${vid}" aria-pressed="${filters.vt===vid?'true':'false'}">${esc(lbl)}</button>`).join('')
  const srcChips=[['all','全部'],['L1','中台同步'],['L2','车型模板']].map(([sid,lbl])=>`<button type="button" class="chip field-dict-src-chip ${filters.src===sid?'selected':''}" data-a="fieldDictSrcFilter" data-v="${sid}">${lbl}</button>`).join('')
  const scopeChips=[['all','全部'],['series','车系共性'],['trim','按版型配置']].map(([sid,lbl])=>`<button type="button" class="chip field-dict-scope-chip ${filters.scope===sid?'selected':''}" data-a="fieldDictScopeFilter" data-v="${sid}">${lbl}</button>`).join('')

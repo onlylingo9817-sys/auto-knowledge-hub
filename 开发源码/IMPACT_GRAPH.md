@@ -4,7 +4,7 @@
 >
 > 定位：改动任何页面 / Tab / 动作 / 表单 / `db.*` 表或字段 / 权限守卫前，先用本图谱与 `impact.mjs` 查询上下游影响面，并用 `check-impact-graph.mjs` 做 5 类坏味道体检。
 >
-> 源码内容指纹：`69724be3d4b6cbc567184d7a7b672bed`（确定性生成，不含时间戳；扫描文件 25 个业务 JS + 4 个测试文件，未执行 build、未修改任何业务代码）。
+> 源码内容指纹：`89e7285e630d7180fb0d19803cc7e5fc`（确定性生成，不含时间戳；扫描文件 25 个业务 JS + 4 个测试文件，未执行 build、未修改任何业务代码）。
 
 ## 0. 常用命令速查
 
@@ -20,7 +20,7 @@
 
 ## 1. 图谱规模与节点/边构成
 
-- 节点总数：**4328**；边总数：**22323**（每条边均携带精确 `file` / `line`，`lines` 记录合并后的多处行号）。
+- 节点总数：**4328**；边总数：**22325**（每条边均携带精确 `file` / `line`，`lines` 记录合并后的多处行号）。
 - 函数总数：**1531**（其中弹窗/抽屉打开函数 **143** 个）；渲染路由 **45** 个；一级模块 **3** 个。
 
 | 节点类型 | 数量 | 含义 |
@@ -53,7 +53,7 @@
 | `opens` | 262 | 打开弹窗/抽屉（调用方 → 弹窗函数） |
 | `reads` | 5029 | 读取数据表/字段/localStorage |
 | `renders` | 350 | 渲染实现（路由/子 Tab → 渲染/面板函数） |
-| `tests` | 3447 | 测试锁定（测试块 → 路由/动作/表单/表/字段/函数） |
+| `tests` | 3449 | 测试锁定（测试块 → 路由/动作/表单/表/字段/函数） |
 | `ui-action` | 1126 | 界面产出动作（容器函数 → 动作） |
 | `ui-form` | 140 | 界面产出表单（容器函数 → 表单） |
 | `writes` | 1524 | 写入数据表/字段/localStorage（赋值/突变方法/Object.assign/delete） |
@@ -78,7 +78,7 @@
     - 子 Tab：全部 (`pubTab=all` · train_pages.js:1183)
     - 子 Tab：首页推荐位 (`pubTab=feat` · train_pages.js:1183)
     - 子 Tab：已上架 (`pubTab=on` · train_pages.js:1183)
-    - …… 其余 9 个子视图略（见 JSON）
+    - …… 其余 8 个子视图略（见 JSON）
   - **AI 搜问** (`ai` → `chat()`) — read.js:550；可见性 `true` (`all`)；侧栏分组「查与比」
   - **知识中心** (`lib` → `library()`) — read.js:389；可见性 `true` (`all`)；侧栏分组「查与比」
   - **车型库** (`models` → `catalog()`) — operations.js:3874；可见性 `true` (`all`)；侧栏分组「查与比」
@@ -158,9 +158,9 @@
     - 子 Tab：文档属性 <button type="button" cla… (`edRightTab=props` · manage.js:1675)
     - 子 Tab：审核意见 (`edRightTab=comments` · manage.js:1676)
   - **知识运营通晒** (`kbOps` → `kbOpsPage()`) — kp_projects.js:1925；可见性 `isHQ()||isManager()||isRegional()||isExpert()` (`custom`)
-  - **参数字段管理** (`vehTplMgr` → `vehTplMgrPage()`) — operations.js:7498；可见性 `isOwner()` (`owner`)
-    - 子 Tab：能源与车身字典 (`vehTplMgrTab=dicts` · operations.js:7503)
-    - 子 Tab：参数字段主表 (`vehTplMgrTab=fields` · operations.js:7503)
+  - **参数字段管理** (`vehTplMgr` → `vehTplMgrPage()`) — operations.js:7497；可见性 `isOwner()` (`owner`)
+    - 子 Tab：能源与车身字典 (`vehTplMgrTab=dicts` · operations.js:7502)
+    - 子 Tab：参数字段主表 (`vehTplMgrTab=fields` · operations.js:7502)
 
 ### 培训管理（`train` · 默认首页 `trainHome` · data.js:3830）
 
@@ -585,7 +585,7 @@
 
 | 测试文件 | 用例块数 | 锁定关系数（tests 边） | 位置范围 |
 |---|---:|---:|---|
-| `iteration.mjs` | 124 | 2839 | iteration.mjs:31–14218 |
+| `iteration.mjs` | 124 | 2841 | iteration.mjs:31–14237 |
 | `review.mjs` | 9 | 45 | review.mjs:26–164 |
 | `search-eval.mjs` | 2 | 7 | search-eval.mjs:32–81 |
 | `workflows.mjs` | 73 | 556 | workflows.mjs:57–159 |

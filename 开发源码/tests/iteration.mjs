@@ -11391,19 +11391,38 @@ async function run() {
     assert(defaultDict.chipSelected && defaultDict.chipText === `全部 (${defaultDict.allCount})`, `[FIELD-DICT] 默认车辆类型芯片未选中「全部」或计数不符: ${defaultDict.chipText}`);
     assert(!defaultDict.dictJargon && defaultDict.legacyConstsGone, `[FIELD-DICT] 主表仍残留 L1/L2/L3 来源黑话或写死 SPEC_ROW_DEFS 常量`);
 
-    const vtChipIds = ['bev', 'erev', 'ice', 'perf', 'suv_mpv', 'universal'];
+    assert(!(await page.evaluate(() => !!document.querySelector('[data-a="fieldDictVtFilter"][data-v="universal"]'))), '[FIELD-DICT] 适用车辆类型筛选栏不应再渲染「全部通用」芯片');
+    const vtChipIds = ['bev', 'erev', 'ice', 'perf', 'suv_mpv'];
     for (const cid of vtChipIds) {
       await page.click(`.field-dict-vt-chip[data-v="${cid}"]`);
       const chk = await page.evaluate((cid) => {
         const all = listUnifiedVehicleFields();
-        const exp = all.filter(f => cid === 'universal' ? f.vehicleTypes.includes('all') : f.vehicleTypes.includes(cid));
+        const exp = all.filter(f => f.vehicleTypes.includes('all') || f.vehicleTypes.includes(cid));
         const expKeys = new Set(exp.map(f => f.key));
         const domKeys = [...document.querySelectorAll('.field-dict-row')].map(r => r.dataset.fieldKey);
         const selChip = document.querySelector(`.field-dict-vt-chip[data-v="${cid}"]`)?.classList.contains('selected');
-        return { expN: exp.length, domN: domKeys.length, exact: domKeys.length === expKeys.size && domKeys.every(k => expKeys.has(k)), selChip };
+        const hasAll = domKeys.some(k => all.find(f => f.key === k)?.vehicleTypes.includes('all'));
+        const hasSpecific = domKeys.some(k => { const f = all.find(x => x.key === k); return f && !f.vehicleTypes.includes('all') && f.vehicleTypes.includes(cid); });
+        const noOther = all.filter(f => !f.vehicleTypes.includes('all') && !f.vehicleTypes.includes(cid)).every(f => !domKeys.includes(f.key));
+        return { expN: exp.length, domN: domKeys.length, exact: domKeys.length === expKeys.size && domKeys.every(k => expKeys.has(k)), selChip, hasAll, hasSpecific, noOther, uniChipGone: !document.querySelector('[data-a="fieldDictVtFilter"][data-v="universal"]') };
       }, cid);
-      assert(chk.expN > 0 && chk.exact && chk.selChip && chk.domN === chk.expN, `[FIELD-DICT] 车辆类型筛选 ${cid} 不精确: ${JSON.stringify(chk)}`);
+      assert(chk.expN > 0 && chk.exact && chk.selChip && chk.domN === chk.expN && chk.hasAll && chk.hasSpecific && chk.noOther && chk.uniChipGone, `[FIELD-DICT] 车辆类型筛选 ${cid} 未按「全部通用+该类型特有」精确生效: ${JSON.stringify(chk)}`);
     }
+    const legacyUni = await page.evaluate(() => {
+      view.fieldDictVt = 'universal';
+      render();
+      return { vt: view.fieldDictVt, filterVt: fieldDictActiveFilters().vt, chipAllSel: document.querySelector('.field-dict-vt-chip[data-v="all"]')?.classList.contains('selected'), rows: document.querySelectorAll('.field-dict-row').length, allN: listUnifiedVehicleFields().length };
+    });
+    assert(legacyUni.vt === 'all' && legacyUni.filterVt === 'all' && legacyUni.chipAllSel && legacyUni.rows === legacyUni.allN, `[FIELD-DICT] 历史残留 universal 筛选值未安全归一为 all: ${JSON.stringify(legacyUni)}`);
+    await page.evaluate(() => openVehTplSettingModal('erev'));
+    await page.click('.modal [data-a="fieldDictGoFromTplSetting"]');
+    const jumpVtChk = await page.evaluate(() => {
+      const all = listUnifiedVehicleFields();
+      const expKeys = new Set(all.filter(f => f.vehicleTypes.includes('all') || f.vehicleTypes.includes('erev')).map(f => f.key));
+      const domKeys = [...document.querySelectorAll('.field-dict-row')].map(r => r.dataset.fieldKey);
+      return { p: view.p, vt: view.fieldDictVt, modalOpen: !!document.querySelector('.modal'), sel: document.querySelector('.field-dict-vt-chip[data-v="erev"]')?.classList.contains('selected'), exact: domKeys.length === expKeys.size && domKeys.every(k => expKeys.has(k)), hasAll: domKeys.some(k => all.find(f => f.key === k)?.vehicleTypes.includes('all')), hasSpecific: domKeys.some(k => { const f = all.find(x => x.key === k); return f && !f.vehicleTypes.includes('all') && f.vehicleTypes.includes('erev'); }) };
+    });
+    assert(jumpVtChk.p === 'vehTplMgr' && jumpVtChk.vt === 'erev' && jumpVtChk.sel && !jumpVtChk.modalOpen && jumpVtChk.exact && jumpVtChk.hasAll && jumpVtChk.hasSpecific, `[FIELD-DICT] 参数补录弹窗跳入后车辆类型筛选结果不准确: ${JSON.stringify(jumpVtChk)}`);
     await page.click('.field-dict-vt-chip[data-v="all"]');
     for (const [srcV, expLayer] of [['L1', 'L1'], ['L2', 'L2']]) {
       await page.click(`.field-dict-src-chip[data-v="${srcV}"]`);
